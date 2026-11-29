@@ -22,6 +22,8 @@ acceptance require separate host evidence.
 | **macOS** (Intel x86_64, 13.7 + 15.4 verified) | ✅ installs end to end with no compiler, Omnigent dependencies complete · since v0.2.5 · see [`docs/MACOS.md`](docs/MACOS.md#intel-macs-x86_64) |
 | **Windows (WSL2)** | ⏳ reuses the Linux path |
 
+**0.2.17 moves Agent Connect to official Paseo 0.18.1.** It pairs Agent Connect `0.1.28` (source `5f93b865a63a64bbacbdd9a0401c96575d726111`, archive SHA-256 `da94791ed9dad247766b5e2821736726926e78a1e747c0b90df2dbfc207f59e0`) with Omnigent `0.3.43` (source `90a8fb6f21224bfef494fb4db9111016a9340c82`, archive SHA-256 `a6a30b4f1180ab9f4efae91bda63a2d94cda0ee60e2714e8422addef3478e420`); both are GitHub release assets, and Omnigent 0.3.43 accepts only Agent Connect 0.1.28, so the two move together. The managed daemon runtime is `0.18.1-r1-5c179b2ea977`. A running 0.17.5 daemon keeps serving with `RESTART_REQUIRED` until a normal stop and start, which keeps the same `PASEO_HOME` with its server identity, pairing, workspaces, Tasks and settings; the 0.17.5 runtime stays available for rollback. Upgrading from Agent Connect 0.1.4–0.1.23 no longer turns on a Paseo the host had switched off. Pi Web 0.10.0, the combined adapter (`8d55d6824307023eed5ead7fa89080650d3981fae1746378db9a400fab8a9632`) and shared runtime 0.1.6 are unchanged. Details: [docs/RELEASE-PREPARATION.md](docs/RELEASE-PREPARATION.md#0217).
+
 **v0.2.15 fixes Agent Connect startup feedback.** The settings panel follows
 background startup to readiness, explains unsaved or pending target changes,
 and bounds waiting without automatically repeating lifecycle actions.
@@ -58,21 +60,21 @@ hard-linking them.
 Check out the source that matches the release:
 
 ```bash
-git clone --branch v0.2.15 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.17 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
 ```
 
 Then run the command for your Mac. **Apple silicon (arm64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.15/piweb-0.10.0-macos-arm64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.17/piweb-0.10.0-macos-arm64.tar.gz \
   ./install.sh
 ```
 
 **Intel (x64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.15/piweb-0.10.0-macos-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.17/piweb-0.10.0-macos-x64.tar.gz \
   ./install.sh
 ```
 
@@ -93,9 +95,9 @@ full toolchain. Releases ship that tree prebuilt per platform, so no compiler is
 needed and the build disappears entirely.
 
 ```bash
-git clone --branch v0.2.15 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.17 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.15/piweb-0.10.0-linux-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.17/piweb-0.10.0-linux-x64.tar.gz \
   ./install.sh
 ```
 
