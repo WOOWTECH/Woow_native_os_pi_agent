@@ -1,5 +1,74 @@
 # Native release preparation
 
+## 0.2.17
+
+Changes from 0.2.16:
+
+- Agent Connect 0.1.27 → 0.1.28 (pi-paseo-plugin #30, squash-merged as
+  `5f93b865a63a64bbacbdd9a0401c96575d726111`, the commit the `v0.1.28` tag
+  names; `woowtech-pi-paseo-0.1.28.tgz`, sha256
+  `da94791ed9dad247766b5e2821736726926e78a1e747c0b90df2dbfc207f59e0`). The
+  managed Paseo daemon moves from 0.17.5 to official **0.18.1** (runtime
+  revision `0.18.1-r1-5c179b2ea977`; npm `@getpaseo/cli` 0.18.1, which pins
+  server, client and protocol 0.18.1). Dependencies outside `@getpaseo/*` keep
+  their 0.1.27 versions. Of the three hash-pinned patches to official files
+  only the brand-identity patch is re-pinned: its `websocket-server.js` target
+  changed upstream, while the Tasks registry and PID-lock targets and the five
+  files of the stop path are byte-identical to 0.17.5, so the stop budget is
+  unchanged. Better Paseo 1.7.0 is rebuilt from woowtech-smart
+  `15153f0c178973d02e679e8bdbe2430404317ffe` (Tasks chunk `e760236822f867c7`).
+  The Pi Web adapter patch stays
+  `22d3a604d0c3ddc9305afe07f9f68524bec906fddb16636c08ac2783b4442a6c`.
+  - **Restart to switch.** The first activation after the upgrade only installs
+    0.18.1 into a new release directory. A running 0.17.5 daemon keeps serving
+    and reports `RESTART_REQUIRED`; stop and start Agent Connect and the same
+    `PASEO_HOME` runs under 0.18.1. Server ID, daemon key, pairing, workspaces,
+    Tasks and settings are kept.
+  - **Rollback.** `0.17.5-r4-8664f2c3f8f5` stays a known earlier release:
+    0.1.28 still controls a daemon running it, and on a host upgraded from
+    0.2.16 its directory is the one kept for rollback after a healthy 0.18.1
+    start.
+  - **Paseo stays off where it was off** (pi-paseo-plugin #29). Upgrading from
+    Agent Connect 0.1.4–0.1.23 (Paseo 0.11.2) no longer turns on a Paseo the
+    host had switched off; it starts only when explicitly enabled.
+  - The host keeps the official Paseo 0.18.1 server behavior.
+- Omnigent plugin 0.3.42 → 0.3.43 (pi-omnigent-plugin #40, squash-merged as
+  `90a8fb6f21224bfef494fb4db9111016a9340c82`, the commit the `v0.3.43` tag
+  names; `woowtech-pi-omnigent-plugin-0.3.43.tgz`, sha256
+  `a6a30b4f1180ab9f4efae91bda63a2d94cda0ee60e2714e8422addef3478e420`). The code
+  is unchanged; only package metadata, changelog, README and
+  `combined.adapter-meta.json`, which now names Agent Connect 0.1.28, differ.
+  Its UI installer refuses any other Agent Connect version
+  (`COMBINED_ADAPTER_MISMATCH`), so the two archives always move together. The
+  combined Pi Web patch (`PIN_OMNIGENT_UI_SHA256`) stays
+  `8d55d6824307023eed5ead7fa89080650d3981fae1746378db9a400fab8a9632`.
+- The four Omnigent overlays accept 0.3.43 through the same reviewed
+  maintenance-aware path as 0.3.35 to 0.3.42.
+- `PIN_GETPASEO_CLI_VERSION` becomes 0.18.1 and the manifest's
+  `runtimeRevision` for Agent Connect becomes `0.18.1-r1-5c179b2ea977`. The
+  installer stages the runtime from the plugin's own lock, so these only feed
+  the macOS installer test's checks.
+- The 0.1.27 and 0.3.42 archives are dropped. The candidate manifest (both rows
+  are verified GitHub release assets with a `releaseURL`), the installed Linux
+  member inventory (40 members, including the three `.orig` copies), the owned
+  source lock, the installer-input lock and the owned CI source authority are
+  refreshed together.
+- The README install commands name v0.2.17; 0.2.16 had left them at v0.2.15.
+
+After upgrading, restart Pi Web (the macOS installer reloads it; on Linux
+restart `pi-web.service`), then stop and start Agent Connect to move the daemon
+to 0.18.1. Do the stop and start after the Pi Web restart: until then the
+running process still has the 0.1.27 plugin loaded.
+
+Pi Web 0.10.0, shared runtime 0.1.6 and managed Omnigent 0.16.0 are unchanged.
+
+Checked before this change: the Agent Connect PR CI and its real-daemon upgrade
+smoke (0.1.27 to 0.18.1, rollback to 0.17.5, the 0.17.4 path and a fresh
+install); the Omnigent PR CI, including combined-ui installed with Agent Connect
+0.1.28; isolated hosts running 0.18.1 against the Smart Web 0.18.1 builds and
+the official Paseo app. Native host installation of 0.2.17 is recorded
+separately.
+
 ## 0.2.16 — stable
 
 **0.2.16 stable.** Pairs Agent Connect `0.1.27` (source `053a39a7b72e83787a419b97206adc34f45e35bb`, archive SHA-256 `aecf3bdff1505d3745ddc694f1e50fead50a0fc19b3fa2c82205174917143b6f`, adapter SHA-256 `22d3a604d0c3ddc9305afe07f9f68524bec906fddb16636c08ac2783b4442a6c`) with Omnigent `0.3.42` (source `7b56ad586711e6a707c6c3f36ff5dc5fef2790a4`, archive SHA-256 `7ffa8983e3bb2d9790f3122fd53db3e7adca4e24aed33f37aa4cc86bbeea5bb5`, combined patch SHA-256 `8d55d6824307023eed5ead7fa89080650d3981fae1746378db9a400fab8a9632`); both are GitHub release assets. The code is the accepted 0.2.16-rc.6: the JSON helper returns uncompressed content so Next 16.4.6 does its own output compression and `fetch().json()` can parse `/api/sessions` (RC5 failed that real check and was rolled back). Paseo runtime r4 `0.17.5-r4-8664f2c3f8f5` and the exact a7 five-file Better Paseo payload are unchanged. rc.6 passed host installation, lifecycle, phone Tasks and task-title acceptance on the aicoder host on 2026-11-27; the stable installation is recorded separately.
