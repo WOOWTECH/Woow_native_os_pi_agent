@@ -11,6 +11,18 @@ the new prefix or PATH. Before replacement it refuses recognizable extra global
 commands or packages and symlinked prefix layouts, so the operator can inspect
 them while the existing tools remain active. This check cannot identify every
 customization, including modifications to files with standard Node package names.
+The global-tool scan runs again just before the old prefix is moved. It does not
+prevent a non-cooperating process from writing during or after that scan: stop
+other software that modifies the scoped Node prefix before updating it. The
+installer lock only coordinates installers that honor it.
+
+Activation and rollback require a filesystem-supported atomic no-replace rename.
+Linux uses Python 3 and `renameat2(RENAME_NOREPLACE)`; macOS uses system Ruby
+with Fiddle and `renamex_np(RENAME_EXCL)` without invoking the Xcode Python stub.
+The installer probes the operation before moving the existing prefix. If the
+runtime, native symbol or filesystem does not support it, it stops; it never falls
+back to ordinary `mv`. A conflicting destination is retained for inspection, and
+the old prefix and installation lock remain in place when rollback cannot proceed.
 
 If `.node-previous` already exists and another replacement is needed, the
 installer stops rather than overwriting it. An operator must inspect and preserve

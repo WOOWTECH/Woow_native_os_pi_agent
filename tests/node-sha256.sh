@@ -67,16 +67,37 @@ run_node() (
     printf '%s\n' "$url" >> "$NODE_TEST_CURL"
     cp "$TEST_DIR/fixture.tar.xz" "$out"
     if [ "$mode" = corrupt ]; then printf 'corrupt' >> "$out"; fi
+    if [ "$mode" = late_package ]; then
+      mkdir -p "$PA_NODE_DIR/lib/node_modules/late-tool"
+      printf 'late data\n' > "$PA_NODE_DIR/lib/node_modules/late-tool/data"
+    fi
+    if [ "$mode" = late_command ]; then printf 'late command\n' > "$PA_NODE_DIR/bin/late-tool"; fi
   }
   tar() { printf 'extracted\n' >> "$NODE_TEST_TAR"; command tar "$@"; }
-  case "$mode" in
-    failed_move) mv() { case "$1" in */.node-stage.*/new) return 1 ;; *) command mv "$@" ;; esac; } ;;
-    failed_restore) mv() { case "$1" in */.node-stage.*/new|*/.node-previous/node) return 1 ;; *) command mv "$@" ;; esac; } ;;
-    kill_before) mv() { if [ "$1" = "$PA_NODE_DIR" ]; then /bin/sh -c 'kill -KILL "$PPID"'; return 1; else command mv "$@"; fi; } ;;
-    kill_after) mv() { if [ "$1" = "$PA_NODE_DIR" ]; then command mv "$@" || return; /bin/sh -c 'kill -KILL "$PPID"'; return 1; else command mv "$@"; fi; } ;;
-    kill_activated) mv() { case "$1" in */.node-stage.*/new) command mv "$@" || return; /bin/sh -c 'kill -KILL "$PPID"'; return 1 ;; *) command mv "$@" ;; esac; } ;;
-    shasum) have() { [ "$1" != sha256sum ] && command -v "$1" >/dev/null 2>&1; } ;;
-  esac
+  node_rename_noreplace() {
+    case "$mode:$1" in
+      failed_move:*/.node-stage.*/new|failed_restore:*/.node-stage.*/new|failed_restore:*/.node-previous/node) return 1 ;;
+      unavailable:*) return 1 ;;
+      # Deliberately unsafe backend: the disposable probe must reject it.
+      unsafe_backend:*) command mv "$@"; return $? ;;
+      kill_before:"$PA_NODE_DIR") /bin/sh -c 'kill -KILL "$PPID"'; return 1 ;;
+      kill_after:"$PA_NODE_DIR"|kill_activated:*/.node-stage.*/new)
+        /bin/bash "$TEST_REPO/lib/node-rename-noreplace.sh" "$@" || return
+        /bin/sh -c 'kill -KILL "$PPID"'; return 1 ;;
+      activate_dir:*/.node-stage.*/new) mkdir "$2"; printf 'external\n' > "$2/external" ;;
+      activate_symlink:*/.node-stage.*/new) ln -s "$TEST_DIR/race-target" "$2" ;;
+      rollback_dir:*/.node-stage.*/new|rollback_symlink:*/.node-stage.*/new) return 1 ;;
+      rollback_dir:*/.node-previous/node) mkdir "$2"; printf 'external\n' > "$2/external" ;;
+      rollback_symlink:*/.node-previous/node) ln -s "$TEST_DIR/race-target" "$2" ;;
+      backup_dir:"$PA_NODE_DIR") mkdir "$2"; printf 'external\n' > "$2/external" ;;
+      backup_symlink:"$PA_NODE_DIR") ln -s "$TEST_DIR/race-target" "$2" ;;
+      after_scan:"$PA_NODE_DIR")
+        mkdir -p "$1/lib/node_modules/late-tool"
+        printf 'late data\n' > "$1/lib/node_modules/late-tool/data" ;;
+    esac
+    /bin/bash "$TEST_REPO/lib/node-rename-noreplace.sh" "$@"
+  }
+  if [ "$mode" = shasum ]; then have() { [ "$1" != sha256sum ] && command -v "$1" >/dev/null 2>&1; }; fi
   stage_node
 )
 reset_logs() { : > "$TEST_DIR/runs"; : > "$TEST_DIR/curl"; : > "$TEST_DIR/tar"; }
@@ -94,6 +115,32 @@ if [ "${NODE_TEST_NEGATIVE_ASSERT:-0}" = 0 ]; then
   assert grep -q 'negative interruption control reached' "$TEST_DIR/negative-2.log"
   printf 'PASS negative controls: false preservation and interruption assertions fail\n'
 fi
+
+# Exercise simultaneous callers of the actual platform helper. Exactly one
+# contender may claim the destination; all others must retain their sources.
+mkdir "$TEST_DIR/contenders"
+for contender in 1 2 3 4 5 6 7 8; do
+  mkdir "$TEST_DIR/contenders/src-$contender"
+  printf '%s\n' "$contender" > "$TEST_DIR/contenders/src-$contender/id"
+  (
+    if /bin/bash "$TEST_REPO/lib/node-rename-noreplace.sh" "$TEST_DIR/contenders/src-$contender" "$TEST_DIR/contenders/target" > /dev/null 2>&1; then
+      printf 'won\n' > "$TEST_DIR/contenders/result-$contender"
+    else
+      printf 'lost\n' > "$TEST_DIR/contenders/result-$contender"
+    fi
+  ) &
+done
+wait
+winners=0
+for contender in 1 2 3 4 5 6 7 8; do
+  case "$(cat "$TEST_DIR/contenders/result-$contender")" in
+    won) winners=$((winners + 1)); assert test ! -e "$TEST_DIR/contenders/src-$contender"; assert test "$(cat "$TEST_DIR/contenders/target/id")" = "$contender" ;;
+    lost) assert test "$(cat "$TEST_DIR/contenders/src-$contender/id")" = "$contender" ;;
+    *) fail "missing contender result: $contender" ;;
+  esac
+done
+assert test "$winners" = 1
+printf 'PASS concurrent no-replace callers: one winner and seven intact sources\n'
 
 for pair in linux:x64 linux:arm64 wsl:x64 wsl:arm64 macos:x64 macos:arm64; do
   os="${pair%:*}"; arch="${pair#*:}"; install_dir="$TEST_DIR/install-$os-$arch"
@@ -153,6 +200,85 @@ for risk in package hidden-package command prefix-symlink lib-symlink; do
   esac
   printf 'PASS %s: user tools or ambiguous layout prevent replacement\n' "$risk"
 done
+
+for risk in late_package late_command; do
+  install_dir="$TEST_DIR/$risk"; seed_old "$install_dir"; reset_logs
+  if run_node "$install_dir" linux x64 "$risk" > "$TEST_DIR/run.log" 2>&1; then fail "late tool accepted: $risk"; fi
+  assert test -f "$install_dir/node/sentinel"
+  assert test ! -e "$install_dir/.node-previous"
+  if [ "$risk" = late_package ]; then
+    assert test "$(cat "$install_dir/node/lib/node_modules/late-tool/data")" = 'late data'
+  else
+    assert test "$(cat "$install_dir/node/bin/late-tool")" = 'late command'
+  fi
+  printf 'PASS %s: second scan preserves a tool added during download\n' "$risk"
+done
+
+install_dir="$TEST_DIR/after-scan"; seed_old "$install_dir"; reset_logs
+run_node "$install_dir" linux x64 after_scan > "$TEST_DIR/run.log" 2>&1 || fail 'after-scan fixture failed'
+assert test "$(cat "$install_dir/.node-previous/node/lib/node_modules/late-tool/data")" = 'late data'
+assert test ! -e "$install_dir/node/lib/node_modules/late-tool"
+assert grep -q 'cannot stop other programs' "$TEST_DIR/run.log"
+printf 'PASS non-cooperating post-scan write is retained in backup, not kept active\n'
+
+mkdir "$TEST_DIR/race-target"
+printf 'unchanged\n' > "$TEST_DIR/race-target/external"
+for race in activate_dir activate_symlink rollback_dir rollback_symlink; do
+  install_dir="$TEST_DIR/$race"; seed_old "$install_dir"; reset_logs
+  if run_node "$install_dir" linux x64 "$race" > "$TEST_DIR/run.log" 2>&1; then fail "destination race accepted: $race"; fi
+  assert test -d "$install_dir/.node-install.lock"
+  assert test -f "$install_dir/.node-previous/node/sentinel"
+  assert test "$(cat "$install_dir/.node-previous/node/sentinel")" = 'keep old install'
+  assert test ! -e "$install_dir/node/.pi-agent-node-receipt"
+  case "$race" in
+    *_dir) assert test "$(cat "$install_dir/node/external")" = external ;;
+    *_symlink) assert test -L "$install_dir/node"; assert test "$(cat "$TEST_DIR/race-target/external")" = unchanged ;;
+  esac
+  assert test ! -e "$install_dir/node/new"
+  set -- "$install_dir"/.node-stage.*/new
+  assert test -d "$1"
+  if run_node "$install_dir" linux x64 good > "$TEST_DIR/run.log" 2>&1; then fail "race allowed retry: $race"; fi
+  printf 'PASS %s: atomic no-replace preserves both inputs and blocks retry\n' "$race"
+done
+
+for race in activate_dir activate_symlink; do
+  install_dir="$TEST_DIR/fresh-$race"; reset_logs
+  if run_node "$install_dir" linux x64 "$race" > "$TEST_DIR/run.log" 2>&1; then fail "fresh destination race accepted: $race"; fi
+  assert test ! -e "$install_dir/.node-previous"
+  assert test ! -e "$install_dir/node/.pi-agent-node-receipt"
+  case "$race" in
+    *_dir) assert test "$(cat "$install_dir/node/external")" = external ;;
+    *_symlink) assert test -L "$install_dir/node"; assert test "$(cat "$TEST_DIR/race-target/external")" = unchanged ;;
+  esac
+  assert test ! -e "$install_dir/node/new"
+  printf 'PASS fresh %s: existing destination is never replaced or entered\n' "$race"
+done
+
+for race in backup_dir backup_symlink; do
+  install_dir="$TEST_DIR/$race"; seed_old "$install_dir"; reset_logs
+  if run_node "$install_dir" linux x64 "$race" > "$TEST_DIR/run.log" 2>&1; then fail "backup destination race accepted: $race"; fi
+  assert test -d "$install_dir/.node-install.lock"
+  assert test -f "$install_dir/node/sentinel"
+  case "$race" in
+    backup_dir) assert test "$(cat "$install_dir/.node-previous/node/external")" = external ;;
+    backup_symlink) assert test -L "$install_dir/.node-previous/node"; assert test "$(cat "$TEST_DIR/race-target/external")" = unchanged ;;
+  esac
+  assert test ! -e "$install_dir/.node-previous/node/node"
+  printf 'PASS %s: no-replace preserves old prefix and competing destination\n' "$race"
+done
+
+install_dir="$TEST_DIR/unavailable"; seed_old "$install_dir"; reset_logs
+if run_node "$install_dir" linux x64 unavailable > "$TEST_DIR/run.log" 2>&1; then fail 'unavailable no-replace accepted'; fi
+assert test -f "$install_dir/node/sentinel"
+assert test ! -e "$install_dir/.node-previous"
+assert test ! -e "$install_dir/.node-install.lock"
+printf 'PASS unavailable atomic rename stops before moving the old prefix\n'
+install_dir="$TEST_DIR/unsafe-backend"; seed_old "$install_dir"; reset_logs
+if run_node "$install_dir" linux x64 unsafe_backend > "$TEST_DIR/run.log" 2>&1; then fail 'unsafe ordinary mv accepted'; fi
+assert grep -q 'did not refuse an existing destination' "$TEST_DIR/run.log"
+assert test -f "$install_dir/node/sentinel"
+assert test ! -e "$install_dir/.node-previous"
+printf 'PASS deliberately unsafe ordinary mv fails the disposable probe\n'
 
 install_dir="$TEST_DIR/rollback"; seed_old "$install_dir"; reset_logs
 if run_node "$install_dir" linux x64 failed_move > "$TEST_DIR/run.log" 2>&1; then fail 'failed activation succeeded'; fi

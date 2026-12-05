@@ -100,8 +100,9 @@ stage_preflight() {
     macos)
       # Deliberately NOT requiring Homebrew, nor the Command Line Tools. What this
       # installer runs on macOS either ships with the OS (curl, bsdtar -- which
-      # reads .tar.xz through libarchive, so no xz binary is needed -- and
-      # /usr/bin/perl for the flock shim) or is installed scoped under
+      # reads .tar.xz through libarchive, so no xz binary is needed --,
+      # /usr/bin/perl for the flock shim, and system Ruby/Fiddle for atomic
+      # Node replacement) or is installed scoped under
       # $PI_AGENT_HOME (its own Node, the uv binary, uv's own CPython).
       #
       # Note what is NOT on that list: /usr/bin/git and /usr/bin/python3 exist on
@@ -109,6 +110,8 @@ stage_preflight() {
       # pop an installer dialog and fail. So `have python3` proves nothing, and
       # nothing here runs either of them -- except building pi-web from source,
       # which checks for the tools itself (stage_piweb).
+      # If system Ruby/Fiddle or the no-replace operation is unavailable, the
+      # Node stage fails closed before changing the existing prefix.
       local missing=""
       for c in curl tar; do have "$c" || missing="$missing $c"; done
       [ -n "$missing" ] && die "missing from this macOS install:$missing"
@@ -138,9 +141,10 @@ stage_preflight() {
 }
 
 # --------------------------------------------------------------------- node ---
+node_rename_noreplace() { /bin/bash "$HERE/lib/node-rename-noreplace.sh" "$1" "$2"; }
 stage_node() (
   log "stage node — scoped Node v$PIN_NODE_VERSION"
-  local nos narch target sha_var expected url stage lock backup old_stage item node_sha receipt_version receipt_target receipt_archive receipt_node receipt_extra
+  local nos narch target sha_var expected url stage lock backup old_stage item node_sha receipt_version receipt_target receipt_archive receipt_node receipt_extra had_node=0
   case "$OS" in macos) nos=darwin ;; linux|wsl) nos=linux ;; *) die "unsupported Node OS: $OS" ;; esac
   case "$ARCH" in x64|arm64) narch="$ARCH" ;; *) die "unsupported Node arch: $ARCH" ;; esac
   target="${nos}_${narch}"; sha_var="PIN_NODE_SHA256_${target}"; expected="${!sha_var:-}"
@@ -157,7 +161,7 @@ stage_node() (
       if [ ! -e "$backup/node" ] && [ ! -L "$backup/node" ] &&
          { [ -e "$PA_NODE_DIR" ] || [ -L "$PA_NODE_DIR" ]; }; then
         moved=0
-      elif { [ ! -e "$PA_NODE_DIR" ] && [ ! -L "$PA_NODE_DIR" ]; } && mv "$backup/node" "$PA_NODE_DIR"; then
+      elif node_rename_noreplace "$backup/node" "$PA_NODE_DIR"; then
         moved=0
       else
         keep_lock=1
@@ -200,24 +204,28 @@ stage_node() (
   if [ -e "$backup" ] || [ -L "$backup" ]; then
     die "previous Node prefix retained at $backup; inspect it before another replacement"
   fi
-  # Avoid taking recognizable user-installed global tools out of the active
-  # prefix. Unknown or symlinked directory layouts require manual inspection.
-  if [ -L "$PA_NODE_DIR" ] || [ -L "$PA_NODE_DIR/bin" ] || [ -L "$PA_NODE_DIR/lib" ] || [ -L "$PA_NODE_DIR/lib/node_modules" ]; then
-    die "existing Node prefix has a symlinked layout; inspect it before replacement"
-  fi
-  for item in "$PA_NODE_DIR"/bin/* "$PA_NODE_DIR"/bin/.[!.]* "$PA_NODE_DIR"/bin/..?*; do
-    if [ -e "$item" ] || [ -L "$item" ]; then
-      case "${item##*/}" in node|npm|npx|corepack) ;; *) die "existing Node prefix contains a global command: $item; inspect before replacement" ;; esac
+  # Check again immediately before moving the prefix: non-cooperating writers
+  # are not locked, so even this second scan cannot stop later changes.
+  node_check_global_tools() {
+    if [ -L "$PA_NODE_DIR" ] || [ -L "$PA_NODE_DIR/bin" ] || [ -L "$PA_NODE_DIR/lib" ] || [ -L "$PA_NODE_DIR/lib/node_modules" ]; then
+      die "existing Node prefix has a symlinked layout; inspect it before replacement"
     fi
-  done
-  for item in "$PA_NODE_DIR"/lib/node_modules/* "$PA_NODE_DIR"/lib/node_modules/.[!.]* "$PA_NODE_DIR"/lib/node_modules/..?*; do
-    if [ -e "$item" ] || [ -L "$item" ]; then
-      case "${item##*/}" in
-        npm|corepack) [ ! -L "$item" ] || die "existing Node package is a symlink: $item; inspect before replacement" ;;
-        *) die "existing Node prefix contains a global package: $item; inspect before replacement" ;;
-      esac
-    fi
-  done
+    for item in "$PA_NODE_DIR"/bin/* "$PA_NODE_DIR"/bin/.[!.]* "$PA_NODE_DIR"/bin/..?*; do
+      if [ -e "$item" ] || [ -L "$item" ]; then
+        case "${item##*/}" in node|npm|npx|corepack) ;; *) die "existing Node prefix contains a global command: $item; inspect before replacement" ;; esac
+      fi
+    done
+    for item in "$PA_NODE_DIR"/lib/node_modules/* "$PA_NODE_DIR"/lib/node_modules/.[!.]* "$PA_NODE_DIR"/lib/node_modules/..?*; do
+      if [ -e "$item" ] || [ -L "$item" ]; then
+        case "${item##*/}" in
+          npm|corepack) [ ! -L "$item" ] || die "existing Node package is a symlink: $item; inspect before replacement" ;;
+          *) die "existing Node prefix contains a global package: $item; inspect before replacement" ;;
+        esac
+      fi
+    done
+  }
+  if [ -e "$PA_NODE_DIR" ] || [ -L "$PA_NODE_DIR" ]; then had_node=1; fi
+  node_check_global_tools
   stage="$(mktemp -d "$PI_AGENT_HOME/.node-stage.XXXXXX")" || die "could not create Node staging directory"
   fetch_verify "$url" "$expected" "$stage/node.tar.xz"
   mkdir -p "$stage/new" || die "could not create Node extraction directory"
@@ -229,13 +237,30 @@ stage_node() (
   [ "$("$stage/new/bin/node" --version 2>/dev/null)" = "v$PIN_NODE_VERSION" ] || die "scoped node verify failed"
   node_sha="$(sha256_of "$stage/new/bin/node")" || die "could not hash staged Node"
   printf '%s %s %s %s\n' "$PIN_NODE_VERSION" "$target" "$expected" "$node_sha" > "$stage/new/.pi-agent-node-receipt" || die "could not write Node receipt"
-  if [ -e "$PA_NODE_DIR" ] || [ -L "$PA_NODE_DIR" ]; then
+  # Test both collision refusal and an actual move in the target filesystem.
+  # This rejects missing runtimes and filesystems that do not honor no-replace.
+  mkdir "$stage/probe-source" "$stage/probe-existing" || die "cannot create atomic rename probe"
+  if node_rename_noreplace "$stage/probe-source" "$stage/probe-existing" 2>/dev/null; then
+    die "atomic rename did not refuse an existing destination"
+  fi
+  [ -d "$stage/probe-source" ] && [ -d "$stage/probe-existing" ] || die "atomic rename collision probe changed its inputs"
+  ln -s probe-existing "$stage/probe-link" || die "cannot create atomic rename symlink probe"
+  if node_rename_noreplace "$stage/probe-source" "$stage/probe-link" 2>/dev/null; then
+    die "atomic rename did not refuse an existing symlink"
+  fi
+  [ -d "$stage/probe-source" ] && [ -L "$stage/probe-link" ] || die "atomic rename symlink probe changed its inputs"
+  node_rename_noreplace "$stage/probe-source" "$stage/probe-moved" || die "atomic no-replace rename unavailable"
+  [ -d "$stage/probe-moved" ] && [ ! -e "$stage/probe-source" ] || die "atomic rename move probe failed"
+  if [ "$had_node" = 1 ]; then
+    [ -e "$PA_NODE_DIR" ] || [ -L "$PA_NODE_DIR" ] || die "existing Node prefix disappeared; inspect before replacement"
     mkdir -m 700 "$backup" || die "could not reserve previous Node prefix location"
     backup_reserved=1
+    warn "the installer lock cannot stop other programs writing to the Node prefix; stop those programs before updating"
+    node_check_global_tools
     moved=1
-    mv "$PA_NODE_DIR" "$backup/node" || die "could not preserve previous Node"
+    node_rename_noreplace "$PA_NODE_DIR" "$backup/node" || die "could not preserve previous Node"
   fi
-  mv "$stage/new" "$PA_NODE_DIR" || die "could not activate verified Node"
+  node_rename_noreplace "$stage/new" "$PA_NODE_DIR" || die "could not activate verified Node"
   committed=1
   if [ "$moved" = 1 ]; then
     warn "previous Node prefix retained at $backup/node; its tools and files are not added to the active prefix or PATH"
