@@ -82,9 +82,8 @@ jobs:
           bash tests/build-macos-pkg.sh
       - name: Retain the original frozen archives without npm pack
         run: |
-          cp candidate-packages/*.tgz dist/
-          cp candidate-packages/manifest.json dist/frozen-packages.json
-          for source in candidate-packages/*.tgz; do cmp "$source" "dist/$(basename "$source")"; done
+          python3 tests/test_release_packages.py
+          python3 scripts/stage-frozen-packages.py candidate-packages dist
 
       - uses: actions/upload-artifact@v4
         with:
@@ -114,6 +113,7 @@ jobs:
           files = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
                    for p in sorted(root.rglob('*')) if p.is_file()}
           frozen = json.loads((root / 'frozen-packages.json').read_text())
+          assert {name for name in files if name.endswith('.tgz')} == {row['file'] for row in frozen['artifacts']}
           for row in frozen['artifacts']:
               assert files[row['file']] == row['sha256']
           source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
@@ -159,6 +159,7 @@ jobs:
               trees = [name for name in files if name.startswith('piweb-') and name.endswith('-' + platform + '.tar.gz')]
               assert len(trees) == 1 and trees[0] + '.sha256' in files
           frozen = json.loads((root / 'frozen-packages.json').read_text())
+          assert {name for name in files if name.endswith('.tgz')} == {row['file'] for row in frozen['artifacts']}
           for row in frozen['artifacts']:
               assert files[row['file']] == row['sha256']
           receipt = {'source': candidate['source'], 'sourceTree': candidate['sourceTree'],
