@@ -85,7 +85,7 @@ test('every frozen candidate binds the source commit it was packed from', () => 
   }
   // Reviewed paired candidate source; git archive + npm pack reproduces the archive.
   assert.equal(expected().packages.find(x => x.file.includes('omnigent-plugin-0.3.44-antigravity.0')).sourceCommit,
-    '95280f3ff23f6d8e5931c01431ce6fcf7b56d2ae');
+    '566c20bd10023398bd4824f6d7bf0f3d91a2f318');
 });
 // A reviewed candidate frozen before it had a commit (as 0.3.35 was) keeps its
 // freeze and handoff identity instead; never both kinds of provenance.
@@ -123,10 +123,10 @@ test('paired draft archives bind exact source and runtime provenance', () => {
   const rows = JSON.parse(fs.readFileSync(path.join(repo, 'candidate-packages/manifest.json'))).artifacts;
   const paseo = rows.find(x => x.file === 'woowtech-pi-paseo-0.1.29-antigravity.0.tgz');
   const omni = rows.find(x => x.file === 'woowtech-pi-omnigent-plugin-0.3.44-antigravity.0.tgz');
-  assert.equal(paseo.sourceCommit, '08f07d29b2abc38a341dbf25416c70a588f9e659');
+  assert.equal(paseo.sourceCommit, 'cd886928263d9065f2d31de3f5a4c3789eb1b0fa');
   assert.equal(paseo.runtimeRevision, '0.18.1-r1-0eab31a359a7');
   assert.equal(paseo.runtimeLockSha256, '0eab31a359a7707f1162d2a328371876ba89346b39c1cc20c25e0c898d529c6a');
-  assert.equal(omni.sourceCommit, '95280f3ff23f6d8e5931c01431ce6fcf7b56d2ae');
+  assert.equal(omni.sourceCommit, '566c20bd10023398bd4824f6d7bf0f3d91a2f318');
   for (const row of [paseo, omni]) {
     assert.match(row.status, /unpublished draft/);
     assert.equal(row.releaseURL, undefined);
@@ -152,7 +152,7 @@ test('actual paired archives agree on adapter, runtime lock and provenance', () 
   assert.equal(meta.draftProvenance.runtimeLockSha256, paseo.runtimeLockSha256);
 });
 
-test('native Pi wrapper prevents the AC 1.0 fallback only while the wrapper exists', async t => {
+test('native Pi policy blocks missing fallback and preserves existing launchers and explicit opt-out', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-provider-boundary-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ac = path.join(dir, 'ac'), install = path.join(dir, 'install'), bin = path.join(install, 'bin');
@@ -168,7 +168,7 @@ test('native Pi wrapper prevents the AC 1.0 fallback only while the wrapper exis
   fs.mkdirSync(path.dirname(cli), { recursive: true }); fs.writeFileSync(cli, "console.log('1.4.0')\n");
   const loc = { home: path.join(dir, 'home'), agentDir: path.join(dir, 'data') };
   fs.mkdirSync(loc.home); fs.mkdirSync(loc.agentDir);
-  const env = { HOME: loc.home, PI_AGENT_HOME: install, PATH: `${bin}:/usr/bin:/bin` };
+  const env = { HOME: loc.home, PI_AGENT_HOME: install, PATH: `${bin}:/usr/bin:/bin`, PI_PASEO_BLOCK_LEGACY_PI_INSTALL: '1' };
   const npmCalls = [];
   const run = async (command, args, options) => {
     if (path.basename(command) === 'npm') { npmCalls.push(args); throw Object.assign(new Error('offline fixture'), { code: 'COMMAND_FAILED' }); }
@@ -186,6 +186,18 @@ test('native Pi wrapper prevents the AC 1.0 fallback only while the wrapper exis
   assert.equal(result.pi.startup, 'COMMAND_FAILED'); assert.deepEqual(npmCalls, []);
   fs.unlinkSync(path.join(bin, 'pi'));
   result = await resolveProviderLaunchers(loc, { installMissing: true, env, run });
+  assert.equal(result.pi.startup, 'PI_LEGACY_INSTALL_BLOCKED');
+  assert.match(result.pi.message, /legacy Pi 1\.0\.0/);
+  assert.equal(result.claude.startup, 'ready'); assert.equal(result.codex.startup, 'ready');
+  assert.deepEqual(npmCalls, []);
+  const existingPi = path.join(loc.home, '.local/share/pi-paseo/providers/node_modules/.bin/pi');
+  fs.mkdirSync(path.dirname(existingPi), { recursive: true });
+  fs.writeFileSync(existingPi, '#!/bin/sh\necho 1.0.0\n', { mode: 0o755 });
+  result = await resolveProviderLaunchers(loc, { installMissing: true, env, run });
+  assert.equal(result.pi.command, existingPi); assert.equal(result.pi.version, '1.0.0');
+  assert.deepEqual(npmCalls, []);
+  fs.unlinkSync(existingPi);
+  result = await resolveProviderLaunchers(loc, { installMissing: true, env: { ...env, PI_PASEO_BLOCK_LEGACY_PI_INSTALL: '0' }, run });
   assert.equal(result.pi.startup, 'PROVIDER_INSTALL_FAILED');
   assert.equal(npmCalls.length, 1);
   assert.ok(npmCalls[0].includes('@earendil-works/pi-coding-agent@1.0.0'));

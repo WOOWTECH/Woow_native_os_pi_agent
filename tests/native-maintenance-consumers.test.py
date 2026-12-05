@@ -13,7 +13,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE = ROOT / "candidate-packages/woowtech-pi-omnigent-plugin-0.3.44-antigravity.0.tgz"
-ARCHIVE_SHA = "1db9f4385f2717861a6d5b10a26cb0163b561d21951c83847ab70b91c5ef5113"
+ARCHIVE_SHA = "24e4d03b6451283dd4fdadae8adda69acaf7c8d52424af914ede5b07a7690e83"
 NODE = shutil.which("node")
 PATCHES = ("darwin", "session-home", "host-name-guard", "model-options-hook")
 

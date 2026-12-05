@@ -9,17 +9,17 @@
     },
     {
       "file": "woowtech-pi-paseo-0.1.29-antigravity.0.tgz",
-      "sha256": "0189adb5580fb21b8508b909cc36dbb3aa4ca8d4e787fcb4f062d949d12291b5",
+      "sha256": "db8fb473cd7fa2496f6900102d7e8ff116afc5ded92253db50a4f6aa0747c0f9",
       "status": "unpublished draft; audit and real-device acceptance pending",
-      "sourceCommit": "08f07d29b2abc38a341dbf25416c70a588f9e659",
+      "sourceCommit": "cd886928263d9065f2d31de3f5a4c3789eb1b0fa",
       "runtimeRevision": "0.18.1-r1-0eab31a359a7",
       "runtimeLockSha256": "0eab31a359a7707f1162d2a328371876ba89346b39c1cc20c25e0c898d529c6a"
     },
     {
       "file": "woowtech-pi-omnigent-plugin-0.3.44-antigravity.0.tgz",
-      "sha256": "1db9f4385f2717861a6d5b10a26cb0163b561d21951c83847ab70b91c5ef5113",
+      "sha256": "24e4d03b6451283dd4fdadae8adda69acaf7c8d52424af914ede5b07a7690e83",
       "status": "unpublished draft; audit and real-device acceptance pending",
-      "sourceCommit": "95280f3ff23f6d8e5931c01431ce6fcf7b56d2ae"
+      "sourceCommit": "566c20bd10023398bd4824f6d7bf0f3d91a2f318"
     }
   ]
 }

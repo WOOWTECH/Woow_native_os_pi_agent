@@ -173,7 +173,7 @@ class AuthorityTests(unittest.TestCase):
         self.assertEqual(proof['classification'], 'DRAFT_SOURCE_ONLY')
         self.assertEqual(proof['custodyMode'], 'owned-subreaper')
         self.assertIn('tests/test_owned_custody_runtime_p2.py', proof['roles']['safetySuites'])
-        for name in ('tests/antigravity-installer.sh', 'tests/antigravity-session.test.mjs', 'tests/artifact-manifest.test.mjs'):
+        for name in ('tests/antigravity-installer.sh', 'tests/antigravity-session.test.mjs', 'tests/artifact-manifest.test.mjs', 'tests/cli-wrappers.sh'):
             self.assertIn(name, proof['roles']['safetySuites'])
 
     def test_draft_source_cannot_authorize_a_target(self):

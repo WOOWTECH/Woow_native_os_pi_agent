@@ -7,10 +7,10 @@ archives, source commits and runtime lock are in `candidate-packages/manifest.js
 Consumer audit remediation, reviewed source authority, and signed-in real-device
 acceptance are pending. The source authority is draft and cannot authorize the
 operational acceptance route; tagging this draft cannot publish a release.
-The pinned Agent Connect candidate can automatically install Pi 1.0.0 if the
-native `pi` wrapper is absent. A present but broken wrapper is reported as a
-failure instead. This fallback must be remediated and verified before release;
-the Pi Web 1.4 consumer audit does not establish safety for standalone Pi 1.0.
+Native launchers default to blocking the Agent Connect Pi 1.0.0 installation
+fallback when `pi` is missing. An existing launcher, including a previously
+installed Pi, remains in use; callers may explicitly override the policy. The
+Pi Web 1.4 consumer audit does not establish safety for standalone Pi 1.0.
 
 Install the full WOOWTECH **Pi Agent** stack **natively** on a developer/user
 machine — macOS, Linux, or Windows — **not** inside a container. A 4th deployment

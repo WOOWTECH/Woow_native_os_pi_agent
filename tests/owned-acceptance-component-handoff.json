@@ -1,9 +1,9 @@
 {
   "archive": {
-    "bytes": 155754,
-    "memberCount": 28,
-    "sha256": "8ff5c3372a9e67bf058aba0de2c4375b8e4e0b496c182fbb96017e1a53a69fe2",
-    "sourceRowsSha256": "e313a444625d9a730dd39809a10c4ea80de779e52900b817472746a81401508c"
+    "bytes": 158716,
+    "memberCount": 29,
+    "sha256": "739b823bf2f6baca6f3ff31428f51894dc6e52b8a7e50ff17462b495b2b3857a",
+    "sourceRowsSha256": "730db02edd269f01bd85782e8857ab907123f251043ea469d807fc235faf2819"
   },
   "classification": "DRAFT_SOURCE_ONLY",
   "closure": [
@@ -19,6 +19,7 @@
     "tests/antigravity-installer.sh",
     "tests/antigravity-session.test.mjs",
     "tests/artifact-manifest.test.mjs",
+    "tests/cli-wrappers.sh",
     "tests/fixtures/owned_acceptance_child.py",
     "tests/fixtures/owned_custody_child.py",
     "tests/fixtures/owned_custody_signal_guardian.py",
@@ -36,7 +37,7 @@
     "tests/test_owned_proc_lifecycle.py",
     "tests/test_owned_process_custody.py"
   ],
-  "freezeSha256": "561cee1c50eff41fc738807ee96af6cbd36c5f4ccb01653d2023532f2e97cb0c",
+  "freezeSha256": "39d56eee37ec5339e36953cd9fbc57b93ea3f6964b9366e58cedd8e4caa975c2",
   "invocation": {
     "argv": [
       "{python}",
@@ -122,6 +123,7 @@
       "tests/antigravity-installer.sh",
       "tests/antigravity-session.test.mjs",
       "tests/artifact-manifest.test.mjs",
+      "tests/cli-wrappers.sh",
       "tests/test_owned_ci_authority.py",
       "tests/test_owned_custody_departure.py",
       "tests/test_owned_custody_reproof.py",

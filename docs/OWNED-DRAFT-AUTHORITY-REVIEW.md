@@ -31,12 +31,33 @@ The new diagnostic makes that distinction without granting authority.
    production or provider acceptance.
 4. Review the pinned Pi Web security changes and consumer audit in their actual
    dependency graphs. Pi Web SDK 1.4 results do not establish standalone Pi 1.0
-   safety. The AC missing-wrapper Pi 1.0 installation fallback remains an
-   integration blocker. Real signed-in Antigravity operation and target-platform
-   acceptance are separate, outstanding evidence.
+   safety. Check that the native default blocks a missing-wrapper Pi 1.0 install,
+   while preserving an existing launcher and explicit caller override; it does
+   not repair or audit previously installed Pi copies. Real signed-in
+   Antigravity operation and target-platform acceptance remain separate evidence.
 5. An independent reviewer records their identity, exact source head/tree,
    archive/input/overlay/F/H/L digests, reviewed changes, outstanding limits
    and disposition. A self-consistent lock or a test result is not approval.
+
+The owner should obtain that review from a person independent of the author,
+then compare the approved commit and tree with GitHub's commit/tree API before
+integrating. For a source-only local check, set `TMPDIR` to a private directory
+in the review workspace, use `umask 022`, and run:
+
+```sh
+git rev-parse HEAD 'HEAD^{tree}'
+sha256sum candidate-packages/*.tgz tests/owned-native-acceptance.lock.json \
+  tests/owned-acceptance-component-source.json tests/owned-acceptance-component-handoff.json \
+  tests/owned-acceptance-component-source.tar.gz scripts/owned-ubuntu-acceptance-ci.lock.json
+/usr/bin/python3 -B tests/test_owned_ci_authority.py
+node --test tests/artifact-manifest.test.mjs
+bash tests/cli-wrappers.sh
+```
+
+The hash command includes retained historical fixture archives; compare only
+the three manifest rows as the active pair. Run the owned process/custody suites
+only in an isolated environment with system Python's pidfd support. These
+commands establish neither human approval nor an operational CI result.
 
 ## Promotion after independent review
 
