@@ -29,7 +29,7 @@ ARTIFACT = 'piweb-0.10.0-linux-x64.tar.gz'
 LOCK = 'scripts/owned-ubuntu-acceptance-ci.lock.json'
 FREEZE = 'tests/owned-acceptance-component-source.json'
 HANDOFF = 'tests/owned-acceptance-component-handoff.json'
-INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': 'a50b65a769d3642eca8e448504a422c24aed72991f96772aec816a4251384c08', 'count': 42, 'bytes': 17381}
+INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': '87d002d499214d66829f4959db30c7e101f37c4e70831067f461d613da209899', 'count': 43, 'bytes': 17624}
 PLUGIN_SHA = '24e4d03b6451283dd4fdadae8adda69acaf7c8d52424af914ede5b07a7690e83'
 PACKAGER = {'path': 'scripts/build-piweb-artifact.sh',
             'sha256': '157eae7044a6dcb641f60306fb60cf1e2d024be9c64130ca714a170648ad0263',
@@ -42,9 +42,10 @@ ROLE_BASE = {
     'controller': ['scripts/owned-ubuntu-acceptance-ci.py'],
     'procHelpers': [], 'custodyHelpers': [],
     'fixtures': ['tests/fixtures/owned_acceptance_child.py'],
-    'safetySuites': ['tests/test_owned_native_acceptance.py', 'tests/test_owned_ci_authority.py'],
-    'workflows': ['.github/workflows/deployment-ci.yml', '.github/workflows/owned-ubuntu-acceptance.yml'],
-    'docs': ['docs/OWNED-NATIVE-ACCEPTANCE.md', 'docs/OWNED-UBUNTU-GENUINE-CI.md', 'docs/TESTING.md',
+    'safetySuites': ['tests/build-macos-pkg.sh', 'tests/node-sha256.sh', 'tests/test_owned_native_acceptance.py', 'tests/test_owned_ci_authority.py'],
+    'workflows': ['.github/workflows/deployment-ci.yml', '.github/workflows/macos-installer.yml', '.github/workflows/owned-ubuntu-acceptance.yml', '.github/workflows/release.yml'],
+    'packaging': ['scripts/build-macos-pkg.sh'],
+    'docs': ['docs/NODE-INSTALL-RECOVERY.md', 'docs/OWNED-NATIVE-ACCEPTANCE.md', 'docs/OWNED-UBUNTU-GENUINE-CI.md', 'docs/TESTING.md',
              'docs/plans/2026-11-22-owned-native-acceptance.md', 'docs/plans/2026-11-22-owned-ubuntu-genuine-ci.md'],
     'compatibilityEntries': ['tests/smoke.sh'],
 }

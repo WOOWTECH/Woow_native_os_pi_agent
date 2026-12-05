@@ -12,19 +12,34 @@ not synthetic; the old diagnostic used the same code for both. The prepare
 step stopped before build or acceptance, and collection could not find state.
 The new diagnostic makes that distinction without granting authority.
 
+This draft refresh composes the fixes integrated at parent commit
+`1ea3dc1595527210c05c75c7066d348d8ba97b5b`, tree
+`1ec7034d74eb25e0f9f2d6bb6feb235b731fc7d0`: managed agy PATH precedence,
+Node archive verification, atomic no-replace and interruption recovery,
+exact installed plugin inventory, and the HTTP deadline fixture correction.
+The 43 installer rows and 35 component rows include the Node helper, recovery
+document, Node and packaging tests, macOS packager and associated workflows.
+The 40-member plugin inventory still binds the same Omni archive. This parent
+identity describes the input, not the containing commit or an independent
+review. Check the final PR head and tree after integration.
+
 ## What the reviewer must independently bind
 
 1. Record the actual proposed PR head and tree from GitHub and compare every
    frozen component and installer row to the Git tree: path, regular-file mode,
    byte length, Git blob and SHA-256. Review changed code, not just hashes.
-2. Review the 42 installer inputs, the complete installed Linux Omnigent
+2. Review the 43 installer inputs, 35 component rows and complete installed Linux Omnigent
    overlay inventory, source-package manifest, actual npm archives and exact
    source commits. Reproduce each candidate archive from its source without
    installation scripts, and independently check both adapter patches, AC
    runtime lock/revision and all resulting hashes. A replaced Omni archive
    requires new input and overlay bindings, even if its package version stays
    the same.
-3. Check the component rows and roles, the source archive's exact ordered
+3. Check the Node release digests against the official distribution; review
+   verification before extraction, atomic no-replace, orphaned helper and
+   retained-prefix recovery, and PATH behavior through both launcher branches.
+   Check plugin inventory refusal of additional files, directories, links and
+   races. Review the component rows and roles, the source archive's exact ordered
    bytes, paths, modes and normalized metadata, plus the F/H/L raw digests and
    invocation/receipt contract. Check that scripts, custody and cleanup bound
    execution to owned children and private roots; ensure no test fixture grants
@@ -41,8 +56,9 @@ The new diagnostic makes that distinction without granting authority.
 
 The owner should obtain that review from a person independent of the author,
 then compare the approved commit and tree with GitHub's commit/tree API before
-integrating. For a source-only local check, set `TMPDIR` to a private directory
-in the review workspace, use `umask 022`, and run:
+integrating. For a source-only local check, create a clean checkout with
+`umask 022` in effect **before checkout**; changing umask afterwards does not
+repair existing 664/775 modes. Set `TMPDIR` to a private directory and run:
 
 ```sh
 git rev-parse HEAD 'HEAD^{tree}'
@@ -52,12 +68,17 @@ sha256sum candidate-packages/*.tgz tests/owned-native-acceptance.lock.json \
 /usr/bin/python3 -B tests/test_owned_ci_authority.py
 node --test tests/artifact-manifest.test.mjs
 bash tests/cli-wrappers.sh
+bash tests/node-sha256.sh
 ```
 
 The hash command includes retained historical fixture archives; compare only
 the three manifest rows as the active pair. Run the owned process/custody suites
 only in an isolated environment with system Python's pidfd support. These
 commands establish neither human approval nor an operational CI result.
+The controller treats the source archive as provenance metadata and does not
+open it during admission; independently compare its bytes and members to the
+freeze. Driver teardown does not by itself prove that build-phase descendants
+have terminated. The fixed owned scenario does not install or execute agy.
 
 ## Promotion after independent review
 

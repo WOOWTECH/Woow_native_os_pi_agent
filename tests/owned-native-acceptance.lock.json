@@ -46,10 +46,10 @@
     },
     {
       "path": "install.sh",
-      "bytes": 46771,
+      "bytes": 53842,
       "mode": 493,
-      "sha256": "7f7ebd914d25832412b47dee34c72e6a57074d5aeb25135b9b74f4bf774d458e",
-      "gitBlob": "db283723994d76f3224d426c413a7f075eb5e0a5"
+      "sha256": "671f78ab8db2306471b500aaee7be58944bfdd29a81acb1c0e7b082c1bb4483d",
+      "gitBlob": "c54af36870fe04853b9a23168c2d15084dcaa2dc"
     },
     {
       "path": "lib/artifact-manifest.mjs",
@@ -66,11 +66,18 @@
       "gitBlob": "2631abfb272d42e9643864ef7b93a9cd75b69457"
     },
     {
-      "path": "lib/pins.sh",
-      "bytes": 5475,
+      "path": "lib/node-rename-noreplace.sh",
+      "bytes": 1933,
       "mode": 420,
-      "sha256": "948fbfcaa13da0a7c7bcf0a43ca726048ed8154d278c8014520022e683e5a223",
-      "gitBlob": "288e72632cd24dc48b99b991425142f9751c1e66"
+      "sha256": "ef233b82dd3e703f08c0873738ae3b40fa355098d70224b201f8685231c19f6d",
+      "gitBlob": "e278987e4cdcf88a182ba9cc7f66b9a0dc9f30c6"
+    },
+    {
+      "path": "lib/pins.sh",
+      "bytes": 5990,
+      "mode": 420,
+      "sha256": "355e5ac2328967095e039cfc3b198a47dac41d39e9e3c1ba8d4ce4059742f9fe",
+      "gitBlob": "0397db71a3ead195b33a7f96a2ff10719fda0bbc"
     },
     {
       "path": "rootfs/bin/_ref-pi",
@@ -284,10 +291,10 @@
     },
     {
       "path": "rootfs/bin/pi-web-start.sh",
-      "bytes": 8548,
+      "bytes": 8727,
       "mode": 493,
-      "sha256": "13f556ffd61e319dbc90562681d69c336956d764d5e266fdbc0350b71d7f96c2",
-      "gitBlob": "bcb5936b86cc9112933d0d5af1d15e0f6145b1ea"
+      "sha256": "793483912c2c8f86f5a02d8e559de6d5b081ec8bea9ce28f385a7fd4d48878df",
+      "gitBlob": "d9f5f87dd0a3afd45ea051f819ed5b4d92fca108"
     },
     {
       "path": "vendor/omnigent-requirements.lock",

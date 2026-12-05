@@ -946,7 +946,9 @@ class ScenarioTests(unittest.TestCase):
             run.finish(mod.Hold('fixture-refusal'))
 
     def test_source_lock_substitution_and_mode_rejected(self):
-        self.assertEqual(len(mod.verify_source(HERE.parent)['files']), 42)
+        source = mod.verify_source(HERE.parent)['files']
+        self.assertEqual(len(source), 43)
+        self.assertIn('lib/node-rename-noreplace.sh', {row['path'] for row in source})
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             lock = mod.verify_source(HERE.parent)
@@ -955,6 +957,12 @@ class ScenarioTests(unittest.TestCase):
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, dest)
             mod.verify_source(root)
+            helper = root / 'lib/node-rename-noreplace.sh'
+            original_helper = helper.read_bytes()
+            helper.write_bytes(original_helper + b'\n# substitution\n')
+            with self.assertRaisesRegex(mod.Hold, 'SOURCE_INPUT_DRIFT'):
+                mod.verify_source(root)
+            helper.write_bytes(original_helper)
             path = root / 'lib/pins.sh'
             original = path.read_bytes()
             path.write_bytes(original + b'\n# substitution\n')

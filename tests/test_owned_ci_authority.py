@@ -55,9 +55,10 @@ class SyntheticAuthority:
             'procHelpers': ['tests/synthetic_proc.py'],
             'custodyHelpers': ['tests/synthetic_custody.py'],
             'fixtures': ['tests/fixtures/owned_acceptance_child.py'],
-            'safetySuites': ['tests/test_owned_native_acceptance.py', 'tests/test_owned_ci_authority.py'],
-            'workflows': ['.github/workflows/deployment-ci.yml', '.github/workflows/owned-ubuntu-acceptance.yml'],
-            'docs': ['docs/OWNED-NATIVE-ACCEPTANCE.md', 'docs/OWNED-UBUNTU-GENUINE-CI.md',
+            'safetySuites': ['tests/build-macos-pkg.sh', 'tests/node-sha256.sh', 'tests/test_owned_native_acceptance.py', 'tests/test_owned_ci_authority.py'],
+            'workflows': ['.github/workflows/deployment-ci.yml', '.github/workflows/macos-installer.yml', '.github/workflows/owned-ubuntu-acceptance.yml', '.github/workflows/release.yml'],
+            'packaging': ['scripts/build-macos-pkg.sh'],
+            'docs': ['docs/NODE-INSTALL-RECOVERY.md', 'docs/OWNED-NATIVE-ACCEPTANCE.md', 'docs/OWNED-UBUNTU-GENUINE-CI.md',
                      'docs/TESTING.md', 'docs/plans/2026-11-22-owned-native-acceptance.md',
                      'docs/plans/2026-11-22-owned-ubuntu-genuine-ci.md'],
             'compatibilityEntries': ['tests/smoke.sh'],
@@ -173,8 +174,12 @@ class AuthorityTests(unittest.TestCase):
         self.assertEqual(proof['classification'], 'DRAFT_SOURCE_ONLY')
         self.assertEqual(proof['custodyMode'], 'owned-subreaper')
         self.assertIn('tests/test_owned_custody_runtime_p2.py', proof['roles']['safetySuites'])
-        for name in ('tests/antigravity-installer.sh', 'tests/antigravity-session.test.mjs', 'tests/artifact-manifest.test.mjs', 'tests/cli-wrappers.sh'):
+        for name in ('tests/antigravity-installer.sh', 'tests/antigravity-session.test.mjs', 'tests/artifact-manifest.test.mjs', 'tests/cli-wrappers.sh', 'tests/node-sha256.sh', 'tests/build-macos-pkg.sh'):
             self.assertIn(name, proof['roles']['safetySuites'])
+        self.assertIn('docs/NODE-INSTALL-RECOVERY.md', proof['roles']['docs'])
+        self.assertEqual(proof['roles']['packaging'], ['scripts/build-macos-pkg.sh'])
+        self.assertIn('.github/workflows/macos-installer.yml', proof['roles']['workflows'])
+        self.assertIn('.github/workflows/release.yml', proof['roles']['workflows'])
 
     def test_draft_source_cannot_authorize_a_target(self):
         with mock.patch.object(controller, 'git', side_effect=AssertionError('must refuse before Git/target')):
@@ -206,7 +211,7 @@ class AuthorityTests(unittest.TestCase):
             proof = controller.verify_authority(fixture.root)
             self.assertEqual(proof['classification'], 'SYNTHETIC_FIXTURE')
             self.assertEqual(proof['custodyMode'], 'synthetic-custody')
-            self.assertEqual(len(proof['files']), 16)
+            self.assertEqual(len(proof['files']), 22)
 
     def test_legacy_v4_cannot_authorize_changed_controller(self):
         fixture = self.fixture
@@ -378,6 +383,20 @@ class AuthorityTests(unittest.TestCase):
                 fixture = SyntheticAuthority(Path(tmp))
                 mutate(fixture)
                 fixture.publish()
+                with self.assertRaises(controller.Hold):
+                    controller.verify_authority(fixture.root)
+
+    def test_security_and_packaging_inputs_cannot_be_omitted_from_refreshed_closure(self):
+        for role, name in [('safetySuites', 'tests/node-sha256.sh'),
+                           ('safetySuites', 'tests/build-macos-pkg.sh'),
+                           ('workflows', '.github/workflows/macos-installer.yml'),
+                           ('workflows', '.github/workflows/release.yml'),
+                           ('packaging', 'scripts/build-macos-pkg.sh'),
+                           ('docs', 'docs/NODE-INSTALL-RECOVERY.md')]:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                fixture = SyntheticAuthority(Path(tmp))
+                fixture.freeze['roles'][role].remove(name)
+                fixture.refresh()
                 with self.assertRaises(controller.Hold):
                     controller.verify_authority(fixture.root)
 

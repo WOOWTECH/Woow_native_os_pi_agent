@@ -89,6 +89,9 @@ for U in 022 077; do
     else no "$entry is readable and executable under umask $U"; fi
   done
   if [ -f "$P/scripts/macos/pi-agent-launch.sh" ]; then ok 'shared first-run helper is packaged'; else no 'shared first-run helper is packaged'; fi
+  if [ -f "$P/lib/node-rename-noreplace.sh" ] && cmp -s "$HERE/lib/node-rename-noreplace.sh" "$P/lib/node-rename-noreplace.sh"; then
+    ok 'atomic Node rename helper is packaged with exact bytes'
+  else no 'atomic Node rename helper is packaged with exact bytes'; fi
   for frozen in "$HERE"/candidate-packages/*.tgz; do
     if cmp -s "$frozen" "$P/candidate-packages/$(basename "$frozen")"; then
       ok "$(basename "$frozen") survives native packaging with exact bytes"
