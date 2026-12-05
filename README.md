@@ -55,6 +55,10 @@ hard-linking them.
 
 ## Install
 
+Antigravity CLI is included for fresh installs when no user `agy` is present.
+For existing installations, opt in and review login, PATH, and sharing details in
+[docs/ANTIGRAVITY.md](docs/ANTIGRAVITY.md).
+
 ### macOS — source installer with prebuilt pi-web (recommended)
 
 Check out the source that matches the release:

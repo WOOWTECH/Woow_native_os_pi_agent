@@ -20,8 +20,8 @@ PIN_PASEO_PLUGIN_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/ca
 PIN_GETPASEO_CLI_VERSION=0.18.1
 
 # Unpublished coordinated candidate, vendored with this source branch.
-PIN_SHARED_RUNTIME_VERSION=0.1.6
-PIN_SHARED_RUNTIME_SHA256=0914069fb0cf83f258cf81034bb16573f6e4242e8779cea47b4a5e841f98a937
+PIN_SHARED_RUNTIME_VERSION=0.1.7-antigravity.0
+PIN_SHARED_RUNTIME_SHA256=90b08168b521fb61fe6f69205523ec9f212077a0153873d1edac0ef9b5d6036d
 PIN_SHARED_RUNTIME_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-agent-shared-runtime-${PIN_SHARED_RUNTIME_VERSION}.tgz"
 
 PIN_OMNIGENT_VERSION=0.16.0
@@ -68,3 +68,12 @@ PIN_CODEX_VERSION=0.162.1
 # bind elsewhere, and the service unit is written from this value. pi-web-start.sh
 # and the pi-agent control script already honour PI_WEB_PORT; only this was fixed.
 PIN_PI_WEB_PORT=${PI_WEB_PORT:-30141}
+
+# Google Antigravity CLI stable manifest observed 2026-12-05. The archive
+# digest is Google's SHA-512, pinned here rather than trusting a moving manifest.
+PIN_AGY_VERSION=1.5.25
+PIN_AGY_BASE=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.25-4542227695927296
+PIN_AGY_MACOS_X64_SHA512=243220c0275aa4349300cbbe9e59da3ed0eb60c753d0acaada777aa5bfe5862a03cc883df19e2cd126ed3e537d10faf1d38681ec61cb0e4edf278fb6300ccac5
+PIN_AGY_MACOS_ARM64_SHA512=e007426b67a3fbff14bd954c1061cb839b3229562731a5a4968448bddcf4a68c0d6d55e5ed6de0bbf049673e31a4fd3b50522848b6e0c142996ed79352c2e40a
+PIN_AGY_LINUX_X64_SHA512=b14aeb6be86ba4111ed327e18c6b7b624bb17d34dbf9d72b9e3abb77af7caf1108a45fe6f480764f1e95adeb684bc4112642bc0ce4d5a7637a6eef74edf85e0a
+PIN_AGY_LINUX_ARM64_SHA512=dc0b974affde9623b159eec34d72fd48f0d220538a7fa60c68ff78615e65b732a3e02069f0c46c3c7d25493a19f9a6da6fe60dd71d35dc3eb1dc5718b747d446

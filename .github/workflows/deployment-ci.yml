@@ -49,6 +49,7 @@ jobs:
           tar -xzf "candidate-packages/woowtech-pi-agent-shared-runtime-$PIN_SHARED_RUNTIME_VERSION.tgz" --strip-components=1 -C "$RUNNER_TEMP/shared-runtime"
           npm ci --prefix "$RUNNER_TEMP/shared-runtime" --omit=dev --legacy-peer-deps --ignore-scripts --no-audit --no-fund
           node --test "$RUNNER_TEMP/shared-runtime/tests/distribution.test.mjs"
+          bash tests/antigravity-installer.sh
           # Resolve the same immutable Pi Web + combined-adapter graph as install.sh.
           # The candidate adapter upgrades the original SDK1.0 to SDK1.4.
           git init -q "$RUNNER_TEMP/pi-web-sdk"
@@ -63,6 +64,7 @@ jobs:
           npm ci --prefix "$RUNNER_TEMP/pi-web-sdk" --omit=dev --ignore-scripts --no-audit --no-fund
           PI_SHARED_SDK_ROOT="$RUNNER_TEMP/pi-web-sdk" node --test "$RUNNER_TEMP/shared-runtime/tests/resource-authority.test.mjs" "$RUNNER_TEMP/shared-runtime/tests/resource-boundary.test.mjs" "$RUNNER_TEMP/shared-runtime/tests/extension-scan.test.mjs" "$RUNNER_TEMP/shared-runtime/tests/bridge.test.mjs" "$RUNNER_TEMP/shared-runtime/tests/mcp-adapter.test.mjs"
           NATIVE_DISTRIBUTION=1 SHARED_RUNTIME_TEST_BUNDLE="$RUNNER_TEMP/shared-runtime" PI_SHARED_SDK_ROOT="$RUNNER_TEMP/pi-web-sdk" node --test tests/shared-distribution.test.mjs tests/shared-session.test.mjs tests/shared-sync-only.test.mjs
+          PI_SHARED_SDK_ROOT="$RUNNER_TEMP/pi-web-sdk" node --test "$RUNNER_TEMP/shared-runtime/tests/antigravity.test.mjs"
           node --check rootfs/bin/pi-agent-shared-session.mjs
       - name: Pinned plugin patch composition and installer lifecycle
         run: |

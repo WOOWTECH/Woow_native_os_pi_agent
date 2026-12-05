@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Managed agy: keep caller HOME and argv; never resolve agy via PATH.
+set -euo pipefail
+SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+PI_AGENT_HOME="$(dirname "$SELF")"; export PI_AGENT_HOME
+: "${HOME:?agy requires caller HOME}"
+RELEASE="$PI_AGENT_HOME/clis/antigravity/current"
+BIN="$RELEASE/agy"
+SUM="$RELEASE/sha256"
+[ -x "$BIN" ] && [ -f "$SUM" ] || { echo 'pi-agent: managed agy is missing; run install.sh antigravity' >&2; exit 1; }
+if command -v sha256sum >/dev/null 2>&1; then actual="$(sha256sum "$BIN" | awk '{print $1}')"
+elif command -v shasum >/dev/null 2>&1; then actual="$(shasum -a 256 "$BIN" | awk '{print $1}')"
+else echo 'pi-agent: SHA-256 tool missing' >&2; exit 1; fi
+[ "$actual" = "$(cat "$SUM")" ] || { echo 'pi-agent: managed agy changed; reinstall the pinned version with install.sh antigravity' >&2; exit 1; }
+# Only the helper's child receives distribution environment; agy inherits the
+# caller's HOME, cwd and environment. Probes and ordinary direct calls do no sync.
+if [ -x "$PI_AGENT_HOME/node/bin/node" ]; then
+  "$PI_AGENT_HOME/node/bin/node" "$PI_AGENT_HOME/bin/pi-agent-agy-session.mjs" "$@" || \
+    echo 'pi-agent: Antigravity session sharing unavailable; starting with existing settings' >&2
+fi
+exec "$BIN" "$@"

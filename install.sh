@@ -9,6 +9,7 @@
 #   PI_AGENT_HOME=/custom ./install.sh
 #
 # Stages: preflight node fetch piweb clis shared paseo omnigent wire service
+# Optional: antigravity (never part of the default stages)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -399,6 +400,80 @@ stage_clis() {
   log "clis OK"
 }
 
+# Optional and explicit: no shell setup, Google installer, sudo, or login.
+stage_antigravity() {
+  local asset sha archive stage got
+  case "$OS:$ARCH" in
+    macos:x64) asset=darwin-x64/cli_mac_x64.tar.gz; sha=$PIN_AGY_MACOS_X64_SHA512 ;;
+    macos:arm64) asset=darwin-arm/cli_mac_arm64.tar.gz; sha=$PIN_AGY_MACOS_ARM64_SHA512 ;;
+    linux:x64|wsl:x64) asset=linux-x64/cli_linux_x64.tar.gz; sha=$PIN_AGY_LINUX_X64_SHA512 ;;
+    linux:arm64|wsl:arm64) asset=linux-arm/cli_linux_arm64.tar.gz; sha=$PIN_AGY_LINUX_ARM64_SHA512 ;;
+    *) die "unsupported Antigravity platform $OS:$ARCH" ;;
+  esac
+  [ -x "$PA_NODE_DIR/bin/node" ] || die "run the node stage first"
+  mkdir -p "$PA_CLIS_DIR/antigravity" "$PA_BIN_DIR" "$PA_TMP_DIR"
+  stage="$(mktemp -d "$PA_TMP_DIR/agy.XXXXXXXX")"
+  archive="$stage/archive.tgz"
+  if [ -n "${PI_AGENT_ASSET_CACHE:-}" ] && [ -f "$PI_AGENT_ASSET_CACHE/${asset##*/}" ]; then
+    cp "$PI_AGENT_ASSET_CACHE/${asset##*/}" "$archive" || die "cannot copy Antigravity archive"
+  else
+    curl -fSL --retry 3 "$PIN_AGY_BASE/$asset" -o "$archive" || die "Antigravity download failed; staged files: $stage"
+  fi
+  if have sha512sum; then got="$(sha512sum "$archive" | awk '{print $1}')"
+  elif have shasum; then got="$(shasum -a 512 "$archive" | awk '{print $1}')"
+  else die "no SHA-512 tool available"; fi
+  [ "$got" = "$sha" ] || die "Antigravity archive SHA-512 mismatch; existing binary preserved; staged files: $stage"
+  tar -xzf "$archive" -C "$stage" antigravity || die "Antigravity extraction failed"
+  [ -f "$stage/antigravity" ] && [ ! -L "$stage/antigravity" ] || die "invalid Antigravity binary"
+  chmod 0555 "$stage/antigravity"
+  # Stage an immutable version directory, then atomically switch one symlink.
+  # A failed download, hash, extraction, or staging step keeps the old target.
+  got="$(sha256_of "$stage/antigravity")"
+  local releases="$PA_CLIS_DIR/antigravity" version="v${PIN_AGY_VERSION}-${got}" newdir
+  newdir="$(mktemp -d "$releases/.install.XXXXXXXX")"
+  mv "$stage/antigravity" "$newdir/agy"
+  printf '%s\n' "$got" > "$newdir/sha256"
+  if [ -e "$releases/$version" ]; then
+    if [ -f "$releases/$version/agy" ] && [ ! -L "$releases/$version/agy" ] &&
+      [ -f "$releases/$version/sha256" ] && [ "$(sha256_of "$releases/$version/agy")" = "$got" ] &&
+      [ "$(cat "$releases/$version/sha256")" = "$got" ]; then
+      rm -rf "$newdir"
+    else
+      # Retain a drifted version for inspection and install a fresh verified copy.
+      version="$version-repair-${newdir##*.install.}"
+      [ ! -e "$releases/$version" ] || die "Antigravity repair path already exists"
+      mv "$newdir" "$releases/$version"
+    fi
+  else
+    mv "$newdir" "$releases/$version"
+  fi
+  [ ! -e "$releases/current" ] || [ -L "$releases/current" ] || die "Antigravity current is not a symlink"
+  # Do not replace a user-owned command even inside this installation's bin.
+  local item currenthash receipt
+  for item in agy pi-agent-agy-session.mjs; do
+    if [ -e "$PA_BIN_DIR/$item" ] || [ -L "$PA_BIN_DIR/$item" ]; then
+      [ -f "$PA_BIN_DIR/$item" ] && [ ! -L "$PA_BIN_DIR/$item" ] || die "refusing to replace $PA_BIN_DIR/$item"
+      receipt="$releases/$item.sha256"
+      currenthash="$(sha256_of "$PA_BIN_DIR/$item")"
+      if [ -f "$receipt" ]; then
+        [ "$(cat "$receipt")" = "$currenthash" ] || die "user-modified $PA_BIN_DIR/$item preserved"
+      else
+        cmp -s "$PA_BIN_DIR/$item" "$HERE/rootfs/bin/$item" || die "existing $PA_BIN_DIR/$item is not managed"
+      fi
+    fi
+  done
+  install -m 0755 "$HERE/rootfs/bin/pi-agent-agy-session.mjs" "$PA_BIN_DIR/pi-agent-agy-session.mjs"
+  sha256_of "$PA_BIN_DIR/pi-agent-agy-session.mjs" > "$releases/pi-agent-agy-session.mjs.sha256"
+  install -m 0755 "$HERE/rootfs/bin/agy" "$PA_BIN_DIR/agy.new"
+  # Node rename replaces the symlink itself on both macOS and Linux.
+  PA_NODE -e 'const fs=require("fs"),p=require("path"),d=process.argv[1],v=process.argv[2],t=p.join(d,".current-"+process.pid); fs.symlinkSync(v,t); try { fs.renameSync(t,p.join(d,"current")) } finally { try { fs.unlinkSync(t) } catch(e) { if(e.code!=="ENOENT") throw e } }' "$releases" "$version"
+  mv "$PA_BIN_DIR/agy.new" "$PA_BIN_DIR/agy"
+  sha256_of "$PA_BIN_DIR/agy" > "$releases/agy.sha256"
+  rm -rf "$stage"
+  [ -f "$PA_SHARED_RUNTIME_DIR/src/antigravity.mjs" ] || warn "shared runtime lacks Antigravity support; install the coordinated shared-runtime candidate for MCP/skills sharing"
+  log "Antigravity $PIN_AGY_VERSION installed under $PA_CLIS_DIR/antigravity; sign in yourself in the intended HOME"
+}
+
 # -------------------------------------------------------------------- paseo ---
 stage_paseo() {
   log "stage paseo — managed @getpaseo/cli $PIN_GETPASEO_CLI_VERSION runtime"
@@ -708,15 +783,48 @@ EOF
   log "pi-web will serve http://127.0.0.1:$PIN_PI_WEB_PORT"
 }
 
+# The macOS launcher creates these bookkeeping files before it invokes us.
+# Any other existing entry means an existing/partial install: keep its choice.
+pa_antigravity_fresh() (
+  [ -e "$PI_AGENT_HOME" ] || return 0
+  [ -d "$PI_AGENT_HOME" ] || return 1
+  shopt -s nullglob dotglob
+  local item
+  for item in "$PI_AGENT_HOME"/*; do
+    case "${item##*/}" in logs|.macos-setup.lock|.macos-pkg-incomplete) ;; *) return 1 ;; esac
+  done
+  return 0
+)
+
 ALL_STAGES=(preflight node fetch piweb clis shared paseo omnigent wire service)
 run_stage() { "stage_$1"; }
 
 main() {
-  local stages=("$@")
-  [ "${#stages[@]}" -eq 0 ] && stages=("${ALL_STAGES[@]}")
+  local stages=("$@") setting="${PI_AGENT_ANTIGRAVITY:-auto}" existing=""
+  case "$setting" in auto|install|skip) ;; *) die "PI_AGENT_ANTIGRAVITY must be auto, install, or skip" ;; esac
+  if [ "${#stages[@]}" -eq 0 ]; then
+    stages=(preflight node fetch piweb clis shared paseo omnigent wire)
+    case "$setting" in
+      install) stages+=(antigravity) ;;
+      auto)
+        # Only a new installation opts in automatically. An existing user's agy
+        # retains priority; an existing Pi installation keeps its former choice.
+        existing="$(command -v agy 2>/dev/null || true)"
+        if { pa_antigravity_fresh || [ -f "$PI_AGENT_HOME/.antigravity-default-pending" ]; } && [ -z "$existing" ] && [ ! -e "$HOME/.local/bin/agy" ]; then
+          mkdir -p "$PI_AGENT_HOME"
+          : > "$PI_AGENT_HOME/.antigravity-default-pending"
+          stages+=(antigravity)
+        else
+          log "Antigravity auto-install skipped (existing install or user agy); use PI_AGENT_ANTIGRAVITY=install to opt in"
+        fi ;;
+      skip) [ ! -f "$PI_AGENT_HOME/.antigravity-default-pending" ] || rm -f "$PI_AGENT_HOME/.antigravity-default-pending"; log "Antigravity skipped by request" ;;
+    esac
+    stages+=(service)
+  fi
   for s in "${stages[@]}"; do
-    case " ${ALL_STAGES[*]} " in *" $s "*) run_stage "$s" ;; *) die "unknown stage: $s" ;; esac
+    case " ${ALL_STAGES[*]} antigravity " in *" $s "*) run_stage "$s" ;; *) die "unknown stage: $s" ;; esac
   done
+  case " ${stages[*]} " in *" antigravity "*) rm -f "$PI_AGENT_HOME/.antigravity-default-pending" ;; esac
   log "done: ${stages[*]}"
 }
-main "$@"
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi
