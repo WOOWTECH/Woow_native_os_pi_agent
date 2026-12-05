@@ -3,9 +3,9 @@
   "artifacts": [
     {
       "file": "woowtech-pi-agent-shared-runtime-0.1.7-antigravity.0.tgz",
-      "sha256": "90b08168b521fb61fe6f69205523ec9f212077a0153873d1edac0ef9b5d6036d",
+      "sha256": "7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e",
       "status": "unpublished candidate; not a registry/release asset",
-      "sourceCommit": "7a8cb5f4784b18b3beb3af1f5f6626852a4b9c7a"
+      "sourceCommit": "d82f9eccd531d2ca532d7dbfb4d2381c8e06ef06"
     },
     {
       "file": "woowtech-pi-paseo-0.1.28.tgz",

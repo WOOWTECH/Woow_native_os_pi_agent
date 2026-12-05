@@ -58,8 +58,8 @@ by the same HTTPS distribution service as the archive; it is a checked-in pin,
 not an independently signed release attestation.
 
 The installer vendors the coordinated shared-runtime candidate
-`0.1.7-antigravity.0` (source `7a8cb5f`, SHA-256
-`90b08168b521fb61fe6f69205523ec9f212077a0153873d1edac0ef9b5d6036d`).
+`0.1.7-antigravity.0` (source `d82f9ec`, SHA-256
+`7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e`).
 Its resource-sharing configuration respects the existing Pi package choice.
 Antigravity can also be selected in Agent Connect when its bundled Paseo
 provider detects the managed `agy` and its login. The 0.18.1 provider uses ACP;

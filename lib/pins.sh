@@ -21,7 +21,7 @@ PIN_GETPASEO_CLI_VERSION=0.18.1
 
 # Unpublished coordinated candidate, vendored with this source branch.
 PIN_SHARED_RUNTIME_VERSION=0.1.7-antigravity.0
-PIN_SHARED_RUNTIME_SHA256=90b08168b521fb61fe6f69205523ec9f212077a0153873d1edac0ef9b5d6036d
+PIN_SHARED_RUNTIME_SHA256=7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e
 PIN_SHARED_RUNTIME_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-agent-shared-runtime-${PIN_SHARED_RUNTIME_VERSION}.tgz"
 
 PIN_OMNIGENT_VERSION=0.16.0

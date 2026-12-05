@@ -13,8 +13,8 @@ A non-cooperating writer can still race a read/check/rename; the API's lock
 serializes participating writers, not arbitrary external editors.
 
 The integrated shared-runtime candidate is `0.1.7-antigravity.0` from
-commit `7a8cb5f`, SHA-256
-`90b08168b521fb61fe6f69205523ec9f212077a0153873d1edac0ef9b5d6036d`.
+commit `d82f9ec`, SHA-256
+`7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e`.
 The macOS package payload check takes the version from `lib/pins.sh`.
 The existing owned acceptance authority is intentionally not re-authorized here.
 `tests/owned-native-acceptance.lock.json` binds bytes, modes and git blobs of
