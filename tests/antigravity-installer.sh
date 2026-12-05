@@ -50,19 +50,19 @@ mkdir -p "$PI_AGENT_HOME/node/bin"; ln -s "$(command -v node)" "$PI_AGENT_HOME/n
 # Exercise the real default-stage selector without running any stage.
 selector() { (cd "$ROOT" && bash -c 'source ./install.sh; run_stage() { printf "%s\n" "$1"; }; main' 2>/dev/null); }
 export PI_AGENT_HOME="$T/new" PI_AGENT_ANTIGRAVITY=auto
-selector | grep -qx antigravity
+selector | grep -x antigravity >/dev/null
 mkdir -p "$T/new/logs"
 touch "$T/new/.macos-setup.lock" "$T/new/.macos-pkg-incomplete"
-selector | grep -qx antigravity
+selector | grep -x antigravity >/dev/null
 mkdir -p "$T/new/data"
-if selector | grep -qx antigravity; then echo 'upgrade auto-enabled agy' >&2; exit 1; fi
+if selector | grep -x antigravity >/dev/null; then echo 'upgrade auto-enabled agy' >&2; exit 1; fi
 export PI_AGENT_HOME="$T/new2"
 mkdir -p "$HOME/.local/bin"; printf '#!/bin/sh\nexit 0\n' > "$HOME/.local/bin/agy"; chmod +x "$HOME/.local/bin/agy"
-if selector | grep -qx antigravity; then echo 'existing user agy shadowed' >&2; exit 1; fi
+if selector | grep -x antigravity >/dev/null; then echo 'existing user agy shadowed' >&2; exit 1; fi
 original="$(shasum -a 256 "$HOME/.local/bin/agy")"
 export PI_AGENT_ANTIGRAVITY=install
-selector | grep -qx antigravity
+selector | grep -x antigravity >/dev/null
 [ "$(shasum -a 256 "$HOME/.local/bin/agy")" = "$original" ]
 export PI_AGENT_ANTIGRAVITY=skip
-if selector | grep -qx antigravity; then echo 'skip ignored' >&2; exit 1; fi
+if selector | grep -x antigravity >/dev/null; then echo 'skip ignored' >&2; exit 1; fi
 printf 'antigravity installer tests passed\n'

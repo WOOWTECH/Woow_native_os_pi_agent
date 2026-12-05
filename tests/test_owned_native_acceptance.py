@@ -93,7 +93,7 @@ class FixtureNodeTests(unittest.TestCase):
                 self.assertTrue(version.startswith(b'v22.'))
                 run.env['PATH'] = '/no-node-on-this-path'
                 manifest = fixture_manifest(run, selected)
-                self.assertEqual(manifest['version'], '0.2.17')
+                self.assertEqual(manifest['version'], '0.2.18')
                 self.assertEqual(next(p['sha256'] for p in manifest['packages'] if 'omnigent' in p['file']),
                                  mod.PLUGIN_SHA)
             except BaseException as error:
@@ -450,10 +450,10 @@ class ScenarioTests(unittest.TestCase):
 
         def finalize(run, source):
             mod.finalize_installed_sources(run, source)
-            events.append('all37-bound')
+            events.append('all40-bound')
 
         def owned_web_fixture(run, port):
-            case.assertIn('all37-bound', events)
+            case.assertIn('all40-bound', events)
             events.append('owned-loopback-web-fixture')
             child = run.spawn([sys.executable, '-I', '-S', '-B',
                                str(HERE / 'fixtures/owned_acceptance_child.py'), 'listen'])
@@ -480,9 +480,9 @@ class ScenarioTests(unittest.TestCase):
             try:
                 namespace['acceptance_pipeline'](run, HERE.parent, path, mod.digest(path.read_bytes()))
                 self.assertEqual(events[:8], ['fixture-install-' + s for s in mod.INSTALL_STAGES])
-                self.assertEqual(events[8:12], ['static-overlay'] * 3 + ['all37-bound'])
+                self.assertEqual(events[8:12], ['static-overlay'] * 3 + ['all40-bound'])
                 self.assertEqual(events.count('owned-loopback-web-fixture'), 2)
-                self.assertEqual(run.ws.read('source/VERSION')[0].strip(), b'0.2.17')
+                self.assertEqual(run.ws.read('source/VERSION')[0].strip(), b'0.2.18')
             except BaseException as error:
                 failure = error
                 raise
@@ -494,7 +494,7 @@ class ScenarioTests(unittest.TestCase):
 
     def seed_static_packages(self, run):
         for name, dest in [('woowtech-pi-omnigent-plugin-0.3.43.tgz', 'install/plugins/pi-omnigent-plugin'),
-                           ('woowtech-pi-agent-shared-runtime-0.1.6.tgz', 'install/shared-runtime')]:
+                           ('woowtech-pi-agent-shared-runtime-0.1.7-antigravity.0.tgz', 'install/shared-runtime')]:
             with tarfile.open(HERE.parent / 'candidate-packages' / name) as archive:
                 for member in archive:
                     self.assertTrue(member.isfile())
@@ -586,6 +586,14 @@ class ScenarioTests(unittest.TestCase):
                 for name, row in expected.items():
                     data, mode = run.ws.read('install/plugins/pi-omnigent-plugin/' + name)
                     self.assertEqual((mod.digest(data), len(data), mode), (row['sha256'], row['bytes'], row['mode']))
+                # The original archive has 37 files; overlays add three .orig
+                # files. Changing one of those must be rejected by the driver.
+                extra = 'install/plugins/pi-omnigent-plugin/src/installer.mjs.orig'
+                original = run.ws.read(extra)
+                run.ws.replace(extra, original, original[0] + b'\n# altered\n')
+                with self.assertRaisesRegex(mod.Hold, 'INSTALLED_PLUGIN_OVERLAY_DRIFT'):
+                    mod.archive_bindings(run, HERE.parent)
+                run.ws.replace(extra, run.ws.read(extra), original[0])
                 mod.finalize_installed_sources(run, HERE.parent)  # Exact same scripts are idempotent.
                 tree = ast.parse((HERE / 'owned_native_acceptance.py').read_text())
                 pipeline = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'acceptance_pipeline')
@@ -610,11 +618,11 @@ class ScenarioTests(unittest.TestCase):
             try:
                 mod.stage_source(run, HERE.parent)
                 result = fixture_manifest(run, FIXTURE_NODE)
-                self.assertEqual(result['version'], '0.2.17')
+                self.assertEqual(result['version'], '0.2.18')
                 self.assertEqual(len(result['packages']), 3)
                 plugin = next(x for x in result['packages'] if 'omnigent' in x['file'])
                 self.assertEqual(plugin['sha256'], mod.PLUGIN_SHA)
-                self.assertEqual(run.ws.read('source/VERSION')[0].strip(), b'0.2.17')
+                self.assertEqual(run.ws.read('source/VERSION')[0].strip(), b'0.2.18')
             except BaseException as error:
                 failure = error
                 raise
@@ -779,6 +787,7 @@ class ScenarioTests(unittest.TestCase):
         plan = json.loads(result.stdout)
         self.assertEqual(plan['status'], 'SOURCE_PLAN_ONLY')
         self.assertEqual(plan['installStages'], ['node', 'fetch', 'piweb', 'clis', 'shared', 'paseo', 'omnigent', 'wire'])
+        self.assertNotIn('antigravity', plan['installStages'])
         self.assertFalse(plan['realUbuntuAcceptance'])
         self.assertFalse(plan['realWSL2Acceptance'])
         self.assertFalse(plan['providerAcceptance'])
@@ -800,7 +809,7 @@ class ScenarioTests(unittest.TestCase):
             run.finish(mod.Hold('fixture-refusal'))
 
     def test_source_lock_substitution_and_mode_rejected(self):
-        self.assertEqual(len(mod.verify_source(HERE.parent)['files']), 40)
+        self.assertEqual(len(mod.verify_source(HERE.parent)['files']), 42)
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             lock = mod.verify_source(HERE.parent)

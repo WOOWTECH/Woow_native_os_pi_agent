@@ -55,6 +55,11 @@ hard-linking them.
 
 ## Install
 
+This checkout is the **0.2.18 candidate**, not a published release. The
+v0.2.17 commands below install the published release; do not use its prebuilt
+Pi Web artifacts with this candidate. A candidate install needs a freshly
+built Pi Web artifact whose manifest matches this checkout.
+
 Antigravity CLI is included for fresh installs when no user `agy` is present.
 For existing installations, opt in and review login, PATH, and sharing details in
 [docs/ANTIGRAVITY.md](docs/ANTIGRAVITY.md).

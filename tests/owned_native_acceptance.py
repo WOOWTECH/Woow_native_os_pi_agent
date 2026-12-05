@@ -29,10 +29,10 @@ from owned_process_custody import Budget, CustodyError, EXIT_WAIT_LIMIT, OwnedDe
 BASE_COMMIT = '172522c8a4065f80e813d6d4710b26b13b6094c7'
 BASE_TREE = '4ebb37ac864d1a423eccfb6cdd838f1f94bbf21f'
 PLUGIN_SHA = 'a6a30b4f1180ab9f4efae91bda63a2d94cda0ee60e2714e8422addef3478e420'
-SHARED_SHA = '0914069fb0cf83f258cf81034bb16573f6e4242e8779cea47b4a5e841f98a937'
+SHARED_SHA = '7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e'
 MAX_FILE = 4 * 1024 * 1024
 NOFOLLOW = os.O_NOFOLLOW
-SOURCE_LOCK_SHA = '28b12d27ffae446bd1b11a7d28140c0e91471c5fbacd95de1597aad0eb708054'
+SOURCE_LOCK_SHA = '51998bbb77002d875148181eb459427363afe2038591164e63a1253b85413c10'
 INSTALL_STAGES = ('node', 'fetch', 'piweb', 'clis', 'shared', 'paseo', 'omnigent', 'wire')
 
 
@@ -842,7 +842,7 @@ def archive_bindings(run, source):
     """Bind every package member, including exact native source overlays."""
     lock = verify_source(source)
     for package, destination, expected in [
-            ('woowtech-pi-agent-shared-runtime-0.1.6.tgz', 'install/shared-runtime', SHARED_SHA),
+            ('woowtech-pi-agent-shared-runtime-0.1.7-antigravity.0.tgz', 'install/shared-runtime', SHARED_SHA),
             ('woowtech-pi-omnigent-plugin-0.3.43.tgz', 'install/plugins/pi-omnigent-plugin', PLUGIN_SHA)]:
         raw, _ = source_file(source, 'candidate-packages/' + package)
         require(digest(raw) == expected, 'ARCHIVE_DRIFT')
@@ -865,6 +865,14 @@ def archive_bindings(run, source):
                             and mode == expected['mode'], 'INSTALLED_PLUGIN_OVERLAY_DRIFT')
                 else:
                     require(actual == archive.extractfile(member).read(), 'INSTALLED_PACKAGE_DRIFT')
+        if 'plugin' in package:
+            # Overlay patchers also create .orig files absent from the archive.
+            # Bind the complete installed-member inventory, not only tar members.
+            for relative, expected_member in lock['installedLinuxPluginMembers'].items():
+                actual, mode = run.ws.read(destination + '/' + relative)
+                require(digest(actual) == expected_member['sha256']
+                        and len(actual) == expected_member['bytes']
+                        and mode == expected_member['mode'], 'INSTALLED_PLUGIN_OVERLAY_DRIFT')
 
 
 ECHO_SOURCE = r'''import json, sys

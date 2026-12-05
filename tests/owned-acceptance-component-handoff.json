@@ -1,9 +1,9 @@
 {
   "archive": {
-    "bytes": 145319,
-    "memberCount": 24,
-    "sha256": "f5f89e92b9deb2e790ce36842b9108cd5030adadeb843102b9554362ad36c8f2",
-    "sourceRowsSha256": "2609665b2b4f220cc5b8748968d0bb8f387384be7d17740f57d63f6d22843cbc"
+    "bytes": 153164,
+    "memberCount": 27,
+    "sha256": "520013316bc8f5994037353743011e62027d535cd14ee5c77fd505c7d244d7f2",
+    "sourceRowsSha256": "adfaeab1769aedd33f07ed3db6184587a2b198faa9e6e55d0a0ef622bc1d6e62"
   },
   "classification": "REVIEWED_SOURCE_ONLY",
   "closure": [
@@ -15,6 +15,9 @@
     "docs/plans/2026-11-22-owned-native-acceptance.md",
     "docs/plans/2026-11-22-owned-ubuntu-genuine-ci.md",
     "scripts/owned-ubuntu-acceptance-ci.py",
+    "tests/antigravity-installer.sh",
+    "tests/antigravity-session.test.mjs",
+    "tests/artifact-manifest.test.mjs",
     "tests/fixtures/owned_acceptance_child.py",
     "tests/fixtures/owned_custody_child.py",
     "tests/fixtures/owned_custody_signal_guardian.py",
@@ -32,7 +35,7 @@
     "tests/test_owned_proc_lifecycle.py",
     "tests/test_owned_process_custody.py"
   ],
-  "freezeSha256": "72b3d6e156bb99883dc95565b3eacbfc381b91a57acfdfda993ea9d9c8304d60",
+  "freezeSha256": "d386548e5bdd6d990432c71d273b5f7702bb17b1d944e91d69572376ee927efb",
   "invocation": {
     "argv": [
       "{python}",
@@ -114,6 +117,9 @@
       "tests/fixtures/owned_proc_fault_guardian.py"
     ],
     "safetySuites": [
+      "tests/antigravity-installer.sh",
+      "tests/antigravity-session.test.mjs",
+      "tests/artifact-manifest.test.mjs",
       "tests/test_owned_ci_authority.py",
       "tests/test_owned_custody_departure.py",
       "tests/test_owned_custody_reproof.py",

@@ -12,6 +12,7 @@ const shared = process.env.PI_TEST_SHARED_SOURCE;
 const python = process.env.PI_TEST_OMNIGENT_PYTHON;
 const archive = process.env.PI_TEST_SHARED_ARCHIVE;
 const sdkRoot = process.env.PI_TEST_SDK_ROOT;
+const dependencies = process.env.PI_TEST_NODE_MODULES || (shared && path.join(shared, 'node_modules'));
 const run = (cmd, args, env) => execFileSync(cmd, args, { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const probeMcp = (entry, env, cwd) => new Promise((resolve, reject) => {
   const child = spawn(entry.command, entry.args, { env: { ...env, ...entry.env }, cwd, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -44,7 +45,7 @@ const probeMcp = (entry, env, cwd) => new Promise((resolve, reject) => {
   child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'native-test', version: '1' } } }) + '\n');
 });
 
-test('managed agy and real shared API preserve native Omnigent relay, HOME, args and preferences', { skip: !shared || !python }, async () => {
+test('managed agy and real shared API preserve native Omnigent relay, HOME, args and preferences', { skip: !dependencies || !python || (!shared && !archive) }, async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-native-test-'));
   try {
     const home = path.join(tmp, 'home'), pa = path.join(tmp, 'pi agent'), bin = path.join(pa, 'bin');
@@ -58,7 +59,7 @@ test('managed agy and real shared API preserve native Omnigent relay, HOME, args
       fs.cpSync(path.join(shared, 'src'), path.join(bundle, 'src'), { recursive: true });
       fs.writeFileSync(path.join(bundle, 'src/pi.mjs'), `export async function loadResources() { return {loader:{getSkills:()=>({skills:[{name:'sample',filePath:process.env.PI_TEST_SKILL}]})}} }\n`);
     }
-    fs.symlinkSync(path.join(shared, 'node_modules'), path.join(bundle, 'node_modules'), 'dir');
+    fs.symlinkSync(dependencies, path.join(bundle, 'node_modules'), 'dir');
     fs.writeFileSync(path.join(source, 'SKILL.md'), '---\nname: sample\ndescription: sample\n---\n');
     fs.symlinkSync(process.execPath, path.join(pa, 'node/bin/node'));
     for (const f of ['agy', 'pi-agent-agy-session.mjs', 'pi-agent-env.sh']) fs.copyFileSync(path.join(repo, 'rootfs/bin', f), path.join(bin, f));

@@ -173,6 +173,27 @@ class AuthorityTests(unittest.TestCase):
         self.assertEqual(proof['classification'], 'REVIEWED_SOURCE_ONLY')
         self.assertEqual(proof['custodyMode'], 'owned-subreaper')
         self.assertIn('tests/test_owned_custody_runtime_p2.py', proof['roles']['safetySuites'])
+        for name in ('tests/antigravity-installer.sh', 'tests/antigravity-session.test.mjs', 'tests/artifact-manifest.test.mjs'):
+            self.assertIn(name, proof['roles']['safetySuites'])
+
+    def test_checked_in_source_archive_matches_freeze_and_handoff(self):
+        freeze = json.loads((ROOT / controller.FREEZE).read_text())
+        handoff = json.loads((ROOT / controller.HANDOFF).read_text())
+        archive_path = ROOT / 'tests/owned-acceptance-component-source.tar.gz'
+        raw = archive_path.read_bytes()
+        self.assertEqual(digest(raw), handoff['archive']['sha256'])
+        self.assertEqual(len(raw), handoff['archive']['bytes'])
+        with tarfile.open(fileobj=io.BytesIO(raw), mode='r:gz') as archive:
+            members = archive.getmembers()
+            self.assertEqual([m.name for m in members], [r['path'] for r in freeze['files']])
+            self.assertEqual(len(members), handoff['archive']['memberCount'])
+            for member, expected in zip(members, freeze['files']):
+                self.assertTrue(member.isfile())
+                self.assertEqual(member.mode, expected['mode'])
+                content = archive.extractfile(member).read()
+                self.assertEqual(len(content), expected['bytes'])
+                self.assertEqual(digest(content), expected['sha256'])
+                self.assertEqual(content, (ROOT / member.name).read_bytes())
 
     def test_complete_synthetic_closure_is_verified_but_not_production_authority(self):
         with tempfile.TemporaryDirectory() as tmp:

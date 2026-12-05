@@ -134,7 +134,7 @@ test('0.18.1 release archives bind their exact source commits and GitHub release
 function prereleaseFixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-prerelease-manifest-'));
   t.after(() => fs.rmSync(dir, { recursive:true, force:true }));
-  fs.writeFileSync(path.join(dir, 'VERSION'), '0.2.17-rc.1\n');
+  fs.writeFileSync(path.join(dir, 'VERSION'), '0.2.18-rc.1\n');
   fs.cpSync(path.join(repo, 'candidate-packages'), path.join(dir, 'candidate-packages'), { recursive:true });
   const file = path.join(dir, 'candidate-packages/manifest.json');
   const value = JSON.parse(fs.readFileSync(file));
@@ -148,7 +148,7 @@ function prereleaseFixture(t) {
 test('native prerelease accepts a package archive with a valid SemVer prerelease filename', t => {
   const dir = prereleaseFixture(t);
   const expected = expectedManifest(dir, 'linux', 'x64', pins.version, pins.ref, pins.adapter);
-  assert.equal(expected.version, '0.2.17-rc.1');
+  assert.equal(expected.version, '0.2.18-rc.1');
   assert.ok(expected.packages.some(x => x.file === 'woowtech-pi-paseo-0.1.28-rc.1.tgz'));
 });
 for (const invalid of [

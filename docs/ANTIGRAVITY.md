@@ -33,6 +33,24 @@ No automatic API-key conversion or automatic approval of Pi tools is done.
 Omnigent 0.16.0 itself seeds its isolated session with selected auth files;
 this wrapper does not alter that upstream behavior or write credentials.
 
+### Login and session HOME
+
+Pi Web and the Paseo daemon normally run with `HOME=$PI_AGENT_HOME/home`.
+When session-home is enabled, Omnigent sessions can instead run with the real
+user HOME; that setting does not change the Paseo daemon's HOME. Consequently,
+an existing Mac `agy` login, or a login used by an Omnigent session, is not
+known to be available automatically to Agent Connect. Installing the managed
+CLI or synchronizing Pi resources does not copy or adopt that login. Verify
+authentication in the actual Agent Connect provider environment; this candidate
+has not demonstrated login sharing there. If authentication is unavailable, a
+separate interactive login in the provider's effective HOME may be needed, if
+the provider and Google authentication flow support it.
+
+A provider-specific HOME that safely uses the real user's login is future work,
+not a supported configuration in this candidate. Do not change the HOME of the
+whole Pi Web or Paseo daemon to work around this: that affects other processes
+and requires separate design and testing.
+
 For a normal managed launch, the updated shared-runtime synchronizes Pi skills
 and the single `pi_shared_runtime` MCP entry in the caller's global Gemini
 configuration. For an Omnigent native session it first synchronizes the global
@@ -61,8 +79,9 @@ The installer vendors the coordinated shared-runtime candidate
 `0.1.7-antigravity.0` (source `d82f9ec`, SHA-256
 `7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e`).
 Its resource-sharing configuration respects the existing Pi package choice.
-Antigravity can also be selected in Agent Connect when its bundled Paseo
-provider detects the managed `agy` and its login. The 0.18.1 provider uses ACP;
+Antigravity can be selected in Agent Connect if its bundled Paseo provider
+detects a usable `agy` and authentication in its own environment; existing
+user login sharing has not been verified. The 0.18.1 provider uses ACP;
 its Full access mode automatically approves requests. Check the selected mode
 before a session, and use a permission-prompting mode where supported.
 

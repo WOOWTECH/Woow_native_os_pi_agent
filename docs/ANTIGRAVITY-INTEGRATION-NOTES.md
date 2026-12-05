@@ -16,19 +16,32 @@ The integrated shared-runtime candidate is `0.1.7-antigravity.0` from
 commit `d82f9ec`, SHA-256
 `7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e`.
 The macOS package payload check takes the version from `lib/pins.sh`.
-The existing owned acceptance authority is intentionally not re-authorized here.
-`tests/owned-native-acceptance.lock.json` binds bytes, modes and git blobs of
-`install.sh`, `lib/pins.sh`, all staged `rootfs/bin` inputs and the shared
-candidate; this change invalidates its source plan. The driver in
-`tests/owned_native_acceptance.py` also pins `SOURCE_LOCK_SHA`, `SHARED_SHA`, the
-candidate filename, `INSTALL_STAGES` and bounded source/package checks. A
-reviewed composition must add the two new rootfs files, update changed file
-bytes/modes/SHA-256/gitBlob, candidate path/digest and shared hash, recompute
-`SOURCE_LOCK_SHA`, and separately review whether the fixed stage list and
-network/custody limits should cover the new ~100 MiB archive. Re-run `source-plan`
-and the ownership/custody tests only after that review; never rewrite hashes to
-make an old authorization silently cover new behavior. Any external controller's
-source authority and handoff hashes must also be reissued for the new inputs.
+All 43 archive file bytes were compared with the named source commit. The
+macOS package payload check takes its version from `lib/pins.sh`. Candidate
+mode of `tests/antigravity-session.test.mjs` exercises that archive and the
+real installed Pi SDK with isolated HOME/data and the Omnigent 0.16.0 bridge;
+the package dependencies were installed from its shrinkwrap in a private temporary directory with npm lifecycle scripts disabled.
+
+The installer-input, controller, freeze and handoff locks cover this source
+composition; their source-plan is evidence of matching bytes, not execution or
+independent approval. The owned Ubuntu/WSL2 driver explicitly selects only
+`node fetch piweb clis shared paseo omnigent wire`. It does not select the new
+`antigravity` stage and therefore does not download or run Google agy, test
+its wrapper, Google login, native Omnigent Antigravity session, or stage-level
+rollback. A full default install can download an approximately 104 MiB
+compressed/304 MiB expanded Linux x64 agy archive in addition to existing
+network inputs. That is outside this authority; add separate preflight,
+size/time/network limits, artifact confinement and acceptance tests before
+expanding its stages. Existing source limits (128 rows, 4 MiB per file, 16 MiB
+total), candidate archive limits (128 members, 4 MiB expanded), and Pi Web
+artifact limits are not enlarged here. The 0.1.7 candidate contains 43 regular
+files totalling 262176 bytes. Changed package metadata also invalidates old
+Pi Web artifact manifests: build an artifact for this candidate rather than
+reusing one pinned to shared-runtime 0.1.6.
+
+Freeze, handoff and controller records are recomposed in D → F → H → L order.
+Independent source/commit review, external run authorization and new actual
+CI receipts remain necessary; historical receipts do not attest this candidate.
 
 `src/native-maintenance/source-lock.json` is not in this repository: it is a
 member of the vendored Omnigent plugin archive, and its member digest is pinned
