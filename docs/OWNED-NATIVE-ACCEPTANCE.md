@@ -90,7 +90,7 @@ artifact platform/source/adapter/package-manifest checks remain authoritative.
   collisions. Files read as state must be regular, singly linked, size bounded
   and stable across the read. Source/package inputs are locked by content: all
   42 installer inputs in `tests/owned-native-acceptance.lock.json` and plugin
-  archive `a6a30b4f…`. The lock was first frozen from commit
+  archive `24e4d03b…`. The lock was first frozen from commit
   `172522c8a4065f80e813d6d4710b26b13b6094c7` and its tree, which stay its base
   reference. Inputs changed since then (the hard-link repair in `install.sh` and
   its helper) are pinned at their current bytes. The

@@ -40,7 +40,7 @@ cp "$HERE/rootfs/bin/pi-paseo" "$PA/bin/pi-paseo"
 cat > "$PA/node/bin/node" <<EOF
 #!/bin/bash
 printf '%s\n' "\$1" >> "$NODE_LOG"
-case "\$1" in */pi-web.js) echo "pi-web DISABLE_AUTOUPDATER=\${DISABLE_AUTOUPDATER-unset}"; echo "pi-web PI_PASEO_BLOCK_LEGACY_PI_INSTALL=\${PI_PASEO_BLOCK_LEGACY_PI_INSTALL-unset}" ;; */cli.mjs) echo "pi-paseo PI_PASEO_BLOCK_LEGACY_PI_INSTALL=\${PI_PASEO_BLOCK_LEGACY_PI_INSTALL-unset}" ;; esac
+case "\$1" in */pi-web.js) echo "pi-web DISABLE_AUTOUPDATER=\${DISABLE_AUTOUPDATER-unset}"; echo "pi-web PI_PASEO_BLOCK_LEGACY_PI_INSTALL=\${PI_PASEO_BLOCK_LEGACY_PI_INSTALL-unset}"; echo "AGY=\$(command -v agy || :)"; echo "SESSION_HOME=\${PI_AGENT_SESSION_HOME-unset}" ;; */cli.mjs) echo "pi-paseo PI_PASEO_BLOCK_LEGACY_PI_INSTALL=\${PI_PASEO_BLOCK_LEGACY_PI_INSTALL-unset}" ;; esac
 exit 0
 EOF
 for cli in claude codex; do
@@ -103,6 +103,28 @@ out="$(env -i HOME="$REAL_HOME" PATH=/usr/bin:/bin TMPDIR="$W" PI_AGENT_HOME="$P
 case "$out" in *"pi-web PI_PASEO_BLOCK_LEGACY_PI_INSTALL=0"*) ok "an explicit caller setting is preserved" ;; *) no "an explicit caller setting is preserved" "$out" ;; esac
 out="$(env -i HOME="$REAL_HOME" PATH=/usr/bin:/bin TMPDIR="$W" PI_AGENT_HOME="$PA" /bin/bash "$PA/bin/pi-paseo" diagnose 2>&1)"
 case "$out" in *"pi-paseo PI_PASEO_BLOCK_LEGACY_PI_INSTALL=1"*) ok "native pi-paseo CLI receives the default policy" ;; *) no "native pi-paseo CLI receives the default policy" "$out" ;; esac
+
+echo "== D. managed agy takes priority in the complete pi-web launcher"
+mkdir -p "$PA/home/.local/bin" "$REAL_HOME/.local/bin"
+for file in "$PA/bin/agy" "$PA/home/.local/bin/agy" "$REAL_HOME/.local/bin/agy"; do
+  printf '#!/bin/sh\nexit 0\n' > "$file"; chmod 755 "$file"
+done
+out="$(env -i HOME="$REAL_HOME" PATH=/usr/bin:/bin TMPDIR="$W" PI_AGENT_HOME="$PA" PI_AGENT_SESSION_HOME="$REAL_HOME" /bin/bash "$PA/bin/pi-web-start.sh" 2>&1)"
+[ "$(field "$out" AGY)" = "$PA/bin/agy" ] && ok "direct launch resolves managed agy before scoped HOME" || no "direct launch resolves managed agy" "$out"
+[ "$(field "$out" SESSION_HOME)" = "$REAL_HOME" ] && ok "direct launch preserves session HOME" || no "direct launch preserves session HOME" "$out"
+cat > "$PA/home/.local/bin/pi-web" <<'SHIM'
+#!/bin/sh
+echo "AGY=$(command -v agy || :)"
+echo "SESSION_HOME=${PI_AGENT_SESSION_HOME-unset}"
+SHIM
+chmod 755 "$PA/home/.local/bin/pi-web"
+out="$(env -i HOME="$REAL_HOME" PATH=/usr/bin:/bin TMPDIR="$W" PI_AGENT_HOME="$PA" PI_AGENT_SESSION_HOME="$REAL_HOME" /bin/bash "$PA/bin/pi-web-start.sh" 2>&1)"
+[ "$(field "$out" AGY)" = "$PA/bin/agy" ] && ok "shim launch resolves managed agy before scoped HOME" || no "shim launch resolves managed agy" "$out"
+[ "$(field "$out" SESSION_HOME)" = "$REAL_HOME" ] && ok "shim launch preserves session HOME" || no "shim launch preserves session HOME" "$out"
+rm "$PA/bin/agy"
+out="$(env -i HOME="$REAL_HOME" PATH=/usr/bin:/bin TMPDIR="$W" PI_AGENT_HOME="$PA" PI_AGENT_SESSION_HOME="$REAL_HOME" /bin/bash "$PA/bin/pi-web-start.sh" 2>&1)"
+[ "$(field "$out" AGY)" = "$PA/home/.local/bin/agy" ] && ok "without managed agy the scoped command remains usable" || no "scoped agy fallback" "$out"
+[ -x "$REAL_HOME/.local/bin/agy" ] && ok "the real HOME command is preserved" || no "real HOME command was changed"
 
 echo
 printf 'claude/codex wrappers: %s passed, %s failed\n' "$pass" "$fail"

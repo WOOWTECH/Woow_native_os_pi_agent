@@ -45,6 +45,48 @@ const probeMcp = (entry, env, cwd) => new Promise((resolve, reject) => {
   child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'native-test', version: '1' } } }) + '\n');
 });
 
+test('pi-web launcher environment resolves managed agy for real Omnigent with session HOME', { skip: !python }, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-launch-env-'));
+  try {
+    const pa = path.join(tmp, 'pi agent'), home = path.join(tmp, 'real home');
+    const bin = path.join(pa, 'bin'), scoped = path.join(pa, 'home/.local/bin');
+    const web = path.join(pa, 'piweb/lib/node_modules/@agegr/pi-web/bin');
+    for (const dir of [bin, scoped, web, path.join(pa, 'node/bin'), path.join(home, '.local/bin')]) fs.mkdirSync(dir, { recursive: true });
+    for (const file of ['pi-agent-env.sh', 'pi-web-start.sh']) fs.copyFileSync(path.join(repo, 'rootfs/bin', file), path.join(bin, file));
+    fs.symlinkSync(process.execPath, path.join(pa, 'node/bin/node'));
+    fs.writeFileSync(path.join(bin, 'pi-agent-share-state.mjs'), '');
+    const managed = path.join(bin, 'agy'), scopedAgy = path.join(scoped, 'agy'), userAgy = path.join(home, '.local/bin/agy');
+    for (const [file, value] of [[managed, 'managed'], [scopedAgy, 'scoped-user'], [userAgy, 'real-user']])
+      fs.writeFileSync(file, `#!/bin/sh\necho ${value}\n`, { mode: 0o755 });
+    const probe = `import json,os\nfrom omnigent.harnesses.antigravity_native.launch import agy_binary_path\nprint('LAUNCH_PROBE='+json.dumps({'agy':agy_binary_path(),'home':os.environ['HOME'],'serviceHome':os.environ['SERVICE_HOME'],'path':os.environ['PATH']}))`;
+    const probeScript = `#!/bin/sh\nexport SERVICE_HOME="$HOME" HOME="$PI_AGENT_SESSION_HOME"\nexec "$PI_TEST_OMNIGENT_PYTHON" -B -c "$PI_TEST_LAUNCH_PROBE"\n`;
+    // Exercise both actual launcher branches without starting a service. In the
+    // direct branch Node runs a tiny probe script; the shim branch execs it.
+    const shim = path.join(scoped, 'pi-web');
+    fs.writeFileSync(shim, probeScript, { mode: 0o755 });
+    fs.writeFileSync(path.join(web, 'pi-web.js'), `const {spawnSync}=require('node:child_process'); const r=spawnSync(process.env.PI_TEST_OMNIGENT_PYTHON,['-B','-c',process.env.PI_TEST_LAUNCH_PROBE],{stdio:'inherit',env:{...process.env,SERVICE_HOME:process.env.HOME,HOME:process.env.PI_AGENT_SESSION_HOME}}); process.exit(r.status ?? 1);\n`);
+    const env = { HOME: home, PATH: '/usr/bin:/bin', PI_AGENT_HOME: pa, PI_AGENT_SESSION_HOME: home,
+      PI_TEST_OMNIGENT_PYTHON: python, PI_TEST_LAUNCH_PROBE: probe };
+    function launch() {
+      const output = run('/bin/bash', [path.join(bin, 'pi-web-start.sh')], env);
+      return JSON.parse(output.split('\n').find(line => line.startsWith('LAUNCH_PROBE=')).slice('LAUNCH_PROBE='.length));
+    }
+    for (const mode of ['shim', 'direct']) {
+      if (mode === 'direct') fs.unlinkSync(shim);
+      const observed = launch();
+      assert.equal(observed.agy, managed, mode);
+      assert.equal(observed.home, home, mode);
+      assert.equal(observed.serviceHome, path.join(pa, 'home'), mode);
+      assert.ok(observed.path.split(':').includes(scoped), mode);
+    }
+    // Without the managed wrapper, keep the existing scoped command usable.
+    fs.unlinkSync(managed);
+    assert.equal(launch().agy, scopedAgy);
+    assert.equal(fs.readFileSync(userAgy, 'utf8'), '#!/bin/sh\necho real-user\n');
+    assert.equal(fs.readFileSync(scopedAgy, 'utf8'), '#!/bin/sh\necho scoped-user\n');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
 test('managed agy and real shared API preserve native Omnigent relay, HOME, args and preferences', { skip: !dependencies || !python || (!shared && !archive) }, async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-native-test-'));
   try {
