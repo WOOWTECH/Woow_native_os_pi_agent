@@ -126,7 +126,7 @@ try {
   receipt.checks.archiveHashes = true;
   // Build the same bundled tmux used by the pkg. No brew/sudo/global installation.
   run('/bin/bash', ['scripts/build-macos-tmux.sh', path.join(repo, 'tools')], { output: true, timeout: 1200000 });
-  for (const stage of ['preflight', 'node', 'fetch', 'piweb', 'clis', 'shared', 'paseo', 'omnigent', 'wire']) {
+  for (const stage of ['preflight', 'node', 'fetch', 'piweb', 'clis', 'shared', 'antigravity', 'paseo', 'omnigent', 'wire']) {
     console.log(`installer stage: ${stage}`);
     receipt.stages.push({ stage, status: 'running' }); save();
     run('/bin/bash', ['install.sh', stage], { output: true, timeout: 1800000 });
@@ -157,6 +157,8 @@ try {
     const actual = run(bin(name), ['--version']).match(/\d+\.\d+\.\d+/)?.[0];
     assert.equal(actual, expected, `${name} installed wrapper`); receipt.versions[name] = actual;
   }
+  assert.equal(run(bin('agy'), ['--version']), pins.PIN_AGY_VERSION, 'installed Antigravity wrapper');
+  receipt.versions.antigravity = pins.PIN_AGY_VERSION;
   assert.equal(run(bin('tmux'), ['-V']), `tmux ${pins.PIN_TMUX_VERSION}`);
   assert.equal(run(path.join(install, 'omnigent/venv/bin/python'), ['-c', 'import importlib.metadata;print(importlib.metadata.version("omnigent"))']), pins.PIN_OMNIGENT_VERSION);
   run(path.join(install, 'omnigent/venv/bin/omnigent'), ['--help']);
