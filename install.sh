@@ -140,7 +140,7 @@ stage_preflight() {
 # --------------------------------------------------------------------- node ---
 stage_node() (
   log "stage node — scoped Node v$PIN_NODE_VERSION"
-  local nos narch target sha_var expected url stage lock node_sha receipt_version receipt_target receipt_archive receipt_node receipt_extra
+  local nos narch target sha_var expected url stage lock backup old_stage item node_sha receipt_version receipt_target receipt_archive receipt_node receipt_extra
   case "$OS" in macos) nos=darwin ;; linux|wsl) nos=linux ;; *) die "unsupported Node OS: $OS" ;; esac
   case "$ARCH" in x64|arm64) narch="$ARCH" ;; *) die "unsupported Node arch: $ARCH" ;; esac
   target="${nos}_${narch}"; sha_var="PIN_NODE_SHA256_${target}"; expected="${!sha_var:-}"
@@ -150,26 +150,38 @@ stage_node() (
   mkdir -p "$PI_AGENT_HOME"
   lock="$PI_AGENT_HOME/.node-install.lock"
   mkdir -m 700 "$lock" 2>/dev/null || die "another Node install is running or needs attention: $lock"
-  stage=""
-  local moved=0 committed=0
+  stage=""; backup="$PI_AGENT_HOME/.node-previous"
+  local moved=0 committed=0 keep_lock=0 backup_reserved=0
   cleanup_node_stage() {
     if [ "$moved" = 1 ] && [ "$committed" = 0 ]; then
-      if [ ! -e "$stage/previous" ] && [ ! -L "$stage/previous" ] &&
+      if [ ! -e "$backup/node" ] && [ ! -L "$backup/node" ] &&
          { [ -e "$PA_NODE_DIR" ] || [ -L "$PA_NODE_DIR" ]; }; then
         moved=0
-      elif { [ ! -e "$PA_NODE_DIR" ] && [ ! -L "$PA_NODE_DIR" ]; } && mv "$stage/previous" "$PA_NODE_DIR"; then
+      elif { [ ! -e "$PA_NODE_DIR" ] && [ ! -L "$PA_NODE_DIR" ]; } && mv "$backup/node" "$PA_NODE_DIR"; then
         moved=0
       else
-        warn "could not restore previous Node; retained at $stage/previous"
+        keep_lock=1
+        warn "Node update needs attention; inspect $backup and $PA_NODE_DIR, then $lock"
       fi
     fi
-    if [ -n "$stage" ] && { [ "$moved" = 0 ] || [ "$committed" = 1 ]; }; then rm -rf "$stage"; fi
-    rmdir "$lock" 2>/dev/null || true
+    if [ "$backup_reserved" = 1 ] && [ "$moved" = 0 ] && [ "$committed" = 0 ]; then
+      rmdir "$backup" 2>/dev/null || keep_lock=1
+    fi
+    if [ -n "$stage" ] && [ "$keep_lock" = 0 ]; then rm -rf "$stage"; fi
+    if [ "$keep_lock" = 0 ]; then rmdir "$lock" 2>/dev/null || true; fi
   }
   trap cleanup_node_stage EXIT
   trap 'exit 1' HUP INT TERM
+  # Older installers may have retained a prior prefix in staging. Never discard
+  # or bypass it, even if an operator has already removed a stale lock.
+  for old_stage in "$PI_AGENT_HOME"/.node-stage.*/previous; do
+    if [ -e "$old_stage" ] || [ -L "$old_stage" ]; then
+      die "unfinished prior Node update; inspect retained prefix at $old_stage"
+    fi
+  done
   # A prior scoped Node is reused without executing it only when the receipt
   # matches this exact official archive and the installed binary's current hash.
+  # This receipt does not validate npm, other installed files, or later changes.
   # Legacy installs have no receipt and are refreshed once after verification.
   if [ -f "$PA_NODE_DIR/.pi-agent-node-receipt" ] && [ ! -L "$PA_NODE_DIR/.pi-agent-node-receipt" ] &&
      [ -f "$PA_NODE_DIR/bin/node" ] && [ ! -L "$PA_NODE_DIR/bin/node" ] && [ -x "$PA_NODE_DIR/bin/node" ] &&
@@ -180,11 +192,32 @@ stage_node() (
        [ "$receipt_archive" = "$expected" ] && [ "${#receipt_node}" -eq 64 ] && [ -z "$receipt_extra" ]; then
       case "$receipt_node" in *[!0-9a-f]*) ;; *)
         if [ "$(sha256_of "$PA_NODE_DIR/bin/node")" = "$receipt_node" ]; then
-          log "node already present (receipt matched)"; return 0
+          log "node already present (binary receipt matched; other files not checked)"; return 0
         fi ;;
       esac
     fi
   fi
+  if [ -e "$backup" ] || [ -L "$backup" ]; then
+    die "previous Node prefix retained at $backup; inspect it before another replacement"
+  fi
+  # Avoid taking recognizable user-installed global tools out of the active
+  # prefix. Unknown or symlinked directory layouts require manual inspection.
+  if [ -L "$PA_NODE_DIR" ] || [ -L "$PA_NODE_DIR/bin" ] || [ -L "$PA_NODE_DIR/lib" ] || [ -L "$PA_NODE_DIR/lib/node_modules" ]; then
+    die "existing Node prefix has a symlinked layout; inspect it before replacement"
+  fi
+  for item in "$PA_NODE_DIR"/bin/* "$PA_NODE_DIR"/bin/.[!.]* "$PA_NODE_DIR"/bin/..?*; do
+    if [ -e "$item" ] || [ -L "$item" ]; then
+      case "${item##*/}" in node|npm|npx|corepack) ;; *) die "existing Node prefix contains a global command: $item; inspect before replacement" ;; esac
+    fi
+  done
+  for item in "$PA_NODE_DIR"/lib/node_modules/* "$PA_NODE_DIR"/lib/node_modules/.[!.]* "$PA_NODE_DIR"/lib/node_modules/..?*; do
+    if [ -e "$item" ] || [ -L "$item" ]; then
+      case "${item##*/}" in
+        npm|corepack) [ ! -L "$item" ] || die "existing Node package is a symlink: $item; inspect before replacement" ;;
+        *) die "existing Node prefix contains a global package: $item; inspect before replacement" ;;
+      esac
+    fi
+  done
   stage="$(mktemp -d "$PI_AGENT_HOME/.node-stage.XXXXXX")" || die "could not create Node staging directory"
   fetch_verify "$url" "$expected" "$stage/node.tar.xz"
   mkdir -p "$stage/new" || die "could not create Node extraction directory"
@@ -197,12 +230,17 @@ stage_node() (
   node_sha="$(sha256_of "$stage/new/bin/node")" || die "could not hash staged Node"
   printf '%s %s %s %s\n' "$PIN_NODE_VERSION" "$target" "$expected" "$node_sha" > "$stage/new/.pi-agent-node-receipt" || die "could not write Node receipt"
   if [ -e "$PA_NODE_DIR" ] || [ -L "$PA_NODE_DIR" ]; then
+    mkdir -m 700 "$backup" || die "could not reserve previous Node prefix location"
+    backup_reserved=1
     moved=1
-    mv "$PA_NODE_DIR" "$stage/previous" || die "could not preserve previous Node"
+    mv "$PA_NODE_DIR" "$backup/node" || die "could not preserve previous Node"
   fi
   mv "$stage/new" "$PA_NODE_DIR" || die "could not activate verified Node"
   committed=1
-  log "verified node v$PIN_NODE_VERSION OK"
+  if [ "$moved" = 1 ]; then
+    warn "previous Node prefix retained at $backup/node; its tools and files are not added to the active prefix or PATH"
+  fi
+  log "node v$PIN_NODE_VERSION installed from SHA-256 verified archive"
 )
 
 # -------------------------------------------------------------------- fetch ---
