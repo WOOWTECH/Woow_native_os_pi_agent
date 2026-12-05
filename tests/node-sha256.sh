@@ -84,6 +84,16 @@ run_node() (
       kill_after:"$PA_NODE_DIR"|kill_activated:*/.node-stage.*/new)
         /bin/bash "$TEST_REPO/lib/node-rename-noreplace.sh" "$@" || return
         /bin/sh -c 'kill -KILL "$PPID"'; return 1 ;;
+      inflight_rollback:*/.node-stage.*/new) return 1 ;;
+      inflight_backup:"$PA_NODE_DIR"|inflight_activation:*/.node-stage.*/new|inflight_rollback:*/.node-previous/node)
+        local control_dir="$TEST_DIR/$mode-control"
+        /bin/sh -c 'printf "%s\n" "$PPID" > "$1"' _ "$control_dir/stage-pid"
+        NODE_TEST_ENTERED="$control_dir/entered" NODE_TEST_BACKEND_PID="$control_dir/backend-pid" \
+          NODE_TEST_RELEASE="$control_dir/release" NODE_TEST_COMPLETE="$control_dir/complete" \
+          LD_PRELOAD="$TEST_DIR/inflight-shim.so" /bin/bash "$TEST_REPO/lib/node-rename-noreplace.sh" "$@" &
+        local helper_pid=$!
+        printf '%s\n' "$helper_pid" > "$control_dir/helper-pid"
+        wait "$helper_pid"; return $? ;;
       activate_dir:*/.node-stage.*/new) mkdir "$2"; printf 'external\n' > "$2/external" ;;
       activate_symlink:*/.node-stage.*/new) ln -s "$TEST_DIR/race-target" "$2" ;;
       rollback_dir:*/.node-stage.*/new|rollback_symlink:*/.node-stage.*/new) return 1 ;;
@@ -311,6 +321,111 @@ for kill_mode in kill_before kill_after kill_activated; do
   if run_node "$install_dir" linux x64 good > "$TEST_DIR/run.log" 2>&1; then fail "$kill_mode retry succeeded"; fi
   printf 'PASS %s: SIGKILL preserves prior data and retry fails closed\n' "$kill_mode"
 done
+
+# Pause the real Linux helper inside renameat2, kill its installer parent, then
+# allow the already-running backend to finish. This is an LD_PRELOAD test shim,
+# not an alternate implementation used by the installer.
+if [ "$(uname -s)" = Linux ] && command -v cc >/dev/null 2>&1 && [ -d /proc/self ]; then
+  cat > "$TEST_DIR/inflight-shim.c" <<'C'
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+static int marker(const char *key, const char *value) {
+  const char *path = getenv(key);
+  if (!path) return -1;
+  int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+  if (fd < 0) return -1;
+  int ok = dprintf(fd, "%s\n", value) >= 0;
+  if (close(fd) != 0) ok = 0;
+  return ok ? 0 : -1;
+}
+
+int renameat2(int oldfd, const char *old, int newfd, const char *new, unsigned int flags) {
+  char buffer[64];
+  snprintf(buffer, sizeof(buffer), "%ld", (long)getpid());
+  if (marker("NODE_TEST_BACKEND_PID", buffer) || marker("NODE_TEST_ENTERED", "entered")) {
+    errno = EIO; return -1;
+  }
+  const char *release = getenv("NODE_TEST_RELEASE");
+  int tries;
+  for (tries = 0; release && access(release, F_OK) != 0 && tries < 1500; tries++) usleep(20000);
+  if (!release || tries == 1500) { marker("NODE_TEST_COMPLETE", "timeout"); errno = ETIMEDOUT; return -1; }
+  int result = (int)syscall(SYS_renameat2, oldfd, old, newfd, new, flags);
+  int saved = errno;
+  snprintf(buffer, sizeof(buffer), "%d", result);
+  marker("NODE_TEST_COMPLETE", buffer);
+  errno = saved;
+  return result;
+}
+C
+  cc -shared -fPIC -o "$TEST_DIR/inflight-shim.so" "$TEST_DIR/inflight-shim.c" || fail 'cannot build in-flight test shim'
+  wait_for_file() {
+    local attempts=0
+    while [ ! -f "$1" ]; do
+      attempts=$((attempts + 1))
+      [ "$attempts" -lt 1000 ] || fail "timed out waiting for $1"
+      sleep 0.02
+    done
+  }
+  process_live() {
+    local state
+    [ -r "/proc/$1/stat" ] || return 1
+    state="$(awk '{print $3}' "/proc/$1/stat" 2>/dev/null)" || return 1
+    case "$state" in ''|Z|X) return 1 ;; *) return 0 ;; esac
+  }
+  for inflight_mode in inflight_backup inflight_activation inflight_rollback; do
+    install_dir="$TEST_DIR/$inflight_mode"; control_dir="$TEST_DIR/$inflight_mode-control"
+    seed_old "$install_dir"; reset_logs; mkdir "$control_dir"
+    run_node "$install_dir" linux x64 "$inflight_mode" > "$control_dir/run.log" 2>&1 &
+    runner_pid=$!
+    wait_for_file "$control_dir/entered"
+    wait_for_file "$control_dir/stage-pid"
+    wait_for_file "$control_dir/helper-pid"
+    wait_for_file "$control_dir/backend-pid"
+    stage_pid="$(cat "$control_dir/stage-pid")"
+    helper_pid="$(cat "$control_dir/helper-pid")"
+    backend_pid="$(cat "$control_dir/backend-pid")"
+    case "$stage_pid:$helper_pid:$backend_pid" in *[!0-9:]*|:*|*::*|*:) fail 'invalid in-flight test PID' ;; esac
+    assert process_live "$stage_pid"
+    assert process_live "$helper_pid"
+    assert process_live "$backend_pid"
+    kill -KILL "$stage_pid" || fail 'could not kill test installer stage'
+    if wait "$runner_pid"; then fail "$inflight_mode installer unexpectedly succeeded"; fi
+    assert process_live "$helper_pid"
+    assert process_live "$backend_pid"
+    assert test ! -e "$control_dir/complete"
+    assert test -d "$install_dir/.node-install.lock"
+    if run_node "$install_dir" linux x64 good > "$control_dir/retry.log" 2>&1; then fail "$inflight_mode retry ran while helper was active"; fi
+    case "$inflight_mode" in
+      inflight_backup) assert test -f "$install_dir/node/sentinel" ;;
+      *) assert test -f "$install_dir/.node-previous/node/sentinel"; assert test ! -e "$install_dir/node" ;;
+    esac
+    : > "$control_dir/release"
+    wait_for_file "$control_dir/complete"
+    assert test "$(cat "$control_dir/complete")" = 0
+    attempts=0
+    while process_live "$helper_pid" || process_live "$backend_pid"; do
+      attempts=$((attempts + 1))
+      [ "$attempts" -lt 1000 ] || fail "$inflight_mode helper did not exit"
+      sleep 0.02
+    done
+    assert test -d "$install_dir/.node-install.lock"
+    case "$inflight_mode" in
+      inflight_backup) assert test -f "$install_dir/.node-previous/node/sentinel"; assert test ! -e "$install_dir/node" ;;
+      inflight_activation) assert test -f "$install_dir/.node-previous/node/sentinel"; assert test -f "$install_dir/node/.pi-agent-node-receipt" ;;
+      inflight_rollback) assert test -f "$install_dir/node/sentinel"; assert test ! -e "$install_dir/.node-previous/node" ;;
+    esac
+    if run_node "$install_dir" linux x64 good > "$control_dir/retry-after.log" 2>&1; then fail "$inflight_mode retry ignored stale lock"; fi
+    printf 'PASS %s: real in-flight helper finishes after SIGKILL; lock and data preserved\n' "$inflight_mode"
+  done
+else
+  printf 'SKIP Linux in-flight helper test: requires Linux, cc and /proc\n'
+fi
 
 install_dir="$TEST_DIR/legacy-stage"; seed_old "$install_dir"; reset_logs
 mkdir -p "$install_dir/.node-stage.old/previous"

@@ -32,8 +32,16 @@ matching Node receipt remains possible without moving the retained prefix.
 An interrupted installer can leave `.node-install.lock`, `.node-previous`, or a
 `.node-stage.*` directory. The lock deliberately blocks automatic retries,
 including after an uncatchable termination. A failed rollback also retains the
-lock. Confirm no installer is running, inspect the active `node` directory and
-all retained directories, and preserve their contents before resolving the lock.
+lock. A killed installer can leave its rename helper and the helper's Python or
+Ruby backend running or reparented; a rename can therefore finish after the
+installer disappears. Before moving data or resolving the lock, confirm that no
+installer, `node-rename-noreplace.sh` helper, or associated Python/Ruby backend
+is still running. Check the helper arguments and relevant source/destination
+paths as well as parent processes: an orphan may no longer have the installer as
+its parent. If their status cannot be established, leave the lock and retained
+data in place. Once every such process has exited, inspect the active `node`
+directory and all retained directories again, and preserve their contents before
+resolving the lock.
 If activation never completed, the previous prefix may need to be restored from
 `.node-previous/node`; do not overwrite an existing active prefix. Older installer
 versions may instead have retained the prefix at `.node-stage.*/previous`; the
