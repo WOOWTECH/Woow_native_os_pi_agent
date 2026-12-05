@@ -610,6 +610,113 @@ class ScenarioTests(unittest.TestCase):
             finally:
                 run.finish(failure)
 
+    def test_installed_plugin_inventory_rejects_extra_links_special_files_and_missing_overlay(self):
+        """Use actual pinned archive/overlays; never run the installer or a provider."""
+        with tempfile.TemporaryDirectory() as parent:
+            os.chmod(parent, 0o700)
+            run = mod.OwnedRun(Path(parent), scope='safety-fixture')
+            failure = None
+            try:
+                mod.stage_source(run, HERE.parent)
+                self.seed_static_packages(run)
+                mod.finalize_installed_sources(run, HERE.parent)
+                lock = mod.verify_source(HERE.parent)
+                root = run.ws.root / 'install/plugins/pi-omnigent-plugin'
+                destination = 'install/plugins/pi-omnigent-plugin'
+                outside = Path(parent) / 'outside'; outside.write_text('untouched')
+
+                cases = [
+                    ('extra file', root / 'src/unexpected.mjs',
+                     lambda p: p.write_text('unexpected'), 'INSTALLED_PLUGIN_EXTRA_MEMBER'),
+                    ('extra empty directory', root / 'src/unexpected-dir',
+                     lambda p: p.mkdir(), 'INSTALLED_PLUGIN_EXTRA_MEMBER'),
+                    ('file symlink', root / 'src/unexpected-link',
+                     lambda p: p.symlink_to(outside), 'INSTALLED_PLUGIN_ITEM_TYPE'),
+                    ('directory symlink', root / 'src/unexpected-dir-link',
+                     lambda p: p.symlink_to(outside.parent, target_is_directory=True), 'INSTALLED_PLUGIN_ITEM_TYPE'),
+                    ('fifo', root / 'src/unexpected-fifo', os.mkfifo, 'INSTALLED_PLUGIN_ITEM_TYPE'),
+                    ('hard link', root / 'src/unexpected-hardlink',
+                     lambda p: os.link(outside, p), 'INSTALLED_PLUGIN_ITEM_TYPE'),
+                ]
+                for name, target, create, code in cases:
+                    with self.subTest(name=name):
+                        create(target)
+                        try:
+                            with self.assertRaisesRegex(mod.Hold, code):
+                                mod.archive_bindings(run, HERE.parent)
+                            self.assertEqual(outside.read_text(), 'untouched')
+                        finally:
+                            if target.is_dir() and not target.is_symlink():
+                                target.rmdir()
+                            else:
+                                target.unlink()
+                overlay = root / 'src/installer.mjs.orig'
+                saved = Path(parent) / 'saved-overlay'
+                overlay.rename(saved)
+                try:
+                    with self.assertRaisesRegex(mod.Hold, 'INSTALLED_PLUGIN_MISSING_MEMBER'):
+                        mod.verify_installed_plugin_inventory(run.ws, destination, lock['installedLinuxPluginMembers'])
+                    # Even a link to the exact expected bytes is not an owned
+                    # regular member. The .orig file is absent from the tar, so
+                    # this exercises the complete installed inventory check.
+                    overlay.symlink_to(saved)
+                    try:
+                        with self.assertRaisesRegex(mod.Hold, 'INSTALLED_PLUGIN_ITEM_TYPE'):
+                            mod.archive_bindings(run, HERE.parent)
+                    finally:
+                        overlay.unlink()
+                    os.link(saved, overlay)
+                    try:
+                        with self.assertRaisesRegex(mod.Hold, 'INSTALLED_PLUGIN_ITEM_TYPE'):
+                            mod.archive_bindings(run, HERE.parent)
+                    finally:
+                        overlay.unlink()
+                finally:
+                    saved.rename(overlay)
+                mod.archive_bindings(run, HERE.parent)
+
+                # Swap an expected directory after lstat, before open. The link
+                # target must never be followed and the original is restored.
+                original_open = os.open
+                src = root / 'src'; held = root / 'src-held'; swapped = []
+                def race_open(name, flags, *args, **kwargs):
+                    if name == 'src' and flags & os.O_DIRECTORY and not swapped:
+                        src.rename(held); src.symlink_to(outside.parent, target_is_directory=True); swapped.append(True)
+                    return original_open(name, flags, *args, **kwargs)
+                try:
+                    with mock.patch.object(mod.os, 'open', side_effect=race_open):
+                        with self.assertRaisesRegex(mod.Hold, 'PATH_UNSAFE_OR_UNREADABLE'):
+                            mod.verify_installed_plugin_inventory(run.ws, destination, lock['installedLinuxPluginMembers'])
+                    self.assertEqual(swapped, [True])
+                    self.assertEqual(outside.read_text(), 'untouched')
+                finally:
+                    if swapped:
+                        src.unlink(); held.rename(src)
+                mod.archive_bindings(run, HERE.parent)
+            except BaseException as error:
+                failure = error
+                raise
+            finally:
+                run.finish(failure)
+
+    def test_installed_plugin_inventory_enforces_entry_depth_and_deadline_bounds(self):
+        with tempfile.TemporaryDirectory() as parent:
+            os.chmod(parent, 0o700)
+            with mod.Workspace.create(Path(parent)) as ws:
+                root = 'install/plugins/pi-omnigent-plugin'
+                empty = {'sha256': mod.digest(b''), 'bytes': 0, 'mode': 0o600}
+                expected = {f'd/{n}': empty for n in range(mod.MAX_PLUGIN_ENTRIES)}
+                for name in expected:
+                    ws.write_new(root + '/' + name, b'')
+                with self.assertRaisesRegex(mod.Hold, 'INSTALLED_PLUGIN_INVENTORY_BOUND'):
+                    mod.verify_installed_plugin_inventory(ws, root, expected)
+                too_deep = '/'.join(['d'] * (mod.MAX_PLUGIN_DEPTH + 1))
+                with self.assertRaisesRegex(mod.Hold, 'INSTALLED_PLUGIN_PATH'):
+                    mod.verify_installed_plugin_inventory(ws, root, {too_deep: empty})
+                with mock.patch.object(mod.time, 'monotonic', side_effect=[0, mod.PLUGIN_SCAN_SECONDS]):
+                    with self.assertRaisesRegex(mod.Hold, 'INSTALLED_PLUGIN_INVENTORY_BOUND'):
+                        mod.verify_installed_plugin_inventory(ws, root, {'d/0': empty})
+
     def test_actual_manifest_helper_reads_complete_copied_source_closure(self):
         with tempfile.TemporaryDirectory() as parent:
             os.chmod(parent, 0o700)

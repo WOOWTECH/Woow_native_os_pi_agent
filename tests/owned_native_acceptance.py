@@ -31,6 +31,9 @@ BASE_TREE = '4ebb37ac864d1a423eccfb6cdd838f1f94bbf21f'
 PLUGIN_SHA = '24e4d03b6451283dd4fdadae8adda69acaf7c8d52424af914ede5b07a7690e83'
 SHARED_SHA = '7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e'
 MAX_FILE = 4 * 1024 * 1024
+MAX_PLUGIN_ENTRIES = 128
+MAX_PLUGIN_DEPTH = 32
+PLUGIN_SCAN_SECONDS = 10
 NOFOLLOW = os.O_NOFOLLOW
 SOURCE_LOCK_SHA = 'a50b65a769d3642eca8e448504a422c24aed72991f96772aec816a4251384c08'
 INSTALL_STAGES = ('node', 'fetch', 'piweb', 'clis', 'shared', 'paseo', 'omnigent', 'wire')
@@ -838,6 +841,84 @@ class OwnedRun:
         return self.receipt
 
 
+def verify_installed_plugin_inventory(ws, destination, expected):
+    """Compare all installed members to the lock using bounded no-follow FDs."""
+    require(isinstance(expected, dict) and 0 < len(expected) <= MAX_PLUGIN_ENTRIES,
+            'INSTALLED_PLUGIN_INVENTORY_BOUND')
+    directories = set()
+    for relative in expected:
+        require(isinstance(relative, str) and len(relative) <= 1024, 'INSTALLED_PLUGIN_PATH')
+        parts = relative.split('/')
+        require(len(parts) <= MAX_PLUGIN_DEPTH and all(p not in ('', '.', '..') for p in parts),
+                'INSTALLED_PLUGIN_PATH')
+        directories.update('/'.join(parts[:i]) for i in range(1, len(parts)))
+    require(not directories.intersection(expected), 'INSTALLED_PLUGIN_PATH')
+    deadline = time.monotonic() + PLUGIN_SCAN_SECONDS
+    seen_files, seen_dirs = set(), set()
+    count = 0
+
+    def fingerprint(s):
+        return (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_size,
+                s.st_mtime_ns, s.st_ctime_ns, s.st_nlink)
+
+    def scan(fd, prefix='', depth=0):
+        nonlocal count
+        require(depth <= MAX_PLUGIN_DEPTH and time.monotonic() < deadline, 'INSTALLED_PLUGIN_INVENTORY_BOUND')
+        before = os.fstat(fd)
+        require(stat.S_ISDIR(before.st_mode) and before.st_uid == os.getuid(), 'INSTALLED_PLUGIN_ITEM_TYPE')
+        with os.scandir(fd) as entries:
+            for entry in entries:
+                count += 1
+                require(count <= MAX_PLUGIN_ENTRIES and time.monotonic() < deadline,
+                        'INSTALLED_PLUGIN_INVENTORY_BOUND')
+                relative = prefix + entry.name
+                require(len(relative) <= 1024, 'INSTALLED_PLUGIN_PATH')
+                info = entry.stat(follow_symlinks=False)
+                require(info.st_uid == os.getuid(), 'INSTALLED_PLUGIN_ITEM_TYPE')
+                if stat.S_ISDIR(info.st_mode):
+                    require(relative in directories, 'INSTALLED_PLUGIN_EXTRA_MEMBER')
+                    child = os.open(entry.name, os.O_RDONLY | os.O_DIRECTORY | NOFOLLOW, dir_fd=fd)
+                    try:
+                        require(fingerprint(os.fstat(child)) == fingerprint(info), 'INSTALLED_PLUGIN_ITEM_CHANGED')
+                        seen_dirs.add(relative)
+                        scan(child, relative + '/', depth + 1)
+                        require(fingerprint(os.stat(entry.name, dir_fd=fd, follow_symlinks=False))
+                                == fingerprint(os.fstat(child)), 'INSTALLED_PLUGIN_ITEM_CHANGED')
+                    finally:
+                        os.close(child)
+                else:
+                    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, 'INSTALLED_PLUGIN_ITEM_TYPE')
+                    require(relative in expected, 'INSTALLED_PLUGIN_EXTRA_MEMBER')
+                    child = os.open(entry.name, os.O_RDONLY | os.O_NONBLOCK | NOFOLLOW, dir_fd=fd)
+                    try:
+                        require(fingerprint(os.fstat(child)) == fingerprint(info), 'INSTALLED_PLUGIN_ITEM_CHANGED')
+                        actual, mode = stable_read(child)
+                        require(fingerprint(os.stat(entry.name, dir_fd=fd, follow_symlinks=False))
+                                == fingerprint(os.fstat(child)), 'INSTALLED_PLUGIN_ITEM_CHANGED')
+                    finally:
+                        os.close(child)
+                    row = expected[relative]
+                    require(digest(actual) == row['sha256'] and len(actual) == row['bytes']
+                            and mode == row['mode'], 'INSTALLED_PLUGIN_OVERLAY_DRIFT')
+                    seen_files.add(relative)
+        require(time.monotonic() < deadline, 'INSTALLED_PLUGIN_INVENTORY_BOUND')
+        require(fingerprint(os.fstat(fd)) == fingerprint(before), 'INSTALLED_PLUGIN_ITEM_CHANGED')
+
+    try:
+        with ws.parent_fd(destination) as (parent, name):
+            root = os.open(name, os.O_RDONLY | os.O_DIRECTORY | NOFOLLOW, dir_fd=parent)
+            try:
+                scan(root)
+                require(fingerprint(os.stat(name, dir_fd=parent, follow_symlinks=False))
+                        == fingerprint(os.fstat(root)), 'INSTALLED_PLUGIN_ITEM_CHANGED')
+            finally:
+                os.close(root)
+        ws.guard()
+    except OSError as error:
+        raise Hold('INSTALLED_PLUGIN_PATH_UNSAFE') from error
+    require(seen_files == set(expected) and seen_dirs == directories, 'INSTALLED_PLUGIN_MISSING_MEMBER')
+
+
 def archive_bindings(run, source):
     """Bind every package member, including exact native source overlays."""
     lock = verify_source(source)
@@ -867,12 +948,7 @@ def archive_bindings(run, source):
                     require(actual == archive.extractfile(member).read(), 'INSTALLED_PACKAGE_DRIFT')
         if 'plugin' in package:
             # Overlay patchers also create .orig files absent from the archive.
-            # Bind the complete installed-member inventory, not only tar members.
-            for relative, expected_member in lock['installedLinuxPluginMembers'].items():
-                actual, mode = run.ws.read(destination + '/' + relative)
-                require(digest(actual) == expected_member['sha256']
-                        and len(actual) == expected_member['bytes']
-                        and mode == expected_member['mode'], 'INSTALLED_PLUGIN_OVERLAY_DRIFT')
+            verify_installed_plugin_inventory(run.ws, destination, lock['installedLinuxPluginMembers'])
 
 
 ECHO_SOURCE = r'''import json, sys
