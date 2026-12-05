@@ -270,10 +270,40 @@ class ProcessTests(unittest.TestCase):
                 process = self.child(ws, 'trickle')
                 try:
                     endpoint = mod.Endpoint(process, int(process.line(3)))
+                    # The same deadline covers custody's PID/FD and TCP-table
+                    # proofs before HTTP reads. Leave time for those proofs on
+                    # a busy host while the fixture continues trickling for
+                    # much longer than the deadline.
+                    seconds = 1.5
+                    reads = []
+                    response = endpoint._response
+
+                    class ObservedConnection:
+                        def __init__(self, connection):
+                            self.connection = connection
+
+                        def __getattr__(self, name):
+                            return getattr(self.connection, name)
+
+                        def recv(self, *args):
+                            data = self.connection.recv(*args)
+                            if data:
+                                reads.append((time.monotonic(), data))
+                            return data
+
+                    def observe(conn, route, deadline):
+                        return response(ObservedConnection(conn), route, deadline)
+
                     began = time.monotonic()
-                    with self.assertRaisesRegex(mod.Hold, 'HTTP_DEADLINE'):
-                        endpoint.get('/identity', seconds=0.15)
-                    self.assertLess(time.monotonic() - began, 1)
+                    with mock.patch.object(endpoint, '_response', side_effect=observe):
+                        with self.assertRaisesRegex(mod.Hold, 'HTTP_DEADLINE'):
+                            endpoint.get('/identity', seconds=seconds)
+                    elapsed = time.monotonic() - began
+                    self.assertGreaterEqual(elapsed, seconds * 0.9)
+                    self.assertLess(elapsed, 3)
+                    self.assertGreaterEqual(len(reads), 3, 'the owned peer must deliver multiple reads')
+                    self.assertGreaterEqual(reads[-1][0] - reads[0][0], 0.1, 'the peer must continue trickling')
+                    self.assertTrue(b''.join(data for _, data in reads).startswith(b'HTTP/1.1 200 OK\r\n'))
                 finally:
                     process.stop()
 
