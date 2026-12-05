@@ -1,14 +1,15 @@
 {
   "archive": {
-    "bytes": 154143,
-    "memberCount": 27,
-    "sha256": "ed8242bfa5e55fc6a553909272e74b5a4473116199e0c2f5bebddb0bf4468b8e",
-    "sourceRowsSha256": "f9b35fff7d165759da20080fb3024993b208364f6155fad5c01cd4cdf1f909cc"
+    "bytes": 155754,
+    "memberCount": 28,
+    "sha256": "8ff5c3372a9e67bf058aba0de2c4375b8e4e0b496c182fbb96017e1a53a69fe2",
+    "sourceRowsSha256": "e313a444625d9a730dd39809a10c4ea80de779e52900b817472746a81401508c"
   },
   "classification": "DRAFT_SOURCE_ONLY",
   "closure": [
     ".github/workflows/deployment-ci.yml",
     ".github/workflows/owned-ubuntu-acceptance.yml",
+    "docs/OWNED-DRAFT-AUTHORITY-REVIEW.md",
     "docs/OWNED-NATIVE-ACCEPTANCE.md",
     "docs/OWNED-UBUNTU-GENUINE-CI.md",
     "docs/TESTING.md",
@@ -35,7 +36,7 @@
     "tests/test_owned_proc_lifecycle.py",
     "tests/test_owned_process_custody.py"
   ],
-  "freezeSha256": "6bc9fe3d1c35a7c64ee8a60235f59a944cf894d009ebbbc55a502a1f4bc674af",
+  "freezeSha256": "561cee1c50eff41fc738807ee96af6cbd36c5f4ccb01653d2023532f2e97cb0c",
   "invocation": {
     "argv": [
       "{python}",
@@ -97,6 +98,7 @@
       "tests/owned_process_custody.py"
     ],
     "docs": [
+      "docs/OWNED-DRAFT-AUTHORITY-REVIEW.md",
       "docs/OWNED-NATIVE-ACCEPTANCE.md",
       "docs/OWNED-UBUNTU-GENUINE-CI.md",
       "docs/TESTING.md",

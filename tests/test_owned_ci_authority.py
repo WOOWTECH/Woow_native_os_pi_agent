@@ -178,7 +178,7 @@ class AuthorityTests(unittest.TestCase):
 
     def test_draft_source_cannot_authorize_a_target(self):
         with mock.patch.object(controller, 'git', side_effect=AssertionError('must refuse before Git/target')):
-            with self.assertRaisesRegex(controller.Hold, 'SYNTHETIC_AUTHORITY_NOT_OPERATIONAL'):
+            with self.assertRaisesRegex(controller.Hold, 'DRAFT_AUTHORITY_NOT_REVIEWED'):
                 controller.source_identity('a' * 40, source=ROOT)
 
     def test_checked_in_source_archive_matches_freeze_and_handoff(self):

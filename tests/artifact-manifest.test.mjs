@@ -85,7 +85,7 @@ test('every frozen candidate binds the source commit it was packed from', () => 
   }
   // Reviewed paired candidate source; git archive + npm pack reproduces the archive.
   assert.equal(expected().packages.find(x => x.file.includes('omnigent-plugin-0.3.44-antigravity.0')).sourceCommit,
-    'd0f02fbf47b49d0f29489889c19d3c0db173c157');
+    '95280f3ff23f6d8e5931c01431ce6fcf7b56d2ae');
 });
 // A reviewed candidate frozen before it had a commit (as 0.3.35 was) keeps its
 // freeze and handoff identity instead; never both kinds of provenance.
@@ -126,7 +126,7 @@ test('paired draft archives bind exact source and runtime provenance', () => {
   assert.equal(paseo.sourceCommit, '08f07d29b2abc38a341dbf25416c70a588f9e659');
   assert.equal(paseo.runtimeRevision, '0.18.1-r1-0eab31a359a7');
   assert.equal(paseo.runtimeLockSha256, '0eab31a359a7707f1162d2a328371876ba89346b39c1cc20c25e0c898d529c6a');
-  assert.equal(omni.sourceCommit, 'd0f02fbf47b49d0f29489889c19d3c0db173c157');
+  assert.equal(omni.sourceCommit, '95280f3ff23f6d8e5931c01431ce6fcf7b56d2ae');
   for (const row of [paseo, omni]) {
     assert.match(row.status, /unpublished draft/);
     assert.equal(row.releaseURL, undefined);

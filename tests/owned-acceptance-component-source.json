@@ -18,6 +18,14 @@
       "sha256": "579da1297fa25586742ea0cc3ad3f3ae57bd4b9abb85f35bd40e6f5d107a90dd"
     },
     {
+      "bytes": 3660,
+      "gitBlob": "386a42b4d58a8e9e7dad37c53311df28df553842",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "docs/OWNED-DRAFT-AUTHORITY-REVIEW.md",
+      "sha256": "cbf10d15e06dc87a227627b4b5d47773ea7e6d83f1d4bc241eca3101936d9809"
+    },
+    {
       "bytes": 32903,
       "gitBlob": "a676e52b9b00996dd51f9ac17a671d6c06e17fbd",
       "gitMode": "100644",
@@ -26,12 +34,12 @@
       "sha256": "b5b01551a26fd6d3a4c69742795e010bb422377646cd5c7840b54ab28e487660"
     },
     {
-      "bytes": 9915,
-      "gitBlob": "a03c5efd25fbf5f690d5b65a982fc076820e6181",
+      "bytes": 10163,
+      "gitBlob": "c2f5b680b234faa2fa88e1a3a7940fcf4faf6392",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/OWNED-UBUNTU-GENUINE-CI.md",
-      "sha256": "f5fc7dbe6ff87bab5648a7816f574a07afbb4e9699c00e0d2eae864b6c2e3cdd"
+      "sha256": "f24ba98862ad61161835d6f3a26c3669c694472a32cf0ad071fd6c9f462aefdf"
     },
     {
       "bytes": 48655,
@@ -58,12 +66,12 @@
       "sha256": "0ecbb8fc544d9e3cf0c5ed74e42da93d0005ba04900e9054580627e98c8f74f8"
     },
     {
-      "bytes": 35758,
-      "gitBlob": "f7c2618cce4edbb5de21794e752049606003fa66",
+      "bytes": 35851,
+      "gitBlob": "304534687ca784a1cb59320020f47fc1c0ef6e97",
       "gitMode": "100644",
       "mode": 420,
       "path": "scripts/owned-ubuntu-acceptance-ci.py",
-      "sha256": "cbb61f384444b946273b15d391f3cf36a73d2d1e55e953b5e1f0cbdb53525655"
+      "sha256": "b9e91106b7f0deb7ec44b41078ad2dfd4917972a4c1f9af9c8716b45e6b0b673"
     },
     {
       "bytes": 4307,
@@ -83,11 +91,11 @@
     },
     {
       "bytes": 14106,
-      "gitBlob": "bf0a5a349f17826e98279f0aea7d9e826e1ee56f",
+      "gitBlob": "bb0c91ed2fd573a9643e5025fcb9bd9d434eb603",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/artifact-manifest.test.mjs",
-      "sha256": "09fb9ab87f3299eff95b7d7370fc61b6b6fd6b1db902200518c9b1440f655520"
+      "sha256": "1397450419c9b9d3bf546f48cbbac9cbc94c6049ec279888066414cd179d41ec"
     },
     {
       "bytes": 2974,
@@ -139,11 +147,11 @@
     },
     {
       "bytes": 60897,
-      "gitBlob": "736c46f22c00914ca454e0fc6e3cfbfa389ff0e3",
+      "gitBlob": "b73d59819380efbb37254ef988bc2c33229c5778",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/owned_native_acceptance.py",
-      "sha256": "cb1115d4dcce710f344308769315ae004be743e019bd58d4c31ab5e0ba00a81f"
+      "sha256": "c4bd1cb6f76074bcbe5321841feb920e4f39f745118e3288267ec783d341f0e0"
     },
     {
       "bytes": 47284,
@@ -162,12 +170,12 @@
       "sha256": "2023ab29ae20656a3adfa1b646342c4ca515759b07337c56adc5cbd27429e6dd"
     },
     {
-      "bytes": 43981,
-      "gitBlob": "4192d5c6f1a496a86ad8a1bf1dcd7576e294c6d7",
+      "bytes": 43974,
+      "gitBlob": "6f2b3535931cd8cb20d0f3bf95c5d6e61caa9a39",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/test_owned_ci_authority.py",
-      "sha256": "640b8ed15624393e323fef88b629a9141f609eedfe4be7e1aab9c6e8f9e94e3c"
+      "sha256": "d56d2aa34408d4f635e57f199e743f4891f264af5e14076759a01b7cb6c666b9"
     },
     {
       "bytes": 82665,
@@ -195,11 +203,11 @@
     },
     {
       "bytes": 49798,
-      "gitBlob": "24f9b5eafa506c3d0991786fe355368c5e1eeb0d",
+      "gitBlob": "a32ae75a3c70d7efea8fd53480c8a749c3993c65",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/test_owned_native_acceptance.py",
-      "sha256": "b7b37b1f07f2d10d0b4d921ef3502a1a2cceffa39268b8f596434e9858373493"
+      "sha256": "92d9a8d1181d024e3a46eefa01fde095b80827ca2998c14080416940ea170138"
     },
     {
       "bytes": 19553,
@@ -229,6 +237,7 @@
       "tests/owned_process_custody.py"
     ],
     "docs": [
+      "docs/OWNED-DRAFT-AUTHORITY-REVIEW.md",
       "docs/OWNED-NATIVE-ACCEPTANCE.md",
       "docs/OWNED-UBUNTU-GENUINE-CI.md",
       "docs/TESTING.md",
@@ -269,5 +278,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "f9b35fff7d165759da20080fb3024993b208364f6155fad5c01cd4cdf1f909cc"
+  "sourceRowsSha256": "e313a444625d9a730dd39809a10c4ea80de779e52900b817472746a81401508c"
 }

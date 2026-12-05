@@ -29,8 +29,8 @@ ARTIFACT = 'piweb-0.10.0-linux-x64.tar.gz'
 LOCK = 'scripts/owned-ubuntu-acceptance-ci.lock.json'
 FREEZE = 'tests/owned-acceptance-component-source.json'
 HANDOFF = 'tests/owned-acceptance-component-handoff.json'
-INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': '7a397620365a1e61c3c3607feb4ffd917d0f81d360141f7fd30c7fec1bbc076c', 'count': 42, 'bytes': 17381}
-PLUGIN_SHA = 'e0426d7473e128800a0342c8c018d0cc0c56f25add509b6ea9956be0e07ec65f'
+INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': 'c2bb67b234448932ec4dfd5639f4db53559626c1163fd612528b0c8934d11b7f', 'count': 42, 'bytes': 17381}
+PLUGIN_SHA = '1db9f4385f2717861a6d5b10a26cb0163b561d21951c83847ab70b91c5ef5113'
 PACKAGER = {'path': 'scripts/build-piweb-artifact.sh',
             'sha256': '157eae7044a6dcb641f60306fb60cf1e2d024be9c64130ca714a170648ad0263',
             'bytes': 2416, 'mode': 0o755}
@@ -384,6 +384,7 @@ def source_identity(expected_head, *, source=None, prepared=None):
     source = SOURCE if source is None else source
     authority = (verify_authority(source) if prepared is None
                  else check_prepared_authority(prepared, source))
+    need(authority['classification'] != 'DRAFT_SOURCE_ONLY', 'DRAFT_AUTHORITY_NOT_REVIEWED')
     need(authority['classification'] == 'REVIEWED_SOURCE_ONLY', 'SYNTHETIC_AUTHORITY_NOT_OPERATIONAL')
     need(re.fullmatch('[a-f0-9]{40}', expected_head or ''), 'EXPECTED_PR_HEAD')
     need(git('rev-parse', 'HEAD', source=source) == expected_head, 'CHECKOUT_NOT_PR_HEAD')

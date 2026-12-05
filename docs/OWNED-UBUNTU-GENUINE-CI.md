@@ -1,12 +1,12 @@
 # Owned Ubuntu CI source authority
 
-The v2 consumer lock binds the reviewed custody runtime, controller and the native v0.2.18 candidate installer inputs. The pull-request job builds Pi Web and exercises installation and teardown on a disposable Ubuntu runner. Source composition alone is not a successful test result; only receipts from the exact candidate commit describe a run. Next 16.4.6 upstream build success is reported for the paired sources; this source lock is not a Pi Web build receipt or host acceptance.
+The v2 consumer lock binds the custody runtime, controller and native candidate installer inputs. This composition is `DRAFT_SOURCE_ONLY` and cannot run the operational route until independently reviewed. After review, the pull-request job is intended to build Pi Web and exercise installation and teardown on a disposable Ubuntu runner. Source composition alone is not a successful test result; only receipts from the exact candidate commit describe a run. This source lock is not a Pi Web build receipt or host acceptance.
 
 The baseline checkout is69963675d7c763ae5ef6e64090baae6aa4fcbd60. Its actual Linux and Mac successes and Ubuntu failed/HOLD attempt describe only that old source. V4 source authority remains historical and cannot authorize a replacement driver.
 
 ## Immutable installer authority
 
-The 42 installer-input rows and expected post-overlay Linux plugin members are pinned for the native v0.2.18 Antigravity candidate in `tests/owned-native-acceptance.lock.json`. They include the hard-link repair, Agent Connect 0.1.28, Omnigent 0.3.43 and shared-runtime 0.1.7-antigravity.0. The fixed driver stages do not install or execute agy; this source authority does not claim Antigravity acceptance. The controller pins that exact lock hash, byte size and row count; it also pins the current packager. The historical base reference is provenance, not a requirement to restore obsolete package bytes. The legacy smoke refusal remains intact.
+The 42 installer-input rows and expected post-overlay Linux plugin members are pinned for the Antigravity draft in `tests/owned-native-acceptance.lock.json`. They include the hard-link repair, Agent Connect 0.1.29-antigravity.0, Omnigent 0.3.44-antigravity.0 and shared-runtime 0.1.7-antigravity.0; exact archive and source identities are in `candidate-packages/manifest.json`. The fixed driver stages do not install or execute agy; this source authority does not claim Antigravity acceptance. The controller pins that exact lock hash, byte size and row count; it also pins the current packager. The historical base reference is provenance, not a requirement to restore obsolete package bytes. The legacy smoke refusal remains intact.
 
 ## Required final documents
 
@@ -26,7 +26,7 @@ The archive pin is provenance: runtime checks its agreement with F/H/rows, not a
 
 Freeze final non-lock source leaves D first; these include the final controller, workflows, tests and component dependencies. F lists D only. Its source archive contains D only. H binds F/archive/roles. Neither D nor F/H may embed a dependent final consumer-lock hash or a final containing-commit hash. Copy raw F/H, then generate L from their exact rows. Only afterward freeze the full integration including L and metadata copies. Post-L tests/receipts belong in the final integration handoff, not an H that L hashes. Unresolved donor overlaps require a new reviewed composite freeze.
 
-`REVIEWED_SOURCE_ONLY` metadata still denotes source review, not production admission. Test documents are explicitly `SYNTHETIC_FIXTURE`; the metadata verifier can inspect them, but the operational source gate rejects them before even the Git/head probe or a target spawn. The checked-in lock is composed from the reviewed source. Pending-authority refusal tests explicitly create pending temporary locks and never depend on the repository remaining pending.
+`REVIEWED_SOURCE_ONLY` metadata denotes independently reviewed source, not production admission. The checked-in composition is currently `DRAFT_SOURCE_ONLY`; test documents are `SYNTHETIC_FIXTURE`. The metadata verifier can inspect both, but the operational source gate rejects each before the Git/head probe or a target spawn. The independent review and promotion procedure is in [OWNED-DRAFT-AUTHORITY-REVIEW.md](OWNED-DRAFT-AUTHORITY-REVIEW.md). Pending-authority refusal tests explicitly create pending temporary locks and never depend on the repository remaining pending.
 
 ## Phase and target binding
 
