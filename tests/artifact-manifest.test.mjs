@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import { expectedManifest, receiptName, verifyManifest, writeManifest } from '../lib/artifact-manifest.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..');
@@ -82,8 +84,8 @@ test('every frozen candidate binds the source commit it was packed from', () => 
     assert.equal(row.releaseHandoffSha256, undefined, row.file);
   }
   // Reviewed paired candidate source; git archive + npm pack reproduces the archive.
-  assert.equal(expected().packages.find(x => x.file.includes('omnigent-plugin-0.3.43')).sourceCommit,
-    '90a8fb6f21224bfef494fb4db9111016a9340c82');
+  assert.equal(expected().packages.find(x => x.file.includes('omnigent-plugin-0.3.44-antigravity.0')).sourceCommit,
+    'd0f02fbf47b49d0f29489889c19d3c0db173c157');
 });
 // A reviewed candidate frozen before it had a commit (as 0.3.35 was) keeps its
 // freeze and handoff identity instead; never both kinds of provenance.
@@ -95,13 +97,13 @@ function withPluginRow(t, mutate) {
   fs.cpSync(path.join(repo,'candidate-packages'),path.join(dir,'candidate-packages'),{recursive:true});
   const file=path.join(dir,'candidate-packages/manifest.json');
   const value=JSON.parse(fs.readFileSync(file));
-  mutate(value.artifacts.find(x => x.file.includes('omnigent-plugin-0.3.43')));
+  mutate(value.artifacts.find(x => x.file.includes('omnigent-plugin-0.3.44-antigravity.0')));
   fs.writeFileSync(file,JSON.stringify(value));
   return dir;
 }
 test('a pre-commit candidate retains exact freeze and handoff provenance', t => {
   const dir = withPluginRow(t, freezeOnly);
-  const row = expectedManifest(dir,'linux','x64',pins.version,pins.ref,pins.adapter).packages.find(x => x.file.includes('omnigent-plugin-0.3.43'));
+  const row = expectedManifest(dir,'linux','x64',pins.version,pins.ref,pins.adapter).packages.find(x => x.file.includes('omnigent-plugin-0.3.44-antigravity.0'));
   assert.equal(row.sourceCommit, undefined);
   assert.equal(row.sourceFreezeSha256, 'b'.repeat(64));
   assert.equal(row.releaseHandoffSha256, 'c'.repeat(64));
@@ -117,16 +119,76 @@ for (const [label, mutate] of [
   assert.throws(() => expectedManifest(dir,'linux','x64',pins.version,pins.ref,pins.adapter));
 });
 
-test('0.18.1 release archives bind their exact source commits and GitHub release assets', () => {
+test('paired draft archives bind exact source and runtime provenance', () => {
   const rows = JSON.parse(fs.readFileSync(path.join(repo, 'candidate-packages/manifest.json'))).artifacts;
-  const paseo = rows.find(x => x.file === 'woowtech-pi-paseo-0.1.28.tgz');
-  const omni = rows.find(x => x.file === 'woowtech-pi-omnigent-plugin-0.3.43.tgz');
-  assert.equal(paseo.sourceCommit, '5f93b865a63a64bbacbdd9a0401c96575d726111');
-  assert.equal(paseo.runtimeRevision, '0.18.1-r1-5c179b2ea977');
-  assert.equal(omni.sourceCommit, '90a8fb6f21224bfef494fb4db9111016a9340c82');
-  assert.equal(paseo.releaseURL, 'https://github.com/WOOWTECH/pi-paseo-plugin/releases/download/v0.1.28/woowtech-pi-paseo-0.1.28.tgz');
-  assert.equal(omni.releaseURL, 'https://github.com/WOOWTECH/pi-omnigent-plugin/releases/download/v0.3.43/woowtech-pi-omnigent-plugin-0.3.43.tgz');
-  for (const row of [paseo, omni]) assert.equal(row.status, 'verified GitHub release asset');
+  const paseo = rows.find(x => x.file === 'woowtech-pi-paseo-0.1.29-antigravity.0.tgz');
+  const omni = rows.find(x => x.file === 'woowtech-pi-omnigent-plugin-0.3.44-antigravity.0.tgz');
+  assert.equal(paseo.sourceCommit, '08f07d29b2abc38a341dbf25416c70a588f9e659');
+  assert.equal(paseo.runtimeRevision, '0.18.1-r1-0eab31a359a7');
+  assert.equal(paseo.runtimeLockSha256, '0eab31a359a7707f1162d2a328371876ba89346b39c1cc20c25e0c898d529c6a');
+  assert.equal(omni.sourceCommit, 'd0f02fbf47b49d0f29489889c19d3c0db173c157');
+  for (const row of [paseo, omni]) {
+    assert.match(row.status, /unpublished draft/);
+    assert.equal(row.releaseURL, undefined);
+  }
+});
+
+test('actual paired archives agree on adapter, runtime lock and provenance', () => {
+  const rows = JSON.parse(fs.readFileSync(path.join(repo, 'candidate-packages/manifest.json'))).artifacts;
+  const paseo = rows.find(x => x.file.startsWith('woowtech-pi-paseo-'));
+  const omni = rows.find(x => x.file.startsWith('woowtech-pi-omnigent-plugin-'));
+  const member = (row, name) => execFileSync('tar', ['-xOzf', path.join(repo, 'candidate-packages', row.file), `package/${name}`]);
+  const sha = data => createHash('sha256').update(data).digest('hex');
+  const meta = JSON.parse(member(omni, 'integrations/pi-web/combined.adapter-meta.json'));
+  const lock = member(paseo, 'runtime/package-lock.json');
+  assert.equal(sha(lock), paseo.runtimeLockSha256);
+  assert.equal(paseo.runtimeRevision, `0.18.1-r1-${sha(lock).slice(0, 12)}`);
+  assert.equal(sha(member(omni, 'integrations/pi-web/combined.adapter.patch')), pins.adapter);
+  assert.equal(meta.patchSha256, pins.adapter);
+  assert.equal(meta.paseo.adapterPatchSha256, sha(member(paseo, 'host/adapter.patch')));
+  assert.equal(meta.draftProvenance.sourceCommit, paseo.sourceCommit);
+  assert.equal(meta.draftProvenance.archiveSha256, paseo.sha256);
+  assert.equal(meta.draftProvenance.runtimeRevision, paseo.runtimeRevision);
+  assert.equal(meta.draftProvenance.runtimeLockSha256, paseo.runtimeLockSha256);
+});
+
+test('native Pi wrapper prevents the AC 1.0 fallback only while the wrapper exists', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-provider-boundary-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ac = path.join(dir, 'ac'), install = path.join(dir, 'install'), bin = path.join(install, 'bin');
+  fs.mkdirSync(ac); fs.mkdirSync(bin, { recursive: true });
+  execFileSync('tar', ['-xzf', path.join(repo, 'candidate-packages/woowtech-pi-paseo-0.1.29-antigravity.0.tgz'), '--strip-components=1', '-C', ac]);
+  const { resolveProviderLaunchers } = await import(pathToFileURL(path.join(ac, 'src/provider-launchers.mjs')).href);
+  const node = path.join(install, 'node/bin/node');
+  fs.mkdirSync(path.dirname(node), { recursive: true }); fs.symlinkSync(process.execPath, node);
+  for (const file of ['pi', 'pi-agent-env.sh']) fs.copyFileSync(path.join(repo, 'rootfs/bin', file), path.join(bin, file));
+  fs.chmodSync(path.join(bin, 'pi'), 0o755);
+  for (const name of ['npm', 'claude', 'codex']) fs.writeFileSync(path.join(bin, name), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const cli = path.join(install, 'piweb/lib/node_modules/@agegr/pi-web/node_modules/@earendil-works/pi-coding-agent/dist/cli.js');
+  fs.mkdirSync(path.dirname(cli), { recursive: true }); fs.writeFileSync(cli, "console.log('1.4.0')\n");
+  const loc = { home: path.join(dir, 'home'), agentDir: path.join(dir, 'data') };
+  fs.mkdirSync(loc.home); fs.mkdirSync(loc.agentDir);
+  const env = { HOME: loc.home, PI_AGENT_HOME: install, PATH: `${bin}:/usr/bin:/bin` };
+  const npmCalls = [];
+  const run = async (command, args, options) => {
+    if (path.basename(command) === 'npm') { npmCalls.push(args); throw Object.assign(new Error('offline fixture'), { code: 'COMMAND_FAILED' }); }
+    if (path.basename(command) === 'pi') {
+      try { return execFileSync(command, args, { env: options.env, encoding: 'utf8' }); }
+      catch { throw Object.assign(new Error('wrapper failed'), { code: 'COMMAND_FAILED' }); }
+    }
+    return '1.4.0\n';
+  };
+  let result = await resolveProviderLaunchers(loc, { installMissing: true, env, run });
+  assert.equal(result.pi.command, path.join(bin, 'pi')); assert.equal(result.pi.version, '1.4.0');
+  assert.deepEqual(npmCalls, []);
+  fs.unlinkSync(cli);
+  result = await resolveProviderLaunchers(loc, { installMissing: true, env, run });
+  assert.equal(result.pi.startup, 'COMMAND_FAILED'); assert.deepEqual(npmCalls, []);
+  fs.unlinkSync(path.join(bin, 'pi'));
+  result = await resolveProviderLaunchers(loc, { installMissing: true, env, run });
+  assert.equal(result.pi.startup, 'PROVIDER_INSTALL_FAILED');
+  assert.equal(npmCalls.length, 1);
+  assert.ok(npmCalls[0].includes('@earendil-works/pi-coding-agent@1.0.0'));
 });
 
 // A prerelease native build is exercised with the shipped archive presented under a valid SemVer prerelease

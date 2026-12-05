@@ -29,8 +29,8 @@ ARTIFACT = 'piweb-0.10.0-linux-x64.tar.gz'
 LOCK = 'scripts/owned-ubuntu-acceptance-ci.lock.json'
 FREEZE = 'tests/owned-acceptance-component-source.json'
 HANDOFF = 'tests/owned-acceptance-component-handoff.json'
-INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': '51998bbb77002d875148181eb459427363afe2038591164e63a1253b85413c10', 'count': 42, 'bytes': 17351}
-PLUGIN_SHA = 'a6a30b4f1180ab9f4efae91bda63a2d94cda0ee60e2714e8422addef3478e420'
+INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': '7a397620365a1e61c3c3607feb4ffd917d0f81d360141f7fd30c7fec1bbc076c', 'count': 42, 'bytes': 17381}
+PLUGIN_SHA = 'e0426d7473e128800a0342c8c018d0cc0c56f25add509b6ea9956be0e07ec65f'
 PACKAGER = {'path': 'scripts/build-piweb-artifact.sh',
             'sha256': '157eae7044a6dcb641f60306fb60cf1e2d024be9c64130ca714a170648ad0263',
             'bytes': 2416, 'mode': 0o755}
@@ -325,7 +325,7 @@ def _verify_authority(source):
     shape(handoff, ('schema', 'classification', 'freezeSha256', 'archive', 'roles', 'closure', 'invocation'), 'HANDOFF_SHAPE')
     need(freeze['schema'] == 'owned-component-source/v1'
          and handoff['schema'] == 'owned-component-handoff/v1'
-         and freeze['classification'] in ('SYNTHETIC_FIXTURE', 'REVIEWED_SOURCE_ONLY')
+         and freeze['classification'] in ('SYNTHETIC_FIXTURE', 'DRAFT_SOURCE_ONLY', 'REVIEWED_SOURCE_ONLY')
          and handoff['classification'] == freeze['classification'], 'COMPONENT_SCHEMA')
     paths = validate_rows(freeze['files'])
     validate_rows(component['files'])

@@ -168,13 +168,18 @@ class AuthorityTests(unittest.TestCase):
         with self.assertRaisesRegex(controller.Hold, 'COMPOSITION_PENDING'):
             controller.verify_authority(self.fixture.root)
 
-    def test_current_composition_binds_the_reviewed_source(self):
+    def test_current_composition_binds_the_draft_source(self):
         proof = controller.verify_authority(ROOT)
-        self.assertEqual(proof['classification'], 'REVIEWED_SOURCE_ONLY')
+        self.assertEqual(proof['classification'], 'DRAFT_SOURCE_ONLY')
         self.assertEqual(proof['custodyMode'], 'owned-subreaper')
         self.assertIn('tests/test_owned_custody_runtime_p2.py', proof['roles']['safetySuites'])
         for name in ('tests/antigravity-installer.sh', 'tests/antigravity-session.test.mjs', 'tests/artifact-manifest.test.mjs'):
             self.assertIn(name, proof['roles']['safetySuites'])
+
+    def test_draft_source_cannot_authorize_a_target(self):
+        with mock.patch.object(controller, 'git', side_effect=AssertionError('must refuse before Git/target')):
+            with self.assertRaisesRegex(controller.Hold, 'SYNTHETIC_AUTHORITY_NOT_OPERATIONAL'):
+                controller.source_identity('a' * 40, source=ROOT)
 
     def test_checked_in_source_archive_matches_freeze_and_handoff(self):
         freeze = json.loads((ROOT / controller.FREEZE).read_text())

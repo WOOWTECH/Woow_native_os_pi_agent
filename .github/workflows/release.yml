@@ -36,6 +36,10 @@ jobs:
           version="$(cat VERSION)"
           test "${REQUESTED_VERSION:-$version}" = "$version"
           if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo 'Draft paired candidates are not eligible for release' >&2
+            exit 1
+          fi
 
       # Only the stages the artifact needs: the scoped Node, the verified
       # plugin tarballs (the settings patch lives in one of them), and the
