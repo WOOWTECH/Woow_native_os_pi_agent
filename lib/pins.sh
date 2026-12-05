@@ -4,24 +4,30 @@
 # Bump deliberately, together, and re-run the smoke test.
 
 PIN_NODE_VERSION=22.23.4                      # scoped Node, not system (>=22.19 for fs.globSync ESM export)
+# Official Node.js v22.23.4 SHASUMS256.txt, for the exact .tar.xz assets below.
+PIN_NODE_BASE_URL="https://nodejs.org/dist/v${PIN_NODE_VERSION}"
+PIN_NODE_SHA256_darwin_arm64=037650d0839f457747396f052073fb48333d31bf5abd3c98b74da20d89ebb1ad
+PIN_NODE_SHA256_darwin_x64=f42abca7aaac61efc57d49fb42ea84fc53bbeba9a749cb03a291ce6e4e7a69c1
+PIN_NODE_SHA256_linux_arm64=6287aa46b6c375d816e63ae66d024fbbfd70404825aabdfdf898a970871d2f4b
+PIN_NODE_SHA256_linux_x64=1805bcd35e6815559bd2eb97db438d3fdb0eb3a5e6a977b7c1badca76337e9ce
 
 PIN_PI_WEB_VERSION=0.10.0
 PIN_PI_WEB_REF=6fcd7d44981ab51a21d6cd6eb06d361d0e3d3068
 PIN_PI_WEB_REPO=https://github.com/agegr/pi-web.git
 
-PIN_OMNIGENT_PLUGIN_VERSION=0.3.43
-PIN_OMNIGENT_PLUGIN_SHA256=a6a30b4f1180ab9f4efae91bda63a2d94cda0ee60e2714e8422addef3478e420
-PIN_OMNIGENT_UI_SHA256=8d55d6824307023eed5ead7fa89080650d3981fae1746378db9a400fab8a9632
+PIN_OMNIGENT_PLUGIN_VERSION=0.3.44-antigravity.0
+PIN_OMNIGENT_PLUGIN_SHA256=24e4d03b6451283dd4fdadae8adda69acaf7c8d52424af914ede5b07a7690e83
+PIN_OMNIGENT_UI_SHA256=773df5e6b0a3f1a857a4e198bd548dfbfd9fee57bee0b1e216f956773404e963
 PIN_OMNIGENT_PLUGIN_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-omnigent-plugin-${PIN_OMNIGENT_PLUGIN_VERSION}.tgz"
 
-PIN_PASEO_PLUGIN_VERSION=0.1.28
-PIN_PASEO_PLUGIN_SHA256=da94791ed9dad247766b5e2821736726926e78a1e747c0b90df2dbfc207f59e0
+PIN_PASEO_PLUGIN_VERSION=0.1.29-antigravity.0
+PIN_PASEO_PLUGIN_SHA256=db8fb473cd7fa2496f6900102d7e8ff116afc5ded92253db50a4f6aa0747c0f9
 PIN_PASEO_PLUGIN_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-paseo-${PIN_PASEO_PLUGIN_VERSION}.tgz"
 PIN_GETPASEO_CLI_VERSION=0.18.1
 
 # Unpublished coordinated candidate, vendored with this source branch.
-PIN_SHARED_RUNTIME_VERSION=0.1.6
-PIN_SHARED_RUNTIME_SHA256=0914069fb0cf83f258cf81034bb16573f6e4242e8779cea47b4a5e841f98a937
+PIN_SHARED_RUNTIME_VERSION=0.1.7-antigravity.0
+PIN_SHARED_RUNTIME_SHA256=7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e
 PIN_SHARED_RUNTIME_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-agent-shared-runtime-${PIN_SHARED_RUNTIME_VERSION}.tgz"
 
 PIN_OMNIGENT_VERSION=0.16.0
@@ -68,3 +74,12 @@ PIN_CODEX_VERSION=0.162.1
 # bind elsewhere, and the service unit is written from this value. pi-web-start.sh
 # and the pi-agent control script already honour PI_WEB_PORT; only this was fixed.
 PIN_PI_WEB_PORT=${PI_WEB_PORT:-30141}
+
+# Google Antigravity CLI stable manifest observed 2026-12-05. The archive
+# digest is Google's SHA-512, pinned here rather than trusting a moving manifest.
+PIN_AGY_VERSION=1.5.25
+PIN_AGY_BASE=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.25-4542227695927296
+PIN_AGY_MACOS_X64_SHA512=243220c0275aa4349300cbbe9e59da3ed0eb60c753d0acaada777aa5bfe5862a03cc883df19e2cd126ed3e537d10faf1d38681ec61cb0e4edf278fb6300ccac5
+PIN_AGY_MACOS_ARM64_SHA512=e007426b67a3fbff14bd954c1061cb839b3229562731a5a4968448bddcf4a68c0d6d55e5ed6de0bbf049673e31a4fd3b50522848b6e0c142996ed79352c2e40a
+PIN_AGY_LINUX_X64_SHA512=b14aeb6be86ba4111ed327e18c6b7b624bb17d34dbf9d72b9e3abb77af7caf1108a45fe6f480764f1e95adeb684bc4112642bc0ce4d5a7637a6eef74edf85e0a
+PIN_AGY_LINUX_ARM64_SHA512=dc0b974affde9623b159eec34d72fd48f0d220538a7fa60c68ff78615e65b732a3e02069f0c46c3c7d25493a19f9a6da6fe60dd71d35dc3eb1dc5718b747d446

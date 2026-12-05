@@ -1,25 +1,36 @@
 {
   "archive": {
-    "bytes": 145319,
-    "memberCount": 24,
-    "sha256": "f5f89e92b9deb2e790ce36842b9108cd5030adadeb843102b9554362ad36c8f2",
-    "sourceRowsSha256": "2609665b2b4f220cc5b8748968d0bb8f387384be7d17740f57d63f6d22843cbc"
+    "bytes": 183051,
+    "memberCount": 35,
+    "sha256": "bcb5d0cf85d7aecf4f3112544a8b9159cebf30a37fe4e682eb371e5702ec4bcc",
+    "sourceRowsSha256": "4f667f7502c79a0d8008f97ecd477de1b6794b53af366ea490b395a085ddaa97"
   },
-  "classification": "REVIEWED_SOURCE_ONLY",
+  "classification": "DRAFT_SOURCE_ONLY",
   "closure": [
     ".github/workflows/deployment-ci.yml",
+    ".github/workflows/macos-installer.yml",
     ".github/workflows/owned-ubuntu-acceptance.yml",
+    ".github/workflows/release.yml",
+    "docs/NODE-INSTALL-RECOVERY.md",
+    "docs/OWNED-DRAFT-AUTHORITY-REVIEW.md",
     "docs/OWNED-NATIVE-ACCEPTANCE.md",
     "docs/OWNED-UBUNTU-GENUINE-CI.md",
     "docs/TESTING.md",
     "docs/plans/2026-11-22-owned-native-acceptance.md",
     "docs/plans/2026-11-22-owned-ubuntu-genuine-ci.md",
+    "scripts/build-macos-pkg.sh",
     "scripts/owned-ubuntu-acceptance-ci.py",
+    "tests/antigravity-installer.sh",
+    "tests/antigravity-session.test.mjs",
+    "tests/artifact-manifest.test.mjs",
+    "tests/build-macos-pkg.sh",
+    "tests/cli-wrappers.sh",
     "tests/fixtures/owned_acceptance_child.py",
     "tests/fixtures/owned_custody_child.py",
     "tests/fixtures/owned_custody_signal_guardian.py",
     "tests/fixtures/owned_detached_child.mjs",
     "tests/fixtures/owned_proc_fault_guardian.py",
+    "tests/node-sha256.sh",
     "tests/owned_acceptance_supervisor.py",
     "tests/owned_native_acceptance.py",
     "tests/owned_process_custody.py",
@@ -32,7 +43,7 @@
     "tests/test_owned_proc_lifecycle.py",
     "tests/test_owned_process_custody.py"
   ],
-  "freezeSha256": "72b3d6e156bb99883dc95565b3eacbfc381b91a57acfdfda993ea9d9c8304d60",
+  "freezeSha256": "3085c61489260925d58c3d6732a5ab9bb039511ba82de94fc780c5edbfe9a6af",
   "invocation": {
     "argv": [
       "{python}",
@@ -94,6 +105,8 @@
       "tests/owned_process_custody.py"
     ],
     "docs": [
+      "docs/NODE-INSTALL-RECOVERY.md",
+      "docs/OWNED-DRAFT-AUTHORITY-REVIEW.md",
       "docs/OWNED-NATIVE-ACCEPTANCE.md",
       "docs/OWNED-UBUNTU-GENUINE-CI.md",
       "docs/TESTING.md",
@@ -110,10 +123,19 @@
       "tests/fixtures/owned_detached_child.mjs",
       "tests/fixtures/owned_proc_fault_guardian.py"
     ],
+    "packaging": [
+      "scripts/build-macos-pkg.sh"
+    ],
     "procHelpers": [
       "tests/fixtures/owned_proc_fault_guardian.py"
     ],
     "safetySuites": [
+      "tests/antigravity-installer.sh",
+      "tests/antigravity-session.test.mjs",
+      "tests/artifact-manifest.test.mjs",
+      "tests/build-macos-pkg.sh",
+      "tests/cli-wrappers.sh",
+      "tests/node-sha256.sh",
       "tests/test_owned_ci_authority.py",
       "tests/test_owned_custody_departure.py",
       "tests/test_owned_custody_reproof.py",
@@ -127,7 +149,9 @@
     ],
     "workflows": [
       ".github/workflows/deployment-ci.yml",
-      ".github/workflows/owned-ubuntu-acceptance.yml"
+      ".github/workflows/macos-installer.yml",
+      ".github/workflows/owned-ubuntu-acceptance.yml",
+      ".github/workflows/release.yml"
     ]
   },
   "schema": "owned-component-handoff/v1"

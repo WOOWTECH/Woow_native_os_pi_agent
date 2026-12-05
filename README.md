@@ -1,5 +1,17 @@
 # Woow Native OS Pi Agent
 
+**Draft integration only — do not release or install on production hosts.** This
+candidate pairs Agent Connect 0.1.29-antigravity.0 and Omnigent
+0.3.44-antigravity.0 with the shared Antigravity runtime. The exact candidate
+archives, source commits and runtime lock are in `candidate-packages/manifest.json`.
+Consumer audit remediation, reviewed source authority, and signed-in real-device
+acceptance are pending. The source authority is draft and cannot authorize the
+operational acceptance route; tagging this draft cannot publish a release.
+Native launchers default to blocking the Agent Connect Pi 1.0.0 installation
+fallback when `pi` is missing. An existing launcher, including a previously
+installed Pi, remains in use; callers may explicitly override the policy. The
+Pi Web 1.4 consumer audit does not establish safety for standalone Pi 1.0.
+
 Install the full WOOWTECH **Pi Agent** stack **natively** on a developer/user
 machine — macOS, Linux, or Windows — **not** inside a container. A 4th deployment
 target alongside the PaaS (k8s), the Home Assistant add-on, and the k3s root image.
@@ -54,6 +66,15 @@ macOS installs are not affected: uv clones the files there instead of
 hard-linking them.
 
 ## Install
+
+This checkout is the **0.2.18 candidate**, not a published release. The
+v0.2.17 commands below install the published release; do not use its prebuilt
+Pi Web artifacts with this candidate. A candidate install needs a freshly
+built Pi Web artifact whose manifest matches this checkout.
+
+Antigravity CLI is included for fresh installs when no user `agy` is present.
+For existing installations, opt in and review login, PATH, and sharing details in
+[docs/ANTIGRAVITY.md](docs/ANTIGRAVITY.md).
 
 ### macOS — source installer with prebuilt pi-web (recommended)
 

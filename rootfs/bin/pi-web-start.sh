@@ -147,7 +147,9 @@ fi
 cd "${HOME}"
 # Prefer launching pi-web THROUGH the Omnigent launcher shim (boots the host
 # manager); fall back to launching pi-web directly if the shim isn't present.
-export PATH="${HOME}/.local/bin:${PATH}"
+# The shim is invoked by absolute path below. Keep native wrappers ahead of
+# scoped user tools for the host and its sessions; retain the latter as fallback.
+export PATH="${PI_AGENT_HOME}/bin:${HOME}/.local/bin:${PATH}"
 if [ -x "${HOME}/.local/bin/pi-web" ]; then
   log "starting pi-web via Omnigent launcher on ${PI_WEB_HOSTNAME}:${PORT} (data ${PI_CODING_AGENT_DIR})"
   exec "${HOME}/.local/bin/pi-web"

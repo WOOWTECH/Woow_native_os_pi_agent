@@ -61,7 +61,7 @@ def fixture_manifest(run, node):
     code = ("import {expectedManifest} from " + json.dumps(module)
             + ";console.log(JSON.stringify(expectedManifest(process.argv[1], 'linux', 'x64', '0.10.0',"
             + "'6fcd7d44981ab51a21d6cd6eb06d361d0e3d3068',"
-            + "'8d55d6824307023eed5ead7fa89080650d3981fae1746378db9a400fab8a9632')));")
+            + "'773df5e6b0a3f1a857a4e198bd548dfbfd9fee57bee0b1e216f956773404e963')));")
     return json.loads(run.command([node, '--input-type=module', '-e', code,
                                    str(run.ws.root / 'source')], seconds=5))
 
@@ -93,7 +93,7 @@ class FixtureNodeTests(unittest.TestCase):
                 self.assertTrue(version.startswith(b'v22.'))
                 run.env['PATH'] = '/no-node-on-this-path'
                 manifest = fixture_manifest(run, selected)
-                self.assertEqual(manifest['version'], '0.2.17')
+                self.assertEqual(manifest['version'], '0.2.18-antigravity.0')
                 self.assertEqual(next(p['sha256'] for p in manifest['packages'] if 'omnigent' in p['file']),
                                  mod.PLUGIN_SHA)
             except BaseException as error:
@@ -270,10 +270,40 @@ class ProcessTests(unittest.TestCase):
                 process = self.child(ws, 'trickle')
                 try:
                     endpoint = mod.Endpoint(process, int(process.line(3)))
+                    # The same deadline covers custody's PID/FD and TCP-table
+                    # proofs before HTTP reads. Leave time for those proofs on
+                    # a busy host while the fixture continues trickling for
+                    # much longer than the deadline.
+                    seconds = 1.5
+                    reads = []
+                    response = endpoint._response
+
+                    class ObservedConnection:
+                        def __init__(self, connection):
+                            self.connection = connection
+
+                        def __getattr__(self, name):
+                            return getattr(self.connection, name)
+
+                        def recv(self, *args):
+                            data = self.connection.recv(*args)
+                            if data:
+                                reads.append((time.monotonic(), data))
+                            return data
+
+                    def observe(conn, route, deadline):
+                        return response(ObservedConnection(conn), route, deadline)
+
                     began = time.monotonic()
-                    with self.assertRaisesRegex(mod.Hold, 'HTTP_DEADLINE'):
-                        endpoint.get('/identity', seconds=0.15)
-                    self.assertLess(time.monotonic() - began, 1)
+                    with mock.patch.object(endpoint, '_response', side_effect=observe):
+                        with self.assertRaisesRegex(mod.Hold, 'HTTP_DEADLINE'):
+                            endpoint.get('/identity', seconds=seconds)
+                    elapsed = time.monotonic() - began
+                    self.assertGreaterEqual(elapsed, seconds * 0.9)
+                    self.assertLess(elapsed, 3)
+                    self.assertGreaterEqual(len(reads), 3, 'the owned peer must deliver multiple reads')
+                    self.assertGreaterEqual(reads[-1][0] - reads[0][0], 0.1, 'the peer must continue trickling')
+                    self.assertTrue(b''.join(data for _, data in reads).startswith(b'HTTP/1.1 200 OK\r\n'))
                 finally:
                     process.stop()
 
@@ -450,10 +480,10 @@ class ScenarioTests(unittest.TestCase):
 
         def finalize(run, source):
             mod.finalize_installed_sources(run, source)
-            events.append('all37-bound')
+            events.append('all40-bound')
 
         def owned_web_fixture(run, port):
-            case.assertIn('all37-bound', events)
+            case.assertIn('all40-bound', events)
             events.append('owned-loopback-web-fixture')
             child = run.spawn([sys.executable, '-I', '-S', '-B',
                                str(HERE / 'fixtures/owned_acceptance_child.py'), 'listen'])
@@ -480,9 +510,9 @@ class ScenarioTests(unittest.TestCase):
             try:
                 namespace['acceptance_pipeline'](run, HERE.parent, path, mod.digest(path.read_bytes()))
                 self.assertEqual(events[:8], ['fixture-install-' + s for s in mod.INSTALL_STAGES])
-                self.assertEqual(events[8:12], ['static-overlay'] * 3 + ['all37-bound'])
+                self.assertEqual(events[8:12], ['static-overlay'] * 3 + ['all40-bound'])
                 self.assertEqual(events.count('owned-loopback-web-fixture'), 2)
-                self.assertEqual(run.ws.read('source/VERSION')[0].strip(), b'0.2.17')
+                self.assertEqual(run.ws.read('source/VERSION')[0].strip(), b'0.2.18-antigravity.0')
             except BaseException as error:
                 failure = error
                 raise
@@ -493,8 +523,8 @@ class ScenarioTests(unittest.TestCase):
             self.assertFalse(receipt['realWSL2Acceptance'])
 
     def seed_static_packages(self, run):
-        for name, dest in [('woowtech-pi-omnigent-plugin-0.3.43.tgz', 'install/plugins/pi-omnigent-plugin'),
-                           ('woowtech-pi-agent-shared-runtime-0.1.6.tgz', 'install/shared-runtime')]:
+        for name, dest in [('woowtech-pi-omnigent-plugin-0.3.44-antigravity.0.tgz', 'install/plugins/pi-omnigent-plugin'),
+                           ('woowtech-pi-agent-shared-runtime-0.1.7-antigravity.0.tgz', 'install/shared-runtime')]:
             with tarfile.open(HERE.parent / 'candidate-packages' / name) as archive:
                 for member in archive:
                     self.assertTrue(member.isfile())
@@ -586,6 +616,14 @@ class ScenarioTests(unittest.TestCase):
                 for name, row in expected.items():
                     data, mode = run.ws.read('install/plugins/pi-omnigent-plugin/' + name)
                     self.assertEqual((mod.digest(data), len(data), mode), (row['sha256'], row['bytes'], row['mode']))
+                # The original archive has 37 files; overlays add three .orig
+                # files. Changing one of those must be rejected by the driver.
+                extra = 'install/plugins/pi-omnigent-plugin/src/installer.mjs.orig'
+                original = run.ws.read(extra)
+                run.ws.replace(extra, original, original[0] + b'\n# altered\n')
+                with self.assertRaisesRegex(mod.Hold, 'INSTALLED_PLUGIN_OVERLAY_DRIFT'):
+                    mod.archive_bindings(run, HERE.parent)
+                run.ws.replace(extra, run.ws.read(extra), original[0])
                 mod.finalize_installed_sources(run, HERE.parent)  # Exact same scripts are idempotent.
                 tree = ast.parse((HERE / 'owned_native_acceptance.py').read_text())
                 pipeline = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'acceptance_pipeline')
@@ -602,6 +640,113 @@ class ScenarioTests(unittest.TestCase):
             finally:
                 run.finish(failure)
 
+    def test_installed_plugin_inventory_rejects_extra_links_special_files_and_missing_overlay(self):
+        """Use actual pinned archive/overlays; never run the installer or a provider."""
+        with tempfile.TemporaryDirectory() as parent:
+            os.chmod(parent, 0o700)
+            run = mod.OwnedRun(Path(parent), scope='safety-fixture')
+            failure = None
+            try:
+                mod.stage_source(run, HERE.parent)
+                self.seed_static_packages(run)
+                mod.finalize_installed_sources(run, HERE.parent)
+                lock = mod.verify_source(HERE.parent)
+                root = run.ws.root / 'install/plugins/pi-omnigent-plugin'
+                destination = 'install/plugins/pi-omnigent-plugin'
+                outside = Path(parent) / 'outside'; outside.write_text('untouched')
+
+                cases = [
+                    ('extra file', root / 'src/unexpected.mjs',
+                     lambda p: p.write_text('unexpected'), 'INSTALLED_PLUGIN_EXTRA_MEMBER'),
+                    ('extra empty directory', root / 'src/unexpected-dir',
+                     lambda p: p.mkdir(), 'INSTALLED_PLUGIN_EXTRA_MEMBER'),
+                    ('file symlink', root / 'src/unexpected-link',
+                     lambda p: p.symlink_to(outside), 'INSTALLED_PLUGIN_ITEM_TYPE'),
+                    ('directory symlink', root / 'src/unexpected-dir-link',
+                     lambda p: p.symlink_to(outside.parent, target_is_directory=True), 'INSTALLED_PLUGIN_ITEM_TYPE'),
+                    ('fifo', root / 'src/unexpected-fifo', os.mkfifo, 'INSTALLED_PLUGIN_ITEM_TYPE'),
+                    ('hard link', root / 'src/unexpected-hardlink',
+                     lambda p: os.link(outside, p), 'INSTALLED_PLUGIN_ITEM_TYPE'),
+                ]
+                for name, target, create, code in cases:
+                    with self.subTest(name=name):
+                        create(target)
+                        try:
+                            with self.assertRaisesRegex(mod.Hold, code):
+                                mod.archive_bindings(run, HERE.parent)
+                            self.assertEqual(outside.read_text(), 'untouched')
+                        finally:
+                            if target.is_dir() and not target.is_symlink():
+                                target.rmdir()
+                            else:
+                                target.unlink()
+                overlay = root / 'src/installer.mjs.orig'
+                saved = Path(parent) / 'saved-overlay'
+                overlay.rename(saved)
+                try:
+                    with self.assertRaisesRegex(mod.Hold, 'INSTALLED_PLUGIN_MISSING_MEMBER'):
+                        mod.verify_installed_plugin_inventory(run.ws, destination, lock['installedLinuxPluginMembers'])
+                    # Even a link to the exact expected bytes is not an owned
+                    # regular member. The .orig file is absent from the tar, so
+                    # this exercises the complete installed inventory check.
+                    overlay.symlink_to(saved)
+                    try:
+                        with self.assertRaisesRegex(mod.Hold, 'INSTALLED_PLUGIN_ITEM_TYPE'):
+                            mod.archive_bindings(run, HERE.parent)
+                    finally:
+                        overlay.unlink()
+                    os.link(saved, overlay)
+                    try:
+                        with self.assertRaisesRegex(mod.Hold, 'INSTALLED_PLUGIN_ITEM_TYPE'):
+                            mod.archive_bindings(run, HERE.parent)
+                    finally:
+                        overlay.unlink()
+                finally:
+                    saved.rename(overlay)
+                mod.archive_bindings(run, HERE.parent)
+
+                # Swap an expected directory after lstat, before open. The link
+                # target must never be followed and the original is restored.
+                original_open = os.open
+                src = root / 'src'; held = root / 'src-held'; swapped = []
+                def race_open(name, flags, *args, **kwargs):
+                    if name == 'src' and flags & os.O_DIRECTORY and not swapped:
+                        src.rename(held); src.symlink_to(outside.parent, target_is_directory=True); swapped.append(True)
+                    return original_open(name, flags, *args, **kwargs)
+                try:
+                    with mock.patch.object(mod.os, 'open', side_effect=race_open):
+                        with self.assertRaisesRegex(mod.Hold, 'PATH_UNSAFE_OR_UNREADABLE'):
+                            mod.verify_installed_plugin_inventory(run.ws, destination, lock['installedLinuxPluginMembers'])
+                    self.assertEqual(swapped, [True])
+                    self.assertEqual(outside.read_text(), 'untouched')
+                finally:
+                    if swapped:
+                        src.unlink(); held.rename(src)
+                mod.archive_bindings(run, HERE.parent)
+            except BaseException as error:
+                failure = error
+                raise
+            finally:
+                run.finish(failure)
+
+    def test_installed_plugin_inventory_enforces_entry_depth_and_deadline_bounds(self):
+        with tempfile.TemporaryDirectory() as parent:
+            os.chmod(parent, 0o700)
+            with mod.Workspace.create(Path(parent)) as ws:
+                root = 'install/plugins/pi-omnigent-plugin'
+                empty = {'sha256': mod.digest(b''), 'bytes': 0, 'mode': 0o600}
+                expected = {f'd/{n}': empty for n in range(mod.MAX_PLUGIN_ENTRIES)}
+                for name in expected:
+                    ws.write_new(root + '/' + name, b'')
+                with self.assertRaisesRegex(mod.Hold, 'INSTALLED_PLUGIN_INVENTORY_BOUND'):
+                    mod.verify_installed_plugin_inventory(ws, root, expected)
+                too_deep = '/'.join(['d'] * (mod.MAX_PLUGIN_DEPTH + 1))
+                with self.assertRaisesRegex(mod.Hold, 'INSTALLED_PLUGIN_PATH'):
+                    mod.verify_installed_plugin_inventory(ws, root, {too_deep: empty})
+                with mock.patch.object(mod.time, 'monotonic', side_effect=[0, mod.PLUGIN_SCAN_SECONDS]):
+                    with self.assertRaisesRegex(mod.Hold, 'INSTALLED_PLUGIN_INVENTORY_BOUND'):
+                        mod.verify_installed_plugin_inventory(ws, root, {'d/0': empty})
+
     def test_actual_manifest_helper_reads_complete_copied_source_closure(self):
         with tempfile.TemporaryDirectory() as parent:
             os.chmod(parent, 0o700)
@@ -610,11 +755,11 @@ class ScenarioTests(unittest.TestCase):
             try:
                 mod.stage_source(run, HERE.parent)
                 result = fixture_manifest(run, FIXTURE_NODE)
-                self.assertEqual(result['version'], '0.2.17')
+                self.assertEqual(result['version'], '0.2.18-antigravity.0')
                 self.assertEqual(len(result['packages']), 3)
                 plugin = next(x for x in result['packages'] if 'omnigent' in x['file'])
                 self.assertEqual(plugin['sha256'], mod.PLUGIN_SHA)
-                self.assertEqual(run.ws.read('source/VERSION')[0].strip(), b'0.2.17')
+                self.assertEqual(run.ws.read('source/VERSION')[0].strip(), b'0.2.18-antigravity.0')
             except BaseException as error:
                 failure = error
                 raise
@@ -779,6 +924,7 @@ class ScenarioTests(unittest.TestCase):
         plan = json.loads(result.stdout)
         self.assertEqual(plan['status'], 'SOURCE_PLAN_ONLY')
         self.assertEqual(plan['installStages'], ['node', 'fetch', 'piweb', 'clis', 'shared', 'paseo', 'omnigent', 'wire'])
+        self.assertNotIn('antigravity', plan['installStages'])
         self.assertFalse(plan['realUbuntuAcceptance'])
         self.assertFalse(plan['realWSL2Acceptance'])
         self.assertFalse(plan['providerAcceptance'])
@@ -800,7 +946,9 @@ class ScenarioTests(unittest.TestCase):
             run.finish(mod.Hold('fixture-refusal'))
 
     def test_source_lock_substitution_and_mode_rejected(self):
-        self.assertEqual(len(mod.verify_source(HERE.parent)['files']), 40)
+        source = mod.verify_source(HERE.parent)['files']
+        self.assertEqual(len(source), 43)
+        self.assertIn('lib/node-rename-noreplace.sh', {row['path'] for row in source})
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             lock = mod.verify_source(HERE.parent)
@@ -809,6 +957,12 @@ class ScenarioTests(unittest.TestCase):
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, dest)
             mod.verify_source(root)
+            helper = root / 'lib/node-rename-noreplace.sh'
+            original_helper = helper.read_bytes()
+            helper.write_bytes(original_helper + b'\n# substitution\n')
+            with self.assertRaisesRegex(mod.Hold, 'SOURCE_INPUT_DRIFT'):
+                mod.verify_source(root)
+            helper.write_bytes(original_helper)
             path = root / 'lib/pins.sh'
             original = path.read_bytes()
             path.write_bytes(original + b'\n# substitution\n')

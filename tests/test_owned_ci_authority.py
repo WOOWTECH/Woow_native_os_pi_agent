@@ -55,9 +55,10 @@ class SyntheticAuthority:
             'procHelpers': ['tests/synthetic_proc.py'],
             'custodyHelpers': ['tests/synthetic_custody.py'],
             'fixtures': ['tests/fixtures/owned_acceptance_child.py'],
-            'safetySuites': ['tests/test_owned_native_acceptance.py', 'tests/test_owned_ci_authority.py'],
-            'workflows': ['.github/workflows/deployment-ci.yml', '.github/workflows/owned-ubuntu-acceptance.yml'],
-            'docs': ['docs/OWNED-NATIVE-ACCEPTANCE.md', 'docs/OWNED-UBUNTU-GENUINE-CI.md',
+            'safetySuites': ['tests/build-macos-pkg.sh', 'tests/node-sha256.sh', 'tests/test_owned_native_acceptance.py', 'tests/test_owned_ci_authority.py'],
+            'workflows': ['.github/workflows/deployment-ci.yml', '.github/workflows/macos-installer.yml', '.github/workflows/owned-ubuntu-acceptance.yml', '.github/workflows/release.yml'],
+            'packaging': ['scripts/build-macos-pkg.sh'],
+            'docs': ['docs/NODE-INSTALL-RECOVERY.md', 'docs/OWNED-NATIVE-ACCEPTANCE.md', 'docs/OWNED-UBUNTU-GENUINE-CI.md',
                      'docs/TESTING.md', 'docs/plans/2026-11-22-owned-native-acceptance.md',
                      'docs/plans/2026-11-22-owned-ubuntu-genuine-ci.md'],
             'compatibilityEntries': ['tests/smoke.sh'],
@@ -168,11 +169,41 @@ class AuthorityTests(unittest.TestCase):
         with self.assertRaisesRegex(controller.Hold, 'COMPOSITION_PENDING'):
             controller.verify_authority(self.fixture.root)
 
-    def test_current_composition_binds_the_reviewed_source(self):
+    def test_current_composition_binds_the_draft_source(self):
         proof = controller.verify_authority(ROOT)
-        self.assertEqual(proof['classification'], 'REVIEWED_SOURCE_ONLY')
+        self.assertEqual(proof['classification'], 'DRAFT_SOURCE_ONLY')
         self.assertEqual(proof['custodyMode'], 'owned-subreaper')
         self.assertIn('tests/test_owned_custody_runtime_p2.py', proof['roles']['safetySuites'])
+        for name in ('tests/antigravity-installer.sh', 'tests/antigravity-session.test.mjs', 'tests/artifact-manifest.test.mjs', 'tests/cli-wrappers.sh', 'tests/node-sha256.sh', 'tests/build-macos-pkg.sh'):
+            self.assertIn(name, proof['roles']['safetySuites'])
+        self.assertIn('docs/NODE-INSTALL-RECOVERY.md', proof['roles']['docs'])
+        self.assertEqual(proof['roles']['packaging'], ['scripts/build-macos-pkg.sh'])
+        self.assertIn('.github/workflows/macos-installer.yml', proof['roles']['workflows'])
+        self.assertIn('.github/workflows/release.yml', proof['roles']['workflows'])
+
+    def test_draft_source_cannot_authorize_a_target(self):
+        with mock.patch.object(controller, 'git', side_effect=AssertionError('must refuse before Git/target')):
+            with self.assertRaisesRegex(controller.Hold, 'DRAFT_AUTHORITY_NOT_REVIEWED'):
+                controller.source_identity('a' * 40, source=ROOT)
+
+    def test_checked_in_source_archive_matches_freeze_and_handoff(self):
+        freeze = json.loads((ROOT / controller.FREEZE).read_text())
+        handoff = json.loads((ROOT / controller.HANDOFF).read_text())
+        archive_path = ROOT / 'tests/owned-acceptance-component-source.tar.gz'
+        raw = archive_path.read_bytes()
+        self.assertEqual(digest(raw), handoff['archive']['sha256'])
+        self.assertEqual(len(raw), handoff['archive']['bytes'])
+        with tarfile.open(fileobj=io.BytesIO(raw), mode='r:gz') as archive:
+            members = archive.getmembers()
+            self.assertEqual([m.name for m in members], [r['path'] for r in freeze['files']])
+            self.assertEqual(len(members), handoff['archive']['memberCount'])
+            for member, expected in zip(members, freeze['files']):
+                self.assertTrue(member.isfile())
+                self.assertEqual(member.mode, expected['mode'])
+                content = archive.extractfile(member).read()
+                self.assertEqual(len(content), expected['bytes'])
+                self.assertEqual(digest(content), expected['sha256'])
+                self.assertEqual(content, (ROOT / member.name).read_bytes())
 
     def test_complete_synthetic_closure_is_verified_but_not_production_authority(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -180,7 +211,7 @@ class AuthorityTests(unittest.TestCase):
             proof = controller.verify_authority(fixture.root)
             self.assertEqual(proof['classification'], 'SYNTHETIC_FIXTURE')
             self.assertEqual(proof['custodyMode'], 'synthetic-custody')
-            self.assertEqual(len(proof['files']), 16)
+            self.assertEqual(len(proof['files']), 22)
 
     def test_legacy_v4_cannot_authorize_changed_controller(self):
         fixture = self.fixture
@@ -352,6 +383,20 @@ class AuthorityTests(unittest.TestCase):
                 fixture = SyntheticAuthority(Path(tmp))
                 mutate(fixture)
                 fixture.publish()
+                with self.assertRaises(controller.Hold):
+                    controller.verify_authority(fixture.root)
+
+    def test_security_and_packaging_inputs_cannot_be_omitted_from_refreshed_closure(self):
+        for role, name in [('safetySuites', 'tests/node-sha256.sh'),
+                           ('safetySuites', 'tests/build-macos-pkg.sh'),
+                           ('workflows', '.github/workflows/macos-installer.yml'),
+                           ('workflows', '.github/workflows/release.yml'),
+                           ('packaging', 'scripts/build-macos-pkg.sh'),
+                           ('docs', 'docs/NODE-INSTALL-RECOVERY.md')]:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                fixture = SyntheticAuthority(Path(tmp))
+                fixture.freeze['roles'][role].remove(name)
+                fixture.refresh()
                 with self.assertRaises(controller.Hold):
                     controller.verify_authority(fixture.root)
 
