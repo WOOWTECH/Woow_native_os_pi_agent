@@ -68,6 +68,7 @@ jobs:
           node --check rootfs/bin/pi-agent-shared-session.mjs
       - name: Pinned plugin patch composition and installer lifecycle
         run: |
+          bash tests/node-sha256.sh
           bash tests/model-options-hook.sh
           bash tests/intel-mac.sh
           bash tests/resume-no-proc.sh

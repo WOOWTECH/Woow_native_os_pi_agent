@@ -4,6 +4,12 @@
 # Bump deliberately, together, and re-run the smoke test.
 
 PIN_NODE_VERSION=22.23.4                      # scoped Node, not system (>=22.19 for fs.globSync ESM export)
+# Official Node.js v22.23.4 SHASUMS256.txt, for the exact .tar.xz assets below.
+PIN_NODE_BASE_URL="https://nodejs.org/dist/v${PIN_NODE_VERSION}"
+PIN_NODE_SHA256_darwin_arm64=037650d0839f457747396f052073fb48333d31bf5abd3c98b74da20d89ebb1ad
+PIN_NODE_SHA256_darwin_x64=f42abca7aaac61efc57d49fb42ea84fc53bbeba9a749cb03a291ce6e4e7a69c1
+PIN_NODE_SHA256_linux_arm64=6287aa46b6c375d816e63ae66d024fbbfd70404825aabdfdf898a970871d2f4b
+PIN_NODE_SHA256_linux_x64=1805bcd35e6815559bd2eb97db438d3fdb0eb3a5e6a977b7c1badca76337e9ce
 
 PIN_PI_WEB_VERSION=0.10.0
 PIN_PI_WEB_REF=6fcd7d44981ab51a21d6cd6eb06d361d0e3d3068

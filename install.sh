@@ -138,27 +138,72 @@ stage_preflight() {
 }
 
 # --------------------------------------------------------------------- node ---
-stage_node() {
+stage_node() (
   log "stage node — scoped Node v$PIN_NODE_VERSION"
-  if [ -x "$PA_NODE_DIR/bin/node" ] && [ "v$PIN_NODE_VERSION" = "$("$PA_NODE_DIR/bin/node" --version 2>/dev/null)" ]; then
-    log "node already present"; return 0
+  local nos narch target sha_var expected url stage lock node_sha receipt_version receipt_target receipt_archive receipt_node receipt_extra
+  case "$OS" in macos) nos=darwin ;; linux|wsl) nos=linux ;; *) die "unsupported Node OS: $OS" ;; esac
+  case "$ARCH" in x64|arm64) narch="$ARCH" ;; *) die "unsupported Node arch: $ARCH" ;; esac
+  target="${nos}_${narch}"; sha_var="PIN_NODE_SHA256_${target}"; expected="${!sha_var:-}"
+  [ "${#expected}" -eq 64 ] || die "missing Node SHA-256 for $target"
+  case "$expected" in *[!0-9a-f]*) die "invalid Node SHA-256 for $target" ;; esac
+  url="${PIN_NODE_BASE_URL}/node-v${PIN_NODE_VERSION}-${nos}-${narch}.tar.xz"
+  mkdir -p "$PI_AGENT_HOME"
+  lock="$PI_AGENT_HOME/.node-install.lock"
+  mkdir -m 700 "$lock" 2>/dev/null || die "another Node install is running or needs attention: $lock"
+  stage=""
+  local moved=0 committed=0
+  cleanup_node_stage() {
+    if [ "$moved" = 1 ] && [ "$committed" = 0 ]; then
+      if [ ! -e "$stage/previous" ] && [ ! -L "$stage/previous" ] &&
+         { [ -e "$PA_NODE_DIR" ] || [ -L "$PA_NODE_DIR" ]; }; then
+        moved=0
+      elif { [ ! -e "$PA_NODE_DIR" ] && [ ! -L "$PA_NODE_DIR" ]; } && mv "$stage/previous" "$PA_NODE_DIR"; then
+        moved=0
+      else
+        warn "could not restore previous Node; retained at $stage/previous"
+      fi
+    fi
+    if [ -n "$stage" ] && { [ "$moved" = 0 ] || [ "$committed" = 1 ]; }; then rm -rf "$stage"; fi
+    rmdir "$lock" 2>/dev/null || true
+  }
+  trap cleanup_node_stage EXIT
+  trap 'exit 1' HUP INT TERM
+  # A prior scoped Node is reused without executing it only when the receipt
+  # matches this exact official archive and the installed binary's current hash.
+  # Legacy installs have no receipt and are refreshed once after verification.
+  if [ -f "$PA_NODE_DIR/.pi-agent-node-receipt" ] && [ ! -L "$PA_NODE_DIR/.pi-agent-node-receipt" ] &&
+     [ -f "$PA_NODE_DIR/bin/node" ] && [ ! -L "$PA_NODE_DIR/bin/node" ] && [ -x "$PA_NODE_DIR/bin/node" ] &&
+     [ -e "$PA_NODE_DIR/bin/npm" ]; then
+    receipt_version=""; receipt_target=""; receipt_archive=""; receipt_node=""; receipt_extra=""
+    read -r receipt_version receipt_target receipt_archive receipt_node receipt_extra < "$PA_NODE_DIR/.pi-agent-node-receipt" || true
+    if [ "$receipt_version" = "$PIN_NODE_VERSION" ] && [ "$receipt_target" = "$target" ] &&
+       [ "$receipt_archive" = "$expected" ] && [ "${#receipt_node}" -eq 64 ] && [ -z "$receipt_extra" ]; then
+      case "$receipt_node" in *[!0-9a-f]*) ;; *)
+        if [ "$(sha256_of "$PA_NODE_DIR/bin/node")" = "$receipt_node" ]; then
+          log "node already present (receipt matched)"; return 0
+        fi ;;
+      esac
+    fi
   fi
-  local nos narch ext url tarball
-  case "$OS" in macos) nos=darwin ;; *) nos=linux ;; esac
-  case "$ARCH" in x64) narch=x64 ;; arm64) narch=arm64 ;; esac
-  ext=tar.xz; url="https://nodejs.org/dist/v${PIN_NODE_VERSION}/node-v${PIN_NODE_VERSION}-${nos}-${narch}.${ext}"
-  tarball="$PA_TMP_DIR/node.${ext}"
-  mkdir -p "$PA_TMP_DIR"
-  log "download $url"
-  curl -fSL --retry 5 "$url" -o "$tarball" || die "node download failed"
-  rm -rf "$PA_NODE_DIR"; mkdir -p "$PA_NODE_DIR"
+  stage="$(mktemp -d "$PI_AGENT_HOME/.node-stage.XXXXXX")" || die "could not create Node staging directory"
+  fetch_verify "$url" "$expected" "$stage/node.tar.xz"
+  mkdir -p "$stage/new" || die "could not create Node extraction directory"
   # -xf, not -xJf: both GNU tar and macOS bsdtar detect xz themselves, and
   # macOS has no xz binary for GNU tar's -J to shell out to.
-  tar -xf "$tarball" --strip-components=1 -C "$PA_NODE_DIR"
-  rm -f "$tarball"
-  "$PA_NODE_DIR/bin/node" --version | grep -qF "v$PIN_NODE_VERSION" || die "scoped node verify failed"
-  log "node $("$PA_NODE_DIR/bin/node" --version) OK"
-}
+  tar -xf "$stage/node.tar.xz" --strip-components=1 -C "$stage/new" || die "node extraction failed"
+  [ -f "$stage/new/bin/node" ] && [ ! -L "$stage/new/bin/node" ] && [ -x "$stage/new/bin/node" ] &&
+    [ -e "$stage/new/bin/npm" ] || die "node archive is incomplete"
+  [ "$("$stage/new/bin/node" --version 2>/dev/null)" = "v$PIN_NODE_VERSION" ] || die "scoped node verify failed"
+  node_sha="$(sha256_of "$stage/new/bin/node")" || die "could not hash staged Node"
+  printf '%s %s %s %s\n' "$PIN_NODE_VERSION" "$target" "$expected" "$node_sha" > "$stage/new/.pi-agent-node-receipt" || die "could not write Node receipt"
+  if [ -e "$PA_NODE_DIR" ] || [ -L "$PA_NODE_DIR" ]; then
+    moved=1
+    mv "$PA_NODE_DIR" "$stage/previous" || die "could not preserve previous Node"
+  fi
+  mv "$stage/new" "$PA_NODE_DIR" || die "could not activate verified Node"
+  committed=1
+  log "verified node v$PIN_NODE_VERSION OK"
+)
 
 # -------------------------------------------------------------------- fetch ---
 # Download + verify both plugin tarballs (the omnigent one carries the pi-web
