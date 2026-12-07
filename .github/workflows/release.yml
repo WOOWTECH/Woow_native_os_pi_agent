@@ -4,6 +4,9 @@
 # The Windows (WSL2) preview line adds wsl-bundle -> windows-sign: a tag release also needs the
 # signed Windows installer set (scripts/request-windows-signing.py, docs/WSL2.md); the set is
 # downloaded to dist-wsl/, apart from dist/, which the "Bind public assets" step checks exactly.
+# windows-sign runs on a tag push (fail-closed: without a signed set for this exact commit the job fails, `release`
+# is skipped and nothing is published), on windows_only, and when a signed_run_id is given; a plain dispatch
+# stages the Mac/Linux candidate as before and leaves it out instead of ending red for lack of a signing run.
 name: release
 
 on:
@@ -163,8 +166,11 @@ jobs:
           name: wsl-bundle
           path: dist-wsl/*
 
+  # Signing is bound to one commit, so this job only has something to check when a signed set was asked for. A tag
+  # push always asks for it: `release` needs this job, and a failed or skipped need means nothing is published.
   windows-sign:
     needs: wsl-bundle
+    if: ${{ github.event_name == 'push' || inputs.windows_only || inputs.signed_run_id != '' }}
     runs-on: windows-2025
     timeout-minutes: 15
     permissions:
