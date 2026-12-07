@@ -29,10 +29,11 @@ done: preflight node fetch piweb clis paseo omnigent wire service
   removing one prunes it from both (managed-marker tracking)
 - **restart**: pi-web serves again after `systemctl --user restart`
 
-Run it yourself:
-```bash
-bash tests/smoke-linux.sh    # exits non-zero on any failure
-```
+The observations above are historical. The legacy `tests/smoke.sh` and its
+`smoke-linux.sh` symlink now refuse unconditionally: they replaced shared MCP
+state and restarted a fixed per-user service. They are not a tenant acceptance
+command. See [owned native acceptance](OWNED-NATIVE-ACCEPTANCE.md) for the new
+isolated seam, safety-fixture scope and still-pending Ubuntu/WSL2 execution.
 
 ### Browser verification (real Chromium, over an SSH tunnel to localhost:30141)
 - Settings dialog renders all 8 tabs: 一般 · 模型 · 技能 · 子代理 · 外掛 · MCP ·
@@ -76,10 +77,15 @@ Verified on the Linux host:
    "upstream provider declined for a billing reason".
    Reliable groups observed: `apporo/gpt-*`, `chatgpt-pool/gpt-*`,
    `qwen3-4b-*` (local GPU), several `:free` models.
-2. **`settings.json` `defaultModel` is ignored by `pi -p`** (pi 1.4.0). Print
-   mode falls back to automatic selection, which takes the alphabetically first
+2. **A default in `settings.json` needs both keys** (pi 1.4.0;
+   corrected 2026-11-10 — this note used to say `pi -p` ignores `defaultModel`).
+   Pi starts with the saved default only when `defaultProvider` *and*
+   `defaultModel` are set (`core/model-resolver.js`, `findInitialModel`), which
+   is what pi-web's "set as default" writes. Without them it takes the first
    catalog entry — `anthropic/claude-fable-5.1` here, one of the no-credit ones.
-   Pass `--model` explicitly, or keep no-credit models out of the gateway.
+   With both, a bare `pi -p` used `litellm/apporo/gpt-6-sol` (2026-11-09, on an
+   H618 board). `pi-agent-litellm probe --apply` now writes them, and
+   `pi-agent-litellm default MODEL` sets them; see the H618 section below.
 3. **Using Pi *through Omnigent* needs two files that `models.json` does not
    touch.** Omnigent enumerates a self-hosted Pi's models in
    `omnigent/harnesses/pi_native/credentials.py::pi_own_login_model_options`
@@ -130,6 +136,13 @@ Verified on the Linux host:
    down the list. `pi-agent-litellm probe --apply` tests every model and keeps
    only the ones that answer (81 → 24 here), which makes the automatic default
    a working model and the Omnigent picker honest.
+
+   Two gaps in that, found on the H618 boards (section below): the probe asked
+   for 96 output tokens, and OpenRouter decides from `max_tokens` whether the
+   credit left covers a request, so models passed it that refused every real
+   turn with 402; and a later `refresh` put the dead models back on top. Since
+   2026-11-10 the probe asks each model for the output Pi will ask it for, and
+   `--apply` also writes Pi's default, which a refresh leaves alone.
 
 ## macOS — validated 2026-11-01 (M2 MacBook Air, macOS 26.4.1, 8 GB RAM, arm64)
 
@@ -484,3 +497,207 @@ happening (the task registers from a non-elevated desktop session, on an account
 in, and a standard user is untried); the keep-alive window; sleep and wake; ARM64; Omnigent end to end on a real PC; and **a Pi reply** (the ChatGPT account's usage limit; the
 user's LiteLLM gateway answered 401).
 Parallels on Apple silicon cannot host WSL2 (Parallels KB 129497), so this Mac is not a test machine for it.
+
+## Cut-over Apple silicon Macs, real runs — 2026-11-03 to 2026-11-06 (MacBook Air M1, macOS 26.7.1, 8 GB; MacBook Air M2, macOS 26.4.1, 8 GB)
+
+The two Macs the cutover was first run on (docs/RELEASE-0.2.3.md) stayed the test beds for the releases after it. The notes of
+v0.2.5, v0.2.6 and v0.2.7 say Apple silicon is "covered by tests with stand-ins, not by a run"; this section records the runs
+that were made there since. Each was checked against the server, not against what the Mac said: the host row and, for every
+conversation bound to that host, its id, status, host and `created_at`, listed before and after and compared line by line
+(`GET /v1/hosts`, `GET /v1/sessions`); a host's umask through the server's "create directory on a host" call, which makes the
+host's own `mkdir` (OPERATIONS-GOTCHAS section 17); the engines through `pi-omnigent verify`, each opening one test conversation
+that was deleted afterwards by the id in its own result (404 on a later GET). On the M1 the free memory, the swap and the two
+review demo containers were read every 30 seconds.
+
+| when (+0800) | Mac | what ran | result |
+|---|---|---|---|
+| 11-03 17:42-17:50 | M1, 16 conversations | `uncutover`; then a `cutover` cut off after its repair step (the worker, its sleep and the adopted host `kill -9`, their launchd jobs booted out) and both plists bootstrapped in one call, a login with a leftover worker; then `cutover` again | `ROLLED BACK - uncutover requested` in 31 s. The cut-off run: `ROLLED BACK - an earlier run was interrupted`, 22 s after the "login", the old host back online. The last `cutover`: `OK` in 44 s, the host it started with umask 022. The server list (host row and 16 conversations) was identical to the one taken before, after every step; Claude and Pi answered. Memory never below 33% free, the demos running throughout |
+| 11-05 15:23-15:25 | M1 | the published v0.2.5 arm64 pkg, `sudo installer`, over the cut-over install | exit 0, "The upgrade was successful", about 2 min; nine stages OK, no error line in the install log; the host kept its pid; the server list identical before, after, and after the engine checks; umask 022; Claude and Pi answered. The plugin's `state.json` read phase `error` right after the install (the false HOST_PROCESS_MISSING that v0.2.6 removes) and `needs-verification` again once the engines had been checked |
+| 11-05 15:34 | M2, 37 conversations | `pi-agent-session-home restart`, started by a job that waited until no conversation was answering | `RESULT: OK`; the host's umask 077 to 022 (the directory it makes: mode 700 to 755), the v0.2.4 fix now measured on this Mac too; the 37 conversations still bound; Claude and Pi answered |
+| 11-06 07:13-07:16 | M1 | the published v0.2.7 arm64 pkg (sha256 `c07f5ace39f6...ab6ac8`), `sudo installer`, over the cut-over install | exit 0 in 2 min 14 s, "The upgrade was successful", nine stages OK, 0 error lines in 272 log lines. The host kept its pid (up 2 days 13 hours); host row and 16 conversations identical before, after, and after the engine checks; umask 022; Claude and Pi answered, and the host offers Pi's models (61). Config, receipt, session-home state, journal, the service's plist and the parked plists byte for byte the same; only `state.json` (the plugin rewrites it at each start), the scripts the release changed and the payload version differ |
+| 11-06 07:27-07:30 | M2, 37 conversations, two of them in status `running` | the payload of that same pkg: `install.sh` run as the pkg's postinstall runs it (same environment variables, a login shell, the pinned pi-web URL and sha256) but as the user, without `sudo`: no pkg receipt, no `/usr/local/lib/woow-pi-agent` | exit 0 in 179 s, nine stages, 0 error lines. The 11 processes listed before (the host, tmux servers, claude) all still running, the host with the same pid; both `running` conversations still were afterwards, one of them the session that had scheduled the upgrade, which kept answering throughout; 37 conversations before and after, none missing (one idle conversation started a turn on its own, the only status change); umask 022; the installed scripts equal the payload's; the service's plist unchanged; Claude and Pi answered |
+
+What v0.2.6 changed, as the plugin records it. `data/omnigent-plugin/boot.json`, `resumption`, read before and after the
+upgrade of 11-06 on both Macs:
+
+| | before (v0.2.5 and earlier) | after (v0.2.7) |
+|---|---|---|
+| M1 and M2 | `ok: false`, `error.code: HOST_PROCESS_MISSING` | `ok: true`, `resumed: true`, `host.connected: true` |
+
+`state.json` stayed at `needs-verification` (`INCOMPLETE_CHAT_VERIFICATION`: not every installed engine has had a real reply
+verified on that account), where v0.2.5 passed through `error`. The cost PR #3 names, a Mac no longer reporting a host that died
+while the server still shows it online, was not exercised.
+
+Not run: a real reboot (both Macs have FileVault on and no automatic login, so it needs someone at the keyboard); a wiped Mac;
+Installer.app by hand; the pkg route on the M2 (its v0.2.7 went in through `install.sh`, as above); Codex in these engine checks
+(Claude and Pi were verified); a host that dies while the server shows it online.
+
+## Intel Macs — validated 2026-11-04 (13" MacBook Pro 2017, i5-7360U, macOS 13.7.8; MacBook Air 2020, i3-1000NG4, macOS 15.4.1; 8 GB each)
+
+| suite | what it pins | result | watched to fail before the fix |
+|---|---|---|---|
+| `tests/intel-mac.sh` (new) | **A** the lock pins cryptography and argon2-cffi-bindings twice under complementary Intel / non-Intel markers, marks nothing else, hashes every pin · **B** the darwin patch adds `--constraints "$PI_OMNIGENT_UV_CONSTRAINTS"` to the plugin's own `uv tool install`, and on x64 only one run of the new omnigent with a 120 s limit before the 5 s probe (the real `installDependencies()`, a stand-in uv; idempotent) · **C** `pi-agent-env.sh` sets the variable on an Intel Mac that has the kept lock, and not before the omnigent stage, on Apple silicon or on Linux · **D** (pinned uv) a dry run on this machine picks the right pins, 94 packages; the Intel blocks equal uv's own answer to the command in the lock's header; a fresh Intel resolution still picks the wheel-less releases · **E** (Intel Mac) the venv, a constrained `uv tool install` and the patched plugin's own `installDependencies()` all succeed with source builds forbidden | 28 passed, 0 failed on each Intel Mac; on Linux x86_64 24 passed, 0 failed, E skipped | yes, each piece taken back to main in turn (on Linux): the lock 5 failures, the patch without the constraints edit 4, without the first-launch edit 3, `pi-agent-env.sh` 1 |
+| `tests/installer-rerun.sh` (one new check) | the omnigent stage keeps the requirements it installed from, at `$PI_AGENT_HOME/omnigent/requirements.lock` | 8 passed, 0 failed (Linux and both Macs) | yes: `install.sh` as on main, 1 failure |
+
+Measured on the two Macs:
+
+- `scripts/build-macos-tmux.sh` on x86_64: tmux 3.8, 2.4 MB, `Mach-O 64-bit executable x86_64`, minos
+  13.0, linking only `/usr/lib/libncurses.5.4.dylib`, `libSystem.B.dylib` and `libresolv.9.dylib`;
+  台灣報告 round-trips with the cursor at column 8; jemalloc is the default zone (614,176 and 646,944
+  bytes served during `tmux -V`). sha256 `477f49fc…` on the MacBook Pro, `ef81e38d…` on the MacBook Air:
+  each Mac built with its own Command Line Tools, and the binaries differ.
+- `tests/tmux-stress.sh` on those x86_64 builds, 300 s each: **0 aborts**, no crash reports -- 590 iterations
+  on the MacBook Pro (533 copy-mode entries, 537 full captures), 449 on the MacBook Air (413, 407);
+  footprint at the end 123 MB and 139 MB.
+- an end-to-end install in the pkg's layout -- `tools/bin/tmux`, the macos-x64 pi-web tree as a local
+  `PI_AGENT_PIWEB_ARTIFACT`, `UV_NO_BUILD=1`, its own `PI_AGENT_HOME`, every stage but `service`: exit 0
+  on both. Then the plugin's own `pi-omnigent install-dependencies`, from an empty state directory, three
+  times on each Mac: `ok: true`, `issues: []`, omnigent 0.16.0 every time (6.0 to 9.5 s).
+- the same end-to-end before the first-launch edit ended in "uv finished, but the managed Omnigent
+  executable is unavailable" on both Macs, although uv had installed everything. The first
+  `omnigent --version` after a fresh install took 4.1 and 6.1 s on the i3, 4.0 and 4.3 s on the i5
+  (0.5 to 0.65 s on every later run), and the plugin's probe allows 5 s. With `--compile-bytecode` it
+  was 2.6 to 3.1 s: under the limit, but not by enough while pi-web is still starting.
+- no native node module is compiled on an Intel Mac: the installed MacBook Pro has none under
+  `build/Release`, and 16 prebuilt `.node` files in pi-web, 10 in the Paseo runtime.
+- the release workflow, dispatched on the branch before the v0.2.5 tag (run 41826891068): all three
+  legs green. On the `macos-15-intel` runner pi-web built and packed (146 MB artifact) and the tmux
+  build passed every self-check (CJK at two columns a character, jemalloc the default zone, links
+  only `/usr/lib`).
+- not tried then: a Mac without the Command Line Tools (both had them by then). Tried later, with them moved away: see "The published v0.2.6 pkg on Intel Macs" below.
+
+## Pi's models on a fresh install, and resume without /proc — validated 2026-11-05 (the 2017 MacBook Pro above, macOS 13.7.8, with another session running a JDK and Chrome on it; the 2020 MacBook Air above, macOS 15.4.1; Linux x86_64)
+
+| suite | what it pins | result | watched to fail before the fix |
+|---|---|---|---|
+| `tests/model-options-hook.sh` (new) | **A** `omnigent-plugin-model-options-hook-patch.mjs` applies, is idempotent, version-gated, leaves a moved anchor alone · **B** it composes with the darwin patch in either order · **C** the real `installDependencies()` with stand-ins for uv and the tool's python: the patch runs after the install and before the plugin looks at the result, on install and on update, not otherwise, and no failure of it fails the install · **D** `wire` and the real `fetch` stage · **E** `pi-web-start.sh`, including a re-extracted plugin tree | 26 passed, 0 failed on the Mac and on Linux | yes, on Linux, each piece broken in turn: no run in the hook 6 failures, placed after the probe 3, errors escaping 2, `install.sh` without the calls 4, `wire` without the file 1, the start script without it 2 |
+| `tests/resume-no-proc.sh` + `resume_no_proc_test.py` (new) | the darwin patch's edit: applies, composes with the guard and session-home patches in either order · the REAL `src/omnigent.py` through `resume()` against a stub server, with a stand-in `omnigent` that exits at once as the real one does when a host is running: unpatched `HOST_PROCESS_MISSING`, patched connected, also when the host comes back after a moment; a host that never comes back is still `HOST_CONNECT_TIMEOUT`; with a real `/proc` nothing changes | 11 passed, 0 failed on the Mac, where `/proc` really is absent (the real-`/proc` case skipped); 12 passed, 0 failed on Linux, `/proc` hidden from the module | yes, on Linux: the edit not applied 5 failures, the condition unchanged 4, the check removed everywhere 2 |
+
+Unchanged suites over this tree: `host-name.sh` 138/0, `installer-rerun.sh` 8/0, `pi-wrapper-session-home.sh` 12/0 on both; `intel-mac.sh` 28/0 on the Mac, 24/0 on Linux; `build-macos-pkg.sh` 8/0 on the Mac.
+
+Measured, `list-models` matches in the omnigent the plugin had just installed (0 unpatched, 4 patched):
+
+| | v0.2.5 | with the hook |
+|---|---|---|
+| MacBook Pro: `pi-omnigent install-dependencies`, nothing else started | 0 | 4 |
+| MacBook Pro: a real first service start, from an empty plugin directory | 0 | 4 |
+| MacBook Air: a real first service start, after a full install | not run | 4 |
+| Linux: `pi-omnigent install-dependencies`, nothing else started | not run | 4 |
+
+- The plugin had its omnigent 39, 46 and 76 s after those first starts (10, 40 and 63 s in earlier runs). In none of them had
+  the start script's own step run: there was nothing to patch yet.
+- A real pi-web restart (`launchctl kickstart -k`) with a connected host, on the MacBook Air, control then fix. v0.2.5's
+  plugin: phase `error`, `HOST_PROCESS_MISSING`, from the first look at 15 s to the last at 120 s, with `connected=true`
+  and the same host pid. With the edit: phase `needs-verification`, no issue, at every look for those 2 minutes, the same
+  pid, and the catalog unchanged (claude 4, codex 3, pi 85). Each restart left one more `A host daemon is already running
+  for this server` in `data/omnigent-plugin/host.log`: the duplicate host omnigent refuses (OPERATIONS-GOTCHAS section 6).
+  No session was bound to that host, so a session running through such a restart was not measured here. It was later, through a whole upgrade: see "The published v0.2.6 pkg on Intel Macs" below.
+- One more first start, at a load average near 50: `prepare()` threw, `boot.json` said `"phase": "error"`, and omnigent
+  was not installed 6 minutes later. At load 7 the same install worked. See OPERATIONS-GOTCHAS section 21; the exception
+  is swallowed, so the cause is suspected, not proven.
+- Not run: `tests/session-home-macos.sh` and `tests/smoke.sh`, which use real launchd jobs or restart the service, on a
+  Mac that was in use; the suites in the table on the MacBook Air; Apple silicon.
+
+## The published v0.2.6 pkg on Intel Macs, and a Mac without the Command Line Tools — validated 2026-11-05 (the 2020 MacBook Air, macOS 15.4.1; the 2017 MacBook Pro, macOS 13.7.8)
+
+| suite | what it pins | result | watched to fail |
+|---|---|---|---|
+| `tests/installer-rerun.sh` (5 new checks) | on a simulated Mac with no tools the omnigent stage exits 0, uv's `install_name_tool` call never reaches the stub, and the stand-in is gone afterwards; with the tools it reaches the real tool as before | 13/0 on the MacBook Air, 12/0 on Linux, where the real-uv check is skipped | the stand-in never put on `PATH`; the stand-in used even with the tools |
+| `tests/claude-no-tools.sh` (new) | which git Claude Code finds through the `claude` wrapper. No tools: the stand-in, which exits 127, says how to get the tools, is not added twice, and runs the real git with its arguments intact once the tools are there. With the tools, with another git first on `PATH`, and on Linux: nothing changes | 9/0 on the MacBook Air and on Linux | the old wrapper; the stand-in on every Mac; no Darwin check; no check of which git is first |
+| `tests/build-macos-pkg.sh` (2 new checks) | `installer -pkginfo` shows the pkg's name, at each umask | 10/0 on the MacBook Air | the title edit removed: 2 fail. The published v0.2.6 pkg prints nothing |
+
+The published x64 pkg, `sudo installer`, downloaded with quarantine set (Gatekeeper: accepted, Notarized Developer ID):
+
+| run | on | result |
+|---|---|---|
+| over an install | MacBook Air | exit 0 in 223 s. Payload root-owned, receipt 0.2.6, installed files owned by the user |
+| over an install, a session's tmux and claude running | MacBook Pro | exit 0 in 165 s. Those and the host kept their pids; no issue at any look for 60 s |
+| over an install, Claude's Bash tool writing a heartbeat every second | MacBook Air | exit 0 in 283 s. Heartbeat 420 beats, longest gap 2 s, the reply arrived; host, tmux and claude kept their pids |
+| from zero, no tools | MacBook Air | exit 0 in 227 s, 0 compile lines, dependencies ok, phase `needs-login`. The dialog came up once |
+
+No tools, on the MacBook Air. `/Library/Developer/CommandLineTools` renamed and put back on any exit; `xcode-select -p` fails; each run ends with a control, `/usr/bin/git`, which answers "No developer tools were found, requesting install" and opens the dialog, so a run with no dialog means something. **This is not a wiped Mac**, and Installer.app's windows were not walked through.
+
+Before the fixes:
+
+| what ran | dialog | stubs reached |
+|---|---|---|
+| every stage in turn, logging stand-ins for the stubs first on `PATH` | yes, in `omnigent` | 1: uv's `install_name_tool -id` on libpython |
+| a logged-in install: the service idle for 60 s, between the host's timers | no | |
+| `pi-omnigent status`, `pi-omnigent catalog`, `codex exec`, `pi -p` | no | |
+| real sessions: Pi, Codex | no | |
+| `claude --version`, `claude auth status` | no | 0 |
+| `claude -p` | **yes** | 3: `git`, starting with `git -c core.hooksPath=/dev/null ... ls-files --error-unmatch -- :(icase).claude/settings.local.json` |
+| a real Claude session | **yes**, 2 s after it was created | not logged: the host's `PATH` has no stand-ins |
+| the same `claude -p`, stand-ins that exit 127 first on its `PATH` | no | 3, all to the stand-in for `git` |
+
+With the fixes:
+
+| what ran | dialog | stubs reached |
+|---|---|---|
+| the published payload with the fixed `install.sh`, in one go, then its first boot to the end (`boot.json`) | **no** | 0. Exit 0 in 162 s. The Pi patch on the plugin's omnigent: 4 matches |
+| the final `omnigent` stage alone, real uv and real downloads, a scratch home | no | not logged; exit 0 in 41 s, the stand-in gone |
+| the published, signed v0.2.7 x64 pkg through `sudo installer`, from zero, then its first boot to the end | **no** | not logged (the postinstall sets its own `PATH`). Exit 0 in 158 s, `Package name is Woow Pi Agent`, 0 compile lines, the Pi patch: 4 matches |
+| a logged-in install with the `git` stand-in, the host connected, for 241 s: the host starting `bin/claude` by itself (19:25:22, 19:27:22) and a real Claude session | **no** | `/usr/bin/git` in the exec trace: none |
+
+- The agent's own `git` in that Claude session, tools away: `command -v git` names the stand-in, `git --version` says `git: this Mac has no Command Line Tools. To install them: xcode-select --install`, exit 127. Tools back, the same session, not restarted: `git version 2.39.5 (Apple Git-154)`, exit 0, through the stand-in. A new session with the tools: `/usr/bin/git`, and the stand-in not on `PATH`.
+- Before the fixes, real sessions with all three engines each ran one command through their own tool and replied, in 14 to 28 s. The dialog did not hold anything up: the stub fails at once.
+- An exec trace (`fs_usage -w -f exec -e fs_usage`) shows the host's python running `bin/claude` twice about every 3 minutes (18:48:22, 18:51:22, and 19:27:22 in a later run; once also at 19:25:22, right after a session had ended), with the dialog up within a second of each before the fix. What it runs them for was not identified. It takes a running host: the from-zero install has none, and no dialog in its first boot.
+- `claude -p` on that Mac answers "Your organization has disabled Claude subscription access for Claude Code" with or without the tools, so it never did a turn. Its `git` calls come before that. The Claude sessions, which run the TUI, are not affected.
+- As shipped, libpython's install name is `@rpath/libpython3.12.dylib`. uv renames it to the full path; the stand-in leaves it. The interpreter links `@rpath/libpython3.12.dylib` and finds it through its own rpath, so it runs either way (`import ssl` on one never renamed).
+
+What misled these measurements, for the next person:
+
+- The dialog ignores SIGTERM. `pkill` leaves it on the screen, and the next run sees it and blames its first stage. Use SIGKILL; launchd may still bring it back about 10 s later, once.
+- A logged-in install that was made with the tools has no `python3` link, since `wire` only makes one on a Mac without them. Take the tools away afterwards and every discovery runs the `python3` stub, which a real tools-less install never does. Make the link for the test.
+- `pgrep -f` on the dialog's name matches the shell running a command that contains that name. Keep the pattern out of the command line.
+- `fs_usage` leaves out `sh` and others unless given `-e`, and for `posix_spawn` it can print a file action's path instead of the program: Claude's `git` shows up as its working directory.
+- Taking the first boot's `list-models` count before `boot.json` exists reads 0: the hook runs after the first launch.
+- A multi-line prompt reaches a Claude session as pasted text, and Claude may ask whether you meant it rather than run it. Send one line.
+
+Over the tree released as v0.2.7, on the MacBook Air with no session on it: `session-home-macos.sh` 292/0 and `smoke.sh` 24/0, neither run for v0.2.6; `model-options-hook.sh` 26/0, `resume-no-proc.sh` 11/0, `intel-mac.sh` 28/0, `host-name.sh` 138/0, `pi-wrapper-session-home.sh` 12/0.
+
+Not run: a wiped Mac; Installer.app by hand; `pi-omnigent connect` from the empty state, which would leave a permanent host row on the server; a `git` run by an agent under Codex or Pi, which has no stand-in.
+
+## Allwinner H618 4 GB boards: Pi's gateway models, the CLI wrappers, Claude Code's updater, downloads — 2026-11-10
+
+Found while testing v0.3.0-rc.3 (linux-arm64; pi 1.4.0, Claude Code 2.1.296, Codex 0.162.1) on 4 GB H618 boards,
+2026-11-09/10. What was measured there, and what changed:
+
+| on the boards | change |
+|---|---|
+| `anthropic/claude-fable-5.1` and `claude-sonnet-5.5`, through OpenRouter, passed `probe --apply`, then answered every real Pi turn with LiteLLM HTTP 402 "The upstream provider declined the request for a billing reason". Asked directly (11-10), `anthropic/claude-haiku-5.5` took `max_tokens` 16 and refused 8000 | the probe asks each model for as much output as Pi will ask it for (its `maxTokens`, else Pi's 16384, cut to the window as Pi cuts it), in `max_completion_tokens` as Pi sends it, still with a one-line prompt |
+| `models.json` had only `{id}`, so Pi assumed a 128000-token window and asked for 16384 output tokens: `litellm/qwen3-4b-cluster1` (24,576 tokens) behind an MCP server's ~8.2k-token tool prompt failed every turn with `ContextWindowExceededError` | `set` and `refresh` take `contextWindow` and `maxTokens` from LiteLLM's `GET /v1/model/info` (`max_input_tokens`, `max_output_tokens`, the smallest across a model's deployments): `maxTokens` is the model's limit, at most half the window and at most 16384. No `/model/info`: entries as before, with a warning |
+| with no default Pi took the first model listed, the 402 one, so `pi -p`, Paseo's Pi and Omnigent's pi-native failed out of the box. With `defaultProvider` + `defaultModel` in `settings.json` a bare `pi -p` used `litellm/apporo/gpt-6-sol` | `pi-agent-litellm default MODEL`; `probe --apply` keeps a default that still answers, else makes the first model that answered the default and says so, and applies nothing when no model answered |
+| the Paseo daemon runs `claude --version` and `codex --version` every 17.3 s, each also running the shared MCP/skills sync: about 6% of the 4-core board, about 60% of its idle CPU | the wrappers skip the sync when every argument is `--version`, `-v`, `-V`, `--help` or `-h` |
+| in long-lived Omnigent claude-native sessions Claude Code ran `npm install -g @anthropic-ai/claude-code` about every 30 minutes, ~330 MB written to eMMC each time; 2.1.319, then 2.1.321, landed in `node/lib/node_modules` next to the pinned 2.1.296, which the wrapper kept running | `DISABLE_AUTOUPDATER=1` in `pi-agent-env.sh`; a value the caller set wins |
+| 11-09: the Omnigent plugin's GitHub release asset answered HTTP 504 to all five curl tries and the install stopped | `fetch_verify` uses a copy from `PI_AGENT_ASSET_CACHE` when there is one (sha256 still checked); retries 10 s apart, up to 10 within 300 s |
+
+The suites, on Ubuntu 24.04 x86_64 in temp trees under `env -i` (the host's own install was not touched):
+
+| suite | what it pins | result | against main |
+|---|---|---|---|
+| `tests/litellm.sh` (new) | **A** limits into `models.json` and `models-store.json`, the key stays a reference and lives in `litellm.env` only · **B** a gateway without `/model/info` · **C** the probe's `max_completion_tokens` per model, its one-line prompt, nothing written · **D** `--apply` prunes, keeps or picks the default, refuses when nothing answers; `settings.json` keeps its other keys, their order and its mode · **E** `default`: both spellings, refusals, a byte-order mark, Pi's lock (held: waits; stale: taken over) · **R** the real pi 1.4.0 (from npm) through `bin/pi` | 62 passed, 0 failed | 22 passed, 40 failed |
+| `tests/cli-wrappers.sh` (new) | **A** which arguments skip the sync, the arguments intact · **B** `DISABLE_AUTOUPDATER=1` through the claude wrapper with only `HOME` and `PATH` (what Omnigent passes), and through `pi-web-start.sh` to pi-web; a caller's value wins | 19 passed, 0 failed | 7 passed, 12 failed |
+| `tests/fetch-verify.sh` (new) | **A** the cache: the asset's own name, DEST's name, which comes first, a wrong copy refused, a copy and not a link · **B** curl's retry options, the hint on failure · **C** `install.sh fetch` while every download fails | 13 passed, 0 failed | 3 passed, 8 failed (C not run) |
+
+What the real Pi did in R (the stub gateway counts a token as 4 characters, Pi estimates 3.5):
+
+- `pi --list-models`: `qwen3-4b-cluster1` 24.6K / 12.3K; a model with no limits 128K / 16.4K.
+- a bare `pi -p`: the model in `settings.json`, asked for 16384.
+- `qwen3-4b-cluster1` with a one-line prompt: asked for 12288, what the probe asks for. With ~8.2k tokens of tool prompt:
+  asked for 9338, 20,218 tokens in all, and answered. The same turn with the entry as main writes it (`{id}`): asked
+  for 16384, 27,264 tokens in all, over the 24,576 — the boards' `ContextWindowExceededError`.
+
+Also measured on that host: the real curl 8.5 through the new `fetch_verify`, against a server answering 504 twice,
+retried twice 10 s apart and then passed the sha256 check, 20 s in all. And 50 × `claude --version` through the wrapper
+(the real node and `pi-agent-share-state.mjs`, a stub CLI, load average about 14): main 5.9 s wall and 6.2 s CPU, this
+branch 0.9 to 1.1 s wall and 0.9 to 1.0 s CPU, so about 105 ms of CPU less for each probe on x86_64.
+
+Unchanged suites over this tree, same host: `pi-wrapper-session-home.sh` 12/0, `claude-no-tools.sh` 9/0,
+`installer-rerun.sh` 13/0 (its real-uv check with the pinned uv), `model-options-hook.sh` 26/0, `resume-no-proc.sh`
+12/0, `intel-mac.sh` 24/0 (E needs an Intel Mac), `host-name.sh` 132/0 with K skipped (no python with the omnigent
+package).
+
+Not run: anything on an H618 board with these changes; `smoke.sh` and `smoke-linux.sh`, which restart the service of an
+install in use; the macOS suites; a real LiteLLM gateway (the stub is shaped from LiteLLM's `/model/info` and the errors
+seen on the boards); a claude-native session left open long enough to show that no `npm install -g` follows.

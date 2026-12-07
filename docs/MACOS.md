@@ -40,6 +40,30 @@ proves nothing. The installer and the service avoid both:
   own interpreter rather than `python3`.
 - **Building pi-web from source** (the git-clone track) does need git and a
   compiler, and says so up front instead of tripping the stub.
+- **uv's rename of libpython.** Right after it unpacks CPython, `uv python
+  install` runs `install_name_tool -id`, found through `PATH`, and that is a stub
+  too. On a Mac without the tools the omnigent stage puts a stand-in ahead of it
+  for that one call. All that is lost is the rename, from the shipped
+  `@rpath/libpython3.12.dylib` to the full path, which only something linking
+  against this libpython would notice. The interpreter finds it through its own
+  rpath. v0.2.6 and earlier open the dialog here, once.
+
+- **Claude Code's `git`.** It runs `git` whenever it starts to work, though not
+  for `--version` or `auth status`, and a connected Omnigent host starts `claude`
+  by itself about every 3 minutes. On the stub, that brings the dialog back within
+  3 minutes of each Cancel. On a Mac without the tools, the `claude` wrapper puts
+  `bin/no-dev-tools/git` ahead of the stub, for itself and what it starts. That
+  answers like a missing git (exit 127) and says how to get the tools, so **an
+  agent under Claude Code has no git until they are installed**. Once they are
+  (`xcode-select --install`) it runs the real one, even for a claude that was
+  already running. A Mac with the tools, or with another git first on `PATH`, is
+  left alone. v0.2.6 and earlier keep opening the dialog.
+
+Measured with the tools moved away (`docs/TESTING.md`, "The published v0.2.6 pkg
+on Intel Macs"): with those stand-ins, the install, its first boot, the idle
+service, `pi-omnigent`, Claude Code, Codex and Pi open no dialog. A `git` that an
+agent runs under Codex or Pi has no stand-in: it goes to the stub, and macOS offers
+the tools.
 
 `tmux` is **bundled in the `.pkg`**: Omnigent's native Pi harness runs the Pi
 TUI inside a private tmux server, and Omnigent finds it with
@@ -80,10 +104,12 @@ without the link the same discovery calls the stub 3 times.
 
 ## Bundled tmux
 
-`scripts/build-macos-tmux.sh` builds the tmux that ships in the `.pkg`, into
-`dist/tools-macos-arm64/` (`bin/tmux`, `licenses/`, `BUILDINFO`). The pkg
+`scripts/build-macos-tmux.sh` builds the tmux that ships in the `.pkg`, for the
+architecture of the Mac it runs on, into `dist/tools-macos-arm64/` or
+`dist/tools-macos-x64/` (`bin/tmux`, `licenses/`, `BUILDINFO`). The pkg
 builder takes that directory as `tools/`, and the wire stage installs
-`tools/bin/tmux` to `$PI_AGENT_HOME/bin/tmux`.
+`tools/bin/tmux` to `$PI_AGENT_HOME/bin/tmux`. For Intel Macs see
+[below](#intel-macs-x86_64).
 
 **Why not Homebrew's.** It cannot be redistributed: its binary is built for the
 host it was poured on (minos 26.0 on the release host, so it will not start on
@@ -93,7 +119,7 @@ user's Mac.
 
 **What is built.** tmux 3.8 with libevent 2.1.13-stable (core only, no OpenSSL),
 utf8proc 2.12.0 and jemalloc 5.4.0 linked **statically**, the system ncurses
-from `/usr/lib`, for arm64, `MACOSX_DEPLOYMENT_TARGET=13.0`. Every source
+from `/usr/lib`, for the build Mac's architecture, `MACOSX_DEPLOYMENT_TARGET=13.0`. Every source
 tarball is pinned in `lib/pins.sh` by the sha256 Homebrew records for the same
 formula. The build runs with `PATH=/usr/bin:/bin`, so Homebrew's pkg-config
 cannot hand configure its ncursesw.
@@ -175,6 +201,41 @@ only `/usr/lib/libncurses.5.4.dylib`, `/usr/lib/libSystem.B.dylib` and
 the ad-hoc signature with Developer ID + hardened runtime + a secure timestamp.
 And the pkg build refuses any payload where `tools/bin/tmux` is not the only
 Mach-O.
+
+## Intel Macs (x86_64)
+
+Verified 2026-11-04 on a 2017 13" MacBook Pro (i5-7360U, macOS 13.7.8) and a
+2020 MacBook Air (i3-1000NG4, macOS 15.4.1), 8 GB each.
+
+Most of the stack needs nothing: Node, Claude Code, Codex, uv and uv's CPython
+all ship darwin-x64 builds, and every native module in pi-web and the Paseo
+runtime comes from a prebuild (on the installed MacBook Pro, none under
+`build/Release`). The gaps were all Intel-only:
+
+| Gap | On an Intel Mac | Fix |
+|---|---|---|
+| No `macos-x64` pi-web artifact | pi-web could only be built from source: the Command Line Tools and ~15 minutes | the release workflow builds one on `macos-15-intel` |
+| No x86_64 tmux | `build-macos-tmux.sh` refused to run, so no Intel pkg could bundle one, and without tmux the Omnigent dependency check stays `DEPENDENCIES_MISSING` | the script builds for the Mac it runs on (`-arch x86_64`, jemalloc with 4 KiB pages), and the Intel release job publishes `tools-macos-x64.tar.gz` |
+| Python dependencies with no x86_64 wheel | cryptography ≥ 49 and argon2-cffi-bindings 26 publish none, so uv builds their sdists: argon2's C build needs the Command Line Tools, and cryptography's Rust build fails even with them (it finds no OpenSSL headers). Both the omnigent stage's venv and the plugin's own `uv tool install omnigent` failed this way | Intel-only pins in the lock at the newest releases with x86_64 wheels (cryptography 48.0.1, argon2-cffi-bindings 25.1.0; see its header), and on Intel the plugin's install resolves against that lock: `pi-agent-env.sh` sets `PI_OMNIGENT_UV_CONSTRAINTS`, and the darwin patch passes it as `--constraints` |
+| The plugin's 5 s probe | right after its install the plugin runs the new omnigent's `--version` with a 5 s limit, and that first run takes 4–6 s on these Macs (about 0.5 s afterwards). Past the limit: "uv finished, but the managed Omnigent executable is unavailable", and DEPENDENCIES_MISSING until something retries | on x64 the darwin patch runs the new omnigent once, with a 120 s limit, before the probe. `--compile-bytecode` would only bring the first run to 2.6–3.1 s: too little margin while pi-web is still starting |
+
+With those, an Intel install compiles nothing. Both venvs install with
+`UV_NO_BUILD=1` (`tests/intel-mac.sh`, section E), and so does an end-to-end
+install in the pkg's layout followed by the plugin's dependency install. A Mac
+that has never had the Command Line Tools has not been tried; the published pkg
+installed from zero on one with them moved away, and compiled nothing
+(`docs/TESTING.md`, "The published v0.2.6 pkg on Intel Macs").
+
+**Building the Intel pkg** works on any Mac, Apple silicon included: the pkg
+build only copies and signs `tools/bin/tmux`, it never runs it. Unpack the
+release's `tools-macos-x64.tar.gz` into `dist/` (it holds `tools-macos-x64/`,
+the default `--tools` for an x64 artifact), then:
+
+    scripts/build-macos-pkg.sh --artifact-url <the release's piweb-…-macos-x64.tar.gz> \
+        --artifact-sha256 <its .sha256> --sign-app ... --sign ... --notary-key ...
+
+The builder already handled x64 artifacts: it restricts the pkg to
+`hostArchitectures="x86_64"` and names it `WoowPiAgent-<ver>-macos-x64.pkg`.
 
 ## Portability bugs this found
 
@@ -539,9 +600,10 @@ its old name with every conversation still bound. Any failure rolls everything b
 that carries this host's own id is not a collision.
 
 *Status:* exercised in a sandbox (real launchd jobs, fake hosts, a stub of the server
-API), and its read-only preflight has been run against a real Mac. It has **not yet**
-been run for real against a live Omnigent server and a live `ai.omnigent.host`; until
-it has, treat the first run as a test and keep the backups it writes.
+API), and run for real against a live Omnigent server and a live `ai.omnigent.host` on
+two Apple silicon Macs on 2026-11-03 (16 and 39 conversations, all still bound afterwards;
+docs/RELEASE-0.2.3.md), with real-machine runs since then in docs/TESTING.md. The first
+run on your own Mac is still a test: keep the backups it writes.
 
 What the guard does and does not cover (it covers the hosts the *plugin* starts,
 not one started by hand), and why it fails closed when the server cannot be asked,
@@ -632,3 +694,45 @@ that: `claude ready=True` with `opus, fable, sonnet, haiku`, and
 
 `pi-agent-adopt-logins --undo` reverses everything it did, and it never writes
 to the real home — verified: the owner's Omnigent files stayed 6/6 after the run.
+
+## Double-click PKG entry and candidate acceptance (2026-11-14)
+
+The package now installs **Applications → Pi Agent.command** and **Pi Agent
+Repair.command**. They open Terminal for stage output and errors; once the
+existing user launchd job is loaded and HTTP responds, the normal entry opens
+the browser. This is a shell entry, not a new Electron app or `.app` bundle.
+The Installer conclusion page points to both entries.
+
+Postinstall still performs setup in the console user's GUI session, with that
+user's HOME. Setup also writes `<install>/logs/macos-setup.log`; root's wrapper
+log remains `/var/log/woow-pi-agent-install.log`. Reopening the normal entry
+retries an incomplete setup. Repair reruns the existing installer; it does not
+remove data, reset logins, or change the launchd label `io.woowtech.pi-agent`.
+It reads an existing plist's `PI_AGENT_HOME` and `PI_WEB_PORT` first
+(falling back to the saved `pi-web-port` file when needed), and
+refuses conflicting explicit locations or an unreadable existing plist.
+A kernel lock serializes these two entries and postinstall. Direct invocations
+of the shared `install.sh` do not take this new lock; do not run one concurrently.
+
+The package remains an **online installer**. `--artifact-file` can embed the
+pi-web tarball with explicit SHA verification at build and before setup, avoiding
+a new public staging URL; other dependencies still need internet. Installer's progress bar does not
+represent individual downloads; the normal/repair Terminal entry displays real
+stage output, not a fabricated percentage. A failed postinstall still fails the
+Installer transaction; its staged Applications entry can retry setup. If no
+console user is logged in, postinstall fails with instructions to log in and
+use that entry. On another account, that entry sets up a separate scoped install.
+Custom installs without the standard launchd plist must invoke the helper with
+an explicit `PI_AGENT_HOME` to avoid selecting the default location.
+
+For exact build inputs, formal signing gates and the required Mac evidence, see
+[PKG candidate acceptance](MACOS-PKG-ACCEPTANCE.md). Linux tests use command
+stand-ins and do not establish Finder, Apple trust, or native runtime support.
+
+
+Embedded formal PKGs also require the pi-web native files to be Developer ID
+signed before packaging. Use `scripts/sign-macos-piweb-artifact.sh` with the
+original SHA, then pass its **new output SHA** to the builder; see the
+[actual notarization failure and signing runbook](MACOS-PKG-ACCEPTANCE.md#sign-an-embedded-pi-web-artifact-build-host-only-python-396-compatible).
+The helper is for build hosts only and supports CLT Python 3.9.6 with isolated
+`-I` execution. End-user installation does not invoke it.

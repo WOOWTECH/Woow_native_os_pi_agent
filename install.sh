@@ -8,7 +8,7 @@
 #   ./install.sh <stage>...      # run only the named stage(s), in order
 #   PI_AGENT_HOME=/custom ./install.sh
 #
-# Stages: preflight node fetch piweb clis paseo omnigent wire service
+# Stages: preflight node fetch piweb clis shared paseo omnigent wire service
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -49,6 +49,28 @@ apply_host_name_guard() {
   local patch="$HERE/rootfs/bin/omnigent-plugin-host-name-guard-patch.mjs"
   [ -f "$patch" ] && [ -d "$PA_PLUGINS_DIR/pi-omnigent-plugin" ] || return 0
   PA_NODE "$patch" "$PA_PLUGINS_DIR/pi-omnigent-plugin" 2>&1 | relay_helper_output || true
+}
+# Pi's gateway models in Omnigent (docs/OPERATIONS-GOTCHAS.md section 21): the plugin patches
+# the omnigent it has just installed, so the first host loads the patched module. Every platform;
+# `fetch` and `wire` both apply it (a no-op when present), like the guard above.
+apply_model_options_hook() {
+  local patch="$HERE/rootfs/bin/omnigent-plugin-model-options-hook-patch.mjs"
+  [ -f "$patch" ] && [ -d "$PA_PLUGINS_DIR/pi-omnigent-plugin" ] || return 0
+  PA_NODE "$patch" "$PA_PLUGINS_DIR/pi-omnigent-plugin" 2>&1 | relay_helper_output || true
+}
+# Hard-linked managed Omnigent (docs/OPERATIONS-GOTCHAS.md section 22): plugin <= 0.3.34 installed
+# its omnigent with uv's default Linux link mode, so every file is a hard link into the plugin's uv
+# cache. Plugin 0.3.35 starts no host from such files and keeps an omnigent of the pinned version,
+# so without this the host stays offline after the upgrade. `fetch` gives each file its own copy
+# before it unpacks the new plugin; when that cannot be done the install stops there, with the old
+# plugin and Pi Web still in place. macOS is skipped: uv clones there (one link per file), and its
+# python3 can be an installer stub.
+unshare_managed_omnigent() {
+  case "$OS" in linux|wsl) ;; *) return 0 ;; esac
+  local out rc=0
+  out="$(python3 -I -B "$HERE/rootfs/bin/pi-agent-unshare-omnigent.py" "$PI_AGENT_HOME")" || rc=$?
+  case "$out" in *'"status": "repaired"'*) log "managed omnigent: hard-linked files now have their own copies $out" ;; esac
+  [ "$rc" -eq 0 ] || die "could not check or repair the plugin-managed omnigent (exit $rc): ${out:-no output} -- the old plugin and Pi Web are still in place; see docs/OPERATIONS-GOTCHAS.md section 22"
 }
 seed_host_name() {
   local tool="$HERE/rootfs/bin/pi-agent-host-name.mjs"
@@ -145,6 +167,7 @@ stage_node() {
 # settings patch) and extract them to the plugins dir.
 stage_fetch() {
   log "stage fetch — plugins"
+  unshare_managed_omnigent
   mkdir -p "$PA_PLUGINS_DIR" "$PA_TMP_DIR"
   local ot="$PA_TMP_DIR/omnigent-plugin.tgz" pt="$PA_TMP_DIR/paseo-plugin.tgz"
   fetch_verify "$PIN_OMNIGENT_PLUGIN_TGZ" "$PIN_OMNIGENT_PLUGIN_SHA256" "$ot"
@@ -176,7 +199,37 @@ stage_fetch() {
   # account already holds (see apply_host_name_guard above). Applied again by
   # `wire` for installs that were fetched before this existed.
   apply_host_name_guard
+  # Every platform: patch the omnigent the plugin installs at the moment it installs it
+  # (see apply_model_options_hook above). Applied again by `wire`, like the guard.
+  apply_model_options_hook
   log "fetch OK (plugins verified, settings patch verified)"
+}
+
+# -------------------------------------------------------------------- shared ---
+# The bundle is immutable application code, not a user package installation.
+# npm postinstall is disabled: registration happens under the provider HOME at boot.
+stage_shared() {
+  log "stage shared — shared runtime $PIN_SHARED_RUNTIME_VERSION"
+  local archive="$PA_TMP_DIR/shared-runtime.tgz" staged="$PI_AGENT_HOME/.shared-runtime-new" previous="$PI_AGENT_HOME/.shared-runtime-old"
+  mkdir -p "$PA_TMP_DIR"
+  fetch_verify "$PIN_SHARED_RUNTIME_TGZ" "$PIN_SHARED_RUNTIME_SHA256" "$archive"
+  [ ! -e "$staged" ] && [ ! -e "$previous" ] || die "unfinished shared-runtime update; inspect .shared-runtime-new/.shared-runtime-old first"
+  mkdir -p "$staged"
+  tar xzf "$archive" --strip-components=1 -C "$staged"
+  PA_NODE -e 'const p=require(process.argv[1]); if(p.name!=="@woowtech/pi-agent-shared-runtime"||p.version!==process.argv[2]) throw Error("unexpected shared runtime")' "$staged/package.json" "$PIN_SHARED_RUNTIME_VERSION"
+  PA_NPM ci --prefix "$staged" --omit=dev --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+  [ -f "$staged/src/distribution.mjs" ] || die "shared distribution adapter missing"
+  # Provider launchers can filter the environment. Keep SDK discovery local to
+  # this install even when PI_SHARED_SDK_ROOT is not inherited by an MCP child.
+  local sdk="$PA_PIWEB_DIR/lib/node_modules/@agegr/pi-web/node_modules/@earendil-works/pi-coding-agent"
+  [ -f "$sdk/package.json" ] || die "install the pinned Pi Web stage before shared runtime"
+  mkdir -p "$staged/node_modules/@earendil-works"
+  ln -s "$sdk" "$staged/node_modules/@earendil-works/pi-coding-agent"
+  [ ! -e "$PA_SHARED_RUNTIME_DIR" ] || mv "$PA_SHARED_RUNTIME_DIR" "$previous"
+  mv "$staged" "$PA_SHARED_RUNTIME_DIR"
+  rm -rf "$previous"
+  rm -f "$archive"
+  log "shared runtime installed; existing package choices are preserved at startup"
 }
 
 # -------------------------------------------------------------------- piweb ---
@@ -256,8 +309,16 @@ piweb_from_artifact() {
   esac
 
   log "installing prebuilt pi-web (no build, no toolchain)"
-  rm -rf "$PA_PIWEB_DIR"; mkdir -p "$PA_PIWEB_DIR"
-  tar xzf "$tarball" -C "$PA_PIWEB_DIR"
+  # Check the candidate before replacing an existing installation. A published
+  # checksum alone cannot detect a tree from an older native/plugin release.
+  local staged="$PA_TMP_DIR/piweb-artifact-staged"
+  rm -rf "$staged"; mkdir -p "$staged"
+  tar xzf "$tarball" -C "$staged"
+  PA_NODE "$HERE/lib/artifact-manifest.mjs" verify "$staged" "$HERE" "$want_os" "$ARCH" \
+    "$PIN_PI_WEB_VERSION" "$PIN_PI_WEB_REF" "$PIN_OMNIGENT_UI_SHA256" \
+    || die "prebuilt Pi Web release binding failed; existing pi-web retained"
+  rm -rf "$PA_PIWEB_DIR"
+  mv "$staged" "$PA_PIWEB_DIR"
   [ "$tarball" = "$PA_TMP_DIR/piweb-artifact.tar.gz" ] && rm -f "$tarball"
 
   # The same assertion the source build makes: the settings routes must exist,
@@ -320,6 +381,9 @@ stage_piweb() {
   rm -rf "$PA_PIWEB_DIR"; mkdir -p "$PA_PIWEB_DIR/lib/node_modules/@agegr" "$PA_PIWEB_DIR/bin"
   mv "$src" "$PA_PIWEB_DIR/lib/node_modules/@agegr/pi-web"
   ln -sf "../lib/node_modules/@agegr/pi-web/bin/pi-web.js" "$PA_PIWEB_DIR/bin/pi-web"
+  local artifact_os="$OS"; [ "$artifact_os" = wsl ] && artifact_os=linux
+  PA_NODE "$HERE/lib/artifact-manifest.mjs" write "$PA_PIWEB_DIR" "$HERE" "$artifact_os" "$ARCH" \
+    "$PIN_PI_WEB_VERSION" "$PIN_PI_WEB_REF" "$PIN_OMNIGENT_UI_SHA256"
   piweb_postbuild
 }
 
@@ -406,8 +470,21 @@ stage_omnigent() {
   # both in the user's real home, and the link dangles once this install is
   # removed. --no-bin and a scoped cache prevent that.
   local uv_cache="$PA_TMP_DIR/uv-cache"
-  UV_CACHE_DIR="$uv_cache" UV_PYTHON_INSTALL_DIR="$PA_OMNIGENT_DIR/python" \
+  # Right after it unpacks CPython, uv renames libpython with `install_name_tool`, found through PATH. Without
+  # the Command Line Tools that is one more /usr/bin stub: it opens the "install the developer tools?" dialog in
+  # the middle of an install that needs no tools, then fails, and uv carries on with a warning. It is the only
+  # stub the whole install reaches. The name only matters to something linking against this libpython, which
+  # takes the tools too, so a stand-in on PATH for this one call keeps the outcome and loses the dialog.
+  local uv_path="$PATH"
+  if pa_macos_python3_is_stub; then
+    mkdir -p "$PA_TMP_DIR/no-dev-tools"
+    printf '#!/bin/sh\nexit 0\n' > "$PA_TMP_DIR/no-dev-tools/install_name_tool"
+    chmod 755 "$PA_TMP_DIR/no-dev-tools/install_name_tool"
+    uv_path="$PA_TMP_DIR/no-dev-tools:$PATH"
+  fi
+  PATH="$uv_path" UV_CACHE_DIR="$uv_cache" UV_PYTHON_INSTALL_DIR="$PA_OMNIGENT_DIR/python" \
     "$uv" python install --no-bin "$PIN_PYTHON_VERSION"
+  rm -rf "$PA_TMP_DIR/no-dev-tools"
   # --clear: this stage must converge when it is run again over an existing install -- that is how an install
   # is updated ("install the pkg again"). uv 0.12 refuses to create a venv over a non-empty directory
   # ("A virtual environment already exists ... Use the `--clear` flag"), and by then the earlier stages had
@@ -418,6 +495,10 @@ stage_omnigent() {
     "$uv" venv --clear --python "$PIN_PYTHON_VERSION" "$PA_OMNIGENT_DIR/venv"
   UV_CACHE_DIR="$uv_cache" "$uv" pip sync --python "$PA_OMNIGENT_DIR/venv/bin/python" --require-hashes "$reqs"
   "$PA_OMNIGENT_DIR/venv/bin/python" -c 'import importlib.metadata,sys; assert importlib.metadata.version("omnigent")==sys.argv[1]' "$PIN_OMNIGENT_VERSION"
+  # Keep the requirements this venv was just proven against. On an Intel Mac the plugin's own
+  # `uv tool install omnigent` resolves against them (pi-agent-env.sh points PI_OMNIGENT_UV_CONSTRAINTS
+  # here): resolved afresh, it picks releases that publish no x86_64 macOS wheel -- see the lock's header.
+  install -m 0644 "$reqs" "$PA_OMNIGENT_DIR/requirements.lock"
   log "omnigent OK"
 }
 
@@ -425,7 +506,7 @@ stage_omnigent() {
 stage_wire() {
   log "stage wire — install scripts + symlinks"
   mkdirs
-  for f in pi-agent-env.sh pi claude codex pi-omnigent pi-paseo pi-web-start.sh pi-agent pi-agent-win pi-agent-adopt-logins pi-agent-session-home pi-agent-session-home-macos pi-agent-host-name pi-agent-host-name.mjs pi-agent-litellm pi-agent-share-state.mjs fix-unicode-space-paths.mjs omnigent-model-options-patch.py omnigent-plugin-darwin-patch.mjs omnigent-plugin-session-home-patch.mjs omnigent-plugin-host-name-guard-patch.mjs; do
+  for f in pi-agent-resume.py pi-agent-unshare-omnigent.py pi-agent-env.sh pi claude codex pi-omnigent pi-paseo pi-web-start.sh pi-agent pi-agent-win pi-agent-adopt-logins pi-agent-session-home pi-agent-session-home-macos pi-agent-host-name pi-agent-host-name.mjs pi-agent-litellm pi-agent-share-state.mjs pi-agent-shared-session.mjs fix-unicode-space-paths.mjs omnigent-model-options-patch.py omnigent-plugin-darwin-patch.mjs omnigent-plugin-session-home-patch.mjs omnigent-plugin-host-name-guard-patch.mjs omnigent-plugin-model-options-hook-patch.mjs; do
     [ -f "$HERE/rootfs/bin/$f" ] && install -m 0755 "$HERE/rootfs/bin/$f" "$PA_BIN_DIR/$f"
   done
   # The port the service is written for, for everything that later runs without PI_WEB_PORT in its environment.
@@ -443,6 +524,7 @@ stage_wire() {
   # and a unique default name when the install has none. An existing name is
   # never replaced -- one that equals the machine's own gets a warning instead.
   apply_host_name_guard
+  apply_model_options_hook
   seed_host_name
   # macOS only: a flock(1) for the Omnigent plugin's locked(). macOS ships none,
   # and the darwin patch makes the plugin look on PATH, where pi-agent-env.sh puts
@@ -451,6 +533,9 @@ stage_wire() {
   # on PATH would shadow it for every agent shell too.
   if [ "$OS" = macos ]; then
     install -m 0755 "$HERE/rootfs/bin/flock" "$PA_BIN_DIR/flock"
+    # What bin/claude puts ahead of the /usr/bin/git stub on a Mac without the Command Line Tools.
+    mkdir -p "$PA_BIN_DIR/no-dev-tools"
+    install -m 0755 "$HERE/rootfs/bin/no-dev-tools/git" "$PA_BIN_DIR/no-dev-tools/git"
     # The tmux the pkg bundles (scripts/build-macos-tmux.sh): Omnigent's native
     # Pi harness runs the Pi TUI inside it, and Omnigent finds it with
     # shutil.which("tmux") -- PATH order, where $PA_BIN_DIR comes first. A git
@@ -541,7 +626,7 @@ WRAP
   # Only this one directory is shared, and it is the user's own keychain on
   # their own machine -- the rest of the scoping (data, sessions, .omnigent
   # host identity, shared skills/MCP) is untouched.
-  if [ "$OS" = macos ]; then
+  if [ "$OS" = macos ] && [ "${PI_AGENT_LINK_KEYCHAIN:-1}" != 0 ]; then
     local real_home; real_home="$(eval echo "~$(id -un)")"
     if [ -n "$real_home" ] && [ -d "$real_home/Library/Keychains" ] && [ "$real_home" != "$PI_AGENT_HOME" ]; then
       mkdir -p "$PA_HOME_DIR/Library"
@@ -580,20 +665,43 @@ RestartSec=3
 [Install]
 WantedBy=default.target
 EOF
+        cat > "$unitdir/woow-native-connection.service" <<EOF
+[Unit]
+Description=Resume the authorized Pi Omnigent host
+Wants=pi-web.service
+After=pi-web.service omnigent-server.service
+PartOf=pi-web.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=PI_AGENT_HOME=$PI_AGENT_HOME
+ExecStart=/usr/bin/python3 $PA_BIN_DIR/pi-agent-resume.py
+TimeoutStartSec=900
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=pi-web.service
+EOF
         systemctl --user daemon-reload
+        systemctl --user enable woow-native-connection.service
         systemctl --user enable --now pi-web.service
+        systemctl --user start --no-block woow-native-connection.service
         command -v loginctl >/dev/null 2>&1 && loginctl enable-linger "${USER:-$(id -un)}" >/dev/null 2>&1 || true
         log "systemd --user service enabled + started"
       else
         warn "no systemd --user; start manually with: PI_AGENT_HOME=$PI_AGENT_HOME $PA_BIN_DIR/pi-agent start"
       fi ;;
     macos)
-      local plist="$HOME/Library/LaunchAgents/io.woowtech.pi-agent.plist"; mkdir -p "$(dirname "$plist")"
+      local label="${PI_AGENT_LAUNCHD_LABEL:-io.woowtech.pi-agent}"
+      case "$label" in ""|*[!a-zA-Z0-9._-]*) die "invalid PI_AGENT_LAUNCHD_LABEL" ;; esac
+      local plist="$HOME/Library/LaunchAgents/$label.plist"; mkdir -p "$(dirname "$plist")"
       cat > "$plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>Label</key><string>io.woowtech.pi-agent</string>
+  <key>Label</key><string>$label</string>
   <key>ProgramArguments</key><array><string>$PA_BIN_DIR/pi-web-start.sh</string></array>
   <key>EnvironmentVariables</key><dict><key>PI_AGENT_HOME</key><string>$PI_AGENT_HOME</string><key>PI_WEB_PORT</key><string>$PIN_PI_WEB_PORT</string></dict>
   <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
@@ -601,15 +709,21 @@ EOF
   <key>StandardErrorPath</key><string>$PA_LOG_DIR/pi-web.log</string>
 </dict></plist>
 EOF
-      launchctl unload "$plist" 2>/dev/null || true
-      launchctl load -w "$plist"
+      if [ "${PI_AGENT_LAUNCHD_EPHEMERAL:-0}" = 1 ]; then
+        # Owned temporary jobs: no launchd persistent enable/disable database.
+        # A missing GUI domain is an error, never a successful manual fallback.
+        launchctl bootstrap "gui/$(id -u)" "$plist"
+      else
+        launchctl unload "$plist" 2>/dev/null || true
+        launchctl load -w "$plist"
+      fi
       log "launchd agent loaded" ;;
   esac
   log "pi-web will serve http://127.0.0.1:$PIN_PI_WEB_PORT"
   if [ "$OS" = wsl ]; then log "from Windows: http://localhost:$PIN_PI_WEB_PORT"; fi
 }
 
-ALL_STAGES=(preflight node fetch piweb clis paseo omnigent wire service)
+ALL_STAGES=(preflight node fetch piweb clis shared paseo omnigent wire service)
 run_stage() { "stage_$1"; }
 
 main() {

@@ -1,0 +1,246 @@
+{
+  "classification": "REVIEWED_SOURCE_ONLY",
+  "files": [
+    {
+      "bytes": 4783,
+      "gitBlob": "7883304669c21924df8a11810b346f0126853723",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": ".github/workflows/deployment-ci.yml",
+      "sha256": "8976b119adc5886aeecd8a5c6272c139e3ddc117933dfcdc8cd9b39a46ef8cd4"
+    },
+    {
+      "bytes": 3768,
+      "gitBlob": "058268faa408222fde2c90a73fa316ca77341162",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": ".github/workflows/owned-ubuntu-acceptance.yml",
+      "sha256": "579da1297fa25586742ea0cc3ad3f3ae57bd4b9abb85f35bd40e6f5d107a90dd"
+    },
+    {
+      "bytes": 32845,
+      "gitBlob": "5c9539c9afe8eab74a2b63f4e76f59400994e3a1",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "docs/OWNED-NATIVE-ACCEPTANCE.md",
+      "sha256": "bc68c0a878393db0488ca18ffb6524f40e8c4ca3a5cd296f38768763500749e2"
+    },
+    {
+      "bytes": 9251,
+      "gitBlob": "038d3ee494a4943a839040d245530bdfa0a04bb5",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "docs/OWNED-UBUNTU-GENUINE-CI.md",
+      "sha256": "0a65873249cb8d0b44fc9be4048810b7f74f86ad1405d5fd042b7a2148116e97"
+    },
+    {
+      "bytes": 48655,
+      "gitBlob": "584cfefa4ee62c3d763018b1bddfdcce3f1b895b",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "docs/TESTING.md",
+      "sha256": "a2df1df87e7126b93e8bf5da8f27e6642052abcb04c7af0b65cd4f652bc4212f"
+    },
+    {
+      "bytes": 3477,
+      "gitBlob": "a45097a7a265ff38c0f94d0066180d73fcc99ca3",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "docs/plans/2026-11-22-owned-native-acceptance.md",
+      "sha256": "a933b487707809b13f894cb1ad650d2ef42476db0abbb02a51e4cb1439779415"
+    },
+    {
+      "bytes": 1589,
+      "gitBlob": "aa2f6953cf8a1e72cdf473778d05fafae351366b",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "docs/plans/2026-11-22-owned-ubuntu-genuine-ci.md",
+      "sha256": "0ecbb8fc544d9e3cf0c5ed74e42da93d0005ba04900e9054580627e98c8f74f8"
+    },
+    {
+      "bytes": 35737,
+      "gitBlob": "4adb94e8a9c39b08b2d8297cc5bc0d9905a1e390",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "scripts/owned-ubuntu-acceptance-ci.py",
+      "sha256": "5ef302e174462a60c0cfde90b8d3606c98e8d0b73be60c8b654f6c470cf9f16a"
+    },
+    {
+      "bytes": 2974,
+      "gitBlob": "43c249ae5ca5db514402df78ca3d3ee3bdda8b59",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "tests/fixtures/owned_acceptance_child.py",
+      "sha256": "6745af03f8b8cad6418aa4068a22626d32b64dc1f266cebef02572fe28ddc0fc"
+    },
+    {
+      "bytes": 8424,
+      "gitBlob": "d09a235086564157f365b3daabb552e8e93956cf",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "tests/fixtures/owned_custody_child.py",
+      "sha256": "db5fef316650cba982df6a974ef0fa05832855d9f13cd36861127c056f544e72"
+    },
+    {
+      "bytes": 9887,
+      "gitBlob": "a44b25bad28396405279e8aadcd33df6aac3791c",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "tests/fixtures/owned_custody_signal_guardian.py",
+      "sha256": "5ca5cfaeae80c5832b4c8a27cf548bc32c246eb35669b3bbf26c0b1a7deefdb6"
+    },
+    {
+      "bytes": 1735,
+      "gitBlob": "d7bf3a61562ba18369390a80954fa837a6f7161f",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "tests/fixtures/owned_detached_child.mjs",
+      "sha256": "4e95cc34f8e703c1a107a8b685adcc8b4845db7a064a119a521f3361821bbff4"
+    },
+    {
+      "bytes": 1447,
+      "gitBlob": "d0f3b99b2fdb82c568e89b051fa50840843c8c27",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "tests/fixtures/owned_proc_fault_guardian.py",
+      "sha256": "1f1098f25f698f0cb7d67b9776da29b14c79c8e7ed5d8db310b9999d3f1d258c"
+    },
+    {
+      "bytes": 17327,
+      "gitBlob": "76e64cd8c221510b6de784347e27be48e2e663cc",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "tests/owned_acceptance_supervisor.py",
+      "sha256": "f73c0043a2edde3cbe4d08698ba374346a6d0d54a434e9e7a82747c31a5ed49e"
+    },
+    {
+      "bytes": 60253,
+      "gitBlob": "eed0ce595ec09152d4a7ce05d26c0602c4304660",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "tests/owned_native_acceptance.py",
+      "sha256": "5fcdf102c67fd0735fce82b1876156660972dd9c80ec0893ea941cfd062c6551"
+    },
+    {
+      "bytes": 47284,
+      "gitBlob": "0be2c3d707bd184c6c198f581b2091d558ea8ba8",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "tests/owned_process_custody.py",
+      "sha256": "498286591c26be8b6b64893a897e094d5789154999f3453e7e960e6437e16cba"
+    },
+    {
+      "bytes": 380,
+      "gitBlob": "364e917cd7e24671a7a3cfed0fe4525e7f20655a",
+      "gitMode": "100755",
+      "mode": 493,
+      "path": "tests/smoke.sh",
+      "sha256": "2023ab29ae20656a3adfa1b646342c4ca515759b07337c56adc5cbd27429e6dd"
+    },
+    {
+      "bytes": 42250,
+      "gitBlob": "2012af73cbe3b9359f785ca2b6151f16cf5894fe",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "tests/test_owned_ci_authority.py",
+      "sha256": "be9e501003cda5c75311314030d79035669ac0ea95a947137141c177dfad2cb2"
+    },
+    {
+      "bytes": 82665,
+      "gitBlob": "06335e0af79aa95b16cb28c927f64792ac52abe1",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "tests/test_owned_custody_departure.py",
+      "sha256": "7fcc39d22e478f5984c2def7165f52d34c2292dca10ddc70de1d3b568bfe1e56"
+    },
+    {
+      "bytes": 10776,
+      "gitBlob": "1fed12be7eb700f330b22e634c4548e29af95aea",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "tests/test_owned_custody_reproof.py",
+      "sha256": "218731793c9fa53202d0658430a288744b0f85eefb9498d7caa813dad2e3c6ba"
+    },
+    {
+      "bytes": 21031,
+      "gitBlob": "2ddfbe4a89386bcb7fe7a7eedff387958099b8f5",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "tests/test_owned_custody_runtime_p2.py",
+      "sha256": "ffef5fd125836259593c422dabb47e2da7af421daa1ad711dc8d5cd44f57162d"
+    },
+    {
+      "bytes": 49065,
+      "gitBlob": "523e762ccec0004d6dbc046b4f492528fb15f879",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "tests/test_owned_native_acceptance.py",
+      "sha256": "c2d40cd309b0f8f79adf881bf0777d6b69d2ed3439730644a383e97f5c7badc8"
+    },
+    {
+      "bytes": 19553,
+      "gitBlob": "3423a9ba3fe25d94f38db073f290cf5017d88174",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "tests/test_owned_proc_lifecycle.py",
+      "sha256": "06e1ca5c780d05b80ad1e14e9904ade2df3d2ad7653413c749110aef6efdf5ef"
+    },
+    {
+      "bytes": 72029,
+      "gitBlob": "ff7ee894566ecc8f7f02da8c2be29e8485d9a8af",
+      "gitMode": "100644",
+      "mode": 420,
+      "path": "tests/test_owned_process_custody.py",
+      "sha256": "68c5d109ac086634fb3cd8bb3444f25ed510b2eb4d7fbf7431a2ff644f337959"
+    }
+  ],
+  "roles": {
+    "compatibilityEntries": [
+      "tests/smoke.sh"
+    ],
+    "controller": [
+      "scripts/owned-ubuntu-acceptance-ci.py"
+    ],
+    "custodyHelpers": [
+      "tests/owned_process_custody.py"
+    ],
+    "docs": [
+      "docs/OWNED-NATIVE-ACCEPTANCE.md",
+      "docs/OWNED-UBUNTU-GENUINE-CI.md",
+      "docs/TESTING.md",
+      "docs/plans/2026-11-22-owned-native-acceptance.md",
+      "docs/plans/2026-11-22-owned-ubuntu-genuine-ci.md"
+    ],
+    "driver": [
+      "tests/owned_native_acceptance.py"
+    ],
+    "fixtures": [
+      "tests/fixtures/owned_acceptance_child.py",
+      "tests/fixtures/owned_custody_child.py",
+      "tests/fixtures/owned_custody_signal_guardian.py",
+      "tests/fixtures/owned_detached_child.mjs",
+      "tests/fixtures/owned_proc_fault_guardian.py"
+    ],
+    "procHelpers": [
+      "tests/fixtures/owned_proc_fault_guardian.py"
+    ],
+    "safetySuites": [
+      "tests/test_owned_ci_authority.py",
+      "tests/test_owned_custody_departure.py",
+      "tests/test_owned_custody_reproof.py",
+      "tests/test_owned_custody_runtime_p2.py",
+      "tests/test_owned_native_acceptance.py",
+      "tests/test_owned_proc_lifecycle.py",
+      "tests/test_owned_process_custody.py"
+    ],
+    "supervisor": [
+      "tests/owned_acceptance_supervisor.py"
+    ],
+    "workflows": [
+      ".github/workflows/deployment-ci.yml",
+      ".github/workflows/owned-ubuntu-acceptance.yml"
+    ]
+  },
+  "schema": "owned-component-source/v1",
+  "sourceRowsSha256": "2609665b2b4f220cc5b8748968d0bb8f387384be7d17740f57d63f6d22843cbc"
+}

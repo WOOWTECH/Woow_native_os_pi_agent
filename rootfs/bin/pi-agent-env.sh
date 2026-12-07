@@ -34,8 +34,11 @@ export PI_SKIP_VERSION_CHECK="${PI_SKIP_VERSION_CHECK:-1}"
 # as "off", so DISABLE_AUTOUPDATER=0 lets it update itself where that reaches.
 export DISABLE_AUTOUPDATER="${DISABLE_AUTOUPDATER:-1}"
 
-# Scoped Node + our wrappers first on PATH.
-export PATH="${PI_AGENT_HOME}/bin:${PI_AGENT_HOME}/node/bin:${PATH}"
+# Scoped Node + our wrappers first on PATH. The pinned Omnigent venv must
+# also be discoverable before its plugin has bootstrapped a private tool copy:
+# Agent Connect inspects the seeded .omnigent/config.yaml with Omnigent's own
+# adjacent Python, even for a fresh config with no gateway or credentials.
+export PATH="${PI_AGENT_HOME}/bin:${PI_AGENT_HOME}/node/bin:${PI_AGENT_HOME}/omnigent/venv/bin:${PATH}"
 
 # macOS only: Homebrew is not on PATH in a non-login shell or a launchd job, so
 # anything spawned from here cannot see it -- including `tmux`, which Omnigent's
@@ -53,6 +56,16 @@ if [ "$(uname -s)" = "Darwin" ]; then
     done
     unset _pa_brew_bin
     export PATH
+    # Intel Macs: the Omnigent plugin installs its own omnigent with
+    # `uv tool install`, resolving afresh, and that resolution picks releases of
+    # cryptography and argon2-cffi-bindings that publish no x86_64 macOS wheel --
+    # so uv tries source builds a Mac cannot finish. Resolve against the
+    # hash-locked requirements the omnigent stage installed from instead, which
+    # carry Intel-only pins for those two. Read only by the darwin patch's edit
+    # to the plugin's installer, so no other uv on this PATH is affected.
+    if [ "$(uname -m)" = "x86_64" ] && [ -r "${PI_AGENT_HOME}/omnigent/requirements.lock" ]; then
+        export PI_OMNIGENT_UV_CONSTRAINTS="${PI_AGENT_HOME}/omnigent/requirements.lock"
+    fi
 fi
 
 # The port this install serves on, recorded by install.sh, for whatever starts with an empty environment (`wsl.exe --exec ...`).
@@ -89,7 +102,11 @@ export PI_OMNIGENT_PLUGIN_ROOT="${PI_AGENT_HOME}/plugins/pi-omnigent-plugin"
 export PI_OMNIGENT_SDK_ROOT="${PI_AGENT_HOME}/piweb/lib/node_modules/@agegr/pi-web"
 export PI_PASEO_RUNTIME_DIR="${PI_AGENT_HOME}/paseo-runtime"
 export PI_PASEO_PLUGIN_ROOT="${PI_AGENT_HOME}/plugins/pi-paseo-plugin"
-export PI_PASEO_WEB_ARCHIVE="${PI_AGENT_HOME}/paseo-web/client.tar.gz"
+
+# Shared resources stay in this install; provider HOME may be an adopted user HOME.
+export PI_SHARED_RUNTIME_BUNDLE_DIR="${PI_AGENT_HOME}/shared-runtime"
+export PI_SHARED_DATA_DIR="${PI_AGENT_DATA_DIR}"
+export PI_SHARED_SDK_ROOT="${PI_AGENT_HOME}/piweb/lib/node_modules/@agegr/pi-web"
 
 # LiteLLM (or any OpenAI-compatible) gateway credentials, written by
 # pi-agent-litellm. Kept out of models.json, which references ${LITELLM_API_KEY}.

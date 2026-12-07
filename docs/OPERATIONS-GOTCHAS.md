@@ -79,11 +79,27 @@ HOME="$A/home" OMNIGENT_CONFIG_HOME="$A/home/.omnigent" \
 
 Only after that did `claude` go from `needs-auth` to `ready=True` with models.
 
-## 6. `managerRunning=false` and `HOST_PROCESS_MISSING` are cosmetic on macOS
+## 6. `managerRunning=false` is cosmetic on macOS, and the plugin cannot see its host there
 
 The plugin confirms its host process by reading `/proc/<pid>`, which macOS does
 not have, so it always fails to confirm. The host is fine and the engines work.
 Linux shows the same `false` with everything verified. Do not chase it.
+
+Two things follow from that blindness on every pi-web restart:
+
+- **The plugin tries to start another host.** It cannot see the running one, so
+  `ensure_host()` spawns `omnigent host`, omnigent refuses the duplicate and that
+  process exits: `Error: A host daemon is already running for this server` in
+  `data/omnigent-plugin/host.log`. Harmless, and it is what brings a host back
+  when one really did die.
+- **`HOST_PROCESS_MISSING` was a false alarm.** `resume()` then checked for the
+  process it had just failed to see and reported the connected host as gone:
+  phase `error`, the same pid still running, until `pi-omnigent repair` adopted it.
+  The darwin patch now applies that check only where `/proc` exists, so on a Mac
+  the server's answer decides; a host that never comes back still ends in
+  `HOST_CONNECT_TIMEOUT`. On an install from before that edit, `repair` still clears
+  it. No process identity is emulated, and `disconnect`'s check before a signal is
+  unchanged (docs/MACOS.md, "If the daemon paths are needed later").
 
 ## 7. Port 30141 answering 200 does not prove the LOCAL pi-web answered
 
@@ -426,3 +442,112 @@ the wrong place to run it: there the answer is for Terminal.
 System Settings → Privacy & Security → Full Disk Access (broader than needed). Nothing here
 can be pre-granted from a script: the TCC database is protected by TCC itself (`sqlite3`:
 "authorization denied" even for the account's own file).
+
+## 21. Pi shows no models in Omnigent: the host started before the patch was on disk
+
+`omnigent-model-options-patch.py` makes Omnigent's Pi picker ask `pi --list-models`, so the
+models a gateway declares in `models.json` (LiteLLM, Ollama, vLLM) appear. It has to be on
+disk **before the host starts**: the host loads the module once and keeps it for its whole
+life, and **restarting pi-web does not restart the host** (the same pid before and after a
+`launchctl kickstart -k` of the service, measured on an Intel Mac).
+
+`pi-web-start.sh` applies it at every service start, to the omnigent the plugin installed
+under `data/omnigent-plugin/uv/tools/omnigent` -- and skips the step when that does not exist
+yet. On a fresh install it does not: the plugin installs omnigent 10 to 76 s after the
+service starts (measured on two Intel Macs; from its boot, or from `pi-omnigent connect`). The first host then started from
+an unpatched module: `pi-omnigent catalog` showed `pi: ready=false, 0 models` next to
+`claude 4 / codex 3`, while `pi --list-models` listed all 85 and `pi auth check` said `ready`.
+Nothing in Omnigent says why. The same happened whenever the plugin reinstalled omnigent
+(`uv tool install --force` builds a new venv, and the patch went with the old one).
+
+`omnigent-plugin-model-options-hook-patch.mjs` (applied by `fetch`, `wire` and every start,
+like the host-name guard) makes the plugin run the patch itself right after its
+own `uv tool install`, with the tool's interpreter, before it looks at the result -- so no
+host can have started from that omnigent yet, and it does not matter which process installs
+it. Inert when `PI_AGENT_HOME` is unset (the container images) and it never fails the install.
+
+**Measured on one Intel Mac, same machine, before and after** (`list-models` matches in the
+omnigent the plugin had just installed; 0 is unpatched, 4 patched): `pi-omnigent
+install-dependencies` with nothing else started, 0 and 4; a real first service start, 0 and 4.
+The start script's own step had not run in either: nothing to patch yet at that point.
+
+**On a very busy Mac the first boot may not install it at all.** Seen once, at a load average
+near 50 on 4 cores: `data/omnigent-plugin/boot.json` said `"phase": "error"`, "Omnigent
+initialization needs attention in Settings", the plugin's `uv/` did not exist 6 minutes later,
+and nothing retries. The same install at load 7 had omnigent within 76 s. `boot()` swallows the
+exception, so the failing step was not captured; `locked()`'s 5 s limit for its helper is the
+suspect, not proven (the helper took 0.1 to 0.6 s at load 7). It does not leave Pi unpatched:
+`pi-omnigent connect`, or connecting in Settings -> Omnigent, installs omnigent too, and the
+hook runs there as well.
+
+**A host that is already running keeps what it loaded.** An install made before that patch, or
+any host started before the patch landed, needs the host itself restarted once: stop the
+`omnigent host` process (the plugin's `data/omnigent-plugin/bin/omnigent host …`, and its
+`_zygote` child), then `pi-omnigent repair`. Check with `pi-omnigent catalog`: the `pi` entry
+must list models.
+
+**Check, with nothing running:** `grep -c list-models
+data/omnigent-plugin/uv/tools/omnigent/lib/python3.*/site-packages/omnigent/harnesses/pi_native/credentials.py`
+is 0 for an unpatched omnigent and 4 for a patched one.
+
+## 22. A Linux host stays offline after the upgrade to plugin 0.3.35: the managed omnigent is hard-linked
+
+**Symptom.** After the pi-web restart that loads plugin 0.3.35, the Omnigent host never comes
+back, and a reboot does not help. `data/omnigent-plugin/state.json` says `phase: error`,
+`DEPENDENCIES_MISSING`, and Settings → Omnigent shows only "Omnigent maintenance preservation
+could not be verified. Use the reviewed SDK source and retry." Nothing says why.
+
+**Cause.** Plugin 0.3.34 and older installed omnigent (`uv tool install`) under
+`data/omnigent-plugin/uv/tools/omnigent` with uv's default link mode. On Linux that is
+`hardlink`: each file of the venv is a second name of a file in `data/omnigent-plugin/uv-cache`.
+Plugin 0.3.35's maintenance preservation guard reads SDK files only when they have one link (a
+patch of a shared inode would also rewrite the cache copy). It refuses with `unsafe-source-file`
+and reports only the generic message. 0.3.35 itself installs with `UV_LINK_MODE=copy`, but only
+when it installs or updates omnigent; it keeps an omnigent of the pinned version as it is.
+
+Measured on an Ubuntu laptop installed on 2026-11-02 and upgraded on 2026-11-22: 6,892 files
+with two links. A reproduction with uv 0.12.10 and omnigent 0.16.0 had 6,952 of 7,273, and the
+0.3.35 guard refused with `unsafe-source-file`; after the repair below it reported `applied` and
+then `verified`. CI never saw it: the plugin's CI and `owned-ubuntu-acceptance` both install
+with copy mode. macOS is not affected (uv clones there: one link per file). Neither are the
+container images: the plugin uses the image's `/usr/local/bin/omnigent` before its own copy.
+
+**What `install.sh` does.** `fetch` runs `pi-agent-unshare-omnigent.py` before it unpacks the
+new plugin. Each multi-linked file gets a byte-identical copy (same mode and timestamps) through
+an atomic rename in its own directory, and the cache keeps its copy. 586 MB took 57 s, mostly
+fsync. It changes nothing, and the install stops with the old plugin and Pi Web still in place,
+in three cases:
+- a shared file, or its directory, is not this user's or not writable;
+- free space is less than the copies plus 64 MiB;
+- free inodes are fewer than the copies plus 1,024, on file systems that count inodes.
+
+A failure part-way, for example a disk quota or an I/O error, also stops the install before the
+new plugin is unpacked. Each file is then either untouched or already an identical single-link
+copy, and running the installer again finishes the job.
+
+The helper prints one JSON line, and `reason` says why it stopped:
+- `unsafe-tool-path`: a symlink in the tool path.
+- `foreign-owner` or `foreign-owner-or-read-only`: ownership or permissions.
+- `insufficient-space` or `insufficient-inodes`: not enough room for the copies.
+- `changed-during-scan` or `changed-during-repair`: something wrote to the tree meanwhile; run it
+  again.
+- `repair-incomplete`, or `os-error` with an `errno`.
+
+On an NFS home, a file the running host has open leaves a `.nfs…` name behind until the host
+closes it. The helper ignores those names.
+
+**Check:** `find "${PI_AGENT_HOME:-$HOME/.local/share/pi-agent}/data/omnigent-plugin/uv/tools/omnigent" -type f -links +1 | wc -l`
+is 0 when the guard can read the files. `pi-agent-unshare-omnigent.py <PI_AGENT_HOME> --check`
+exits 3 when files are still shared.
+
+**A host that is already offline** (upgraded by an installer without this step, so the helper
+is not in `$PI_AGENT_HOME/bin` yet):
+1. Run the fixed installer again from its source checkout (`./install.sh`): `fetch` repairs the
+   files before it unpacks the plugin. To repair by hand instead, run
+   `python3 -I -B <source checkout>/rootfs/bin/pi-agent-unshare-omnigent.py "${PI_AGENT_HOME:-$HOME/.local/share/pi-agent}"`.
+   A plain terminal does not set `PI_AGENT_HOME`; the default is `~/.local/share/pi-agent`.
+2. From a terminal on that machine, restart pi-web: `systemctl --user restart pi-web.service`.
+   Don't do this from a conversation running on that host: the host runs inside pi-web's cgroup,
+   so the restart stops the host and every conversation on it until it reconnects.
+3. Never run `omnigent host reset-id`. It makes a new host, and the old one and its
+   conversations stay offline.

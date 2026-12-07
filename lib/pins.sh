@@ -9,15 +9,20 @@ PIN_PI_WEB_VERSION=0.10.0
 PIN_PI_WEB_REF=6fcd7d44981ab51a21d6cd6eb06d361d0e3d3068
 PIN_PI_WEB_REPO=https://github.com/agegr/pi-web.git
 
-PIN_OMNIGENT_PLUGIN_VERSION=0.3.32
-PIN_OMNIGENT_PLUGIN_SHA256=00c555a20c3c99e980fac9f5361a757ae4f318a2fb0954e8ca898729a88239b2
-PIN_OMNIGENT_UI_SHA256=b204fcae4f33d841810a212b71ab757d2d2956fb6e431e2ea7997980c469ef19
-PIN_OMNIGENT_PLUGIN_TGZ="https://github.com/WOOWTECH/pi-omnigent-plugin/releases/download/v${PIN_OMNIGENT_PLUGIN_VERSION}/woowtech-pi-omnigent-plugin-${PIN_OMNIGENT_PLUGIN_VERSION}.tgz"
+PIN_OMNIGENT_PLUGIN_VERSION=0.3.43
+PIN_OMNIGENT_PLUGIN_SHA256=a6a30b4f1180ab9f4efae91bda63a2d94cda0ee60e2714e8422addef3478e420
+PIN_OMNIGENT_UI_SHA256=8d55d6824307023eed5ead7fa89080650d3981fae1746378db9a400fab8a9632
+PIN_OMNIGENT_PLUGIN_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-omnigent-plugin-${PIN_OMNIGENT_PLUGIN_VERSION}.tgz"
 
-PIN_PASEO_PLUGIN_VERSION=0.1.16
-PIN_PASEO_PLUGIN_SHA256=c57055647f5451a50b45ec65fec7fc71107adc3056a353caddfaf5235b7cef32
-PIN_PASEO_PLUGIN_TGZ="https://github.com/WOOWTECH/pi-paseo-plugin/releases/download/v${PIN_PASEO_PLUGIN_VERSION}/woowtech-pi-paseo-${PIN_PASEO_PLUGIN_VERSION}.tgz"
-PIN_GETPASEO_CLI_VERSION=0.11.2
+PIN_PASEO_PLUGIN_VERSION=0.1.28
+PIN_PASEO_PLUGIN_SHA256=da94791ed9dad247766b5e2821736726926e78a1e747c0b90df2dbfc207f59e0
+PIN_PASEO_PLUGIN_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-paseo-${PIN_PASEO_PLUGIN_VERSION}.tgz"
+PIN_GETPASEO_CLI_VERSION=0.18.1
+
+# Unpublished coordinated candidate, vendored with this source branch.
+PIN_SHARED_RUNTIME_VERSION=0.1.6
+PIN_SHARED_RUNTIME_SHA256=0914069fb0cf83f258cf81034bb16573f6e4242e8779cea47b4a5e841f98a937
+PIN_SHARED_RUNTIME_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-agent-shared-runtime-${PIN_SHARED_RUNTIME_VERSION}.tgz"
 
 PIN_OMNIGENT_VERSION=0.16.0
 PIN_UV_VERSION=0.12.10                        # must match the omnigent plugin's own pin (src/installer.mjs)
