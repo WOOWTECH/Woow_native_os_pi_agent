@@ -32,7 +32,7 @@ PLUGIN_SHA = 'a6a30b4f1180ab9f4efae91bda63a2d94cda0ee60e2714e8422addef3478e420'
 SHARED_SHA = '0914069fb0cf83f258cf81034bb16573f6e4242e8779cea47b4a5e841f98a937'
 MAX_FILE = 4 * 1024 * 1024
 NOFOLLOW = os.O_NOFOLLOW
-SOURCE_LOCK_SHA = '28b12d27ffae446bd1b11a7d28140c0e91471c5fbacd95de1597aad0eb708054'
+SOURCE_LOCK_SHA = 'f2e13ebab1664f0c2b537f6a11349ee85e3d9a2a09dfce78b302c8322cd3d4a9'
 INSTALL_STAGES = ('node', 'fetch', 'piweb', 'clis', 'shared', 'paseo', 'omnigent', 'wire')
 
 
