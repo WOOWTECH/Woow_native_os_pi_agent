@@ -1,6 +1,6 @@
 # Pi Agent on Windows 11 (WSL2)
 
-> **`v0.3.0-rc.7`：Windows 簽章預覽版。** 新增已簽章的 EXE 與 PS1；正式簽章、成品驗證與 EXE `-DryRun` 已通過。完整 WSL2 CI 的安裝、互通、保活、重跑及解除安裝也已通過（[執行紀錄](https://github.com/WOOWTECH/Woow_native_os_pi_agent/actions/runs/43545382063)）。新 EXE 的實體 Windows 完整安裝仍需另驗；以下 rc.6 以前的實測紀錄不代表新入口已在實體電腦驗過。發佈資產見 [rc.7](https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/tag/v0.3.0-rc.7)。
+> **`v0.3.0-rc.9`：Windows 預覽版候選，尚未簽章、尚未發佈。** 這一版是 rc.7 的 Windows 安裝程式，加上原生 v0.2.17 之後的元件（Omnigent 外掛 0.3.43、Agent Connect 0.1.28、官方 Paseo 0.18.1、共用執行環境 0.1.6），以及每次啟動前輪替 Pi Web 預覽模式密鑰的修補（PR #28，見 [`OPERATIONS-GOTCHAS.md`](OPERATIONS-GOTCHAS.md) 第 23 節）；安裝程式第 6 步的自我檢查改跑 `tests/smoke-wsl.sh`。**這一版還沒有**簽章、成品驗證、EXE `-DryRun`、GitHub 的 Windows 雲端機 CI，也沒有在任何實體電腦上裝過；簽章與發佈要由維護者另外做。目前最新、已簽章且已發佈的預覽版是 [rc.7](https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/tag/v0.3.0-rc.7)（舊元件：Omnigent 外掛 0.3.32、Agent Connect 0.1.16、Paseo CLI 0.11.2）。以下所有實測紀錄都來自 rc.7 或更早的版本，**不代表 rc.9**。
 >
 > **前版狀態:預覽版(`v0.3.0-rc.6`;Windows 部分與 rc.3 相同,另加 2026-11-10 在 Allwinner H618 4 GB 板上找到的修正,見 `docs/RELEASE-0.3.0-rc.6.md`)。** 比 rc.2 多了 2026-11-05 在 Windows 11 上試出來的幾個修正(登入時多出一個關不得的終端機視窗、電腦還沒裝 WSL 時畫面靜止 2 分鐘、WSL 啟動逾時、把自己的 Linux 誤判成別人的)。裝過 rc.1 或 rc.2 的電腦,重跑同樣的安裝就會換成新的。
 > 驗證到哪裡(每一項的細節在最後的「驗證到哪裡」):
@@ -33,7 +33,7 @@ Linux 主機,所以 Pi Agent、Claude Code、Codex 三個代理的行為跟 Linu
 
 ## 安裝
 
-以下是已簽章預覽版 `v0.3.0-rc.7` 的安裝方式；rc.6 及更舊版本的檔案未簽章，不能通過這個檢查。不要把下面網址改成舊版本。
+以下是預覽版 `v0.3.0-rc.9` 的安裝方式。**這一版要等維護者簽章、發佈之後才有檔案可下載**：在那之前下面的網址不存在，指令會在下載那一步失敗，不會安裝任何東西。已簽章且已發佈的預覽版目前只有 [rc.7](https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/tag/v0.3.0-rc.7)（舊元件）；rc.6 及更舊版本的檔案未簽章，不能通過這個檢查。不要把下面網址改成未簽章的舊版本。
 
 下載發佈頁的 `Install-Pi-Agent.exe` 並雙擊。Windows 顯示的簽署者應為 **WOOW TECH CO., LTD.**。
 程式內含已簽章的安裝腳本，會先驗證簽章與發行者再執行。簽章不保證新檔案立即累積 SmartScreen 信譽，也不會覆蓋公司的安全原則。
@@ -42,7 +42,7 @@ Linux 主機,所以 Pi Agent、Claude Code、Codex 三個代理的行為跟 Linu
 
 <!-- signed-install-command -->
 ```powershell
-$u = 'https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.3.0-rc.7/install-wsl.ps1'
+$u = 'https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.3.0-rc.9/install-wsl.ps1'
 $p=Join-Path ([IO.Path]::GetTempPath()) (([guid]::NewGuid().ToString('N'))+'.ps1'); $h=$null; try { Invoke-WebRequest -UseBasicParsing -ErrorAction Stop -Uri $u -OutFile $p; $h=[IO.File]::Open($p,'Open','Read','Read'); $s=Get-AuthenticodeSignature -LiteralPath $p; if ($s.Status -ne 'Valid' -or $s.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName,$false) -cne 'WOOW TECH CO., LTD.') { throw 'Installer signature or publisher is invalid' }; & $p  } finally { if ($h) { $h.Dispose() }; Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }
 ```
 
