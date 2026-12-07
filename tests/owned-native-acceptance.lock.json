@@ -46,10 +46,10 @@
     },
     {
       "path": "install.sh",
-      "bytes": 53842,
+      "bytes": 54685,
       "mode": 493,
-      "sha256": "671f78ab8db2306471b500aaee7be58944bfdd29a81acb1c0e7b082c1bb4483d",
-      "gitBlob": "c54af36870fe04853b9a23168c2d15084dcaa2dc"
+      "sha256": "acad3a13f84f69f8c9beb24ad8b43083087542da844bdb0cd3b76fd4483660c7",
+      "gitBlob": "4dfd167b8cc1aa531a5d473f2aa79597e69fedd1"
     },
     {
       "path": "lib/artifact-manifest.mjs",
@@ -102,10 +102,10 @@
     },
     {
       "path": "rootfs/bin/agy",
-      "bytes": 1281,
+      "bytes": 1720,
       "mode": 493,
-      "sha256": "03d80eea5769c1adc2a82c6859ea751e624be8a9493b384f1b90df4ff6826663",
-      "gitBlob": "cfc85b836f466076c02eedbf25df14b09f7a0421"
+      "sha256": "bb92dd02d7f3804b599dd09a7e93a5e1c8b9dccb67defe59ead8b079d5d1f646",
+      "gitBlob": "f4ebcd9f60e98717d489afcfa421a35fe899f037"
     },
     {
       "path": "rootfs/bin/claude",
@@ -141,6 +141,13 @@
       "mode": 493,
       "sha256": "1571692d0d07df3beb26beabe7f703e0adda2d68e0d0615e92500e832c9c3fc4",
       "gitBlob": "4807c1949eb3a1807b664680358722318e31e0a2"
+    },
+    {
+      "path": "rootfs/bin/omnigent-agy-onboarding-patch.py",
+      "bytes": 12318,
+      "mode": 493,
+      "sha256": "22afa06176d5e90d01bab406a7808875330298aac6fa2915ca00ae28954b1d7a",
+      "gitBlob": "786138ead99c6aa7fe93fd382b2c3a6c0ca8c12c"
     },
     {
       "path": "rootfs/bin/omnigent-model-options-patch.py",
@@ -290,11 +297,18 @@
       "gitBlob": "7b7e8bd79bff1cce0fba1ac53cf4c5bb1ea06124"
     },
     {
-      "path": "rootfs/bin/pi-web-start.sh",
-      "bytes": 8727,
+      "path": "rootfs/bin/pi-web-rotate-preview.mjs",
+      "bytes": 11718,
       "mode": 493,
-      "sha256": "793483912c2c8f86f5a02d8e559de6d5b081ec8bea9ce28f385a7fd4d48878df",
-      "gitBlob": "d9f5f87dd0a3afd45ea051f819ed5b4d92fca108"
+      "sha256": "ebc108ffc647de3260eb66b91377b6ab98d25c7ab5979fc6a73c0fc6dac8d301",
+      "gitBlob": "80fc9df1becc0eea9f256e5bb3977af50d4a4fb1"
+    },
+    {
+      "path": "rootfs/bin/pi-web-start.sh",
+      "bytes": 12004,
+      "mode": 493,
+      "sha256": "816db36cf1a3324a3f7294769e26edc13c0bf8eb3aeeb83c601331db4eb7f69f",
+      "gitBlob": "8c18dfe86f437ef52c699f777b1b90cba2a45e51"
     },
     {
       "path": "vendor/omnigent-requirements.lock",

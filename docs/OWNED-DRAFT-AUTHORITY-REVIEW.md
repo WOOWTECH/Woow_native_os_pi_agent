@@ -59,6 +59,26 @@ bytes changed: `.github/workflows/deployment-ci.yml`, `docs/OWNED-DRAFT-AUTHORIT
 `tests/owned_native_acceptance.py` and `tests/test_owned_native_acceptance.py`. The
 candidate packages, their manifest and the 40-member plugin inventory are unchanged.
 
+## Component pull requests merged on the owner's instruction
+
+The three component pull requests whose archives this candidate bundles were merged into
+their repositories' main on the owner's instruction, without independent human review. The
+candidate packages and `candidate-packages/manifest.json` do not change: their `sourceCommit`
+values are the candidate heads in the second column, and each head's tree equals the tree of
+the commit now on main, so an archive can be reproduced from either.
+
+| Repository and PR | Candidate head (bound by the manifest) | Commit on main | Tree (equal to the candidate head's tree) |
+| --- | --- | --- | --- |
+| WOOWTECH/pi-agent-shared-runtime #4 | `d82f9eccd531d2ca532d7dbfb4d2381c8e06ef06` | merge commit `bc1f2a25418ceed3d308bd6c1e6e43e46fc38fed`, parents `80e30b65b64e33dfb7dbb3534a480342329be2fd` and the candidate head | `37a03ad1eb663033a2d6db36c8c05742f1a24371` |
+| WOOWTECH/pi-paseo-plugin #31 | `cd886928263d9065f2d31de3f5a4c3789eb1b0fa` | squash commit `9ea69a76a40cbe45044217c75e5c87bc9a302743` (the repository requires linear history), parent `5f93b865a63a64bbacbdd9a0401c96575d726111` | `7ee1d441655c5e858f6466cab41c5c0045b24d89` |
+| WOOWTECH/pi-omnigent-plugin #41 | `566c20bd10023398bd4824f6d7bf0f3d91a2f318` | squash commit `18cafac3f7e9d3c796470dc3c2d3e9fdb7080716`, parent `90a8fb6f21224bfef494fb4db9111016a9340c82` | `aa3fed4ee139f41138aa490c778b72064ff11da0` |
+
+The shared-runtime head is part of main's history as the merge commit's second parent. The
+other two heads are not in main's history; they are kept on the branches
+`feat/agent-connect-antigravity-reviewed-20261205` (pi-paseo-plugin) and
+`antigravity-paired-sdk14-draft-20261205` (pi-omnigent-plugin). The package versions stay
+`*-antigravity.0`, and no tag or release was created for any of them.
+
 What a reviewer should additionally check for these changes:
 
 - In the patch, that exactly one condition changes (`real_onboarding.is_file()` becomes a
@@ -75,11 +95,12 @@ What a reviewer should additionally check for these changes:
   points at the right section.
 
 No independent review has taken place. Nobody independent of the author has reviewed this
-refresh, the preceding one, or the three items above; PR #4, #27, #31 and #41 have no
-reviews at the time of writing. The author of these commits is an AI agent. Any AI review of
-the same diff, including one made only to help a human reviewer, is a pre-review, not
-independent review, and changes nothing here: the classification stays `DRAFT_SOURCE_ONLY`
-and the owned Ubuntu run still refuses it (`DRAFT_AUTHORITY_NOT_REVIEWED`).
+refresh, the preceding one, or the three items above. PR #27 has no reviews; PR #4, #31 and
+#41 were merged without one (table above). The author of these commits is an AI agent. Any
+AI review of the same diff, including one made only to help a human reviewer, is a
+pre-review, not independent review, and changes nothing here: the classification stays
+`DRAFT_SOURCE_ONLY` and the owned Ubuntu run still refuses it
+(`DRAFT_AUTHORITY_NOT_REVIEWED`).
 
 ## What the reviewer must independently bind
 
