@@ -46,10 +46,10 @@
     },
     {
       "path": "install.sh",
-      "bytes": 40388,
+      "bytes": 41198,
       "mode": 493,
-      "sha256": "f90b0de6b0fa87b419c08719fa0c2d0590c3e5982babe9a6fff41f0915e1b8bd",
-      "gitBlob": "df246ac0739f432cf688eb6d9743d7d81a804afa"
+      "sha256": "1a7af5bfb6dcb421c49c139eb7c74f4671d241bb1bd9523bbc8c142e771c35f4",
+      "gitBlob": "917e84a67b8b60df05c4491ffa060c8f5ed92dd2"
     },
     {
       "path": "lib/artifact-manifest.mjs",
@@ -269,11 +269,18 @@
       "gitBlob": "7b7e8bd79bff1cce0fba1ac53cf4c5bb1ea06124"
     },
     {
-      "path": "rootfs/bin/pi-web-start.sh",
-      "bytes": 8548,
+      "path": "rootfs/bin/pi-web-rotate-preview.mjs",
+      "bytes": 11718,
       "mode": 493,
-      "sha256": "13f556ffd61e319dbc90562681d69c336956d764d5e266fdbc0350b71d7f96c2",
-      "gitBlob": "bcb5936b86cc9112933d0d5af1d15e0f6145b1ea"
+      "sha256": "ebc108ffc647de3260eb66b91377b6ab98d25c7ab5979fc6a73c0fc6dac8d301",
+      "gitBlob": "80fc9df1becc0eea9f256e5bb3977af50d4a4fb1"
+    },
+    {
+      "path": "rootfs/bin/pi-web-start.sh",
+      "bytes": 10678,
+      "mode": 493,
+      "sha256": "65ae7c5b8fbf681ed5551318e114ed5ee433db41546486195a2d4f7d4b5ea8eb",
+      "gitBlob": "b1bea942b11bad0abd0bee3841ae9773aff9c98c"
     },
     {
       "path": "vendor/omnigent-requirements.lock",
