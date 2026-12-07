@@ -17,18 +17,76 @@ This draft refresh composes the fixes integrated at parent commit
 `1ec7034d74eb25e0f9f2d6bb6feb235b731fc7d0`: managed agy PATH precedence,
 Node archive verification, atomic no-replace and interruption recovery,
 exact installed plugin inventory, and the HTTP deadline fixture correction.
-The 43 installer rows and 35 component rows include the Node helper, recovery
+The 45 installer rows and 35 component rows include the Node helper, recovery
 document, Node and packaging tests, macOS packager and associated workflows.
 The 40-member plugin inventory still binds the same Omni archive. This parent
 identity describes the input, not the containing commit or an independent
 review. Check the final PR head and tree after integration.
+
+## Changes since the preceding draft refresh
+
+The preceding draft refresh is PR #27 head `48b4771d6858674fdd327a2f815fe44b29b467b3`
+(43 installer rows, 35 component rows). This refresh is a merge commit that keeps that
+candidate and adds three things, none of them independently reviewed:
+
+- Integration of `origin/main` at `8ec0cb788ab77f30b4d4765c42f8b4261c5029bf` (PR #28): Pi
+  Web's preview-mode secrets are replaced before every start by
+  `rootfs/bin/pi-web-rotate-preview.mjs`, which `rootfs/bin/pi-web-start.sh` runs and
+  refuses to start without. The installer lock gains the helper as a row; `install.sh`
+  (wire list and its fail-fast check) and `pi-web-start.sh` change. PR #28 ships its own
+  tests (`tests/pi-web-rotate-preview.test.mjs`, `tests/pi-web-start-rotation.sh`,
+  `tests/pi-web-preview-live.mjs`); they are not component rows.
+- Commit `d74661f`: Omnigent's own Antigravity engine seeds each conversation from agy's
+  real onboarding marker only when that marker says onboarding is complete. New installer
+  input `rootfs/bin/omnigent-agy-onboarding-patch.py` (changes one condition in Omnigent's
+  `_seed_isolated_agy_onboarding_marker`; gated to Omnigent 0.16.0 and 0.24.0; keeps a
+  `.orig`), a block in `rootfs/bin/pi-web-start.sh` between the `agy-onboarding-patch:
+  begin` and `end` markers, its entry in the `install.sh` wire list, and
+  `tests/omnigent-agy-onboarding-patch.sh` with two fixtures. The patch does not complete
+  agy's first-run wizard and makes none of its Terms of Service or data-use choices.
+- Commit `f89d334`: the managed `rootfs/bin/agy` wrapper still verifies the pinned binary's
+  SHA-256 and runs it, but through `exec -a "$SELF/agy"`, so the process keeps the
+  wrapper's path as argv[0]; Omnigent finds the agy it launched with `pgrep -f bin/agy`.
+  `tests/agy-wrapper-argv0.sh` covers it. Operations notes are in
+  `docs/OPERATIONS-GOTCHAS.md` sections 24 and 25 (section 23 is PR #28's).
+
+Installer rows: `install.sh`, `rootfs/bin/agy` and `rootfs/bin/pi-web-start.sh` changed;
+`rootfs/bin/omnigent-agy-onboarding-patch.py` and `rootfs/bin/pi-web-rotate-preview.mjs`
+were added; 43 + 2 = 45. Component rows: the membership is unchanged (35). Rows whose
+bytes changed: `.github/workflows/deployment-ci.yml`, `docs/OWNED-DRAFT-AUTHORITY-REVIEW.md`
+(this file), `docs/OWNED-NATIVE-ACCEPTANCE.md`, `docs/OWNED-UBUNTU-GENUINE-CI.md`,
+`docs/TESTING.md`, `scripts/owned-ubuntu-acceptance-ci.py`, `tests/cli-wrappers.sh`,
+`tests/owned_native_acceptance.py` and `tests/test_owned_native_acceptance.py`. The
+candidate packages, their manifest and the 40-member plugin inventory are unchanged.
+
+What a reviewer should additionally check for these changes:
+
+- In the patch, that exactly one condition changes (`real_onboarding.is_file()` becomes a
+  check that the JSON object has `onboardingComplete` set to `true`), that a version it has
+  not read is left alone, that it only edits an Omnigent inside this install, and that it
+  exits 0 unless `--strict` is given.
+- In `pi-web-start.sh`, the order and coupling of the two start-time steps: the onboarding
+  patch block runs first and never fails the start; the preview-secret rotation runs later
+  and refuses to start on any failure. The two share no variables.
+- In the wrapper, that only the last line changed, that the SHA-256 guard and the session
+  helper call still come first, and that `exec -a` is available in the bash the wrapper runs
+  under (checked with bash 5.2 on Linux and macOS's bash 3.2).
+- That the OPERATIONS-GOTCHAS section numbers are unique and that every reference to them
+  points at the right section.
+
+No independent review has taken place. Nobody independent of the author has reviewed this
+refresh, the preceding one, or the three items above; PR #4, #27, #31 and #41 have no
+reviews at the time of writing. The author of these commits is an AI agent. Any AI review of
+the same diff, including one made only to help a human reviewer, is a pre-review, not
+independent review, and changes nothing here: the classification stays `DRAFT_SOURCE_ONLY`
+and the owned Ubuntu run still refuses it (`DRAFT_AUTHORITY_NOT_REVIEWED`).
 
 ## What the reviewer must independently bind
 
 1. Record the actual proposed PR head and tree from GitHub and compare every
    frozen component and installer row to the Git tree: path, regular-file mode,
    byte length, Git blob and SHA-256. Review changed code, not just hashes.
-2. Review the 43 installer inputs, 35 component rows and complete installed Linux Omnigent
+2. Review the 45 installer inputs, 35 component rows and complete installed Linux Omnigent
    overlay inventory, source-package manifest, actual npm archives and exact
    source commits. Reproduce each candidate archive from its source without
    installation scripts, and independently check both adapter patches, AC

@@ -15,6 +15,7 @@
 #   tests/session-home-macos.sh            run everything (about five minutes)
 #   KEEP=1 tests/session-home-macos.sh     keep the sandbox for a post-mortem
 #   PI_SH_TEST_PYTHON=...                  a python with PyYAML (default: the omnigent tool's)
+#   PI_SH_TEST_NODE=...                    a node, for the preview-secrets helper pi-web-start.sh runs (default: the install's own, else PATH's)
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
@@ -44,6 +45,16 @@ find_python() {
   return 1
 }
 PY="$(find_python)" || { echo "SKIP: needs a python with PyYAML (set PI_SH_TEST_PYTHON)"; exit 0; }
+# pi-web-start.sh gives Pi Web fresh preview-mode secrets before it starts anything, with the install's own node, and refuses to
+# start without doing so (docs/OPERATIONS-GOTCHAS.md section 23): the fake install below needs a real node for that one helper.
+find_node() {
+  local c
+  for c in "${PI_SH_TEST_NODE:-}" "${PI_AGENT_HOME:-$HOME/.local/share/pi-agent}/node/bin/node" /opt/homebrew/bin/node /usr/local/bin/node "$(command -v node 2>/dev/null || true)"; do
+    if [ -n "$c" ] && [ -x "$c" ] && "$c" -e 'process.exit(0)' 2>/dev/null; then echo "$c"; return 0; fi
+  done
+  return 1
+}
+NODE_BIN="$(find_node)" || { echo "SKIP: needs a node to run the preview-secrets helper (set PI_SH_TEST_NODE)"; exit 0; }
 
 # Hermetic: nothing of a surrounding Omnigent session or install may leak into the fake hosts and
 # services below. A shell that runs inside an Omnigent conversation on a host this tool cut over
@@ -168,9 +179,19 @@ loader.exec_module(mod)
 mod.run_host(sys.argv[1:])
 EOF
 # the real scripts under test, laid out as an install lays them out
-for f in pi-agent-session-home pi-agent-session-home-macos pi-web-start.sh pi-agent-env.sh; do
+for f in pi-agent-session-home pi-agent-session-home-macos pi-web-start.sh pi-web-rotate-preview.mjs pi-agent-env.sh; do
   install -m 755 "$REPO/rootfs/bin/$f" "$PA/bin/$f"
 done
+# What pi-web-start.sh needs before it hands over to the fake pi-web shim: that node, and a pi-web tree holding the two files it
+# rotates. The tree lives outside $PA and is linked in, so its rewrite at every service start does not show in the "nothing
+# changed" snapshots of $PA; its pi-web.js is never run (the shim is).
+FAKE_PIWEB="$SB/fake-piweb/lib/node_modules/@agegr/pi-web"
+mkdir -p "$PA/node/bin" "$FAKE_PIWEB/bin" "$FAKE_PIWEB/.next/server"
+ln -s "$NODE_BIN" "$PA/node/bin/node"
+ln -s "$SB/fake-piweb" "$PA/piweb"
+: > "$FAKE_PIWEB/bin/pi-web.js"
+printf '{"preview":{"previewModeId":"a","previewModeSigningKey":"b","previewModeEncryptionKey":"c"}}' > "$FAKE_PIWEB/.next/prerender-manifest.json"
+printf '{"previewModeId":"a","previewModeSigningKey":"b","previewModeEncryptionKey":"c"}' > "$FAKE_PIWEB/.next/server/preview-props.json"
 
 "$PY" -I -B - "$SB/seed.json" "$OLD_ID" "$NEW_ID" "$OTH_ID" "$OLD_NAME" "$NEW_NAME" <<'EOF'
 import json, sys

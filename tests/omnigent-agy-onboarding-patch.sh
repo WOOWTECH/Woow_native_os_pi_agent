@@ -1,6 +1,6 @@
 #!/bin/bash
 # An unfinished agy first run must not stop Omnigent's Antigravity conversations (docs/OPERATIONS-GOTCHAS.md
-# section 23).
+# section 24).
 #
 # Why this exists. agy writes ~/.gemini/antigravity-cli/cache/onboarding.json when its first-run wizard STARTS, every
 # flag false. Omnigent copies that file into each conversation's isolated Gemini dir, so agy opens its wizard in

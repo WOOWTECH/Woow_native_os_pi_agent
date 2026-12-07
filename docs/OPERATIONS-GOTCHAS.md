@@ -552,7 +552,99 @@ is not in `$PI_AGENT_HOME/bin` yet):
 3. Never run `omnigent host reset-id`. It makes a new host, and the old one and its
    conversations stay offline.
 
-## 23. Omnigent's Antigravity conversations stop at agy's first-run wizard
+## 23. Pi Web serves a request that carries its build's preview-mode id without asking for the password: the id is replaced at every start
+
+**Symptom.** None a user sees. With a password set, `GET /api/home` answers 401, but the same
+request with the header `x-prerender-revalidate: <the preview-mode id of the published pi-web
+tree>` is served: the password gate is skipped. With no password, the Host / Origin /
+Fetch-Metadata checks are skipped the same way (`Host: untrusted.invalid` answers 403, and 200
+with the header). Measured on 2026-12-07 on the v0.2.17 `piweb-0.10.0-linux-x64` asset (Pi Web
+0.10.0, Next 16.4.6), started through the v0.2.17 `pi-web-start.sh`.
+
+**Cause.** Next.js treats that header as an on-demand revalidation and skips all middleware for
+it. In Pi Web the middleware is `proxy.ts`: the password gate and the Host / Origin checks. The
+id is made when the tree is built, so every copy of a published tree carries the same one, in
+plain text, in two places: `.next/server/preview-props.json` (Next 16.4 and later; the server
+reads it once, when it is constructed) and `.next/prerender-manifest.json`, key `preview`
+(Next 16.3). Pi Web 0.10.0 has no rotation code of its own: nothing in its sources names either
+file. The release asset is pinned and hash-bound, so the tree is not changed; the launcher
+replaces the secrets in the installed copy.
+
+**What the installer does.**
+- `rootfs/bin/pi-web-rotate-preview.mjs`, installed into `$PI_AGENT_HOME/bin` by the wire stage
+  ahead of the start script, rewrites both files with fresh random values, the same in both
+  (`crypto.randomBytes`: id 16 bytes, signing and encryption keys 32 bytes, hex, the lengths
+  Next generates). The rest of both files is kept. Both are read and checked before anything is
+  written. Each new file is written next to its target, owner-only (0600), and renamed into
+  place, so a reader never sees half a file; a symlink is followed. A build without
+  `server/preview-props.json` (Next 16.3) rotates the manifest alone. Two launchers that overlap
+  each replace a file as a whole (their temp names are unique); the two files can then hold
+  different runs' values, and neither holds a published one. If the second of the two renames
+  fails after the first worked, the start is refused and the files can disagree until the next
+  start, which rotates both again.
+- `pi-web-start.sh` runs it, with the install's own node, right before it starts pi-web, on
+  every start and on both launch paths: through the Omnigent launcher shim and as a direct
+  `node pi-web.js`. systemd, launchd and `pi-agent start` all run this script. It looks for the
+  Pi Web tree first, before either path; a tree it cannot find ends the start with exit 127 and
+  `pi-web: cannot find pi-web.js under ...`, also when the shim is installed (before this step
+  only the direct path looked, and the shim was started without anyone knowing which tree it
+  would serve).
+- **It fails closed, with no switch to turn it off.** When the secrets cannot be replaced the
+  script prints `[pi-web] refusing to start: ...` and exits 1; neither the shim nor pi-web runs.
+  A helper that exits 0 without printing its success line
+  (`pi-web-rotate-preview: rotated ...`) counts as a failure too.
+- It never prints, logs or returns a secret. Its one failure line is a fixed phrase and an
+  allow-listed error code, never a path or a file's content:
+  `pi-web-rotate-preview: <file> is missing | cannot be read | is not valid JSON | does not have
+  the three preview-mode keys | cannot be replaced (EACCES, ENOSPC, EROFS, ...)`. The start log
+  carries that one line and the helper's exit code; a Node warning or a shell error printed next
+  to it, which could name a path, is left out.
+
+**If a start is refused.** Read the line after `refusing to start:`.
+
+| it says | cause | what to do |
+|---|---|---|
+| `pi-web-rotate-preview.mjs is missing` | the start script was updated without the helper (a hand copy) | run `./install.sh wire` from the matching source |
+| `prerender-manifest.json is missing`, `... is not valid JSON`, `... does not have the three preview-mode keys` | the Pi Web tree is damaged, or is a build this helper does not know | `./install.sh piweb` for a damaged tree; for a newer build, update the helper first |
+| `... cannot be replaced (EACCES)`, `(EROFS)`, `(ENOSPC)` | the user that runs pi-web cannot write to `.next` or `.next/server`: another owner, a read-only mount, or a full disk | fix the ownership, the mount or the space; do not skip the step |
+| `(helper exit 127): no message from the helper` | the install's own node (`$PI_AGENT_HOME/node/bin/node`) is missing or cannot run | `./install.sh node` |
+| `pi-web: cannot find pi-web.js under ...` (exit 127; this line has no `refusing to start:`) | no Pi Web tree under `$PI_AGENT_HOME/piweb` | `./install.sh piweb` |
+
+The service retries by itself: systemd every 3 seconds (`Restart=on-failure`), launchd every 10
+seconds (`KeepAlive`). A condition that clears on its own, such as a full disk or a mount that
+comes late, therefore clears without anyone's help; one that does not shows up as a restart loop in
+`journalctl --user -u pi-web.service` (Linux) or `$PI_AGENT_HOME/logs/pi-web.log`.
+
+**What this does not cover.**
+- A running server keeps the id it read when it started. After the first upgrade to a release
+  with this step, restart pi-web once (`systemctl --user restart pi-web.service` on Linux, from a
+  terminal on that machine, not from a conversation running on it); until then the old process
+  still answers to the published id.
+- A pi-web started by hand (`pi-web`, `node .../bin/pi-web.js`) does not rotate. It uses whatever
+  the two files hold: the values of the last start through `pi-web-start.sh`, or the published
+  ones if there never was one.
+- The Omnigent shim runs the `realWeb` that the plugin recorded (`$PI_AGENT_HOME/data/omnigent-plugin/host.json`),
+  falling back to a captured upstream launcher and then to the first `pi-web` on PATH. On an install made by this
+  installer that is `$PI_AGENT_HOME/bin/pi-web`, which runs the tree the start script rotates. A `realWeb`
+  that names another tree would run a tree this step did not touch.
+- Only the two files above are known to carry the id. A Next that reads it from somewhere else needs
+  this helper updated; the live test below shows it.
+
+**Check.** After a start, both files were rewritten by it and are owner-only, and the start log
+has one line `[pi-web] pi-web-rotate-preview: rotated prerender-manifest.json, server/preview-props.json`:
+
+```
+stat -c '%a %y %n' "${PI_AGENT_HOME:-$HOME/.local/share/pi-agent}"/piweb/lib/node_modules/@agegr/pi-web/.next/{prerender-manifest.json,server/preview-props.json}
+```
+
+`tests/pi-web-preview-live.mjs` is the proof on a real prebuilt tree: it starts the real server
+through the real `pi-web-start.sh` on a private copy and prints only status codes. With the id of
+the published tree: 401 with a password set, 403 for an untrusted Host without one (the v0.2.17
+launcher answers 200 to both). The id the server really holds still answers 200, so the test can
+see a bypass, and after a restart the previous id answers 401. The release checklist runs it
+against every prebuilt tree ([RELEASE-PREPARATION.md](RELEASE-PREPARATION.md)).
+
+## 24. Omnigent's Antigravity conversations stop at agy's first-run wizard
 
 **Symptom.** In Omnigent (agent `antigravity-native-ui`) a conversation starts and its runner
 comes online, but the first message fails: `inner executor error: Could not deliver the turn to
@@ -621,9 +713,9 @@ invisible to it and the server refuses to create the conversation (`harness_not_
 HTTP 412). agy writes the token file instead when `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` is
 set where it runs, which is also why one host can be signed in by file and another by keyring.
 
-## 24. An Omnigent Antigravity conversation stays "running" and never shows agy's answer
+## 25. An Omnigent Antigravity conversation stays "running" and never shows agy's answer
 
-**Symptom.** Past the first-run wizard (section 23) the conversation no longer fails, yet it never
+**Symptom.** Past the first-run wizard (section 24) the conversation no longer fails, yet it never
 completes: agy's own terminal shows the message and its answer ("OK"), but in Omnigent the session
 stays `running` with the user message pending and no error, for as long as one waits (6 minutes
 measured). The runner log (`~/.omnigent/logs/runner/runner-<session>-*.log`) says

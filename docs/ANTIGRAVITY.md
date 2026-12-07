@@ -55,7 +55,7 @@ Omnigent's own Antigravity engine (`antigravity-native`) runs every conversation
 Gemini dir where agy's first-run wizard (colour scheme, Terms of Service & Data Use) cannot be
 answered. If an earlier `agy` start on the host left a "not onboarded" marker, Omnigent copies it and
 every conversation stops at the wizard. `omnigent-agy-onboarding-patch.py` prevents that; it does not
-complete the wizard or make its choices for you (see docs/OPERATIONS-GOTCHAS.md section 23).
+complete the wizard or make its choices for you (see docs/OPERATIONS-GOTCHAS.md section 24).
 
 For a normal managed launch, the updated shared-runtime synchronizes Pi skills
 and the single `pi_shared_runtime` MCP entry in the caller's global Gemini
