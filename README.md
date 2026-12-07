@@ -147,6 +147,15 @@ the reasoning:
 this, and how to recover: [`docs/OPERATIONS-GOTCHAS.md`](docs/OPERATIONS-GOTCHAS.md)
 §13–§16.
 
+### Security note: Pi Web's preview-mode secrets
+
+Every published Pi Web tree carries the same Next.js preview-mode id, in plain text, and a request that
+sends it in `x-prerender-revalidate` skips Pi Web's password gate and its Host / Origin checks. Pi Web 0.10.0
+never replaces it, so the installer's own start script does, on every start: `pi-web-start.sh` runs
+`pi-web-rotate-preview.mjs` before it starts anything and refuses to start (`[pi-web] refusing to start:`) when it
+cannot. A server already running keeps the old id until its next start, so restart pi-web once after upgrading.
+Details, the messages and what is not covered: [`docs/OPERATIONS-GOTCHAS.md`](docs/OPERATIONS-GOTCHAS.md) §23.
+
 ### From source
 
 ## Quickstart (engineer track)
