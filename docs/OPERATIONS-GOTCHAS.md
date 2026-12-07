@@ -551,3 +551,72 @@ is not in `$PI_AGENT_HOME/bin` yet):
    so the restart stops the host and every conversation on it until it reconnects.
 3. Never run `omnigent host reset-id`. It makes a new host, and the old one and its
    conversations stay offline.
+
+## 23. Omnigent's Antigravity conversations stop at agy's first-run wizard
+
+**Symptom.** In Omnigent (agent `antigravity-native-ui`) a conversation starts and its runner
+comes online, but the first message fails: `inner executor error: Could not deliver the turn to
+the agy TUI: agy did not render the pasted message in its input box before submit`, with the tail
+of agy's screen in the error -- "Choose your color scheme" and the list of schemes. Nothing says
+why. `agy -p` and Agent Connect work normally on the same host.
+
+**Cause.** agy 1.5.x opens a first-run wizard -- colour scheme, then "Terms of Service & Data
+Use" -- unless `~/.gemini/antigravity-cli/cache/onboarding.json` says onboarding is complete. agy
+writes that file when the wizard **starts**, every flag false, and flips the flags only when the
+wizard is finished. A first run that stops early leaves a file that exists, parses and says "not
+onboarded": a login abandoned at the colour-scheme screen, or any non-interactive `agy -p` /
+`agy acp` run in that HOME before the first interactive start (the Omnigent host runs `agy acp`
+probes there itself). Omnigent 0.16.0 (and 0.24.0) seeds each conversation's isolated Gemini dir
+from the real marker when one exists and from a synthetic all-true marker only when there is
+none. Every conversation therefore inherits "not onboarded" and opens the wizard, which nothing
+can answer on a host-spawned launch.
+
+**Measured 2026-12-07 on four hosts** (Ubuntu x3, macOS arm64): the real marker was
+`{"consumerOnboardingComplete": false, "enterpriseOnboardingComplete": false,
+"onboardingComplete": false}` (113 bytes) on all four. On one of them, with a scratch
+`--gemini_dir` and agy signed in: an empty dir opens the colour-scheme screen; the three flags
+true go straight to the folder-trust prompt, which Omnigent answers itself; a copy of the real
+all-false marker brings the colour-scheme screen back. Setting `colorScheme` in `settings.json`
+does not help.
+
+**What `omnigent-agy-onboarding-patch.py` does.** It changes one condition in
+`_seed_isolated_agy_onboarding_marker()`: the real marker is reused only when agy itself recorded
+`onboardingComplete: true` (a user who finished the wizard keeps their real marker, with its
+auth-flow state, in every conversation); otherwise the synthetic marker is written, exactly as
+when the file is absent. It touches none of the user's own files and answers nothing for anyone:
+Terms of Service and the data-use choice (stored on the Google account, not in a file) stay the
+user's to make, by running `agy` in a terminal once.
+
+Like the Pi model-options patch (section 21) it is version-gated (0.16.0 and 0.24.0 were read and
+run against it; any other release is reported and skipped), anchored on the exact function and
+condition, idempotent, keeps `bridge.py.orig`, checks that the result parses, only patches an
+omnigent under `PI_AGENT_HOME`, and never fails the service. `pi-web-start.sh` applies it at every
+start, under the omnigent tool's own interpreter; `install.sh wire` installs the file.
+
+**A host that is already running does not need a restart, but it gets slower to start
+conversations.** Omnigent's runner zygote fingerprints every `*.py` of the omnigent package when
+it starts. Patching `bridge.py` under a running host changes one, so the zygote refuses its next
+fork ("omnigent changed on disk after the zygote imported its graph; refusing to fork a
+mixed-version runner"), the host logs a WARN and launches every later runner by direct spawn for
+the rest of its life (Omnigent's own fallback for an in-place change; the same line is in this
+machine's host log from 2026-11-23 after an earlier one). New conversations then read the patched
+file from disk and work, but each runner and harness pays the full import cost instead of sharing
+the zygote's pages. Measured 2026-12-07 on an Ubuntu laptop whose host had started the night
+before: a new Pi conversation came online in 5 s, runner 130 MB plus harness 96 MB resident,
+against 45-69 MB and 14-20 MB for runners forked from the zygote earlier. Conversations that were
+already running are not touched. A restart of the host brings the zygote back, and it stops every
+conversation that host is running, so do it when none is. On a machine that is already short of
+memory, count about 150 MB more per new conversation until then.
+
+**Check.** `grep -c _real_agy_onboarding_is_complete
+data/omnigent-plugin/uv/tools/omnigent/lib/python3.*/site-packages/omnigent/harnesses/antigravity_native/bridge.py`
+is 0 for an unpatched omnigent and 2 for a patched one. `tests/omnigent-agy-onboarding-patch.sh`
+runs the patch against excerpts of both validated releases (and against the installed one when
+there is one), including the case that shows the bug without it.
+
+**Not covered here.** On Linux, Omnigent 0.16.0 decides whether the `antigravity-native` engine
+is configured from two token files only (`~/.gemini/oauth_creds.json`,
+`~/.gemini/antigravity-cli/antigravity-oauth-token`). An agy login kept in the OS keyring is
+invisible to it and the server refuses to create the conversation (`harness_not_configured`,
+HTTP 412). agy writes the token file instead when `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` is
+set where it runs, which is also why one host can be signed in by file and another by keyring.

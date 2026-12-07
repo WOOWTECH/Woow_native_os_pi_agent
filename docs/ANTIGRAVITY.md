@@ -51,6 +51,12 @@ not a supported configuration in this candidate. Do not change the HOME of the
 whole Pi Web or Paseo daemon to work around this: that affects other processes
 and requires separate design and testing.
 
+Omnigent's own Antigravity engine (`antigravity-native`) runs every conversation in an isolated
+Gemini dir where agy's first-run wizard (colour scheme, Terms of Service & Data Use) cannot be
+answered. If an earlier `agy` start on the host left a "not onboarded" marker, Omnigent copies it and
+every conversation stops at the wizard. `omnigent-agy-onboarding-patch.py` prevents that; it does not
+complete the wizard or make its choices for you (see docs/OPERATIONS-GOTCHAS.md section 23).
+
 For a normal managed launch, the updated shared-runtime synchronizes Pi skills
 and the single `pi_shared_runtime` MCP entry in the caller's global Gemini
 configuration. For an Omnigent native session it first synchronizes the global
