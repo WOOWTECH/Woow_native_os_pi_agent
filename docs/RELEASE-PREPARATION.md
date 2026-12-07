@@ -19,6 +19,27 @@
   - **Upgrade note.** Restart pi-web once after upgrading (`pi-web.service` on Linux; the macOS installer
     reloads it): a running server keeps the id it read when it started.
 
+## 0.3.0-rc.9 — Windows preview candidate (not signed, not published)
+
+This tree is the Windows (WSL2) preview line (`v0.3.0-rc.7`, signed and published) merged with native main (the v0.2.17 stack and the
+Pi Web preview-mode rotation above), plus the fixes the review of that merge asked for. `VERSION` is `0.3.0-rc.9`; the macOS package
+tests use `0.3.0-rc.8` as a test value, so the Windows candidate is not named rc.8. Nothing in it has been signed, tagged, released or
+run on Windows.
+
+- The installer's step 6 runs `tests/smoke-wsl.sh` (the former `tests/smoke.sh`, whose name main turned into a refusal stub).
+- `windows-sign` in `release.yml` runs on a tag push, on `windows_only` and when a `signed_run_id` is given. A tag push without a signed
+  set for that exact commit still fails there, so `release` is skipped and nothing is published; a plain dispatch no longer ends red.
+- `wsl2-windows.yml` and `wsl2-live.yml` build the Pi Web tree of the commit (a `piweb` job) and install from that file, instead of the
+  v0.2.4 asset, which has no release receipt.
+- The version literals, `docs/WSL2.md`, the README and the owned-acceptance pins (44 installer inputs: main's 41 and the three Windows
+  ones) follow. The command in `docs/WSL2.md` names the `v0.3.0-rc.9` asset URL and stays dead until the release exists.
+
+Still to do before it is signed and tagged (none of it is done here): review the merge and these changes; run `wsl2-linux.yml`,
+`wsl2-windows.yml`, `wsl2-live.yml` and a dispatch of `release.yml` on the branch (the new `piweb` jobs and the Windows steps after the
+install have never run); run `tests/pi-web-preview-live.mjs` against the linux-x64 tree, as in the checklist under Unreleased; get a signed
+set for this exact commit from the signing service and record its run id (`docs/WSL2.md`, section for engineers); only then tag
+`v0.3.0-rc.9` (`release.yml` requires the tag to equal `v` plus `VERSION`).
+
 ## 0.2.17
 
 Changes from 0.2.16:

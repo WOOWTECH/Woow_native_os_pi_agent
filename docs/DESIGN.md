@@ -27,14 +27,15 @@ Runtime components (all Node/Python, no separate agent daemon):
   In-process `require`s `@earendil-works/pi-coding-agent` (= `pi`). Listens on a port.
 - **Claude Code** `@anthropic-ai/claude-code` **2.1.296**, **Codex** `@openai/codex` **0.162.1** (npm).
 - **Omnigent host** — Omnigent CLI **0.16.0** in a **uv + Python 3.12** venv; connects to a remote Omnigent server.
-- **Paseo** — `pi-paseo` plugin 0.1.16 + managed `@getpaseo/cli` **0.11.2** runtime; daemon on `127.0.0.1:6769`; pairs via `https://app.paseo.sh` relay.
+- **Paseo** — `pi-paseo` plugin (Agent Connect) 0.1.28 + managed `@getpaseo/cli` **0.18.1** runtime; daemon on `127.0.0.1:6769`; pairs via `https://app.paseo.sh` relay.
 - **Settings tabs** — `general/models/skills/agents/plugins/mcp` are pi-web native; **Omnigent/Paseo** added by applying `combined.adapter.patch` to a pinned pi-web source commit (`PI_WEB_REF=6fcd7d44…`, `PI_WEB_VERSION=0.10.0`) then `npm run build`.
 
-Pins (single source `cli-runtime/versions.json` + Dockerfile ARGs):
+Pins (this tree's single source is `lib/pins.sh`; the values below are those of `v0.2.17` and the Windows candidate `v0.3.0-rc.9`;
+the original design took them from the reference package's `cli-runtime/versions.json` + Dockerfile ARGs):
 - pi-web `0.10.0` @ ref `6fcd7d44981ab51a21d6cd6eb06d361d0e3d3068`
-- omnigent-plugin `0.3.32` (sha256 `00c555a2…`), UI patch sha256 `b204fcae…`
-- paseo-plugin `0.1.16` (sha256 `c5705564…`), getpaseo/cli `0.11.2`
-- shared-runtime `@woowtech/pi-agent-shared-runtime` @ `e648882638fa0674f83ec274d58d5fcd7e703a7b`
+- omnigent-plugin `0.3.43` (sha256 `a6a30b4f…`), UI patch sha256 `8d55d682…`
+- paseo-plugin `0.1.28` (sha256 `da94791e…`), getpaseo/cli `0.18.1`
+- shared-runtime `@woowtech/pi-agent-shared-runtime` `0.1.6` (sha256 `0914069f…`, from `candidate-packages/`)
 - omnigent `0.16.0`, claude `2.1.296`, codex `0.162.1`, node `22.x`
 
 ### Skill / MCP sharing — the mechanism we reuse
@@ -56,7 +57,7 @@ $PI_AGENT_HOME            = ~/.local/share/pi-agent   (macOS: ~/Library/Applicat
   clis/{claude,codex}/    npm prefixes
   piweb/                  built + patched pi-web tree
   omnigent/venv/          uv Python 3.12 venv w/ omnigent 0.16.0
-  paseo-runtime/          getpaseo/cli 0.11.2
+  paseo-runtime/          getpaseo/cli 0.18.1
   bin/                    wrappers: pi, claude, codex, pi-omnigent, pi-paseo, pi-agent-share-state.mjs
   logs/
 ```

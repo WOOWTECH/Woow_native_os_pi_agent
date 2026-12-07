@@ -223,6 +223,9 @@ pi-agent-win open https://example.com                       # 用 Windows 預設
 
 ## 驗證到哪裡
 
+> **這一節的每一項結果都來自 rc.7 或更早的版本,不是 rc.9 的。** rc.9 候選版目前只在一台 Linux 沙盒上跑過 `bash tests/wsl.sh`(204 項全過,見 [`TESTING.md`](TESTING.md) 的「Windows 11 (WSL2) preview candidate v0.3.0-rc.9」一節);沒有在 Windows、WSL2 或 GitHub 的雲端機上跑過,也沒有跑過 PowerShell 測試。
+> 下面說的「自我檢查 24 項」是舊版 `tests/smoke.sh` 的 24 個檢查。rc.9 的安裝程式第 6 步改跑 `tests/smoke-wsl.sh`:檢查項目與 rc.7 的 `tests/smoke.sh` 相同(24 個),只把 Omnigent 外掛版本的預期值從 0.3.32 改為 0.3.43;這個 rc.9 版本的檔案沒有在真的 WSL 裡跑過。
+
 **已在 GitHub 的 Windows 雲端機上驗證**(`windows-2025`:Windows Server 2025、build 26100、WSL 3.0.3.0、Windows PowerShell 5.1;
 工作流程 `wsl2-windows.yml`,每次推送都會跑):
 
@@ -367,7 +370,8 @@ build 26300.9457(26H2),3 個 vCPU、10 GB 記憶體,沒有 TPM 與 Secure Boot;�
   不一致的話 `scripts/build-wsl-bundle.sh` 會拒絕發佈。`release.yml` 會把有 `-` 的標籤標成預覽版,發佈後再用 GitHub 的 Windows 機從真網址跑一次這條指令(`wsl-verify`)。
 - 從原始碼試:`bash scripts/build-wsl-bundle.sh dist dev`,再 `pwsh windows/install-wsl.ps1 -BundlePath dist/pi-agent-installer-dev.tar.gz -PiWebArtifact <網址>`。
   (Windows PowerShell 5.1 讀無 BOM 的檔案會用系統字碼頁,中文會亂碼;用 PowerShell 7,或用上面的一行指令。)
-- Linux 端測試:`bash tests/wsl.sh [win ctl env install rootsetup bundle]`。每個測試都在沙盒裡跑,
+  `-PiWebArtifact` 可以是網址,也可以是本機檔案路徑,但必須是帶收據、而且對得上這個 commit 的 Pi Web 樹:`install.sh` 會檢查樹裡的收據(`pi-agent-artifact.json`)是否對得上 `VERSION`、平台和釘住的版本,舊版發佈資產(例如 v0.2.4)沒有收據,會被拒絕(「prebuilt Pi Web release binding failed」)。在 Linux 上用 `./install.sh node fetch piweb` 與 `scripts/build-piweb-artifact.sh dist` 建;不給 `-PiWebArtifact`,就在 WSL 裡從原始碼編譯,約 15 分鐘。
+- Linux 端測試:`bash tests/wsl.sh [win ctl env install rootsetup bundle smoke]`。每個測試都在沙盒裡跑,
   Windows 程式與 `useradd`、`apt-get`、`loginctl` 都是替身,不會動到真的 `/etc`、`/run` 或 `/mnt`。
 - Windows 端測試:`windows/tests/install-wsl.Tests.ps1`(Pester 5),由 `.github/workflows/wsl2-windows.yml` 在 GitHub 的
   Windows 機器上跑;同一個工作流程的 `e2e` 會真的在那台機器上試 WSL2。

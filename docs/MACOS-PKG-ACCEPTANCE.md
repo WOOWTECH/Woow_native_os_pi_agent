@@ -6,6 +6,10 @@ fixes. Feature branch: `feat/installer-macos-20261114`. Candidate version is
 passed as `PI_AGENT_VERSION=0.3.0-rc.8`; no VERSION change, tag, release workflow
 or public upload is part of this work.
 
+> Note (2026-12-08): this is a dated record. The Windows preview line (`v0.3.0-rc.7`) has since been merged with main on the branch of the
+> Windows candidate `v0.3.0-rc.9`, so on that branch the tag is no longer divergent. `0.3.0-rc.8` is the value this macOS package test passes
+> in `PI_AGENT_VERSION` (`tests/build-macos-pkg.sh`); it is not the Windows version name, which is why the Windows candidate is rc.9.
+
 ## Build on each native architecture
 
 The tmux builder runs its output, so use a native arm64 Mac for arm64 and an

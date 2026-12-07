@@ -1,5 +1,8 @@
 # Testing / QA
 
+> Each dated section records one run and the versions of that day (for example Claude Code 2.1.296, `@getpaseo/cli` 0.11.2 or the
+> Omnigent plugin 0.3.31 in the first sections). They are not the current pins; those are in `lib/pins.sh`.
+
 ## Linux — validated 2026-11-01 (on an internal Ubuntu 24.04 host)
 
 A full QA pass on a clean machine. All green.
@@ -297,7 +300,11 @@ Measured on real Macs rather than in a sandbox (the commands are in OPERATIONS-G
 See [`WSL2.md`](WSL2.md) for the feature and [`WSL2-PLAN.md`](WSL2-PLAN.md) for the design and the
 experiments (E1-E14) a real machine still has to settle.
 
-**Linux side: 204 checks in a sandbox** (`bash tests/wsl.sh`; macOS 26.4, bash 3.2). Every check runs against
+Everything in this section was run on `v0.3.0-rc.2` to `v0.3.0-rc.7` and the previews before them. The candidate `v0.3.0-rc.9` is
+covered only by the last Windows section of this file, which lists local Linux checks and nothing run on Windows.
+
+**Linux side: 204 checks in a sandbox** (`bash tests/wsl.sh`; macOS 26.4, bash 3.2, as of `v0.3.0-rc.7`; the rc.9 candidate gives the
+same 204 on Linux, see the last Windows section). Every check runs against
 a throw-away directory and stubs -- Windows programs, `useradd`, `apt-get`, `loginctl`, `systemctl`, `/proc/version`,
 `/run/WSL`, `/run/user`, `/etc` -- so it never touches a real WSL, a real install or the real `/etc`. The same suite
 runs on Ubuntu and macOS in CI (`wsl2-linux.yml`).
@@ -310,7 +317,7 @@ runs on Ubuntu and macOS in CI (`wsl2-linux.yml`).
 | `install` | 26 | `install.sh`: refuses a home on a Windows drive, warns without systemd, derives the user bus, survives a missing `$USER` under `set -u`, says where Windows finds pi-web, `wire` installs `pi-agent-win`; plain Linux is unchanged |
 | `rootsetup` | 39 | `scripts/wsl-root-setup.sh`: creates the user once, writes `wsl.conf` (interop on/off), switches off the first-run prompt and cloud-init, hands over the installer, records the Windows directory, refuses bad input and a non-root caller; `packages`; `linger` waits for the bus and times out |
 | `bundle` | 46 | `scripts/build-wsl-bundle.sh`: one-directory tarball, same commit gives the same bytes, published sha256 is the tarball's, stamped installer has a UTF-8 BOM and no placeholder left, refuses a VERSION mismatch, a bad version and an unknown placeholder |
-| `smoke` | 3 | `tests/smoke.sh` under a real pty: what it runs has no terminal on stdin. The harness proves it really gives a terminal, and every program the self-check touches is a stand-in |
+| `smoke` | 3 | `tests/smoke-wsl.sh` (until rc.7 `tests/smoke.sh`) under a real pty: what it runs has no terminal on stdin. The harness proves it really gives a terminal, and every program the self-check touches is a stand-in |
 
 Test strength was checked by hand with **32 deliberate regressions** (probe skipped, session channel ignored, profile
 loaded, output not UTF-8, quotes not doubled, `$USER` unguarded under `set -u`, user bus not prepared, Windows-drive
@@ -337,7 +344,8 @@ answered the open question: **a hosted Windows runner does run a real WSL2 distr
 
 An independent review of the PowerShell (17 findings, each checked against the code) found, among others, two ways
 the uninstaller could delete data it should not, and that `tests/smoke.sh` overwrote and then emptied the user's own
-`mcp.json` (it now restores it, also when interrupted; that fix has no test of its own).
+`mcp.json` (it now restores it, also when interrupted; that fix has no test of its own). Since rc.9 that script is
+`tests/smoke-wsl.sh`; `tests/smoke.sh` is now the refusal stub described at the top of this file.
 
 **The published release.** `release.yml` ends with a job that takes the command out of the guide and runs it with `-Yes -NoAutostart`
 on a hosted Windows runner, against the release just published: the HTTPS download and its redirect under Windows PowerShell 5.1, the stamped
@@ -717,3 +725,20 @@ The v0.2.17 launcher started the server with the preview-mode id published in th
 Mutation check on the first two suites: each of eight required mutants (skip the props file, skip the manifest, different values in the two files, drop 0600, exit 0 on failure, print a secret, the start script ignoring a failing helper, the start script not calling the helper) and nineteen more is killed by at least one test.
 
 Not run: any macOS tree or macOS shell (`tests/session-home-macos.sh` was adapted to the new start script but needs a Mac); the linux-arm64 and macOS assets of the release; the Omnigent plugin's real launcher shim (the tests use a stand-in that runs the same `pi-web.js`); the genuine Ubuntu acceptance workflow.
+
+## Windows 11 (WSL2) preview candidate v0.3.0-rc.9 — 2026-12-08: local Linux checks only; nothing run on Windows, WSL2, PowerShell or GitHub Actions
+
+The candidate is the rc.7 Windows line merged with native main (the v0.2.17 stack and the Pi Web preview-secret rotation, PR #28), plus
+the fixes found when that merge was reviewed: the installer's self-check script (`tests/smoke-wsl.sh`), the version, the `windows-sign`
+gate in `release.yml`, the Pi Web tree the two Windows end-to-end workflows install, and these documents. What was run, on a Linux sandbox
+(Debian 12, bash 5.2.15, Node 22.23.5) from a clean `git archive` of the commit:
+
+| what | result |
+|---|---|
+| `bash tests/wsl.sh` | **204 passed, 0 failed**, section by section the same as the table in the Windows section above (`win` 59, `ctl` 19, `env` 12, `install` 26, `rootsetup` 39, `bundle` 46, `smoke` 3). The merged tree before the self-check got its own script gave 203 passed, 1 failed (in `smoke`): the installer's step 6 and that section both ran `tests/smoke.sh`, which main had turned into a refusal stub. |
+| `tests/smoke-wsl.sh` | exercised only through the `smoke` section's stand-ins. Its 24 checks are those of rc.7's `tests/smoke.sh`; the one difference is the Omnigent plugin version it expects (0.3.43 instead of 0.3.32). It has not run against a real install. |
+
+Not run, so nothing is claimed about it: the installer on Windows or in a WSL2 distro, `windows/install-wsl.ps1` and its Pester suite
+(`windows/tests/install-wsl.Tests.ps1`; two expectations changed to name `tests/smoke-wsl.sh`; no PowerShell was available), the workflows
+`wsl2-linux.yml`, `wsl2-windows.yml`, `wsl2-live.yml` and `release.yml` on GitHub (the edited ones were only parsed and their `needs:` graph
+checked), the signed EXE and PS1 (not touched, not rebuilt), and every item that [`WSL2.md`](WSL2.md) lists as not yet verified ("還沒驗證").
