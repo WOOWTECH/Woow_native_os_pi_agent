@@ -115,8 +115,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # Only the Pi Web trees and frozen packages of the artifact job. This run's Windows jobs upload
+      # wsl-bundle and wsl-signed as well; downloading every artifact would mix them in, depending on which
+      # job happened to finish first. The release job takes the signed Windows set separately (dist-wsl).
       - uses: actions/download-artifact@v4
-        with: { path: dist, merge-multiple: true }
+        with: { pattern: 'macos-*', path: dist, merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'linux-*', path: dist, merge-multiple: true }
       - name: Record exact candidate bytes for review
         shell: python
         run: |
