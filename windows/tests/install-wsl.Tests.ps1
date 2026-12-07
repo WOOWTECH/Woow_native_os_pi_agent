@@ -139,7 +139,7 @@ BeforeEach {
         [void]$script:Streams.Add($line)
         if ($line -match ' packages ') { return $script:Scn.PackagesExit }
         if ($line -match 'install\.sh$') { return $script:Scn.InstallExit }
-        if ($line -match 'smoke\.sh$') { return $script:Scn.SmokeExit }
+        if ($line -match 'smoke-wsl\.sh$') { return $script:Scn.SmokeExit }
         return 0
     }
     Mock Invoke-Wsl {
@@ -497,7 +497,7 @@ Describe 'a fresh install' {
         $inst | Should -Match 'PI_WEB_PORT=30141'
         $inst | Should -Match 'PI_AGENT_PIWEB_ARTIFACT=https://example\.invalid/piweb-x64\.tar\.gz'
         $inst | Should -Match '/bin/bash \./install\.sh$'
-        $script:Streams[2] | Should -Match 'smoke\.sh$'
+        $script:Streams[2] | Should -Match 'smoke-wsl\.sh$'
 
         Should -Invoke Write-PaFile -ParameterFilter { $Path -match 'keepalive\.ps1$' } -Times 1 -Exactly
         Should -Invoke Write-PaFile -ParameterFilter { $Path -match 'pi-agent\.cmd$' } -Times 1 -Exactly

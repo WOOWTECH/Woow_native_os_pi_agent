@@ -1,11 +1,11 @@
 # shellcheck shell=bash disable=SC2154  # rc and out are set by run() in lib.sh
-# Seam 7: tests/smoke.sh -- run from a real terminal, which is how the Windows installer runs it on a user's PC.
+# Seam 7: tests/smoke-wsl.sh -- run from a real terminal, which is how the Windows installer runs it on a user's PC.
 #
 # Found on the first real Windows PC: with a terminal on stdin, `claude mcp get` under `timeout` is stopped by the kernel for
 # touching the terminal from a background process group (state T), so the check fails after its 25 s limit and the install
 # ends with exit 70. CI never saw it: a hosted runner has no terminal. The self-check asks nobody anything, so it runs with
 # stdin from /dev/null.
-SMOKE="$REPO/tests/smoke.sh"
+SMOKE="$REPO/tests/smoke-wsl.sh"
 
 smoke_world() {
   sandbox "$1"

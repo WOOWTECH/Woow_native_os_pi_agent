@@ -11,7 +11,7 @@
 #   install    install.sh                     the WSL preflight and service stage
 #   rootsetup  scripts/wsl-root-setup.sh      what runs as root inside the new distro
 #   bundle     scripts/build-wsl-bundle.sh    the release bundle and the stamped installer
-#   smoke      tests/smoke.sh                 the self-check, run from a real terminal
+#   smoke      tests/smoke-wsl.sh             the self-check, run from a real terminal
 # The Windows-side installer (windows/install-wsl.ps1) has its own Pester suite.
 # shellcheck disable=SC2034,SC2154  # REPO, pass and fail are used by the sourced sections
 set -u

@@ -43,7 +43,7 @@ GONE="$(penv)"
 eq "env: a recorded directory that does not exist is ignored" "0" "$(pathof "$GONE" | grep -c no-such-drive)"
 eq "env: and BROWSER is left alone then" "" "$(browserof "$GONE")"
 
-# The port the install recorded reaches everything that sources this file (tests/smoke.sh does).
+# The port the install recorded reaches everything that sources this file (tests/smoke-wsl.sh does).
 sandbox env-port
 printf '30142\n' > "$S/pa/pi-web-port"
 eq "env: PI_WEB_PORT comes from the install's record" "30142" "$(sbx bash -c '. "$1"; printf "%s" "${PI_WEB_PORT:-unset}"' _ "$ENV_SH")"

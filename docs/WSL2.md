@@ -78,7 +78,7 @@ $p=Join-Path ([IO.Path]::GetTempPath()) (([guid]::NewGuid().ToString('N'))+'.ps1
 | 3 系統套件 | 以 root 在 Linux 裡裝 apt 套件,並讓使用者的 systemd 在沒人登入時也保持運作 |
 | 4 Pi Agent | 以 `piagent` 執行 `install.sh`(和 Linux 版是同一份) |
 | 5 Windows 端 | 保活與自動啟動、`pi-agent` 指令、開始功能表捷徑 |
-| 6 確認可以使用 | 等 `http://localhost:30141/api/home` 回應,再跑 `tests/smoke.sh` |
+| 6 確認可以使用 | 等 `http://localhost:30141/api/home` 回應,再跑 `tests/smoke-wsl.sh` |
 
 每一步都能重跑,做過的會跳過。
 

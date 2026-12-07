@@ -1625,7 +1625,7 @@ function Invoke-PaStepVerify {
     $user = $Opts.LinuxUser
     Write-PaMsg 'Step' '步驟 6/6:確認可以使用'
     if ($Opts.DryRun) {
-        Write-PaMsg 'Dry' ('would wait for http://localhost:{0}/api/home and run tests/smoke.sh inside the Linux' -f $Opts.Port)
+        Write-PaMsg 'Dry' ('would wait for http://localhost:{0}/api/home and run tests/smoke-wsl.sh inside the Linux' -f $Opts.Port)
         return 0
     }
     $url = 'http://localhost:' + $Opts.Port + '/api/home'
@@ -1641,7 +1641,7 @@ function Invoke-PaStepVerify {
     Write-PaMsg 'Ok' ('Pi Agent 已經在 http://localhost:{0}/ 回應。' -f $Opts.Port)
     if (-not $Opts.SkipSmoke) {
         Write-PaMsg 'Info' '執行自我檢查(smoke test)...'
-        $smoke = Get-PaUserExecArgs -Distro $name -User $user -Uid $Ctx.Uid -Port $Opts.Port -Artifact '' -Command @('/bin/bash', './tests/smoke.sh')
+        $smoke = Get-PaUserExecArgs -Distro $name -User $user -Uid $Ctx.Uid -Port $Opts.Port -Artifact '' -Command @('/bin/bash', './tests/smoke-wsl.sh')
         $code = Invoke-WslStream -Arguments $smoke
         $res = Get-PaSmokeResult -Lines (Get-PaLastStreamLines)
         if ($null -ne $res) {
