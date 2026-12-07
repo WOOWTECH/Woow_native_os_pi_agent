@@ -16,6 +16,7 @@ on:
       - 'windows/**'
       - 'scripts/wsl-*'
       - 'scripts/build-wsl-bundle.sh'
+      - 'scripts/build-piweb-artifact.sh'
       - 'lib/wsl.sh'
       - 'rootfs/bin/pi-agent*'
       - 'tests/wsl-*'
@@ -28,6 +29,7 @@ on:
       - 'windows/**'
       - 'scripts/wsl-*'
       - 'scripts/build-wsl-bundle.sh'
+      - 'scripts/build-piweb-artifact.sh'
       - 'lib/wsl.sh'
       - 'rootfs/bin/pi-agent*'
       - 'tests/wsl-*'
@@ -148,9 +150,35 @@ jobs:
           path: pester-${{ matrix.shell }}.xml
           if-no-files-found: ignore
 
+  # The prebuilt Pi Web tree that the install steps below hand to install.sh. install.sh takes a prebuilt tree only with
+  # the receipt of THIS commit (lib/artifact-manifest.mjs: VERSION, platform, Pi Web ref, adapter sha, frozen packages),
+  # and only a source build writes it. The tree these steps used to fetch, the one attached to the v0.2.4 release, has no
+  # receipt, so install.sh refuses it ("prebuilt Pi Web release binding failed"). So it is built from this commit, the way
+  # release.yml's artifact job does for linux-x64: `./install.sh node fetch piweb`, then scripts/build-piweb-artifact.sh.
+  piweb:
+    name: Pi Web tree of this commit (linux-x64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build pi-web from source (this writes the receipt)
+        run: ./install.sh node fetch piweb
+      - name: Package the tree
+        run: scripts/build-piweb-artifact.sh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: piweb-linux-x64
+          path: |
+            dist/piweb-*-linux-x64.tar.gz
+            dist/piweb-*-linux-x64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 3
+
   e2e:
     name: e2e (real WSL2 on a hosted runner)
-    needs: unit
+    needs: [unit, piweb]
     # Run even when the unit tests are red: this job is the spike, and what it learns about the
     # runner does not depend on them.
     if: ${{ !cancelled() }}
@@ -186,9 +214,15 @@ jobs:
           bash scripts/build-wsl-bundle.sh dist dev
           ls -l dist
 
+      # The Pi Web tree of this commit, from the piweb job: a local file, handed to the installer below.
+      - name: Fetch the Pi Web tree built from this commit
+        uses: actions/download-artifact@v4
+        with:
+          name: piweb-linux-x64
+          path: dist
+
       # Windows PowerShell 5.1 on purpose: that is what a user has. The release adds the BOM.
-      # The pi-web build is the one attached to the v0.2.4 release (README names the same file for v0.2.3;
-      # a HEAD request on 2026-11-03 answered 200 for both).
+      # The pi-web tree is the one the piweb job built from this commit (a local file; its receipt names this VERSION).
       - name: Install (this is the WSL2 spike)
         id: install
         shell: powershell
@@ -199,7 +233,9 @@ jobs:
           $script = Join-Path (Get-Location).Path 'dist\install-wsl.ps1'
           [System.IO.File]::WriteAllText($script, $text, (New-Object System.Text.UTF8Encoding($true)))
           $bundle = Join-Path (Get-Location).Path 'dist\pi-agent-installer-dev.tar.gz'
-          & $script -Yes -NoAutostart -BundlePath $bundle -PiWebArtifact 'https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.4/piweb-0.10.0-linux-x64.tar.gz' *>&1 | Tee-Object -FilePath ci-out/10-install.txt
+          $piweb = (Get-ChildItem -LiteralPath (Join-Path (Get-Location).Path 'dist') | Where-Object { $_.Name -like 'piweb-*-linux-x64.tar.gz' } | Select-Object -First 1).FullName
+          if (-not $piweb) { throw 'no Pi Web tree in dist (the piweb job did not provide one)' }
+          & $script -Yes -NoAutostart -BundlePath $bundle -PiWebArtifact $piweb *>&1 | Tee-Object -FilePath ci-out/10-install.txt
           $code = $LASTEXITCODE
           ('install-wsl.ps1 exit code: ' + $code) | Tee-Object -FilePath ci-out/10-install.txt -Append
           exit $code
@@ -408,7 +444,7 @@ jobs:
           function Say($t) { $t | Tee-Object -FilePath $log -Append }
           $script = Join-Path (Get-Location).Path 'dist\install-wsl.ps1'
           $bundle = Join-Path (Get-Location).Path 'dist\pi-agent-installer-dev.tar.gz'
-          $art = 'https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.4/piweb-0.10.0-linux-x64.tar.gz'
+          $art = (Get-ChildItem -LiteralPath (Join-Path (Get-Location).Path 'dist') | Where-Object { $_.Name -like 'piweb-*-linux-x64.tar.gz' } | Select-Object -First 1).FullName
           $env:WSL_UTF8 = '1'
 
           Say '=== run again over the finished install, this time WITH the autostart (E11, E4)'
