@@ -6,7 +6,7 @@ The baseline checkout is69963675d7c763ae5ef6e64090baae6aa4fcbd60. Its actual Lin
 
 ## Immutable installer authority
 
-The 43 installer-input rows and expected post-overlay Linux plugin members are pinned for the native v0.2.17 candidate in `tests/owned-native-acceptance.lock.json`. They include the hard-link repair, Agent Connect 0.1.28 and Omnigent 0.3.43. The controller pins that exact lock hash, byte size and row count; it also pins the current packager. The historical base reference is provenance, not a requirement to restore obsolete package bytes. The legacy smoke refusal remains intact.
+The 41 installer-input rows and expected post-overlay Linux plugin members are pinned for the native v0.2.17 candidate in `tests/owned-native-acceptance.lock.json`. They include the hard-link repair, Agent Connect 0.1.28, Omnigent 0.3.43 and the Pi Web preview-mode rotation helper (`rootfs/bin/pi-web-rotate-preview.mjs`), which the installed start script runs before it starts Pi Web. The controller pins that exact lock hash, byte size and row count; it also pins the current packager. The historical base reference is provenance, not a requirement to restore obsolete package bytes. The legacy smoke refusal remains intact.
 
 ## Required final documents
 

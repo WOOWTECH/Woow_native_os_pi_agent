@@ -1,5 +1,24 @@
 # Native release preparation
 
+## Unreleased
+
+- **Pi Web preview-mode secrets are replaced at every start.** `rootfs/bin/pi-web-rotate-preview.mjs` rewrites
+  `.next/server/preview-props.json` and `.next/prerender-manifest.json` with fresh random values, and
+  `pi-web-start.sh` runs it before it starts the server, on both launch paths, and refuses to start when it
+  cannot (`docs/OPERATIONS-GOTCHAS.md` section 23). Until now a request carrying the published
+  `x-prerender-revalidate` id skipped the password gate and the Host / Origin checks of a Pi Web 0.10.0 install.
+  The prebuilt artifacts are not changed. The wire stage installs the helper ahead of the start script, and
+  the owned-acceptance and CI source locks cover it.
+  - **Release checklist, new item.** Run `tests/pi-web-preview-live.mjs` against **every** prebuilt tree
+    before tagging, with the checkout that is to ship:
+    `PIWEB_TREE=<unpacked piweb-<version>-<platform>.tar.gz> node tests/pi-web-preview-live.mjs`
+    (it needs a tree this host can run, so the Linux asset on Linux and the macOS asset on a Mac; for the
+    other platform's tree the manifest and the props file are checked by `tests/pi-web-rotate-preview.test.mjs`
+    only). Every line must pass: the build's own id must answer 401 (password set) and 403 (untrusted Host),
+    and the id the server holds must answer 200. A new Pi Web or Next version can move these files.
+  - **Upgrade note.** Restart pi-web once after upgrading (`pi-web.service` on Linux; the macOS installer
+    reloads it): a running server keeps the id it read when it started.
+
 ## 0.2.17
 
 Changes from 0.2.16:
