@@ -620,3 +620,47 @@ is configured from two token files only (`~/.gemini/oauth_creds.json`,
 invisible to it and the server refuses to create the conversation (`harness_not_configured`,
 HTTP 412). agy writes the token file instead when `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` is
 set where it runs, which is also why one host can be signed in by file and another by keyring.
+
+## 24. An Omnigent Antigravity conversation stays "running" and never shows agy's answer
+
+**Symptom.** Past the first-run wizard (section 23) the conversation no longer fails, yet it never
+completes: agy's own terminal shows the message and its answer ("OK"), but in Omnigent the session
+stays `running` with the user message pending and no error, for as long as one waits (6 minutes
+measured). The runner log (`~/.omnigent/logs/runner/runner-<session>-*.log`) says
+`delivered turn via TUI injection`, then `agy cold-start: pane agy found for target=main but no
+source attributes a port for ANY agy (restricted /proc)`, on a host with more than 32 loopback
+listeners `agy port discovery fallback: 53 loopback listeners exceed the 32-probe cap; probing the
+lowest 32 only`, and `Antigravity cold-start: agy did not expose a ready model catalog within 20s`.
+
+**Cause.** Omnigent mirrors an agy conversation by reading agy's local connect-RPC server. It finds
+agy with `pgrep -f bin/agy` (documented as matching "the agy binary path, `.../bin/agy`"), then asks
+that process for its loopback listeners, or reads the bind line in the `--log-file` it passed, and
+sends the `--csrf_token` it passed. `rootfs/bin/agy` ended in `exec "$BIN" "$@"`, so the running
+process's argv[0] was `<install>/clis/antigravity/current/agy`, which that pattern does not match.
+`pgrep` returned the tmux server (its own command line holds the agy command) and a shell, no port
+could be attributed, and the fallback probes loopback listeners without the token, lowest 32 only.
+Having fewer than 32 listeners does not help: the probe is refused without the token.
+
+**Fix.** `exec -a "$SELF/agy" "$BIN" "$@"` runs the same pinned binary with the wrapper's path as
+argv[0]. The file that runs, its arguments and exit status are unchanged; `ps` shows
+`<install>/bin/agy ...`. `tests/agy-wrapper-argv0.sh` checks this with a copy of `sleep` standing in
+for agy (an ELF keeps its argv[0]), plus a control started the old way, and fails on the old wrapper.
+
+**Measured 2026-12-07.** Three hosts (53, 20 and 31 loopback listeners) show the same runner-log
+signature; on the first, agy's own pane showed the answer 44 s after the message while the
+conversation stayed `running`, and `pgrep -f bin/agy` listed only the tmux server and a shell while
+the real agy process held two loopback ports. On an Ubuntu laptop (38 listeners) Omnigent's own steps
+were replayed in scratch directories (`seed_isolated_agy_home`, `build_agy_launch`, a private tmux
+pane, `resolve_cold_start_agy_rpc_port`, `inject_user_message_via_tui`): with the old wrapper the same
+two warnings and no port after 20.7 s; with the new one the port in 2.8 s, a model catalog of 12
+keys, the turn delivered, `conversation_id_owned_by_pid` confirming the id agy wrote to disk, and
+`GetCascadeTrajectorySteps` returning `USER_INPUT` and `PLANNER_RESPONSE` steps that contain `OK`. So
+agy 1.5.25 and Omnigent 0.16.0 agree on the RPC the reader uses; only the process match was broken.
+
+**Installed copies.** `install.sh antigravity` records the installed wrapper's sha256 in
+`clis/antigravity/agy.sha256` and refuses to replace a wrapper that no longer matches it
+("user-modified ... preserved"). A host that gets this change by hand has to update that receipt as
+well. The wrapper is bound by the frozen installer lock, so this needs the candidate re-frozen.
+
+**Check.** With an Antigravity conversation open: `pgrep -f bin/agy` must list a process whose name
+is `agy` (`ps -o comm= -p <pid>`), not just tmux.

@@ -18,4 +18,8 @@ if [ -x "$PI_AGENT_HOME/node/bin/node" ]; then
   "$PI_AGENT_HOME/node/bin/node" "$PI_AGENT_HOME/bin/pi-agent-agy-session.mjs" "$@" || \
     echo 'pi-agent: Antigravity session sharing unavailable; starting with existing settings' >&2
 fi
-exec "$BIN" "$@"
+# Run the pinned binary, but keep this wrapper's path as the process's argv[0]. Omnigent finds the agy it
+# launched by matching running processes on `bin/agy` (pgrep -f), then asks that process which loopback
+# port holds its connect-RPC server; with the release path as argv[0] it finds only tmux and the Omnigent
+# conversation never mirrors agy's answers. The file that runs is still "$BIN"; only what ps shows changes.
+exec -a "$SELF/agy" "$BIN" "$@"
