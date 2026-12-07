@@ -216,8 +216,12 @@ fi
 echo "== E. pi-web-start.sh applies it at every start"
 S="$WORK/e-start"; rm -rf "$S"; mkdir -p "$S/bin" "$S/node/bin" "$S/plugins" "$S/piweb/lib/node_modules/@agegr/pi-web/bin"
 ln -s "$NODE" "$S/node/bin/node"; cp -R "$PRISTINE" "$S/plugins/pi-omnigent-plugin"
-for f in pi-agent-env.sh pi-web-start.sh pi-agent-share-state.mjs omnigent-plugin-model-options-hook-patch.mjs; do cp "$HERE/rootfs/bin/$f" "$S/bin/$f"; done
+for f in pi-agent-env.sh pi-web-start.sh pi-web-rotate-preview.mjs pi-agent-share-state.mjs omnigent-plugin-model-options-hook-patch.mjs; do cp "$HERE/rootfs/bin/$f" "$S/bin/$f"; done
 chmod +x "$S/bin/pi-web-start.sh"; echo 'process.exit(0)' > "$S/piweb/lib/node_modules/@agegr/pi-web/bin/pi-web.js"
+# pi-web-start.sh rotates Pi Web's preview-mode secrets first and refuses to start without doing so (OPERATIONS-GOTCHAS section 23)
+mkdir -p "$S/piweb/lib/node_modules/@agegr/pi-web/.next/server"
+printf '{"preview":{"previewModeId":"a","previewModeSigningKey":"b","previewModeEncryptionKey":"c"}}' > "$S/piweb/lib/node_modules/@agegr/pi-web/.next/prerender-manifest.json"
+printf '{"previewModeId":"a","previewModeSigningKey":"b","previewModeEncryptionKey":"c"}' > "$S/piweb/lib/node_modules/@agegr/pi-web/.next/server/preview-props.json"
 start() { env -i PATH="$PATH" PI_AGENT_HOME="$S" HOME="$WORK" bash "$S/bin/pi-web-start.sh" > "$1" 2>&1; }
 start "$WORK/e1.log"; rc=$?
 if [ "$rc" = 0 ] && grep -qF "$MARK" "$(installer_of "$S/plugins/pi-omnigent-plugin")" && grep -q "model-options-hook-patch\] .*patched" "$WORK/e1.log"; then ok "a start patches the plugin tree (and logs it with the [pi-web] prefix)"

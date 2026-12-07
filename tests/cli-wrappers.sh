@@ -16,7 +16,9 @@
 #   PI_TEST_CLAUDE=... PI_TEST_CODEX=... PI_TEST_ENV=... tests/cli-wrappers.sh   older copies: expect failures, that is the check
 #
 # Hermetic: a temp directory, a fake node that only notes what it is asked to run, and fake CLIs that report their
-# arguments and environment. Nothing else is started.
+# arguments and environment. Nothing else is started. pi-web-start.sh also rotates Pi Web's preview-mode secrets before
+# it starts anything and refuses to start without doing so (docs/OPERATIONS-GOTCHAS.md section 23), so the fake install
+# has the helper and a fake `.next`, and the fake node hands the helper -- and only the helper -- to the real node.
 set -u
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 CLAUDE_W="${PI_TEST_CLAUDE:-$HERE/rootfs/bin/claude}"
@@ -26,20 +28,29 @@ pass=0; fail=0
 ok() { printf '  PASS  %s\n' "$1"; pass=$((pass + 1)); }
 no() { printf '  FAIL  %s\n        %s\n' "$1" "${2:-}"; fail=$((fail + 1)); }
 
+REAL_NODE="$(command -v node 2>/dev/null || true)"
 W="$(mktemp -d "${TMPDIR:-/tmp}/pa-cli-wrappers.XXXXXX")" || exit 2
 trap 'rm -rf "$W"' EXIT
 PA="$W/pa"; REAL_HOME="$W/real-home"; NODE_LOG="$W/node.log"
 mkdir -p "$PA/bin" "$PA/node/bin" "$PA/home" "$PA/data" "$REAL_HOME" \
-  "$PA/clis/claude/node_modules/.bin" "$PA/clis/codex/node_modules/.bin" "$PA/piweb/lib/node_modules/@agegr/pi-web/bin"
+  "$PA/clis/claude/node_modules/.bin" "$PA/clis/codex/node_modules/.bin" "$PA/piweb/lib/node_modules/@agegr/pi-web/bin" \
+  "$PA/piweb/lib/node_modules/@agegr/pi-web/.next/server"
 cp "$CLAUDE_W" "$PA/bin/claude"; cp "$CODEX_W" "$PA/bin/codex"
 cp "$ENV_SH" "$PA/bin/pi-agent-env.sh"; cp "$HERE/rootfs/bin/pi-web-start.sh" "$PA/bin/pi-web-start.sh"
+cp "$HERE/rootfs/bin/pi-web-rotate-preview.mjs" "$PA/bin/pi-web-rotate-preview.mjs"
 : > "$PA/bin/pi-agent-share-state.mjs"
 : > "$PA/piweb/lib/node_modules/@agegr/pi-web/bin/pi-web.js"
-# the fake node: notes the script it runs; as pi-web, reports the environment pi-web would hand on
+printf '{"preview":{"previewModeId":"a","previewModeSigningKey":"b","previewModeEncryptionKey":"c"}}' > "$PA/piweb/lib/node_modules/@agegr/pi-web/.next/prerender-manifest.json"
+printf '{"previewModeId":"a","previewModeSigningKey":"b","previewModeEncryptionKey":"c"}' > "$PA/piweb/lib/node_modules/@agegr/pi-web/.next/server/preview-props.json"
+# the fake node: notes the script it runs; as pi-web, reports the environment pi-web would hand on; the preview-secrets
+# helper (which pi-web-start.sh must run first) is the one script it passes to the real node
 cat > "$PA/node/bin/node" <<EOF
 #!/bin/bash
 printf '%s\n' "\$1" >> "$NODE_LOG"
-case "\$1" in */pi-web.js) echo "pi-web DISABLE_AUTOUPDATER=\${DISABLE_AUTOUPDATER-unset}" ;; esac
+case "\$1" in
+  */pi-web.js) echo "pi-web DISABLE_AUTOUPDATER=\${DISABLE_AUTOUPDATER-unset}" ;;
+  */pi-web-rotate-preview.mjs) exec "${REAL_NODE:-/nonexistent-node}" "\$@" ;;
+esac
 exit 0
 EOF
 for cli in claude codex; do

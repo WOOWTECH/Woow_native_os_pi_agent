@@ -144,6 +144,41 @@ if [ ! -x "${HOME}/.local/bin/pi-web" ] \
     && log "installed Omnigent host launcher shim" || true
 fi
 
+# Fresh preview-mode secrets for the Pi Web tree (docs/OPERATIONS-GOTCHAS.md section 23).
+# A request with `x-prerender-revalidate: <previewModeId>` skips ALL of pi-web's middleware -- the
+# password gate and the Host/Origin checks -- and the id is baked into every published pi-web
+# tree, this install's included (Next 16.4 reads it from .next/server/preview-props.json, which
+# pi-web 0.10.0 never rotates). So the id is replaced before EVERY start, on both launch paths
+# below: the Omnigent launcher shim and the direct start serve the same tree, the one found
+# here. The artifact itself is a pinned, hash-bound build and stays as it is.
+#
+# Fail closed, with no switch to turn it off: a server that came up with the published id
+# would be an open door, so when the secrets cannot be rotated nothing is started. Success
+# means the helper exited 0 AND said so; a helper that exits 0 in silence did not do its job.
+PIWEB_JS="${PI_AGENT_HOME}/piweb/lib/node_modules/@agegr/pi-web/bin/pi-web.js"
+[ -f "${PIWEB_JS}" ] || PIWEB_JS="$(find "${PI_AGENT_HOME}/piweb" -path '*@agegr/pi-web/bin/pi-web.js' -print -quit 2>/dev/null || true)"
+[ -f "${PIWEB_JS}" ] || { echo "pi-web: cannot find pi-web.js under ${PI_AGENT_HOME}/piweb" >&2; exit 127; }
+PIWEB_ROOT="$(dirname "$(dirname "${PIWEB_JS}")")"
+ROTATE_HELPER="${PI_AGENT_HOME}/bin/pi-web-rotate-preview.mjs"
+if [ ! -f "${ROTATE_HELPER}" ]; then
+  log "refusing to start: pi-web-rotate-preview.mjs is missing from this install's bin directory, so the preview-mode secrets cannot be rotated (run the installer again; docs/OPERATIONS-GOTCHAS.md section 23)"
+  exit 1
+fi
+rotate_rc=0
+rotate_out="$("${PI_AGENT_HOME}/node/bin/node" "${ROTATE_HELPER}" "${PIWEB_ROOT}" 2>&1)" || rotate_rc=$?
+# Only the helper's own line is ever logged: a fixed phrase and an error code, never a path or file content. Anything
+# else the run printed -- a Node warning, a shell error that names the install's node -- is left out.
+rotate_line="$(printf '%s\n' "${rotate_out}" | grep '^pi-web-rotate-preview: ' | tail -n 1 || true)"
+case "${rotate_line}" in
+  "pi-web-rotate-preview: rotated "*) rotate_said_so=1 ;;
+  *) rotate_said_so=0 ;;
+esac
+if [ "${rotate_rc}" -ne 0 ] || [ "${rotate_said_so}" -ne 1 ]; then
+  log "refusing to start: the preview-mode secrets could not be rotated (helper exit ${rotate_rc}): ${rotate_line:-no message from the helper} (docs/OPERATIONS-GOTCHAS.md section 23)"
+  exit 1
+fi
+log "${rotate_line}"
+
 cd "${HOME}"
 # Prefer launching pi-web THROUGH the Omnigent launcher shim (boots the host
 # manager); fall back to launching pi-web directly if the shim isn't present.
@@ -152,8 +187,5 @@ if [ -x "${HOME}/.local/bin/pi-web" ]; then
   log "starting pi-web via Omnigent launcher on ${PI_WEB_HOSTNAME}:${PORT} (data ${PI_CODING_AGENT_DIR})"
   exec "${HOME}/.local/bin/pi-web"
 fi
-PIWEB_JS="${PI_AGENT_HOME}/piweb/lib/node_modules/@agegr/pi-web/bin/pi-web.js"
-[ -f "${PIWEB_JS}" ] || PIWEB_JS="$(find "${PI_AGENT_HOME}/piweb" -path '*@agegr/pi-web/bin/pi-web.js' -print -quit 2>/dev/null || true)"
-[ -f "${PIWEB_JS}" ] || { echo "pi-web: cannot find pi-web.js under ${PI_AGENT_HOME}/piweb" >&2; exit 127; }
 log "starting pi-web directly on ${PI_WEB_HOSTNAME}:${PORT} (data ${PI_CODING_AGENT_DIR})"
 exec "${PI_AGENT_HOME}/node/bin/node" "${PIWEB_JS}"
