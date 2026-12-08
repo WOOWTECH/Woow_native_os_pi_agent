@@ -1,6 +1,6 @@
 # Pi Agent on Windows 11 (WSL2)
 
-> **`v0.3.0-rc.9`：Windows 預覽版候選，尚未簽章、尚未發佈。** 這一版是 rc.7 的 Windows 安裝程式，加上原生 v0.2.17 之後的元件（Omnigent 外掛 0.3.43、Agent Connect 0.1.28、官方 Paseo 0.18.1、共用執行環境 0.1.6），以及每次啟動前輪替 Pi Web 預覽模式密鑰的修補（PR #28，見 [`OPERATIONS-GOTCHAS.md`](OPERATIONS-GOTCHAS.md) 第 23 節）；安裝程式第 6 步的自我檢查改跑 `tests/smoke-wsl.sh`。**這一版還沒有**簽章、成品驗證、EXE `-DryRun`、也沒有在任何實體電腦上裝過；在 GitHub 的 Windows 雲端機上只跑過一次(PR #29 的第一個提交:安裝與服務啟動都完成,但自我檢查 24 項只過 19 項,安裝程式因此回傳 70;沒過的 5 項是自我檢查腳本第 6 節過時的斷言,這一版已修正、尚未重跑,見 [`TESTING.md`](TESTING.md));簽章與發佈要由維護者另外做。目前最新、已簽章且已發佈的預覽版是 [rc.7](https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/tag/v0.3.0-rc.7)（舊元件：Omnigent 外掛 0.3.32、Agent Connect 0.1.16、Paseo CLI 0.11.2）。以下所有實測紀錄都來自 rc.7 或更早的版本，**不代表 rc.9**。
+> **`v0.3.0-rc.9`：Windows 預覽版候選，尚未簽章、尚未發佈。** 這一版是 rc.7 的 Windows 安裝程式，加上原生 v0.2.17 之後的元件（Omnigent 外掛 0.3.43、Agent Connect 0.1.28、官方 Paseo 0.18.1、共用執行環境 0.1.6），以及每次啟動前輪替 Pi Web 預覽模式密鑰的修補（PR #28，見 [`OPERATIONS-GOTCHAS.md`](OPERATIONS-GOTCHAS.md) 第 23 節）；安裝程式第 6 步的自我檢查改跑 `tests/smoke-wsl.sh`。**這一版還沒有**簽章、成品驗證、EXE `-DryRun`、也沒有在任何實體電腦上裝過；在 GitHub 的 Windows 雲端機上(PR #29)裝過兩次:第一次(提交 `a6d853f`)安裝與服務啟動都完成,但自我檢查 24 項只過 19 項,安裝程式因此回傳 70,沒過的 5 項是自我檢查腳本第 6 節過時的斷言;修正後的第二次(提交 `910a911`)自我檢查 24 項全過、安裝程式回傳 0;之後重跑安裝(那一次略過自我檢查,安裝程式回傳 0)與兩種解除安裝也都完成。第二次雲端測試沒有測到 Omnigent 的實際連線(測試步驟只在服務啟動後約半分鐘的那一刻找過 Omnigent 工具,沒找到,也沒再找;可能只是外掛還沒裝好,log 看不出),也沒有登入 Claude Code 或 Codex、也沒有試過對話;舊的雙擊檔 `Install-Pi-Agent.cmd` 會檢查簽章,雲端機上的未簽章腳本過不了,而且沒有任何工作流程用已簽章的腳本跑它(發佈流程跑的是已簽章的 EXE 與文件上的簽章版一行指令),所以它的成功路徑沒有 CI 涵蓋。細節見 [`TESTING.md`](TESTING.md);簽章與發佈要由維護者另外做。目前最新、已簽章且已發佈的預覽版是 [rc.7](https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/tag/v0.3.0-rc.7)（舊元件：Omnigent 外掛 0.3.32、Agent Connect 0.1.16、Paseo CLI 0.11.2）。以下所有實測紀錄都來自 rc.7 或更早的版本，**不代表 rc.9**。
 >
 > **前版狀態:預覽版(`v0.3.0-rc.6`;Windows 部分與 rc.3 相同,另加 2026-11-10 在 Allwinner H618 4 GB 板上找到的修正,見 `docs/RELEASE-0.3.0-rc.6.md`)。** 比 rc.2 多了 2026-11-05 在 Windows 11 上試出來的幾個修正(登入時多出一個關不得的終端機視窗、電腦還沒裝 WSL 時畫面靜止 2 分鐘、WSL 啟動逾時、把自己的 Linux 誤判成別人的)。裝過 rc.1 或 rc.2 的電腦,重跑同樣的安裝就會換成新的。
 > 驗證到哪裡(每一項的細節在最後的「驗證到哪裡」):
@@ -223,8 +223,8 @@ pi-agent-win open https://example.com                       # 用 Windows 預設
 
 ## 驗證到哪裡
 
-> **這一節的每一項結果都來自 rc.7 或更早的版本,不是 rc.9 的。** rc.9 候選版在一台 Linux 沙盒上跑過 `bash tests/wsl.sh`(204 項全過,見 [`TESTING.md`](TESTING.md) 的「Windows 11 (WSL2) preview candidate v0.3.0-rc.9」一節),另外在 GitHub 的 Windows 雲端機上只跑過一次(PR #29 的第一個提交,細節在同一節);沒有在實體的 Windows 上跑過,PowerShell 測試也只在那次雲端跑過。
-> 下面說的「自我檢查 24 項」是舊版 `tests/smoke.sh` 的 24 個檢查。rc.9 的安裝程式第 6 步改跑 `tests/smoke-wsl.sh`:檢查項目也是 24 個,與 rc.7 的 `tests/smoke.sh` 只差兩處:Omnigent 外掛版本的預期值從 0.3.32 改為 0.3.43;第 6 節(MCP 共用)改成檢查共用執行環境的橋接設定(`~/.claude.json` 與 `~/.codex/config.toml` 裡的 `pi_shared_runtime`,以及 `shared-runtime/last-sync.json` 列出的伺服器),不再找每個伺服器各一筆的項目。第一次在 GitHub 的 Windows 雲端機上跑時,第 6 節的舊檢查失敗了 5 項(24 項過 19 項,服務本身正常);改過的第 6 節只在沙盒裡對真的共用腳本跑過,還沒有在 WSL 裡重跑。
+> **這一節的每一項結果都來自 rc.7 或更早的版本,不是 rc.9 的。** rc.9 候選版在一台 Linux 沙盒上跑過 `bash tests/wsl.sh`(204 項全過,見 [`TESTING.md`](TESTING.md) 的「Windows 11 (WSL2) preview candidate v0.3.0-rc.9」一節),另外在 GitHub 的 Windows 雲端機上跑過兩次(PR #29 的提交 `a6d853f` 與 `910a911`,細節在同一節);沒有在實體的 Windows 上跑過,PowerShell 測試也只在雲端機上跑過。
+> 下面說的「自我檢查 24 項」是舊版 `tests/smoke.sh` 的 24 個檢查。rc.9 的安裝程式第 6 步改跑 `tests/smoke-wsl.sh`:檢查項目也是 24 個,與 rc.7 的 `tests/smoke.sh` 只差兩處:Omnigent 外掛版本的預期值從 0.3.32 改為 0.3.43;第 6 節(MCP 共用)改成檢查共用執行環境的橋接設定(`~/.claude.json` 與 `~/.codex/config.toml` 裡的 `pi_shared_runtime`,以及 `shared-runtime/last-sync.json` 列出的伺服器),不再找每個伺服器各一筆的項目。第一次在 GitHub 的 Windows 雲端機上跑時,第 6 節的舊檢查失敗了 5 項(24 項過 19 項,服務本身正常);改過的第 6 節先在沙盒裡對真的共用腳本跑過,第二次在雲端機的 WSL 裡也跑過:24 項全過、安裝程式回傳 0。
 
 **已在 GitHub 的 Windows 雲端機上驗證**(`windows-2025`:Windows Server 2025、build 26100、WSL 3.0.3.0、Windows PowerShell 5.1;
 工作流程 `wsl2-windows.yml`,每次推送都會跑):
@@ -240,7 +240,7 @@ pi-agent-win open https://example.com                       # 用 Windows 預設
   真的 `--unregister`、資料夾清乾淨)。
 - 以系統管理員登錄「登入時」的工作排程:登錄成功,觸發條件、電池與執行時間設定如設計。
 - 文件裡那行安裝指令(用 UTF-8 解碼、去 BOM、建 ScriptBlock、後面接參數),在本機 HTTP 伺服器上的 dry run。
-- 發佈之後,用文件上的指令從真網址裝一次,再用發佈頁上的 `Install-Pi-Agent.cmd` 蓋裝一次(`release.yml` 的 `wsl-verify`,每次發佈都跑):`v0.3.0-rc.3` 兩次都回 0、最後一次自我檢查 24 項全過,Linux 裡記錄的也是這個版本(rc.2 同樣兩次都回 0)。
+- 發佈之後,用文件上的指令從真網址裝一次,再用發佈頁上的 `Install-Pi-Agent.cmd` 蓋裝一次(`release.yml` 的 `wsl-verify`,每次發佈都跑;rc.7 起這一步改成先用已簽章的 `Install-Pi-Agent.exe` 安裝、再用文件上的簽章版指令蓋裝,不再跑 `.cmd`):`v0.3.0-rc.3` 兩次都回 0、最後一次自我檢查 24 項全過,Linux 裡記錄的也是這個版本(rc.2 同樣兩次都回 0)。
   這台雲端機本來就有 WSL,這一跑也沒開自動啟動(`-Yes -NoAutostart`)。雙擊檔是用命令列執行的,沒有人按滑鼠,也沒有經過 Windows 的警告畫面。
 
 **已用真的 Omnigent 伺服器驗證**(2026-11-03,同一種雲端機,工作流程 `wsl2-live.yml`,見 [`WSL2-LIVE-TEST.md`](WSL2-LIVE-TEST.md)):
