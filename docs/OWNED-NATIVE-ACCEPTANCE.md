@@ -77,7 +77,7 @@ Windows host discovery or controller action is part of this runner.
 
 Prerequisites must already be present in `/usr/bin:/bin`: Bash, curl, Git,
 GPG, jq, SSH, xz, Python, flock and tmux. There is no sudo/apt/dnf action. The
-fixed installer stages are `node fetch piweb clis shared paseo omnigent wire`;
+fixed installer stages are `node fetch piweb clis shared paseo omnigent wire`; `antigravity` is not selected or tested by this scenario;
 `preflight` and `service` are never selected. The artifact prevents the Pi Web
 source-build fallback. A future run downloads/install dependencies inside the
 private roots; this implementation task did not run those operations. Existing
@@ -89,13 +89,14 @@ artifact platform/source/adapter/package-manifest checks remain authoritative.
   Descriptor-relative no-follow traversal rejects outside paths, links and
   collisions. Files read as state must be regular, singly linked, size bounded
   and stable across the read. Source/package inputs are locked by content: all
-  41 installer inputs in `tests/owned-native-acceptance.lock.json` and plugin
-  archive `a5eb78fe…`. The lock was first frozen from commit
+  45 installer inputs in `tests/owned-native-acceptance.lock.json` and plugin
+  archive `24e4d03b…`. The lock was first frozen from commit
   `172522c8a4065f80e813d6d4710b26b13b6094c7` and its tree, which stay its base
   reference. Inputs changed since then (the hard-link repair in `install.sh` and
   its helper; the Pi Web preview-mode rotation helper and the start-script step
-  that runs it) are pinned at their current bytes. The
-  lock also binds all 37 expected
+  that runs it; the Antigravity first-run marker patch and the managed `agy`
+  wrapper) are pinned at their current bytes. The
+  lock also binds all 40 expected
   Linux plugin member bytes/modes after native overlays. Source provenance
   refers to that base; it does not claim this new driver was committed there.
   The copied inputs include `VERSION`, which the actual artifact manifest

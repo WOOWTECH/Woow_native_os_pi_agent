@@ -29,8 +29,8 @@ ARTIFACT = 'piweb-0.10.0-linux-x64.tar.gz'
 LOCK = 'scripts/owned-ubuntu-acceptance-ci.lock.json'
 FREEZE = 'tests/owned-acceptance-component-source.json'
 HANDOFF = 'tests/owned-acceptance-component-handoff.json'
-INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': '68498a029e5314dec6991e1ba2461e1cf1ea8f308ab24192e2ee9eb971343f22', 'count': 41, 'bytes': 17111}
-PLUGIN_SHA = 'a6a30b4f1180ab9f4efae91bda63a2d94cda0ee60e2714e8422addef3478e420'
+INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': '4547633a7489c46f5712e8e395fd44f7dd7db330d18001b382cd8690f7bdda76', 'count': 45, 'bytes': 18136}
+PLUGIN_SHA = '24e4d03b6451283dd4fdadae8adda69acaf7c8d52424af914ede5b07a7690e83'
 PACKAGER = {'path': 'scripts/build-piweb-artifact.sh',
             'sha256': '157eae7044a6dcb641f60306fb60cf1e2d024be9c64130ca714a170648ad0263',
             'bytes': 2416, 'mode': 0o755}
@@ -42,9 +42,10 @@ ROLE_BASE = {
     'controller': ['scripts/owned-ubuntu-acceptance-ci.py'],
     'procHelpers': [], 'custodyHelpers': [],
     'fixtures': ['tests/fixtures/owned_acceptance_child.py'],
-    'safetySuites': ['tests/test_owned_native_acceptance.py', 'tests/test_owned_ci_authority.py'],
-    'workflows': ['.github/workflows/deployment-ci.yml', '.github/workflows/owned-ubuntu-acceptance.yml'],
-    'docs': ['docs/OWNED-NATIVE-ACCEPTANCE.md', 'docs/OWNED-UBUNTU-GENUINE-CI.md', 'docs/TESTING.md',
+    'safetySuites': ['tests/build-macos-pkg.sh', 'tests/node-sha256.sh', 'tests/test_owned_native_acceptance.py', 'tests/test_owned_ci_authority.py'],
+    'workflows': ['.github/workflows/deployment-ci.yml', '.github/workflows/macos-installer.yml', '.github/workflows/owned-ubuntu-acceptance.yml', '.github/workflows/release.yml'],
+    'packaging': ['scripts/build-macos-pkg.sh'],
+    'docs': ['docs/NODE-INSTALL-RECOVERY.md', 'docs/OWNED-NATIVE-ACCEPTANCE.md', 'docs/OWNED-UBUNTU-GENUINE-CI.md', 'docs/TESTING.md',
              'docs/plans/2026-11-22-owned-native-acceptance.md', 'docs/plans/2026-11-22-owned-ubuntu-genuine-ci.md'],
     'compatibilityEntries': ['tests/smoke.sh'],
 }
@@ -325,7 +326,7 @@ def _verify_authority(source):
     shape(handoff, ('schema', 'classification', 'freezeSha256', 'archive', 'roles', 'closure', 'invocation'), 'HANDOFF_SHAPE')
     need(freeze['schema'] == 'owned-component-source/v1'
          and handoff['schema'] == 'owned-component-handoff/v1'
-         and freeze['classification'] in ('SYNTHETIC_FIXTURE', 'REVIEWED_SOURCE_ONLY')
+         and freeze['classification'] in ('SYNTHETIC_FIXTURE', 'DRAFT_SOURCE_ONLY', 'REVIEWED_SOURCE_ONLY')
          and handoff['classification'] == freeze['classification'], 'COMPONENT_SCHEMA')
     paths = validate_rows(freeze['files'])
     validate_rows(component['files'])
@@ -384,6 +385,7 @@ def source_identity(expected_head, *, source=None, prepared=None):
     source = SOURCE if source is None else source
     authority = (verify_authority(source) if prepared is None
                  else check_prepared_authority(prepared, source))
+    need(authority['classification'] != 'DRAFT_SOURCE_ONLY', 'DRAFT_AUTHORITY_NOT_REVIEWED')
     need(authority['classification'] == 'REVIEWED_SOURCE_ONLY', 'SYNTHETIC_AUTHORITY_NOT_OPERATIONAL')
     need(re.fullmatch('[a-f0-9]{40}', expected_head or ''), 'EXPECTED_PR_HEAD')
     need(git('rev-parse', 'HEAD', source=source) == expected_head, 'CHECKOUT_NOT_PR_HEAD')

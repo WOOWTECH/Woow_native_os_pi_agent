@@ -24,6 +24,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.4'
+      - name: Node archive verification and rollback fixtures
+        run: /bin/bash tests/node-sha256.sh
       - name: Complete scoped install and credential-free lifecycle
         env:
           NATIVE_MAC_ARCH: ${{ matrix.arch }}

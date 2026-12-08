@@ -71,6 +71,25 @@ if [ -f "${PI_AGENT_HOME}/bin/omnigent-model-options-patch.py" ]; then
   fi
 fi
 
+# Antigravity first-run marker (docs/OPERATIONS-GOTCHAS.md section 24). agy writes
+# ~/.gemini/antigravity-cli/cache/onboarding.json, every flag false, as soon as its first-run
+# wizard starts; Omnigent copies that file into each conversation's isolated Gemini dir, so agy
+# opens its wizard in every conversation and the first message never arrives. The patch reuses
+# the real marker only when agy recorded onboarding as complete, and writes Omnigent's own
+# complete marker otherwise. The seeding runs in a per-session process, so a host restart is not
+# needed. Same conditions as the block above: the omnigent tool's own interpreter, idempotent,
+# version-gated, and it never fails the start.
+# agy-onboarding-patch: begin
+if [ -f "${PI_AGENT_HOME}/bin/omnigent-agy-onboarding-patch.py" ]; then
+  PY="${PI_AGENT_HOME}/data/omnigent-plugin/uv/tools/omnigent/bin/python"
+  if [ -x "$PY" ]; then
+    "$PY" "${PI_AGENT_HOME}/bin/omnigent-agy-onboarding-patch.py" \
+      --tool-dir "${PI_AGENT_HOME}/data/omnigent-plugin/uv/tools/omnigent" 2>&1 \
+      | while IFS= read -r line; do log "$line"; done || true
+  fi
+fi
+# agy-onboarding-patch: end
+
 # Session home on macOS (docs/SESSION-HOME.md, docs/MACOS-CUTOVER.md). Linux gets
 # PI_AGENT_SESSION_HOME from a systemd drop-in; launchd has no such thing, so the
 # state file `pi-agent-session-home enable` writes is the switch: REAL_HOME= is the
@@ -182,7 +201,9 @@ log "${rotate_line}"
 cd "${HOME}"
 # Prefer launching pi-web THROUGH the Omnigent launcher shim (boots the host
 # manager); fall back to launching pi-web directly if the shim isn't present.
-export PATH="${HOME}/.local/bin:${PATH}"
+# The shim is invoked by absolute path below. Keep native wrappers ahead of
+# scoped user tools for the host and its sessions; retain the latter as fallback.
+export PATH="${PI_AGENT_HOME}/bin:${HOME}/.local/bin:${PATH}"
 if [ -x "${HOME}/.local/bin/pi-web" ]; then
   log "starting pi-web via Omnigent launcher on ${PI_WEB_HOSTNAME}:${PORT} (data ${PI_CODING_AGENT_DIR})"
   exec "${HOME}/.local/bin/pi-web"

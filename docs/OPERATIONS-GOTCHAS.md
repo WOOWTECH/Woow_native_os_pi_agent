@@ -643,3 +643,201 @@ the published tree: 401 with a password set, 403 for an untrusted Host without o
 launcher answers 200 to both). The id the server really holds still answers 200, so the test can
 see a bypass, and after a restart the previous id answers 401. The release checklist runs it
 against every prebuilt tree ([RELEASE-PREPARATION.md](RELEASE-PREPARATION.md)).
+
+## 24. Omnigent's Antigravity conversations stop at agy's first-run wizard
+
+**Symptom.** In Omnigent (agent `antigravity-native-ui`) a conversation starts and its runner
+comes online, but the first message fails: `inner executor error: Could not deliver the turn to
+the agy TUI: agy did not render the pasted message in its input box before submit`, with the tail
+of agy's screen in the error -- "Choose your color scheme" and the list of schemes. Nothing says
+why. `agy -p` and Agent Connect work normally on the same host.
+
+**Cause.** agy 1.5.x opens a first-run wizard -- colour scheme, then "Terms of Service & Data
+Use" -- unless `~/.gemini/antigravity-cli/cache/onboarding.json` says onboarding is complete. agy
+writes that file when the wizard **starts**, every flag false, and flips the flags only when the
+wizard is finished. A first run that stops early leaves a file that exists, parses and says "not
+onboarded": a login abandoned at the colour-scheme screen, or any other `agy` start in that HOME
+that did not run the wizard to its end, for example a non-interactive `agy -p` before the first
+interactive start (which commands count was not tested one by one; Omnigent's own status probe of
+agy is `agy models`, and `agy acp` is started by Agent Connect's Paseo provider, not by Omnigent).
+Omnigent 0.16.0 (and 0.24.0) seeds each conversation's isolated Gemini dir
+from the real marker when one exists and from a synthetic all-true marker only when there is
+none. Every conversation therefore inherits "not onboarded" and opens the wizard, which nothing
+can answer on a host-spawned launch.
+
+**Measured 2026-12-07 on four hosts** (Ubuntu x3, macOS arm64): the real marker was
+`{"consumerOnboardingComplete": false, "enterpriseOnboardingComplete": false,
+"onboardingComplete": false}` (113 bytes) on all four. On one of them, with a scratch
+`--gemini_dir` and agy signed in: an empty dir opens the colour-scheme screen; the three flags
+true go straight to the folder-trust prompt, which Omnigent answers itself; a copy of the real
+all-false marker brings the colour-scheme screen back. Setting `colorScheme` in `settings.json`
+does not help.
+
+**What `omnigent-agy-onboarding-patch.py` does.** It changes one condition in
+`_seed_isolated_agy_onboarding_marker()`: the real marker is reused only when agy itself recorded
+`onboardingComplete: true` (a user who finished the wizard keeps their real marker, with its
+auth-flow state, in every conversation); otherwise the synthetic marker is written, exactly as
+when the file is absent.
+
+**What that means for the user, stated plainly.** Whenever the user's real marker is not recorded
+as complete, each Omnigent conversation gets its own marker,
+`{"consumerOnboardingComplete": true, "enterpriseOnboardingComplete": true,
+"onboardingComplete": true}`, so agy skips its whole first-run wizard **inside those
+conversations**, the "Terms of Service & Data Use" screen included. The user is not shown that
+screen there and nothing waits on it. Upstream already does exactly this when the real marker
+file is **absent**; the patch only extends it from "marker absent" to "marker present but
+unfinished" (before, such conversations were broken instead: the first message never arrived).
+Where agy records the data-use choice, on the Google account or in a local file, was **not
+verified**, so this document does not say that it is kept on the account, and **which data-use
+setting applies when the screen is skipped was not determined**. A terminal `agy` is not
+affected: it still shows the wizard until the user completes it there, and from then on the
+user's real marker is complete and is copied. The patch only reads the user's marker; it never
+writes any of the user's own files (`~/.gemini` is not touched).
+
+**Recommended:** run `agy` once in a terminal and answer the wizard yourself. **Owner decision,
+not implemented:** the alternative design is to fail the launch of an Omnigent Antigravity
+conversation with exactly that instruction ("run `agy` once in a terminal") instead of seeding a
+complete marker. It would keep the choice with the user, at the price of a conversation that
+cannot start until they have done it.
+
+Like the Pi model-options patch (section 21) it is version-gated (0.16.0 and 0.24.0 were read and
+run against it; any other release is reported and skipped), anchored on the exact function and
+condition, idempotent, keeps `bridge.py.orig`, checks that the patched text parses and defines
+both functions before anything is written, only patches an omnigent under `PI_AGENT_HOME`
+(`--site-packages` names a directory directly and bypasses that guard; it is for tests and builds),
+and never fails the service. The new file goes to a uniquely named temporary file in the same
+directory with the original's mode, is synced and renamed over the old one, so neither a reader
+nor a concurrent run sees a partial file; `bridge.py.orig` is created exclusively from the bytes
+that were analysed, and a symlink at that name makes the patch refuse. `pi-web-start.sh` applies
+it at every start, under the omnigent tool's own interpreter, and `install.sh wire` installs the
+file. **From the next start, not the first:** on a fresh install the plugin installs omnigent
+after the start script has run, so the patch lands at the second start and an Antigravity
+conversation opened before that still meets the wizard problem; the same holds after the plugin
+reinstalls omnigent in place.
+
+**A host that is already running does not need a restart, but it gets slower to start
+conversations.** Omnigent's runner zygote fingerprints every `*.py` of the omnigent package when
+it starts. Patching `bridge.py` under a running host changes one, so the zygote refuses its next
+fork ("omnigent changed on disk after the zygote imported its graph; refusing to fork a
+mixed-version runner"), the host logs a WARN and launches every later runner by direct spawn for
+the rest of its life (Omnigent's own fallback for an in-place change; the same line is in this
+machine's host log from 2026-11-23 after an earlier one). New conversations then read the patched
+file from disk and work, but each runner and harness pays the full import cost instead of sharing
+the zygote's pages. Measured 2026-12-07 on an Ubuntu laptop whose host had started the night
+before: a new Pi conversation came online in 5 s, runner 130 MB plus harness 96 MB resident,
+against 45-69 MB and 14-20 MB for runners forked from the zygote earlier. Conversations that were
+already running are not touched. A restart of the host brings the zygote back, and it stops every
+conversation that host is running, so do it when none is. On a machine that is already short of
+memory, count about 150 MB more per new conversation until then.
+
+**A host that an earlier version of the script patched works as it is; there is nothing to
+refresh.** The first version's helper text differs from the current one in two defensive guards
+(a regular-file check and a broad `except`, so that a FIFO, a directory or a deeply nested file
+at the marker's path cannot block or break a conversation's start) and in its docstring. The
+script treats such a file as "already patched" and does not rewrite it.
+
+**One sentence in that first docstring is superseded by this section.** The first helper's
+docstring sits inside `bridge.py` on the four hosts that were patched by hand, and in the test
+input `tests/fixtures/agy-bridge-0.16.0-excerpt.patched-first-helper.py`. It ends with "it
+accepts no terms and no data-use choice for anyone". Read that as superseded by "What that means
+for the user, stated plainly" above. The behaviour is identical in both texts (the helper only
+decides which marker a conversation starts from; when the real marker is not complete that gives
+the conversation a complete marker, with the consequences stated above), but the sentence reads
+as a reassurance that is not accurate. A host that still carries it behaves correctly and is
+wrong in that comment only. The fixture is a historical test input, the exact output of the
+first script, used to prove the "already patched" case; it keeps that sentence on purpose and
+its bytes must not be edited.
+
+**Refreshing puts the corrected text in place; do it when the host is about to be restarted
+anyway.** Rewriting `bridge.py` has the zygote consequence above (the host's runner zygote
+refuses forks until the host restarts), so refresh a host only when it is about to restart. The
+result is byte-identical to a patch of the pristine file (`tests/omnigent-agy-onboarding-patch.sh`
+section F checks this). Restore through a new file (never write into the old one) and only from
+a `bridge.py.orig` that is this release's pristine file; RECORD lists its hash. Every step below
+runs only if the one before it succeeded, so pasting the whole block is safe: a missing or
+mismatching `bridge.py.orig` stops it before anything is restored. It does not use `set -e`, so
+a pasted block cannot close your shell.
+
+```sh
+PA=$HOME/.local/share/pi-agent                  # the Pi Agent home of this host
+TOOL=$PA/data/omnigent-plugin/uv/tools/omnigent
+SP=$(ls -d "$TOOL"/lib/python3.*/site-packages | tail -1)
+D=$SP/omnigent/harnesses/antigravity_native
+# 1. bridge.py.orig must exist and be the pristine file of the installed release (RECORD lists its
+#    hash). A missing file or a mismatch ends in exit status 1 and nothing below runs.
+[ -f "$D/bridge.py.orig" ] && "$TOOL/bin/python" - "$SP" <<'EOF' &&
+import base64, hashlib, sys
+from pathlib import Path
+site = Path(sys.argv[1])
+rel = "omnigent/harnesses/antigravity_native/bridge.py"
+record = next(site.glob("omnigent-*.dist-info/RECORD")).read_text()
+want = next(line.split(",")[1] for line in record.splitlines() if line.startswith(rel + ","))
+have = "sha256=" + base64.urlsafe_b64encode(hashlib.sha256((site / (rel + ".orig")).read_bytes()).digest()).rstrip(b"=").decode()
+print("bridge.py.orig is this release's pristine file" if want == have else "bridge.py.orig does NOT match RECORD -- do not restore it")
+sys.exit(0 if want == have else 1)
+EOF
+# 2. only then: restore it through a new file, and patch again
+cp "$D/bridge.py.orig" "$D/bridge.py.restore" &&
+mv "$D/bridge.py.restore" "$D/bridge.py" &&
+"$TOOL/bin/python" "$PA/bin/omnigent-agy-onboarding-patch.py" --tool-dir "$TOOL"
+```
+
+**Check.** `grep -c _real_agy_onboarding_is_complete
+data/omnigent-plugin/uv/tools/omnigent/lib/python3.*/site-packages/omnigent/harnesses/antigravity_native/bridge.py`
+is 0 for an unpatched omnigent and 2 for a patched one (either helper text).
+`tests/omnigent-agy-onboarding-patch.sh` (in CI) runs the patch against excerpts of both validated
+releases, and against the pristine file of the installed one when there is one. It covers the case
+that shows the bug without the patch; a FIFO, a directory and a deeply nested file at the marker's
+path; a bridge.py that is not UTF-8; names planted beside the file; the file's mode; four
+concurrent runs; a file written by the first version of the script; and the refresh above.
+
+**Not covered here.** On Linux, Omnigent 0.16.0 decides whether the `antigravity-native` engine
+is configured from two token files only (`~/.gemini/oauth_creds.json`,
+`~/.gemini/antigravity-cli/antigravity-oauth-token`). An agy login kept in the OS keyring is
+invisible to it and the server refuses to create the conversation (`harness_not_configured`,
+HTTP 412). agy writes the token file instead when `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` is
+set where it runs, which is also why one host can be signed in by file and another by keyring.
+
+## 25. An Omnigent Antigravity conversation stays "running" and never shows agy's answer
+
+**Symptom.** Past the first-run wizard (section 24) the conversation no longer fails, yet it never
+completes: agy's own terminal shows the message and its answer ("OK"), but in Omnigent the session
+stays `running` with the user message pending and no error, for as long as one waits (6 minutes
+measured). The runner log (`~/.omnigent/logs/runner/runner-<session>-*.log`) says
+`delivered turn via TUI injection`, then `agy cold-start: pane agy found for target=main but no
+source attributes a port for ANY agy (restricted /proc)`, on a host with more than 32 loopback
+listeners `agy port discovery fallback: 53 loopback listeners exceed the 32-probe cap; probing the
+lowest 32 only`, and `Antigravity cold-start: agy did not expose a ready model catalog within 20s`.
+
+**Cause.** Omnigent mirrors an agy conversation by reading agy's local connect-RPC server. It finds
+agy with `pgrep -f bin/agy` (documented as matching "the agy binary path, `.../bin/agy`"), then asks
+that process for its loopback listeners, or reads the bind line in the `--log-file` it passed, and
+sends the `--csrf_token` it passed. `rootfs/bin/agy` ended in `exec "$BIN" "$@"`, so the running
+process's argv[0] was `<install>/clis/antigravity/current/agy`, which that pattern does not match.
+`pgrep` returned the tmux server (its own command line holds the agy command) and a shell, no port
+could be attributed, and the fallback probes loopback listeners without the token, lowest 32 only.
+Having fewer than 32 listeners does not help: the probe is refused without the token.
+
+**Fix.** `exec -a "$SELF/agy" "$BIN" "$@"` runs the same pinned binary with the wrapper's path as
+argv[0]. The file that runs, its arguments and exit status are unchanged; `ps` shows
+`<install>/bin/agy ...`. `tests/agy-wrapper-argv0.sh` checks this with a copy of `sleep` standing in
+for agy (an ELF keeps its argv[0]), plus a control started the old way, and fails on the old wrapper.
+
+**Measured 2026-12-07.** Three hosts (53, 20 and 31 loopback listeners) show the same runner-log
+signature; on the first, agy's own pane showed the answer 44 s after the message while the
+conversation stayed `running`, and `pgrep -f bin/agy` listed only the tmux server and a shell while
+the real agy process held two loopback ports. On an Ubuntu laptop (38 listeners) Omnigent's own steps
+were replayed in scratch directories (`seed_isolated_agy_home`, `build_agy_launch`, a private tmux
+pane, `resolve_cold_start_agy_rpc_port`, `inject_user_message_via_tui`): with the old wrapper the same
+two warnings and no port after 20.7 s; with the new one the port in 2.8 s, a model catalog of 12
+keys, the turn delivered, `conversation_id_owned_by_pid` confirming the id agy wrote to disk, and
+`GetCascadeTrajectorySteps` returning `USER_INPUT` and `PLANNER_RESPONSE` steps that contain `OK`. So
+agy 1.5.25 and Omnigent 0.16.0 agree on the RPC the reader uses; only the process match was broken.
+
+**Installed copies.** `install.sh antigravity` records the installed wrapper's sha256 in
+`clis/antigravity/agy.sha256` and refuses to replace a wrapper that no longer matches it
+("user-modified ... preserved"). A host that gets this change by hand has to update that receipt as
+well. The wrapper is bound by the frozen installer lock, so this needs the candidate re-frozen.
+
+**Check.** With an Antigravity conversation open: `pgrep -f bin/agy` must list a process whose name
+is `agy` (`ps -o comm= -p <pid>`), not just tmux.

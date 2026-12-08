@@ -9,6 +9,7 @@
 #   PI_AGENT_HOME=/custom ./install.sh
 #
 # Stages: preflight node fetch piweb clis shared paseo omnigent wire service
+# Optional: antigravity (never part of the default stages)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -99,8 +100,9 @@ stage_preflight() {
     macos)
       # Deliberately NOT requiring Homebrew, nor the Command Line Tools. What this
       # installer runs on macOS either ships with the OS (curl, bsdtar -- which
-      # reads .tar.xz through libarchive, so no xz binary is needed -- and
-      # /usr/bin/perl for the flock shim) or is installed scoped under
+      # reads .tar.xz through libarchive, so no xz binary is needed --,
+      # /usr/bin/perl for the flock shim, and system Ruby/Fiddle for atomic
+      # Node replacement) or is installed scoped under
       # $PI_AGENT_HOME (its own Node, the uv binary, uv's own CPython).
       #
       # Note what is NOT on that list: /usr/bin/git and /usr/bin/python3 exist on
@@ -108,6 +110,8 @@ stage_preflight() {
       # pop an installer dialog and fail. So `have python3` proves nothing, and
       # nothing here runs either of them -- except building pi-web from source,
       # which checks for the tools itself (stage_piweb).
+      # If system Ruby/Fiddle or the no-replace operation is unavailable, the
+      # Node stage fails closed before changing the existing prefix.
       local missing=""
       for c in curl tar; do have "$c" || missing="$missing $c"; done
       [ -n "$missing" ] && die "missing from this macOS install:$missing"
@@ -137,27 +141,132 @@ stage_preflight() {
 }
 
 # --------------------------------------------------------------------- node ---
-stage_node() {
+node_rename_noreplace() { /bin/bash "$HERE/lib/node-rename-noreplace.sh" "$1" "$2"; }
+stage_node() (
   log "stage node — scoped Node v$PIN_NODE_VERSION"
-  if [ -x "$PA_NODE_DIR/bin/node" ] && [ "v$PIN_NODE_VERSION" = "$("$PA_NODE_DIR/bin/node" --version 2>/dev/null)" ]; then
-    log "node already present"; return 0
+  local nos narch target sha_var expected url stage lock backup old_stage item node_sha receipt_version receipt_target receipt_archive receipt_node receipt_extra had_node=0
+  case "$OS" in macos) nos=darwin ;; linux|wsl) nos=linux ;; *) die "unsupported Node OS: $OS" ;; esac
+  case "$ARCH" in x64|arm64) narch="$ARCH" ;; *) die "unsupported Node arch: $ARCH" ;; esac
+  target="${nos}_${narch}"; sha_var="PIN_NODE_SHA256_${target}"; expected="${!sha_var:-}"
+  [ "${#expected}" -eq 64 ] || die "missing Node SHA-256 for $target"
+  case "$expected" in *[!0-9a-f]*) die "invalid Node SHA-256 for $target" ;; esac
+  url="${PIN_NODE_BASE_URL}/node-v${PIN_NODE_VERSION}-${nos}-${narch}.tar.xz"
+  mkdir -p "$PI_AGENT_HOME"
+  lock="$PI_AGENT_HOME/.node-install.lock"
+  mkdir -m 700 "$lock" 2>/dev/null || die "another Node install is running or needs attention: $lock"
+  stage=""; backup="$PI_AGENT_HOME/.node-previous"
+  local moved=0 committed=0 keep_lock=0 backup_reserved=0
+  cleanup_node_stage() {
+    if [ "$moved" = 1 ] && [ "$committed" = 0 ]; then
+      if [ ! -e "$backup/node" ] && [ ! -L "$backup/node" ] &&
+         { [ -e "$PA_NODE_DIR" ] || [ -L "$PA_NODE_DIR" ]; }; then
+        moved=0
+      elif node_rename_noreplace "$backup/node" "$PA_NODE_DIR"; then
+        moved=0
+      else
+        keep_lock=1
+        warn "Node update needs attention; inspect $backup and $PA_NODE_DIR, then $lock"
+      fi
+    fi
+    if [ "$backup_reserved" = 1 ] && [ "$moved" = 0 ] && [ "$committed" = 0 ]; then
+      rmdir "$backup" 2>/dev/null || keep_lock=1
+    fi
+    if [ -n "$stage" ] && [ "$keep_lock" = 0 ]; then rm -rf "$stage"; fi
+    if [ "$keep_lock" = 0 ]; then rmdir "$lock" 2>/dev/null || true; fi
+  }
+  trap cleanup_node_stage EXIT
+  trap 'exit 1' HUP INT TERM
+  # Older installers may have retained a prior prefix in staging. Never discard
+  # or bypass it, even if an operator has already removed a stale lock.
+  for old_stage in "$PI_AGENT_HOME"/.node-stage.*/previous; do
+    if [ -e "$old_stage" ] || [ -L "$old_stage" ]; then
+      die "unfinished prior Node update; inspect retained prefix at $old_stage"
+    fi
+  done
+  # A prior scoped Node is reused without executing it only when the receipt
+  # matches this exact official archive and the installed binary's current hash.
+  # This receipt does not validate npm, other installed files, or later changes.
+  # Legacy installs have no receipt and are refreshed once after verification.
+  if [ -f "$PA_NODE_DIR/.pi-agent-node-receipt" ] && [ ! -L "$PA_NODE_DIR/.pi-agent-node-receipt" ] &&
+     [ -f "$PA_NODE_DIR/bin/node" ] && [ ! -L "$PA_NODE_DIR/bin/node" ] && [ -x "$PA_NODE_DIR/bin/node" ] &&
+     [ -e "$PA_NODE_DIR/bin/npm" ]; then
+    receipt_version=""; receipt_target=""; receipt_archive=""; receipt_node=""; receipt_extra=""
+    read -r receipt_version receipt_target receipt_archive receipt_node receipt_extra < "$PA_NODE_DIR/.pi-agent-node-receipt" || true
+    if [ "$receipt_version" = "$PIN_NODE_VERSION" ] && [ "$receipt_target" = "$target" ] &&
+       [ "$receipt_archive" = "$expected" ] && [ "${#receipt_node}" -eq 64 ] && [ -z "$receipt_extra" ]; then
+      case "$receipt_node" in *[!0-9a-f]*) ;; *)
+        if [ "$(sha256_of "$PA_NODE_DIR/bin/node")" = "$receipt_node" ]; then
+          log "node already present (binary receipt matched; other files not checked)"; return 0
+        fi ;;
+      esac
+    fi
   fi
-  local nos narch ext url tarball
-  case "$OS" in macos) nos=darwin ;; *) nos=linux ;; esac
-  case "$ARCH" in x64) narch=x64 ;; arm64) narch=arm64 ;; esac
-  ext=tar.xz; url="https://nodejs.org/dist/v${PIN_NODE_VERSION}/node-v${PIN_NODE_VERSION}-${nos}-${narch}.${ext}"
-  tarball="$PA_TMP_DIR/node.${ext}"
-  mkdir -p "$PA_TMP_DIR"
-  log "download $url"
-  curl -fSL --retry 5 "$url" -o "$tarball" || die "node download failed"
-  rm -rf "$PA_NODE_DIR"; mkdir -p "$PA_NODE_DIR"
+  if [ -e "$backup" ] || [ -L "$backup" ]; then
+    die "previous Node prefix retained at $backup; inspect it before another replacement"
+  fi
+  # Check again immediately before moving the prefix: non-cooperating writers
+  # are not locked, so even this second scan cannot stop later changes.
+  node_check_global_tools() {
+    if [ -L "$PA_NODE_DIR" ] || [ -L "$PA_NODE_DIR/bin" ] || [ -L "$PA_NODE_DIR/lib" ] || [ -L "$PA_NODE_DIR/lib/node_modules" ]; then
+      die "existing Node prefix has a symlinked layout; inspect it before replacement"
+    fi
+    for item in "$PA_NODE_DIR"/bin/* "$PA_NODE_DIR"/bin/.[!.]* "$PA_NODE_DIR"/bin/..?*; do
+      if [ -e "$item" ] || [ -L "$item" ]; then
+        case "${item##*/}" in node|npm|npx|corepack) ;; *) die "existing Node prefix contains a global command: $item; inspect before replacement" ;; esac
+      fi
+    done
+    for item in "$PA_NODE_DIR"/lib/node_modules/* "$PA_NODE_DIR"/lib/node_modules/.[!.]* "$PA_NODE_DIR"/lib/node_modules/..?*; do
+      if [ -e "$item" ] || [ -L "$item" ]; then
+        case "${item##*/}" in
+          npm|corepack) [ ! -L "$item" ] || die "existing Node package is a symlink: $item; inspect before replacement" ;;
+          *) die "existing Node prefix contains a global package: $item; inspect before replacement" ;;
+        esac
+      fi
+    done
+  }
+  if [ -e "$PA_NODE_DIR" ] || [ -L "$PA_NODE_DIR" ]; then had_node=1; fi
+  node_check_global_tools
+  stage="$(mktemp -d "$PI_AGENT_HOME/.node-stage.XXXXXX")" || die "could not create Node staging directory"
+  fetch_verify "$url" "$expected" "$stage/node.tar.xz"
+  mkdir -p "$stage/new" || die "could not create Node extraction directory"
   # -xf, not -xJf: both GNU tar and macOS bsdtar detect xz themselves, and
   # macOS has no xz binary for GNU tar's -J to shell out to.
-  tar -xf "$tarball" --strip-components=1 -C "$PA_NODE_DIR"
-  rm -f "$tarball"
-  "$PA_NODE_DIR/bin/node" --version | grep -qF "v$PIN_NODE_VERSION" || die "scoped node verify failed"
-  log "node $("$PA_NODE_DIR/bin/node" --version) OK"
-}
+  tar -xf "$stage/node.tar.xz" --strip-components=1 -C "$stage/new" || die "node extraction failed"
+  [ -f "$stage/new/bin/node" ] && [ ! -L "$stage/new/bin/node" ] && [ -x "$stage/new/bin/node" ] &&
+    [ -e "$stage/new/bin/npm" ] || die "node archive is incomplete"
+  [ "$("$stage/new/bin/node" --version 2>/dev/null)" = "v$PIN_NODE_VERSION" ] || die "scoped node verify failed"
+  node_sha="$(sha256_of "$stage/new/bin/node")" || die "could not hash staged Node"
+  printf '%s %s %s %s\n' "$PIN_NODE_VERSION" "$target" "$expected" "$node_sha" > "$stage/new/.pi-agent-node-receipt" || die "could not write Node receipt"
+  # Test both collision refusal and an actual move in the target filesystem.
+  # This rejects missing runtimes and filesystems that do not honor no-replace.
+  mkdir "$stage/probe-source" "$stage/probe-existing" || die "cannot create atomic rename probe"
+  if node_rename_noreplace "$stage/probe-source" "$stage/probe-existing" 2>/dev/null; then
+    die "atomic rename did not refuse an existing destination"
+  fi
+  [ -d "$stage/probe-source" ] && [ -d "$stage/probe-existing" ] || die "atomic rename collision probe changed its inputs"
+  ln -s probe-existing "$stage/probe-link" || die "cannot create atomic rename symlink probe"
+  if node_rename_noreplace "$stage/probe-source" "$stage/probe-link" 2>/dev/null; then
+    die "atomic rename did not refuse an existing symlink"
+  fi
+  [ -d "$stage/probe-source" ] && [ -L "$stage/probe-link" ] || die "atomic rename symlink probe changed its inputs"
+  node_rename_noreplace "$stage/probe-source" "$stage/probe-moved" || die "atomic no-replace rename unavailable"
+  [ -d "$stage/probe-moved" ] && [ ! -e "$stage/probe-source" ] || die "atomic rename move probe failed"
+  if [ "$had_node" = 1 ]; then
+    [ -e "$PA_NODE_DIR" ] || [ -L "$PA_NODE_DIR" ] || die "existing Node prefix disappeared; inspect before replacement"
+    mkdir -m 700 "$backup" || die "could not reserve previous Node prefix location"
+    backup_reserved=1
+    warn "the installer lock cannot stop other programs writing to the Node prefix; stop those programs before updating"
+    node_check_global_tools
+    moved=1
+    node_rename_noreplace "$PA_NODE_DIR" "$backup/node" || die "could not preserve previous Node"
+  fi
+  node_rename_noreplace "$stage/new" "$PA_NODE_DIR" || die "could not activate verified Node"
+  committed=1
+  if [ "$moved" = 1 ]; then
+    warn "previous Node prefix retained at $backup/node; its tools and files are not added to the active prefix or PATH"
+  fi
+  log "node v$PIN_NODE_VERSION installed from SHA-256 verified archive"
+)
 
 # -------------------------------------------------------------------- fetch ---
 # Download + verify both plugin tarballs (the omnigent one carries the pi-web
@@ -399,6 +508,80 @@ stage_clis() {
   log "clis OK"
 }
 
+# Optional and explicit: no shell setup, Google installer, sudo, or login.
+stage_antigravity() {
+  local asset sha archive stage got
+  case "$OS:$ARCH" in
+    macos:x64) asset=darwin-x64/cli_mac_x64.tar.gz; sha=$PIN_AGY_MACOS_X64_SHA512 ;;
+    macos:arm64) asset=darwin-arm/cli_mac_arm64.tar.gz; sha=$PIN_AGY_MACOS_ARM64_SHA512 ;;
+    linux:x64|wsl:x64) asset=linux-x64/cli_linux_x64.tar.gz; sha=$PIN_AGY_LINUX_X64_SHA512 ;;
+    linux:arm64|wsl:arm64) asset=linux-arm/cli_linux_arm64.tar.gz; sha=$PIN_AGY_LINUX_ARM64_SHA512 ;;
+    *) die "unsupported Antigravity platform $OS:$ARCH" ;;
+  esac
+  [ -x "$PA_NODE_DIR/bin/node" ] || die "run the node stage first"
+  mkdir -p "$PA_CLIS_DIR/antigravity" "$PA_BIN_DIR" "$PA_TMP_DIR"
+  stage="$(mktemp -d "$PA_TMP_DIR/agy.XXXXXXXX")"
+  archive="$stage/archive.tgz"
+  if [ -n "${PI_AGENT_ASSET_CACHE:-}" ] && [ -f "$PI_AGENT_ASSET_CACHE/${asset##*/}" ]; then
+    cp "$PI_AGENT_ASSET_CACHE/${asset##*/}" "$archive" || die "cannot copy Antigravity archive"
+  else
+    curl -fSL --retry 3 "$PIN_AGY_BASE/$asset" -o "$archive" || die "Antigravity download failed; staged files: $stage"
+  fi
+  if have sha512sum; then got="$(sha512sum "$archive" | awk '{print $1}')"
+  elif have shasum; then got="$(shasum -a 512 "$archive" | awk '{print $1}')"
+  else die "no SHA-512 tool available"; fi
+  [ "$got" = "$sha" ] || die "Antigravity archive SHA-512 mismatch; existing binary preserved; staged files: $stage"
+  tar -xzf "$archive" -C "$stage" antigravity || die "Antigravity extraction failed"
+  [ -f "$stage/antigravity" ] && [ ! -L "$stage/antigravity" ] || die "invalid Antigravity binary"
+  chmod 0555 "$stage/antigravity"
+  # Stage an immutable version directory, then atomically switch one symlink.
+  # A failed download, hash, extraction, or staging step keeps the old target.
+  got="$(sha256_of "$stage/antigravity")"
+  local releases="$PA_CLIS_DIR/antigravity" version="v${PIN_AGY_VERSION}-${got}" newdir
+  newdir="$(mktemp -d "$releases/.install.XXXXXXXX")"
+  mv "$stage/antigravity" "$newdir/agy"
+  printf '%s\n' "$got" > "$newdir/sha256"
+  if [ -e "$releases/$version" ]; then
+    if [ -f "$releases/$version/agy" ] && [ ! -L "$releases/$version/agy" ] &&
+      [ -f "$releases/$version/sha256" ] && [ "$(sha256_of "$releases/$version/agy")" = "$got" ] &&
+      [ "$(cat "$releases/$version/sha256")" = "$got" ]; then
+      rm -rf "$newdir"
+    else
+      # Retain a drifted version for inspection and install a fresh verified copy.
+      version="$version-repair-${newdir##*.install.}"
+      [ ! -e "$releases/$version" ] || die "Antigravity repair path already exists"
+      mv "$newdir" "$releases/$version"
+    fi
+  else
+    mv "$newdir" "$releases/$version"
+  fi
+  [ ! -e "$releases/current" ] || [ -L "$releases/current" ] || die "Antigravity current is not a symlink"
+  # Do not replace a user-owned command even inside this installation's bin.
+  local item currenthash receipt
+  for item in agy pi-agent-agy-session.mjs; do
+    if [ -e "$PA_BIN_DIR/$item" ] || [ -L "$PA_BIN_DIR/$item" ]; then
+      [ -f "$PA_BIN_DIR/$item" ] && [ ! -L "$PA_BIN_DIR/$item" ] || die "refusing to replace $PA_BIN_DIR/$item"
+      receipt="$releases/$item.sha256"
+      currenthash="$(sha256_of "$PA_BIN_DIR/$item")"
+      if [ -f "$receipt" ]; then
+        [ "$(cat "$receipt")" = "$currenthash" ] || die "user-modified $PA_BIN_DIR/$item preserved"
+      else
+        cmp -s "$PA_BIN_DIR/$item" "$HERE/rootfs/bin/$item" || die "existing $PA_BIN_DIR/$item is not managed"
+      fi
+    fi
+  done
+  install -m 0755 "$HERE/rootfs/bin/pi-agent-agy-session.mjs" "$PA_BIN_DIR/pi-agent-agy-session.mjs"
+  sha256_of "$PA_BIN_DIR/pi-agent-agy-session.mjs" > "$releases/pi-agent-agy-session.mjs.sha256"
+  install -m 0755 "$HERE/rootfs/bin/agy" "$PA_BIN_DIR/agy.new"
+  # Node rename replaces the symlink itself on both macOS and Linux.
+  PA_NODE -e 'const fs=require("fs"),p=require("path"),d=process.argv[1],v=process.argv[2],t=p.join(d,".current-"+process.pid); fs.symlinkSync(v,t); try { fs.renameSync(t,p.join(d,"current")) } finally { try { fs.unlinkSync(t) } catch(e) { if(e.code!=="ENOENT") throw e } }' "$releases" "$version"
+  mv "$PA_BIN_DIR/agy.new" "$PA_BIN_DIR/agy"
+  sha256_of "$PA_BIN_DIR/agy" > "$releases/agy.sha256"
+  rm -rf "$stage"
+  [ -f "$PA_SHARED_RUNTIME_DIR/src/antigravity.mjs" ] || warn "shared runtime lacks Antigravity support; install the coordinated shared-runtime candidate for MCP/skills sharing"
+  log "Antigravity $PIN_AGY_VERSION installed under $PA_CLIS_DIR/antigravity; sign in yourself in the intended HOME"
+}
+
 # -------------------------------------------------------------------- paseo ---
 stage_paseo() {
   log "stage paseo — managed @getpaseo/cli $PIN_GETPASEO_CLI_VERSION runtime"
@@ -506,7 +689,7 @@ stage_wire() {
   # pi-web-rotate-preview.mjs comes right before pi-web-start.sh on purpose: the start script refuses to start
   # the server without it (docs/OPERATIONS-GOTCHAS.md section 23), so an install that stops half-way must
   # leave the old start script with the new helper, never the new start script without its helper.
-  for f in pi-agent-resume.py pi-agent-unshare-omnigent.py pi-agent-env.sh pi claude codex pi-omnigent pi-paseo pi-web-rotate-preview.mjs pi-web-start.sh pi-agent pi-agent-adopt-logins pi-agent-session-home pi-agent-session-home-macos pi-agent-host-name pi-agent-host-name.mjs pi-agent-litellm pi-agent-share-state.mjs pi-agent-shared-session.mjs fix-unicode-space-paths.mjs omnigent-model-options-patch.py omnigent-plugin-darwin-patch.mjs omnigent-plugin-session-home-patch.mjs omnigent-plugin-host-name-guard-patch.mjs omnigent-plugin-model-options-hook-patch.mjs; do
+  for f in pi-agent-resume.py pi-agent-unshare-omnigent.py pi-agent-env.sh pi claude codex pi-omnigent pi-paseo pi-web-rotate-preview.mjs pi-web-start.sh pi-agent pi-agent-adopt-logins pi-agent-session-home pi-agent-session-home-macos pi-agent-host-name pi-agent-host-name.mjs pi-agent-litellm pi-agent-share-state.mjs pi-agent-shared-session.mjs fix-unicode-space-paths.mjs omnigent-model-options-patch.py omnigent-agy-onboarding-patch.py omnigent-plugin-darwin-patch.mjs omnigent-plugin-session-home-patch.mjs omnigent-plugin-host-name-guard-patch.mjs omnigent-plugin-model-options-hook-patch.mjs; do
     [ -f "$HERE/rootfs/bin/$f" ] && install -m 0755 "$HERE/rootfs/bin/$f" "$PA_BIN_DIR/$f"
   done
   # The loop above skips a file the source tree lacks. This one it must not skip: without it the new start script
@@ -715,15 +898,48 @@ EOF
   log "pi-web will serve http://127.0.0.1:$PIN_PI_WEB_PORT"
 }
 
+# The macOS launcher creates these bookkeeping files before it invokes us.
+# Any other existing entry means an existing/partial install: keep its choice.
+pa_antigravity_fresh() (
+  [ -e "$PI_AGENT_HOME" ] || return 0
+  [ -d "$PI_AGENT_HOME" ] || return 1
+  shopt -s nullglob dotglob
+  local item
+  for item in "$PI_AGENT_HOME"/*; do
+    case "${item##*/}" in logs|.macos-setup.lock|.macos-pkg-incomplete) ;; *) return 1 ;; esac
+  done
+  return 0
+)
+
 ALL_STAGES=(preflight node fetch piweb clis shared paseo omnigent wire service)
 run_stage() { "stage_$1"; }
 
 main() {
-  local stages=("$@")
-  [ "${#stages[@]}" -eq 0 ] && stages=("${ALL_STAGES[@]}")
+  local stages=("$@") setting="${PI_AGENT_ANTIGRAVITY:-auto}" existing=""
+  case "$setting" in auto|install|skip) ;; *) die "PI_AGENT_ANTIGRAVITY must be auto, install, or skip" ;; esac
+  if [ "${#stages[@]}" -eq 0 ]; then
+    stages=(preflight node fetch piweb clis shared paseo omnigent wire)
+    case "$setting" in
+      install) stages+=(antigravity) ;;
+      auto)
+        # Only a new installation opts in automatically. An existing user's agy
+        # retains priority; an existing Pi installation keeps its former choice.
+        existing="$(command -v agy 2>/dev/null || true)"
+        if { pa_antigravity_fresh || [ -f "$PI_AGENT_HOME/.antigravity-default-pending" ]; } && [ -z "$existing" ] && [ ! -e "$HOME/.local/bin/agy" ]; then
+          mkdir -p "$PI_AGENT_HOME"
+          : > "$PI_AGENT_HOME/.antigravity-default-pending"
+          stages+=(antigravity)
+        else
+          log "Antigravity auto-install skipped (existing install or user agy); use PI_AGENT_ANTIGRAVITY=install to opt in"
+        fi ;;
+      skip) [ ! -f "$PI_AGENT_HOME/.antigravity-default-pending" ] || rm -f "$PI_AGENT_HOME/.antigravity-default-pending"; log "Antigravity skipped by request" ;;
+    esac
+    stages+=(service)
+  fi
   for s in "${stages[@]}"; do
-    case " ${ALL_STAGES[*]} " in *" $s "*) run_stage "$s" ;; *) die "unknown stage: $s" ;; esac
+    case " ${ALL_STAGES[*]} antigravity " in *" $s "*) run_stage "$s" ;; *) die "unknown stage: $s" ;; esac
   done
+  case " ${stages[*]} " in *" antigravity "*) rm -f "$PI_AGENT_HOME/.antigravity-default-pending" ;; esac
   log "done: ${stages[*]}"
 }
-main "$@"
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi

@@ -73,6 +73,9 @@ export PI_OMNIGENT_PLUGIN_ROOT="${PI_AGENT_HOME}/plugins/pi-omnigent-plugin"
 export PI_OMNIGENT_SDK_ROOT="${PI_AGENT_HOME}/piweb/lib/node_modules/@agegr/pi-web"
 export PI_PASEO_RUNTIME_DIR="${PI_AGENT_HOME}/paseo-runtime"
 export PI_PASEO_PLUGIN_ROOT="${PI_AGENT_HOME}/plugins/pi-paseo-plugin"
+# If the native Pi wrapper is absent, do not silently install the legacy Pi
+# 1.0.0 fallback. Existing Pi launchers and the other providers are unchanged.
+export PI_PASEO_BLOCK_LEGACY_PI_INSTALL="${PI_PASEO_BLOCK_LEGACY_PI_INSTALL:-1}"
 
 # Shared resources stay in this install; provider HOME may be an adopted user HOME.
 export PI_SHARED_RUNTIME_BUNDLE_DIR="${PI_AGENT_HOME}/shared-runtime"

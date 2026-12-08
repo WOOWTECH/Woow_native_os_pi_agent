@@ -28,11 +28,14 @@ from owned_process_custody import Budget, CustodyError, EXIT_WAIT_LIMIT, OwnedDe
 
 BASE_COMMIT = '172522c8a4065f80e813d6d4710b26b13b6094c7'
 BASE_TREE = '4ebb37ac864d1a423eccfb6cdd838f1f94bbf21f'
-PLUGIN_SHA = 'a6a30b4f1180ab9f4efae91bda63a2d94cda0ee60e2714e8422addef3478e420'
-SHARED_SHA = '0914069fb0cf83f258cf81034bb16573f6e4242e8779cea47b4a5e841f98a937'
+PLUGIN_SHA = '24e4d03b6451283dd4fdadae8adda69acaf7c8d52424af914ede5b07a7690e83'
+SHARED_SHA = '7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e'
 MAX_FILE = 4 * 1024 * 1024
+MAX_PLUGIN_ENTRIES = 128
+MAX_PLUGIN_DEPTH = 32
+PLUGIN_SCAN_SECONDS = 10
 NOFOLLOW = os.O_NOFOLLOW
-SOURCE_LOCK_SHA = '68498a029e5314dec6991e1ba2461e1cf1ea8f308ab24192e2ee9eb971343f22'
+SOURCE_LOCK_SHA = '4547633a7489c46f5712e8e395fd44f7dd7db330d18001b382cd8690f7bdda76'
 INSTALL_STAGES = ('node', 'fetch', 'piweb', 'clis', 'shared', 'paseo', 'omnigent', 'wire')
 
 
@@ -838,12 +841,90 @@ class OwnedRun:
         return self.receipt
 
 
+def verify_installed_plugin_inventory(ws, destination, expected):
+    """Compare all installed members to the lock using bounded no-follow FDs."""
+    require(isinstance(expected, dict) and 0 < len(expected) <= MAX_PLUGIN_ENTRIES,
+            'INSTALLED_PLUGIN_INVENTORY_BOUND')
+    directories = set()
+    for relative in expected:
+        require(isinstance(relative, str) and len(relative) <= 1024, 'INSTALLED_PLUGIN_PATH')
+        parts = relative.split('/')
+        require(len(parts) <= MAX_PLUGIN_DEPTH and all(p not in ('', '.', '..') for p in parts),
+                'INSTALLED_PLUGIN_PATH')
+        directories.update('/'.join(parts[:i]) for i in range(1, len(parts)))
+    require(not directories.intersection(expected), 'INSTALLED_PLUGIN_PATH')
+    deadline = time.monotonic() + PLUGIN_SCAN_SECONDS
+    seen_files, seen_dirs = set(), set()
+    count = 0
+
+    def fingerprint(s):
+        return (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_size,
+                s.st_mtime_ns, s.st_ctime_ns, s.st_nlink)
+
+    def scan(fd, prefix='', depth=0):
+        nonlocal count
+        require(depth <= MAX_PLUGIN_DEPTH and time.monotonic() < deadline, 'INSTALLED_PLUGIN_INVENTORY_BOUND')
+        before = os.fstat(fd)
+        require(stat.S_ISDIR(before.st_mode) and before.st_uid == os.getuid(), 'INSTALLED_PLUGIN_ITEM_TYPE')
+        with os.scandir(fd) as entries:
+            for entry in entries:
+                count += 1
+                require(count <= MAX_PLUGIN_ENTRIES and time.monotonic() < deadline,
+                        'INSTALLED_PLUGIN_INVENTORY_BOUND')
+                relative = prefix + entry.name
+                require(len(relative) <= 1024, 'INSTALLED_PLUGIN_PATH')
+                info = entry.stat(follow_symlinks=False)
+                require(info.st_uid == os.getuid(), 'INSTALLED_PLUGIN_ITEM_TYPE')
+                if stat.S_ISDIR(info.st_mode):
+                    require(relative in directories, 'INSTALLED_PLUGIN_EXTRA_MEMBER')
+                    child = os.open(entry.name, os.O_RDONLY | os.O_DIRECTORY | NOFOLLOW, dir_fd=fd)
+                    try:
+                        require(fingerprint(os.fstat(child)) == fingerprint(info), 'INSTALLED_PLUGIN_ITEM_CHANGED')
+                        seen_dirs.add(relative)
+                        scan(child, relative + '/', depth + 1)
+                        require(fingerprint(os.stat(entry.name, dir_fd=fd, follow_symlinks=False))
+                                == fingerprint(os.fstat(child)), 'INSTALLED_PLUGIN_ITEM_CHANGED')
+                    finally:
+                        os.close(child)
+                else:
+                    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, 'INSTALLED_PLUGIN_ITEM_TYPE')
+                    require(relative in expected, 'INSTALLED_PLUGIN_EXTRA_MEMBER')
+                    child = os.open(entry.name, os.O_RDONLY | os.O_NONBLOCK | NOFOLLOW, dir_fd=fd)
+                    try:
+                        require(fingerprint(os.fstat(child)) == fingerprint(info), 'INSTALLED_PLUGIN_ITEM_CHANGED')
+                        actual, mode = stable_read(child)
+                        require(fingerprint(os.stat(entry.name, dir_fd=fd, follow_symlinks=False))
+                                == fingerprint(os.fstat(child)), 'INSTALLED_PLUGIN_ITEM_CHANGED')
+                    finally:
+                        os.close(child)
+                    row = expected[relative]
+                    require(digest(actual) == row['sha256'] and len(actual) == row['bytes']
+                            and mode == row['mode'], 'INSTALLED_PLUGIN_OVERLAY_DRIFT')
+                    seen_files.add(relative)
+        require(time.monotonic() < deadline, 'INSTALLED_PLUGIN_INVENTORY_BOUND')
+        require(fingerprint(os.fstat(fd)) == fingerprint(before), 'INSTALLED_PLUGIN_ITEM_CHANGED')
+
+    try:
+        with ws.parent_fd(destination) as (parent, name):
+            root = os.open(name, os.O_RDONLY | os.O_DIRECTORY | NOFOLLOW, dir_fd=parent)
+            try:
+                scan(root)
+                require(fingerprint(os.stat(name, dir_fd=parent, follow_symlinks=False))
+                        == fingerprint(os.fstat(root)), 'INSTALLED_PLUGIN_ITEM_CHANGED')
+            finally:
+                os.close(root)
+        ws.guard()
+    except OSError as error:
+        raise Hold('INSTALLED_PLUGIN_PATH_UNSAFE') from error
+    require(seen_files == set(expected) and seen_dirs == directories, 'INSTALLED_PLUGIN_MISSING_MEMBER')
+
+
 def archive_bindings(run, source):
     """Bind every package member, including exact native source overlays."""
     lock = verify_source(source)
     for package, destination, expected in [
-            ('woowtech-pi-agent-shared-runtime-0.1.6.tgz', 'install/shared-runtime', SHARED_SHA),
-            ('woowtech-pi-omnigent-plugin-0.3.43.tgz', 'install/plugins/pi-omnigent-plugin', PLUGIN_SHA)]:
+            ('woowtech-pi-agent-shared-runtime-0.1.7-antigravity.0.tgz', 'install/shared-runtime', SHARED_SHA),
+            ('woowtech-pi-omnigent-plugin-0.3.44-antigravity.0.tgz', 'install/plugins/pi-omnigent-plugin', PLUGIN_SHA)]:
         raw, _ = source_file(source, 'candidate-packages/' + package)
         require(digest(raw) == expected, 'ARCHIVE_DRIFT')
         import io
@@ -865,6 +946,9 @@ def archive_bindings(run, source):
                             and mode == expected['mode'], 'INSTALLED_PLUGIN_OVERLAY_DRIFT')
                 else:
                     require(actual == archive.extractfile(member).read(), 'INSTALLED_PACKAGE_DRIFT')
+        if 'plugin' in package:
+            # Overlay patchers also create .orig files absent from the archive.
+            verify_installed_plugin_inventory(run.ws, destination, lock['installedLinuxPluginMembers'])
 
 
 ECHO_SOURCE = r'''import json, sys
@@ -1116,8 +1200,8 @@ def installed_web(run, port):
     for route in ('/', '/api/home', '/omnigent'):
         endpoint.get(route)
     plugin = json.loads(endpoint.get('/api/omnigent'))
-    require(plugin.get('active') is True and plugin.get('version') == '0.3.43', 'PLUGIN_HTTP_IDENTITY')
-    run.receipt['checks'].append('owned-http-plugin-0.3.43')
+    require(plugin.get('active') is True and plugin.get('version') == '0.3.44-antigravity.0', 'PLUGIN_HTTP_IDENTITY')
+    run.receipt['checks'].append('owned-http-plugin-0.3.44-antigravity.0')
     return process
 
 
