@@ -54,6 +54,28 @@ chk(){ if eval "$2" >/dev/null 2>&1; then ok "$1"; else no "$1"; fi; }
 code(){ curl -s -o /dev/null -m8 -w '%{http_code}' "$BASE$1"; }
 jq_api(){ curl -s -m8 "$BASE$1" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const o=JSON.parse(d);process.stdout.write(eval(process.argv[1])+"")}catch(e){process.stdout.write("ERR")}})' "$2"; }
 
+# Sections 5 and 6 share skills and MCP servers through pi-agent-share-state.mjs, which hands over to the shared runtime that
+# install.sh's `shared` stage puts in $PI_AGENT_HOME/shared-runtime. A pass takes the runtime's sync lock. A pass that finds
+# the lock held (the service's own sync, a claude or codex launch) does nothing and prints "Shared runtime: busy", so only
+# that answer is asked again, a few times. Every other answer is final: "ready" is the success; "disabled", "external" and
+# "removed" are the user's own choice on that install; anything else (a crash, no node) is not cured by waiting.
+SYNC_JSON="${PI_SHARED_DATA_DIR:-$PI_AGENT_DATA_DIR}/shared-runtime/last-sync.json"
+share_pass() {
+  local i out=""
+  for i in 1 2 3 4 5; do
+    out="$(node "$PI_AGENT_HOME/bin/pi-agent-share-state.mjs" 2>&1)"
+    case "$out" in
+      *"Shared runtime: ready"*) return 0 ;;
+      *"Shared runtime: busy"*) sleep 2 ;;
+      *) break ;;
+    esac
+  done
+  # A crash prints its error a few lines into a long trace, so show the start of the output, not its tail.
+  printf '  note: the sharing helper did not say ready; the start of its output: %s\n' \
+    "$(printf '%s\n' "$out" | head -n 8 | cut -c1-160 | tr '\n' '|')"
+  return 1
+}
+
 echo "# Pi Agent native smoke test (Linux / WSL2 / macOS) — $(date '+%F %T')"
 echo "PI_AGENT_HOME=$PI_AGENT_HOME"
 
@@ -82,7 +104,7 @@ chk "omnigent version 0.3.43"      '[ "$(jq_api /api/omnigent "o.version")" = 0.
 echo "## 5. skill sharing round-trip"
 mkdir -p "$PI_AGENT_DATA_DIR/skills/qa-skill"
 printf -- '---\nname: qa-skill\ndescription: smoke\n---\nx\n' > "$PI_AGENT_DATA_DIR/skills/qa-skill/SKILL.md"
-node "$PI_AGENT_HOME/bin/pi-agent-share-state.mjs" >/dev/null 2>&1
+share_pass
 chk "skill visible via ~/.claude/skills"  '[ -e "$HOME/.claude/skills/qa-skill/SKILL.md" ]'
 chk "skill visible via ~/.pi/agent/skills" '[ -e "$HOME/.pi/agent/skills/qa-skill/SKILL.md" ]'
 chk "skill visible via ~/.agents/skills"   '[ -e "$HOME/.agents/skills/qa-skill/SKILL.md" ]'
@@ -104,25 +126,11 @@ restore_mcp() {
 trap restore_mcp EXIT
 
 echo "## 6. MCP sharing round-trip (add two, then prune one)"
-# Claude Code and Codex get MCP from the shared runtime that install.sh's `shared` stage puts in $PI_AGENT_HOME/shared-runtime,
-# and pi-agent-share-state.mjs hands over to it. It does NOT write one entry per server into ~/.claude.json and
-# ~/.codex/config.toml any more (it removes the ones the older writer left): each provider carries one stdio bridge entry,
-# `pi_shared_runtime`, the bridge serves whatever mcp.json lists, and shared-runtime/last-sync.json records that list
-# (mcpNames). tests/owned_native_acceptance.py asserts the same two things. Until rc.9 this section looked for a qa_* entry in
-# the provider files and failed 5 of its 7 checks on the first real WSL2 run, with the service and the bridge fine.
-# A pass that finds the runtime's sync lock held (the service's own sync, a claude or codex launch) does nothing and
-# says "busy", so a pass asks again a few times.
-SYNC_JSON="${PI_SHARED_DATA_DIR:-$PI_AGENT_DATA_DIR}/shared-runtime/last-sync.json"
-share_pass() {
-  local i out=""
-  for i in 1 2 3 4 5; do
-    out="$(node "$PI_AGENT_HOME/bin/pi-agent-share-state.mjs" 2>&1)"
-    case "$out" in *"Shared runtime: ready"*) return 0 ;; esac
-    sleep 2
-  done
-  printf '  note: the sharing helper never said ready; last output: %s\n' "$(printf '%s' "$out" | tail -n 2 | tr '\n' ' ' | cut -c1-300)"
-  return 1
-}
+# Claude Code and Codex get MCP from the shared runtime (share_pass, above). It does NOT write one entry per server into
+# ~/.claude.json and ~/.codex/config.toml any more (it removes the ones the older writer left): each provider carries one
+# stdio bridge entry, `pi_shared_runtime`, the bridge serves whatever mcp.json lists, and shared-runtime/last-sync.json records
+# that list (mcpNames). tests/owned_native_acceptance.py asserts the same two things. Until rc.9 this section looked for a qa_*
+# entry in the provider files and failed 5 of its 7 checks on the first real WSL2 run, with the service fine.
 served() {   # served <name>: the last sync lists <name> among the servers the bridge serves
   node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit((r.mcpNames||[]).includes(process.argv[2])?0:1)' "$SYNC_JSON" "$1"
 }
