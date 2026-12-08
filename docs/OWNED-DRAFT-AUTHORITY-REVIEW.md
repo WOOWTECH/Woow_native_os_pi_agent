@@ -42,13 +42,44 @@ candidate and adds three things, none of them independently reviewed:
   `_seed_isolated_agy_onboarding_marker`; gated to Omnigent 0.16.0 and 0.24.0; keeps a
   `.orig`), a block in `rootfs/bin/pi-web-start.sh` between the `agy-onboarding-patch:
   begin` and `end` markers, its entry in the `install.sh` wire list, and
-  `tests/omnigent-agy-onboarding-patch.sh` with two fixtures. The patch does not complete
-  agy's first-run wizard and makes none of its Terms of Service or data-use choices.
+  `tests/omnigent-agy-onboarding-patch.sh` with two fixtures. What it means for the user,
+  plainly: whenever the user's real marker is not recorded as complete, each Omnigent
+  conversation gets its own marker with every onboarding flag true, so agy skips its whole
+  first-run wizard inside those conversations, the Terms of Service & Data Use screen
+  included. The user is not shown that screen there and nothing waits on it; a terminal `agy`
+  is unaffected and still shows the wizard until the user completes it there. Upstream already
+  does this when the marker is absent, and the patch extends it to a marker that is present but
+  unfinished. Where agy records the data-use choice, and which data-use setting applies when
+  the screen is skipped, was not determined. The patch only reads the user's marker.
+  Recommended: run `agy` once in a terminal and answer the wizard yourself. See
+  `docs/OPERATIONS-GOTCHAS.md` section 24.
 - Commit `f89d334`: the managed `rootfs/bin/agy` wrapper still verifies the pinned binary's
   SHA-256 and runs it, but through `exec -a "$SELF/agy"`, so the process keeps the
   wrapper's path as argv[0]; Omnigent finds the agy it launched with `pgrep -f bin/agy`.
   `tests/agy-wrapper-argv0.sh` covers it. Operations notes are in
   `docs/OPERATIONS-GOTCHAS.md` sections 24 and 25 (section 23 is PR #28's).
+
+After the AI pre-reviews named below, one further change sits on top of the merge and its first
+pin-chain refresh. It also carries the documentation corrections the third pre-review asked for: a
+refresh recipe that stops on a mismatch, the superseded sentence of the first helper docstring,
+and the same wording about the wizard in this file as elsewhere. It changes: the wording about the
+first-run wizard in every place that states it (this file, `docs/OPERATIONS-GOTCHAS.md` section
+24, `docs/ANTIGRAVITY.md`, and the docstrings of the script and of the helper it inserts into
+Omnigent's `bridge.py`); the script (a uniquely named temporary file in the same directory, file
+mode kept, flush and fsync before the rename, `bridge.py.orig` created exclusively and from the
+analysed bytes, a symlink at that name refused, a bridge.py that is not UTF-8 logged instead of a
+traceback); the inserted helper (a regular-file check first and a broad `except`, so a FIFO, a
+directory or a deeply nested file at the marker's path returns False); the tests (new cases for
+each of these, and a refresh case); CI (`tests/omnigent-agy-onboarding-patch.sh` and
+`tests/agy-wrapper-argv0.sh` now run in `.github/workflows/deployment-ci.yml` and are listed in
+`docs/TESTING.md`); and `docs/RELEASE-PREPARATION.md` ("Unreleased"). `rootfs/bin/agy`,
+`rootfs/bin/pi-web-start.sh`, `install.sh`, `candidate-packages/`, `VERSION` and
+`scripts/build-macos-pkg.sh` are not touched by it. The installer lock row of
+`rootfs/bin/omnigent-agy-onboarding-patch.py` and the component rows of this file, of
+`docs/TESTING.md`, of `deployment-ci.yml` and (through the pinned lock identity) of
+`scripts/owned-ubuntu-acceptance-ci.py` and `tests/owned_native_acceptance.py` carry the new
+bytes. A host that an earlier version of the script patched is "already patched" to the new
+script and keeps working; the refresh recipe is in `docs/OPERATIONS-GOTCHAS.md` section 24.
 
 Installer rows: `install.sh`, `rootfs/bin/agy` and `rootfs/bin/pi-web-start.sh` changed;
 `rootfs/bin/omnigent-agy-onboarding-patch.py` and `rootfs/bin/pi-web-rotate-preview.mjs`
@@ -79,8 +110,16 @@ other two heads are not in main's history; they are kept on the branches
 `antigravity-paired-sdk14-draft-20261205` (pi-omnigent-plugin). The package versions stay
 `*-antigravity.0`, and no tag or release was created for any of them.
 
-What a reviewer should additionally check for these changes:
+## What a reviewer should additionally check for these changes
 
+- The consent wording against the code: whenever the user's real marker is not complete,
+  Omnigent conversations get a complete marker and agy skips its first-run wizard there, the
+  Terms of Service & Data Use screen included. Check that `docs/OPERATIONS-GOTCHAS.md` section
+  24, `docs/ANTIGRAVITY.md`, this file and the two docstrings say exactly that and nothing more
+  reassuring, and that they claim nothing about where agy stores the data-use choice or which
+  setting applies when the screen is skipped (both undetermined). The
+  owner decision (keep this behaviour, or fail the launch and ask the user to run `agy` once in
+  a terminal) is open and is not implemented.
 - In the patch, that exactly one condition changes (`real_onboarding.is_file()` becomes a
   check that the JSON object has `onboardingComplete` set to `true`), that a version it has
   not read is left alone, that it only edits an Omnigent inside this install, and that it
@@ -90,17 +129,74 @@ What a reviewer should additionally check for these changes:
   and refuses to start on any failure. The two share no variables.
 - In the wrapper, that only the last line changed, that the SHA-256 guard and the session
   helper call still come first, and that `exec -a` is available in the bash the wrapper runs
-  under (checked with bash 5.2 on Linux and macOS's bash 3.2).
+  under (bash 5.2.21 on Linux and the MacBook's /bin/bash 3.2.57, checked when the wrapper was
+  deployed to those hosts; a Linux-built GNU bash 3.2.0 also runs the wrapper test and the
+  patch test).
 - That the OPERATIONS-GOTCHAS section numbers are unique and that every reference to them
   points at the right section.
+- In the script, the write path: unique temporary file in the directory, mode copied, synced
+  and renamed; `bridge.py.orig` created exclusively; nothing written when the patched text does
+  not validate; and that "already patched" is decided by the helper's name and the changed
+  condition, not by its text.
 
-No independent review has taken place. Nobody independent of the author has reviewed this
-refresh, the preceding one, or the three items above. PR #27 has no reviews; PR #4, #31 and
-#41 were merged without one (table above). The author of these commits is an AI agent. Any
-AI review of the same diff, including one made only to help a human reviewer, is a
-pre-review, not independent review, and changes nothing here: the classification stays
-`DRAFT_SOURCE_ONLY` and the owned Ubuntu run still refuses it
-(`DRAFT_AUTHORITY_NOT_REVIEWED`).
+## Known limits found by the AI pre-reviews (not fixed)
+
+These were found by the AI pre-reviews and are left as they are. A human reviewer should
+know them; none can corrupt a single run, and each is a low or informational item.
+
+- F5, in part: the scope guard of `omnigent-agy-onboarding-patch.py` resolves `site-packages`
+  only. A symlink planted inside `site-packages` (for example `omnigent` itself pointing outside
+  the install) would be followed, and `bridge.py.orig` would be created there. That needs write
+  access to the package directory, which already means running code as the user. The
+  planted-name and temporary-file variants of this finding are fixed.
+- F6: what an enterprise or GCP login writes into the real marker was not verified. The only
+  criterion is `onboardingComplete` being true; a marker that only carries the other flags is
+  treated as unfinished, and the conversation gets the synthetic one.
+- F11 nits: `glob` runs on an unescaped path (an install root containing `[` is not found);
+  the Python directory is chosen by a lexicographic sort and the first dist-info wins;
+  `splitlines()` splits on form feeds the parser does not; `bridge.py.orig` goes stale after an
+  in-place omnigent upgrade (only the refresh recipe reads it, and that recipe checks it against
+  RECORD first); `import json as x` would pass the anchor check although the helper needs the
+  name `json`.
+- F12: the patch block in `pi-web-start.sh` has no timeout. A hung interpreter delays the start;
+  it can never skip or weaken the preview-secret rotation, which runs after it.
+- F13: Omnigent finds the agy it launched with `pgrep -f bin/agy`, a substring match on the
+  whole command line (upstream design). Unrelated processes whose command line contains that
+  text match too; this was already so before the wrapper change, which makes every managed agy
+  match.
+- F14: `rootfs/bin/agy` takes `$SELF` from the wrapper's own path and does not resolve a
+  symlinked wrapper file (older than this change; a symlinked install directory works).
+- From the third AI pre-review (`verifier-c-report-1208.md`, also not an independent human
+  review): `bridge.py.orig` is created exclusively but not atomically, so a kill between its
+  creation and the end of its write leaves a short file that later runs keep silently (only
+  the refresh recipe's RECORD check catches it), and a kill between creating and renaming the
+  temporary file leaves `.bridge.py.<random>.patch-tmp` (not `*.py`, harmless); any `OSError`
+  while creating `bridge.py.orig` is reported as "read-only install" (a full disk reads the
+  same); `tests/omnigent-agy-onboarding-patch.sh` imports the fixture excerpts without `-B`,
+  so it writes git-ignored `tests/fixtures/__pycache__/*.pyc` into the checkout; and the
+  docstrings of the script and of the helper it inserts say where agy records the data-use
+  choice "was not verified" but, unlike this document, not that which setting applies when the
+  screen is skipped was not determined (they are code and were left untouched in this round);
+  the first helper's docstring on the four hand-deployed hosts still carries a superseded
+  sentence, see `docs/OPERATIONS-GOTCHAS.md` section 24.
+- N4: the sanity loop in `scripts/build-macos-pkg.sh` does not list
+  `rootfs/bin/pi-web-rotate-preview.mjs`. The payload takes the whole of `rootfs` and
+  `install.sh` stops without the helper, so no failure path is known.
+- The audit and real-device acceptance that `candidate-packages/manifest.json` and `README.md`
+  mark as pending are still pending. This candidate does not remediate any Omnigent audit
+  advisory or Agent Connect consumer note that remains open in the plugin repositories.
+
+## No independent review has taken place
+
+Nobody independent of the author has reviewed this refresh, the preceding one, or the items
+above. PR #27 has no reviews; PR #4, #31 and #41 were merged without one (table above). The
+author of these commits is an AI agent. Three AI pre-reviews of earlier heads exist: a code
+and security review of the Antigravity changes (report file `verifier-b-report-1208.md`), an
+authority and merge verification (report file `verifier-a-report-1208.md`) and a verification
+of the first round of fixes (report file `verifier-c-report-1208.md`). None is an independent
+human review, and any other AI review of the same diff, including one made only to help a
+human reviewer, is a pre-review too. They change nothing here: the classification stays
+`DRAFT_SOURCE_ONLY` and the owned Ubuntu run still refuses it (`DRAFT_AUTHORITY_NOT_REVIEWED`).
 
 ## What the reviewer must independently bind
 

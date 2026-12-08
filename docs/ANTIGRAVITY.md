@@ -54,8 +54,18 @@ and requires separate design and testing.
 Omnigent's own Antigravity engine (`antigravity-native`) runs every conversation in an isolated
 Gemini dir where agy's first-run wizard (colour scheme, Terms of Service & Data Use) cannot be
 answered. If an earlier `agy` start on the host left a "not onboarded" marker, Omnigent copies it and
-every conversation stops at the wizard. `omnigent-agy-onboarding-patch.py` prevents that; it does not
-complete the wizard or make its choices for you (see docs/OPERATIONS-GOTCHAS.md section 24).
+every conversation stops at the wizard. `omnigent-agy-onboarding-patch.py` prevents that, and this is
+what it means for you: whenever your real `~/.gemini/antigravity-cli/cache/onboarding.json` is not
+recorded as complete, each Omnigent conversation is given its own marker that says onboarding is
+complete, so agy skips its whole first-run wizard inside those conversations, the Terms of Service &
+Data Use screen included. You are not shown that screen there and nothing waits on it. Upstream
+already does this when the file is absent; the patch extends it to a file that is present but
+unfinished (such conversations used to be broken). Where agy records the data-use choice was not
+verified, and neither was which setting applies when the screen is skipped. A terminal `agy` still
+shows the wizard until you complete it there, and your own files are
+never written. **Run `agy` once in a terminal and answer the wizard yourself.** Whether Omnigent should
+instead refuse to start the conversation and ask for exactly that is an open owner decision, not
+implemented (docs/OPERATIONS-GOTCHAS.md section 24).
 
 For a normal managed launch, the updated shared-runtime synchronizes Pi skills
 and the single `pi_shared_runtime` MCP entry in the caller's global Gemini

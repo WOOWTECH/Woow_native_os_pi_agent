@@ -18,6 +18,20 @@
     and the id the server holds must answer 200. A new Pi Web or Next version can move these files.
   - **Upgrade note.** Restart pi-web once after upgrading (`pi-web.service` on Linux; the macOS installer
     reloads it): a running server keeps the id it read when it started.
+- **Antigravity candidate (draft; not released).** `VERSION` is `0.2.18-antigravity.0` and stays so: no
+  tag, no release. The candidate adds the managed `agy` CLI (1.5.25, pinned), Agent Connect's Antigravity
+  provider (`0.1.29-antigravity.0`), the Omnigent pairing (`0.3.44-antigravity.0`), the shared runtime
+  (`0.1.7-antigravity.0`), the Omnigent first-run patch (`rootfs/bin/omnigent-agy-onboarding-patch.py`) and a
+  wrapper that keeps its own path as agy's argv[0]. Source authority is `DRAFT_SOURCE_ONLY`; no independent
+  human review has taken place, and `release.yml` refuses any tag of this draft ("Draft paired candidates
+  are not eligible for release"). What it is and how to use it: `docs/ANTIGRAVITY.md`; what to check and
+  what is not covered: `docs/OWNED-DRAFT-AUTHORITY-REVIEW.md`; operations notes:
+  `docs/OPERATIONS-GOTCHAS.md` sections 24 and 25.
+  - **Open owner decision before any release.** Whether Omnigent conversations may skip agy's first-run
+    wizard, the Terms of Service & Data Use screen included, for a user who has not finished it (today's
+    behaviour, the same as upstream's for an absent marker; which data-use setting applies when the
+    screen is skipped was not determined), or whether the launch should fail and ask the
+    user to run `agy` once in a terminal (`docs/OPERATIONS-GOTCHAS.md` section 24). Not implemented.
 
 ## 0.2.17
 

@@ -17,23 +17,49 @@ opens its wizard in each of them, and the turn never reaches the TUI:
 
 The patch changes one condition in `_seed_isolated_agy_onboarding_marker()`: the real marker is reused
 only when agy itself recorded onboarding as complete (`onboardingComplete` is true). Otherwise the
-synthetic marker is written, exactly as when the file is absent. It does not touch the user's own files,
-and it does not answer the wizard for anyone: Terms of Service and the data-use choice (stored on the
-Google account, not in a file) stay the user's to make when they run `agy` themselves.
+synthetic marker is written, exactly as when the file is absent.
+
+What that means for the user, plainly. Whenever the user's real marker is not recorded as complete, each
+Omnigent conversation gets its own marker that says every onboarding flag is true
+(`{"consumerOnboardingComplete": true, "enterpriseOnboardingComplete": true, "onboardingComplete": true}`),
+so agy skips its whole first-run wizard INSIDE those conversations -- the Terms of Service & Data Use
+screen included. The user is not shown that screen there, and nothing waits on it. Upstream already does
+this when the real marker file is ABSENT; the patch only extends it to a marker that is present but
+unfinished (such conversations used to be broken instead). Where agy records the data-use choice (on the
+Google account or in a local file) was NOT verified, so nothing here says it is kept on the account. A
+terminal `agy` is not affected: it shows the wizard until the user completes it there, and from then on
+the user's REAL marker is complete and is copied. The patch only reads the user's marker; it never writes
+any of the user's own files. Recommended: run `agy` once in a terminal and answer the wizard yourself.
+Owner decision, not implemented: fail the launch with that instruction instead of seeding a complete
+marker.
 
 Why a runtime patch: the code lives in the omnigent venv the Omnigent plugin installs, and upstream
 exposes no hook for it. The seeding runs in a per-session process, so the patched file is picked up by
-the next conversation without restarting the host. Applying it at every pi-web start keeps it from being
-lost when the plugin reinstalls omnigent.
+the next conversation without restarting the host. The start script applies the patch at every start, so
+it is back after the plugin reinstalls omnigent -- from the NEXT start: on a fresh install the plugin
+installs omnigent after the start script has run, so conversations opened before the second start still
+meet the wizard problem.
 
 Guards, like omnigent-model-options-patch.py:
 
   * a version gate -- only the omnigent releases this was validated against are patched; anything else
     is reported and skipped;
   * an exact anchor -- the function and the one condition must be there in exactly that shape;
-  * the pristine file is kept as `bridge.py.orig` on the first run;
-  * the result must parse and must still define both functions, or the original is put back;
-  * a scoped install (PI_AGENT_HOME) never patches an omnigent outside it.
+  * the pristine file is kept as `bridge.py.orig` on the first run. It is created exclusively and from
+    the very bytes that were analysed; a name that is already there as a file is kept as it is, and one
+    that is a symlink (dangling or not) makes the patch refuse rather than write through it;
+  * the patched text must parse and must still define both functions before anything is written;
+    otherwise the file is left alone;
+  * the new file goes to a uniquely named temporary file in the same directory (mode copied from the
+    original), is flushed and synced, and is renamed over the old one, so neither a reader nor a
+    concurrent run ever sees a partial file; the temporary file is removed on every failure path;
+  * a scoped install (PI_AGENT_HOME) never patches an omnigent outside it. --site-packages names a
+    directory directly and bypasses that guard (tests and build time only).
+
+A file that an earlier version of this script patched counts as "already patched" and is left as it is,
+even when its helper text differs from the current one: the helper only changed in its comments and in
+two defensive guards, so such a host behaves the same. To refresh it anyway, restore bridge.py from
+bridge.py.orig and run the script again (docs/OPERATIONS-GOTCHAS.md section 24).
 
 It never fails the service: every abnormal path logs and exits 0 (use --strict to fail a build).
 """
@@ -44,8 +70,9 @@ import argparse
 import ast
 import glob
 import os
-import shutil
+import stat
 import sys
+import tempfile
 
 MODULE_PATH = os.path.join("omnigent", "harnesses", "antigravity_native", "bridge.py")
 FUNCTION = "_seed_isolated_agy_onboarding_marker"
@@ -67,14 +94,24 @@ def _real_agy_onboarding_is_complete(path) -> bool:
     when the wizard is finished. A first run that stopped early (a login abandoned at the colour-scheme
     screen, or a non-interactive ``agy`` run before the first interactive one) leaves a marker that is
     present, valid and says "not onboarded". Copying it makes agy open its wizard in every session's
-    isolated dir, and a host-spawned launch cannot answer it. Reuse the real marker only when agy itself
-    recorded onboarding as complete; otherwise the caller writes the synthetic marker, exactly as when
-    the file is absent. This decides which of two marker files a session starts from; it accepts no
-    terms and no data-use choice for anyone.
+    isolated dir, and a host-spawned launch cannot answer it. So the real marker is reused only when agy
+    itself recorded onboarding as complete.
+
+    What that means for the user, plainly: when the real marker is not complete, the caller gives the
+    session its own marker with every onboarding flag true, so agy skips its whole first-run wizard in
+    that session -- the Terms of Service & Data Use screen included. The user is not shown that screen
+    there and nothing waits on it. Upstream already does this when the real file is absent; this only
+    extends it to a file that is present but unfinished (such sessions used to be broken). Where agy
+    records the data-use choice was not verified. A terminal ``agy`` still shows the wizard until the user
+    completes it there; after that the real marker is complete and is copied. This function only reads
+    the user's marker and writes nothing. Recommended: run ``agy`` once in a terminal and answer the
+    wizard yourself. (Owner decision, not implemented: fail the launch with that instruction.)
     """
     try:
+        if not path.is_file():
+            return False
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except Exception:
         return False
     return isinstance(data, dict) and data.get("onboardingComplete") is True
 '''
@@ -84,6 +121,10 @@ DEFAULT_ROOTS = (
     os.path.expanduser("~/.local/share/uv/tools/omnigent"),
     os.path.expanduser("~/.local/share/pi-agent/data/omnigent-plugin/uv/tools/omnigent"),
 )
+
+
+class Refuse(Exception):
+    """Something about the install makes writing unsafe; the message says what."""
 
 
 def log(msg: str) -> None:
@@ -141,11 +182,90 @@ def rewrite(source: str) -> str:
     return "\n".join(patched) + ("\n" if source.endswith("\n") else "")
 
 
+def fsync_directory(directory: str) -> None:
+    """Make the rename durable where the platform lets a directory be synced; never an error."""
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def keep_pristine(backup: str, raw: bytes, info: os.stat_result) -> bool:
+    """Create ``backup`` from the bytes that were analysed, unless it is already there.
+
+    Returns True when it was created. The create is exclusive (O_EXCL), so there is no check-then-copy
+    window, and it never follows a name somebody planted: a symlink at ``backup``, dangling or not,
+    makes the patch refuse. A partial copy is removed again.
+    """
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(backup, flags, 0o600)
+    except FileExistsError:
+        try:
+            plain = stat.S_ISREG(os.lstat(backup).st_mode)
+        except OSError:
+            plain = True  # gone again in the meantime: somebody else made it, which is all we wanted
+        if not plain:
+            raise Refuse(f"{backup} is there but is not a regular file -- refusing to patch without a real backup")
+        return False
+    done = False
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(raw)
+            handle.flush()
+            os.fchmod(handle.fileno(), stat.S_IMODE(info.st_mode))
+            try:
+                os.fsync(handle.fileno())
+            except OSError:
+                pass
+        os.utime(backup, ns=(info.st_atime_ns, info.st_mtime_ns))
+        done = True
+    finally:
+        if not done:
+            try:
+                os.unlink(backup)
+            except OSError:
+                pass
+    return True
+
+
+def write_patched(target: str, patched: str, info: os.stat_result) -> None:
+    """Replace ``target`` with ``patched`` atomically, through a uniquely named file in the same directory."""
+    directory = os.path.dirname(target)
+    fd, tmp = tempfile.mkstemp(prefix=".bridge.py.", suffix=".patch-tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(patched)
+            handle.flush()
+            os.fchmod(handle.fileno(), stat.S_IMODE(info.st_mode))
+            try:
+                os.fsync(handle.fileno())
+            except OSError:
+                pass
+        os.replace(tmp, target)
+        tmp = ""
+    finally:
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+    fsync_directory(directory)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--tool-dir", action="append", default=[],
                         help="omnigent venv root; repeatable. Defaults are searched when omitted or unmatched.")
-    parser.add_argument("--site-packages", help="patch the omnigent in this site-packages directly (tests, build time)")
+    parser.add_argument("--site-packages",
+                        help="patch the omnigent in this site-packages directly (tests, build time); "
+                             "this bypasses the PI_AGENT_HOME scope guard")
     parser.add_argument("--expected-version", action="append", default=[],
                         help="only patch these omnigent versions; anything else is reported and skipped")
     parser.add_argument("--check", action="store_true", help="report the state and change nothing")
@@ -196,9 +316,13 @@ def main() -> int:
     target = os.path.join(site_packages, MODULE_PATH)
     if not os.path.isfile(target):
         return give_up(f"{MODULE_PATH} not found under {site_packages}")
+    # One read of the bytes: they are what gets analysed and, unchanged, what is kept as bridge.py.orig.
     try:
-        original = open(target, encoding="utf-8").read()
-    except OSError as exc:
+        info = os.stat(target)
+        with open(target, "rb") as handle:
+            raw = handle.read()
+        original = raw.decode("utf-8")
+    except (OSError, ValueError) as exc:
         return give_up(f"cannot read {target}: {exc}")
 
     state, reason = analyse(original)
@@ -219,22 +343,16 @@ def main() -> int:
     # A read-only install (a baked venv) has nothing to do at runtime and must not take the service down.
     backup = target + ".orig"
     try:
-        if not os.path.exists(backup):
-            shutil.copy2(target, backup)
+        if keep_pristine(backup, raw, info):
             log(f"kept the pristine file as {os.path.basename(backup)}")
+    except Refuse as exc:
+        return give_up(str(exc))
     except OSError as exc:
         return give_up(f"cannot write beside {target} ({exc}) -- read-only install")
 
-    tmp = target + ".patch-tmp"
     try:
-        with open(tmp, "w", encoding="utf-8") as handle:
-            handle.write(patched)
-        os.replace(tmp, target)
+        write_patched(target, patched, info)
     except OSError as exc:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
         return give_up(f"cannot replace {target} ({exc}) -- original left in place")
 
     # A stale .pyc would keep serving the old body. mtime invalidation already covers this; dropping the
