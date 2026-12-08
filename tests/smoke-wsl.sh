@@ -8,8 +8,8 @@
 # Exits non-zero if any assertion fails. Self-cleans its test artifacts.
 set -u
 # Nothing here reads input, and a terminal on stdin does harm: `timeout` runs its command in a background process group, so
-# the kernel stops a program that touches the terminal from there. `claude mcp get` does, which failed its check after 25 s
-# on the first real Windows PC. CI never showed it: a hosted runner has no terminal.
+# the kernel stops a program that touches the terminal from there. `claude mcp get`, which section 6 ran that way until rc.9,
+# does, and failed its check after 25 s on the first real Windows PC. CI never showed it: a hosted runner has no terminal.
 exec </dev/null
 : "${PI_AGENT_HOME:=${XDG_DATA_HOME:-$HOME/.local/share}/pi-agent}"
 export PI_AGENT_HOME
@@ -22,8 +22,8 @@ BASE="http://127.0.0.1:$PORT"
 # the user's own ~/Library -- needs the pre-source value.
 REAL_HOME="${PA_REAL_HOME:-$(eval echo "~$(id -un)")}"
 
-# Same assertions on Linux and macOS: the service manager, the "is this port
-# listening" check and `timeout` are all spelled differently (or absent) there.
+# Same assertions on Linux and macOS: the service manager and the "is this port
+# listening" check are spelled differently there.
 case "$(uname -s)" in Darwin) PA_PLATFORM=macos ;; *) PA_PLATFORM=linux ;; esac
 PLIST_LABEL=io.woowtech.pi-agent
 
@@ -46,15 +46,6 @@ wait_serving() {
   local i; for i in $(seq 1 "${1:-30}"); do
     [ "$(code /api/home)" = 200 ] && return 0; sleep 1
   done; return 1
-}
-# macOS has no coreutils `timeout`.
-pa_timeout() {
-  local secs="$1"; shift
-  if command -v timeout >/dev/null 2>&1; then timeout "$secs" "$@"; return $?; fi
-  "$@" & local p=$!
-  ( sleep "$secs"; kill -9 "$p" 2>/dev/null ) & local w=$!
-  wait "$p" 2>/dev/null; local rc=$?
-  kill "$w" 2>/dev/null; return $rc
 }
 pass=0; fail=0
 ok(){ printf '  \033[32mPASS\033[0m %s\n' "$1"; pass=$((pass+1)); }
@@ -96,10 +87,9 @@ chk "skill visible via ~/.claude/skills"  '[ -e "$HOME/.claude/skills/qa-skill/S
 chk "skill visible via ~/.pi/agent/skills" '[ -e "$HOME/.pi/agent/skills/qa-skill/SKILL.md" ]'
 chk "skill visible via ~/.agents/skills"   '[ -e "$HOME/.agents/skills/qa-skill/SKILL.md" ]'
 
-# The fixture URL is deliberately a port that refuses instantly: `claude mcp
-# list` health-checks every server before printing it, so a reachable-but-slow
-# host (example.com) makes this assertion flaky for a reason that has nothing
-# to do with sharing.
+# The fixture URL is deliberately a port that refuses instantly: anything that connects to a
+# server listed in mcp.json while the fixture is there (the bridge, a provider's health check)
+# fails at once instead of waiting on a reachable-but-slow host.
 # Section 6 overwrites mcp.json -- the file that holds the user's OWN MCP servers on an install
 # somebody already uses (the Windows installer runs this smoke test again on every re-run). Keep
 # a copy and put it back, also when the run is interrupted.
@@ -114,23 +104,49 @@ restore_mcp() {
 trap restore_mcp EXIT
 
 echo "## 6. MCP sharing round-trip (add two, then prune one)"
+# Claude Code and Codex get MCP from the shared runtime that install.sh's `shared` stage puts in $PI_AGENT_HOME/shared-runtime,
+# and pi-agent-share-state.mjs hands over to it. It does NOT write one entry per server into ~/.claude.json and
+# ~/.codex/config.toml any more (it removes the ones the older writer left): each provider carries one stdio bridge entry,
+# `pi_shared_runtime`, the bridge serves whatever mcp.json lists, and shared-runtime/last-sync.json records that list
+# (mcpNames). tests/owned_native_acceptance.py asserts the same two things. Until rc.9 this section looked for a qa_* entry in
+# the provider files and failed 5 of its 7 checks on the first real WSL2 run, with the service and the bridge fine.
+# A pass that finds the runtime's sync lock held (the service's own sync, a claude or codex launch) does nothing and
+# says "busy", so a pass asks again a few times.
+SYNC_JSON="${PI_SHARED_DATA_DIR:-$PI_AGENT_DATA_DIR}/shared-runtime/last-sync.json"
+share_pass() {
+  local i out=""
+  for i in 1 2 3 4 5; do
+    out="$(node "$PI_AGENT_HOME/bin/pi-agent-share-state.mjs" 2>&1)"
+    case "$out" in *"Shared runtime: ready"*) return 0 ;; esac
+    sleep 2
+  done
+  printf '  note: the sharing helper never said ready; last output: %s\n' "$(printf '%s' "$out" | tail -n 2 | tr '\n' ' ' | cut -c1-300)"
+  return 1
+}
+served() {   # served <name>: the last sync lists <name> among the servers the bridge serves
+  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit((r.mcpNames||[]).includes(process.argv[2])?0:1)' "$SYNC_JSON" "$1"
+}
+sync_clean() {   # the last sync merged both provider configs and reports no conflict over the MCP entries
+  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(r.claudeHash&&r.codexHash&&!(r.conflicts||[]).some(c=>c&&c.conflict)?0:1)' "$SYNC_JSON"
+}
+claude_bridge() {   # ~/.claude.json has the bridge entry, pointing at this install's shared runtime
+  node -e 'const b=(JSON.parse(require("fs").readFileSync(process.env.HOME+"/.claude.json","utf8")).mcpServers||{}).pi_shared_runtime;process.exit(b&&(b.args||[]).some(a=>String(a).endsWith("/shared-runtime/bin/bridge.mjs"))?0:1)'
+}
+codex_bridge() {   # ~/.codex/config.toml has the same entry
+  grep -q '^\[mcp_servers\.pi_shared_runtime\]' "$HOME/.codex/config.toml" && grep -q '/shared-runtime/bin/bridge\.mjs' "$HOME/.codex/config.toml"
+}
 printf '%s' '{"mcpServers":{"qa_http":{"url":"http://127.0.0.1:1/mcp"},"qa_cmd":{"command":"echo","args":["hi"]}}}' > "$PI_AGENT_DATA_DIR/mcp.json"
-node "$PI_AGENT_HOME/bin/pi-agent-share-state.mjs" >/dev/null 2>&1
-chk "claude.json has qa_http"  'node -e "process.exit(require(process.env.HOME+\"/.claude.json\").mcpServers.qa_http?0:1)"'
-chk "claude.json has qa_cmd"   'node -e "process.exit(require(process.env.HOME+\"/.claude.json\").mcpServers.qa_cmd?0:1)"'
-chk "codex config has qa_http" 'grep -q "qa_http" "$HOME/.codex/config.toml"'
-chk "codex config has qa_cmd"  'grep -q "qa_cmd" "$HOME/.codex/config.toml"'
-# `claude mcp get <name>` and not `mcp list`: list health-checks every server the
-# account carries (a dozen claude.ai ones here) and took >40s before reaching
-# ours, which made this assertion time out for a reason unrelated to sharing.
-# get resolves one server in ~1.5s and still proves claude read the shared file
-# (it reports "Scope: User config").
-chk "claude resolves the shared qa_http" "pa_timeout 25 $PI_AGENT_HOME/bin/claude mcp get qa_http 2>/dev/null | grep -q 'User config'"
-# prune: remove qa_cmd
+share_pass
+chk "claude.json carries the pi_shared_runtime bridge" 'claude_bridge'
+chk "codex config carries the pi_shared_runtime bridge" 'codex_bridge'
+chk "shared sync serves qa_http"  'served qa_http'
+chk "shared sync serves qa_cmd"   'served qa_cmd'
+chk "shared sync reports no MCP conflict" 'sync_clean'
+# prune: remove qa_cmd. qa_http must still be served, or a sync that never ran would pass this for nothing.
 printf '%s' '{"mcpServers":{"qa_http":{"url":"http://127.0.0.1:1/mcp"}}}' > "$PI_AGENT_DATA_DIR/mcp.json"
-node "$PI_AGENT_HOME/bin/pi-agent-share-state.mjs" >/dev/null 2>&1
-chk "qa_cmd pruned from claude.json" 'node -e "process.exit(require(process.env.HOME+\"/.claude.json\").mcpServers.qa_cmd?1:0)"'
-chk "qa_cmd pruned from codex config" 'test "$(grep -c qa_cmd "$HOME/.codex/config.toml")" = 0'
+share_pass
+chk "qa_cmd pruned from the shared sync (qa_http still served)" 'served qa_http && ! served qa_cmd'
+chk "provider configs carry no per-server qa_* entry" '! grep -q -e qa_http -e qa_cmd "$HOME/.claude.json" "$HOME/.codex/config.toml"'
 
 echo "## 7. service restart survival"
 svc_restart
@@ -140,7 +156,7 @@ chk "serves after restart" '[ "$(code /api/home)" = 200 ]'
 echo "## cleanup test artifacts"
 rm -rf "$PI_AGENT_DATA_DIR/skills/qa-skill"
 restore_mcp
-node "$PI_AGENT_HOME/bin/pi-agent-share-state.mjs" >/dev/null 2>&1
+share_pass >/dev/null
 
 echo
 echo "# RESULT: $pass passed, $fail failed"

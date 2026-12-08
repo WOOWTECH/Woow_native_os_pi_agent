@@ -301,7 +301,7 @@ See [`WSL2.md`](WSL2.md) for the feature and [`WSL2-PLAN.md`](WSL2-PLAN.md) for 
 experiments (E1-E14) a real machine still has to settle.
 
 Everything in this section was run on `v0.3.0-rc.2` to `v0.3.0-rc.7` and the previews before them. The candidate `v0.3.0-rc.9` is
-covered only by the last Windows section of this file, which lists local Linux checks and nothing run on Windows.
+covered only by the last Windows section of this file, which lists local Linux checks and the one run on a GitHub Windows runner so far.
 
 **Linux side: 204 checks in a sandbox** (`bash tests/wsl.sh`; macOS 26.4, bash 3.2, as of `v0.3.0-rc.7`; the rc.9 candidate gives the
 same 204 on Linux, see the last Windows section). Every check runs against
@@ -726,7 +726,7 @@ Mutation check on the first two suites: each of eight required mutants (skip the
 
 Not run: any macOS tree or macOS shell (`tests/session-home-macos.sh` was adapted to the new start script but needs a Mac); the linux-arm64 and macOS assets of the release; the Omnigent plugin's real launcher shim (the tests use a stand-in that runs the same `pi-web.js`); the genuine Ubuntu acceptance workflow.
 
-## Windows 11 (WSL2) preview candidate v0.3.0-rc.9 — 2026-12-08: local Linux checks only; nothing run on Windows, WSL2, PowerShell or GitHub Actions
+## Windows 11 (WSL2) preview candidate v0.3.0-rc.9 — 2026-12-08: local Linux checks, and one run on a GitHub Windows runner (PR #29); nothing on a real Windows PC
 
 The candidate is the rc.7 Windows line merged with native main (the v0.2.17 stack and the Pi Web preview-secret rotation, PR #28), plus
 the fixes found when that merge was reviewed: the installer's self-check script (`tests/smoke-wsl.sh`), the version, the `windows-sign`
@@ -736,9 +736,14 @@ gate in `release.yml`, the Pi Web tree the two Windows end-to-end workflows inst
 | what | result |
 |---|---|
 | `bash tests/wsl.sh` | **204 passed, 0 failed**, section by section the same as the table in the Windows section above (`win` 59, `ctl` 19, `env` 12, `install` 26, `rootsetup` 39, `bundle` 46, `smoke` 3). The merged tree before the self-check got its own script gave 203 passed, 1 failed (in `smoke`): the installer's step 6 and that section both ran `tests/smoke.sh`, which main had turned into a refusal stub. |
-| `tests/smoke-wsl.sh` | exercised only through the `smoke` section's stand-ins. Its 24 checks are those of rc.7's `tests/smoke.sh`; the one difference is the Omnigent plugin version it expects (0.3.43 instead of 0.3.32). It has not run against a real install. |
+| `tests/smoke-wsl.sh` | exercised only through the `smoke` section's stand-ins. It has 24 checks, as rc.7's `tests/smoke.sh` did, with two differences: the Omnigent plugin version it expects (0.3.43 instead of 0.3.32), and section 6, which asserts the shared runtime's bridge entries and served-server list instead of one entry per server (see the first-run paragraph below). Its first version ran once on a real WSL2 install; the current section 6 has not. |
 
-Not run, so nothing is claimed about it: the installer on Windows or in a WSL2 distro, `windows/install-wsl.ps1` and its Pester suite
-(`windows/tests/install-wsl.Tests.ps1`; two expectations changed to name `tests/smoke-wsl.sh`; no PowerShell was available), the workflows
-`wsl2-linux.yml`, `wsl2-windows.yml`, `wsl2-live.yml` and `release.yml` on GitHub (the edited ones were only parsed and their `needs:` graph
-checked), the signed EXE and PS1 (not touched, not rebuilt), and every item that [`WSL2.md`](WSL2.md) lists as not yet verified ("還沒驗證").
+**First run on a GitHub Windows runner: PR #29, commit `a6d853f`, `wsl2-windows.yml` job e2e (Windows Server 2025, build 26100, WSL 3.0.5.0).** The installer ran start to finish from the local bundle and the Pi Web tree built in the `piweb` job: the distro was imported, the packages and Pi Agent installed, pi-web answered on `http://localhost:30141/`, `pi-agent doctor` passed 7 of 7, and both pi-web starts in the journal logged the preview-secret rotation. After `wsl --shutdown` the keep-alive brought pi-web back in 13 s; the control without it did not. The self-check passed 19 of its 24 checks and the installer ended with exit 70. All 5 failures were in section 6 (MCP sharing): it still looked for one `qa_*` entry per server in `~/.claude.json` and `~/.codex/config.toml`, which is what the sharing of rc.7 wrote. The shared runtime of this stack (0.1.6) shares one `pi_shared_runtime` bridge per provider instead, and records the servers it serves in `shared-runtime/last-sync.json`; it also removes the per-server entries the older writer left. So the service was fine and the assertions were out of date. Section 6 now asserts the bridge entries and that list, as `tests/owned_native_acceptance.py` does, and asks the sharing helper again when it answers "busy". That change was run only in a Linux sandbox (Pi SDK 1.4.0, Pi Web 0.10.0, Node 22.23.5) against the real `pi-agent-share-state.mjs` and the real shared runtime 0.1.6: the new sections 5 and 6 pass 10 of 10, the previous section 6 fails the same 5 checks as on the runner, and five injected faults (helper always busy, no shared runtime, a user-owned `pi_shared_runtime` entry, a prune that is never synced, a bridge entry pointing elsewhere) each fail the check meant to catch them. It has not run on WSL2. The steps after the install (E1, E6/E7, E10a, E4/E11) were skipped because the install step failed, so they have not run on this stack.
+
+The rest of that run passed: the Pester suite (`windows/tests/install-wsl.Tests.ps1`, two expectations changed to name `tests/smoke-wsl.sh`)
+on Windows PowerShell and on pwsh, `shellcheck`, the `wsl2-linux.yml` suite on macOS 15 and Ubuntu 24.04, the `piweb` job, the full macOS installer
+on arm64 and x64, the owned Ubuntu acceptance, the recovery-and-plugin job, the bundle job and the `windows-signing-test` verification.
+
+Not run, so nothing is claimed about it: the installer on a real Windows PC, the fixed section 6 in a WSL2 distro, the workflows `wsl2-live.yml`
+and `release.yml` on GitHub, the signed EXE and PS1 (not touched, not rebuilt), and every item that [`WSL2.md`](WSL2.md) lists as not yet
+verified ("還沒驗證").
