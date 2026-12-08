@@ -16,6 +16,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/common.sh"
 # shellcheck source=lib/pins.sh
 . "$HERE/lib/pins.sh"
+# shellcheck source=lib/wsl.sh
+. "$HERE/lib/wsl.sh"
 
 OS="$(pa_os)"; ARCH="$(pa_arch)"
 [ "$ARCH" = unknown ] && die "unsupported CPU arch: $(uname -m)"
@@ -81,12 +83,13 @@ stage_preflight() {
   log "stage preflight — os=$OS arch=$ARCH home=$PI_AGENT_HOME"
   case "$OS" in
     linux|wsl)
+      if [ "$OS" = wsl ]; then pa_wsl_preflight; fi
       local need=""
       for c in curl git gpg jq ssh xz make g++ python3 flock tmux; do have "$c" || need="$need $c"; done
       if [ -z "$need" ]; then
         log "build prerequisites already present; skipping package install"
       elif have apt-get; then
-        local pkgs="ca-certificates curl git gnupg jq openssh-client xz-utils build-essential python3 python3-venv python3-pip util-linux tmux procps"
+        local pkgs="$PA_APT_PACKAGES"
         log "installing apt deps (sudo; missing:$need)"
         sudo apt-get update -qq
         # shellcheck disable=SC2086
@@ -506,13 +509,23 @@ stage_wire() {
   # pi-web-rotate-preview.mjs comes right before pi-web-start.sh on purpose: the start script refuses to start
   # the server without it (docs/OPERATIONS-GOTCHAS.md section 23), so an install that stops half-way must
   # leave the old start script with the new helper, never the new start script without its helper.
-  for f in pi-agent-resume.py pi-agent-unshare-omnigent.py pi-agent-env.sh pi claude codex pi-omnigent pi-paseo pi-web-rotate-preview.mjs pi-web-start.sh pi-agent pi-agent-adopt-logins pi-agent-session-home pi-agent-session-home-macos pi-agent-host-name pi-agent-host-name.mjs pi-agent-litellm pi-agent-share-state.mjs pi-agent-shared-session.mjs fix-unicode-space-paths.mjs omnigent-model-options-patch.py omnigent-plugin-darwin-patch.mjs omnigent-plugin-session-home-patch.mjs omnigent-plugin-host-name-guard-patch.mjs omnigent-plugin-model-options-hook-patch.mjs; do
+  for f in pi-agent-resume.py pi-agent-unshare-omnigent.py pi-agent-env.sh pi claude codex pi-omnigent pi-paseo pi-web-rotate-preview.mjs pi-web-start.sh pi-agent pi-agent-win pi-agent-adopt-logins pi-agent-session-home pi-agent-session-home-macos pi-agent-host-name pi-agent-host-name.mjs pi-agent-litellm pi-agent-share-state.mjs pi-agent-shared-session.mjs fix-unicode-space-paths.mjs omnigent-model-options-patch.py omnigent-plugin-darwin-patch.mjs omnigent-plugin-session-home-patch.mjs omnigent-plugin-host-name-guard-patch.mjs omnigent-plugin-model-options-hook-patch.mjs; do
     [ -f "$HERE/rootfs/bin/$f" ] && install -m 0755 "$HERE/rootfs/bin/$f" "$PA_BIN_DIR/$f"
   done
   # The loop above skips a file the source tree lacks. This one it must not skip: without it the new start script
   # refuses to start pi-web, so fail here, where the cause is obvious, and not at the first service start.
   [ -x "$PA_BIN_DIR/pi-web-rotate-preview.mjs" ] \
     || die "pi-web-rotate-preview.mjs was not installed (is rootfs/bin/pi-web-rotate-preview.mjs missing from $HERE?); pi-web refuses to start without it -- docs/OPERATIONS-GOTCHAS.md section 23"
+  # The port the service is written for, for everything that later runs without PI_WEB_PORT in its environment.
+  printf '%s\n' "$PIN_PI_WEB_PORT" > "$PI_AGENT_HOME/pi-web-port"
+  # WSL with Windows interop on: a shared skill tells Pi, Claude Code and Codex how to reach
+  # Windows. It only informs them; what they may do is unchanged.
+  if [ -r "$PI_AGENT_HOME/windows-interop.env" ]; then
+    mkdir -p "$PA_DATA_DIR/skills/windows-from-wsl"
+    install -m 0644 "$HERE/rootfs/skills/windows-from-wsl/SKILL.md" "$PA_DATA_DIR/skills/windows-from-wsl/SKILL.md"
+  else
+    rm -rf "$PA_DATA_DIR/skills/windows-from-wsl"
+  fi
   # Host name: the plugin patch (also applied by `fetch`; a no-op when already
   # there, which is what makes this cover an install fetched before it existed)
   # and a unique default name when the install has none. An existing name is
@@ -640,6 +653,7 @@ stage_service() {
   log "stage service"
   case "$OS" in
     linux|wsl)
+      if [ "$OS" = wsl ]; then pa_wsl_prepare_user_bus; fi
       if have systemctl && systemctl --user show-environment >/dev/null 2>&1; then
         local unitdir="$HOME/.config/systemd/user"; mkdir -p "$unitdir"
         cat > "$unitdir/pi-web.service" <<EOF
@@ -681,7 +695,7 @@ EOF
         systemctl --user enable woow-native-connection.service
         systemctl --user enable --now pi-web.service
         systemctl --user start --no-block woow-native-connection.service
-        command -v loginctl >/dev/null 2>&1 && loginctl enable-linger "$USER" >/dev/null 2>&1 || true
+        command -v loginctl >/dev/null 2>&1 && loginctl enable-linger "${USER:-$(id -un)}" >/dev/null 2>&1 || true
         log "systemd --user service enabled + started"
       else
         warn "no systemd --user; start manually with: PI_AGENT_HOME=$PI_AGENT_HOME $PA_BIN_DIR/pi-agent start"
@@ -713,6 +727,7 @@ EOF
       log "launchd agent loaded" ;;
   esac
   log "pi-web will serve http://127.0.0.1:$PIN_PI_WEB_PORT"
+  if [ "$OS" = wsl ]; then log "from Windows: http://localhost:$PIN_PI_WEB_PORT"; fi
 }
 
 ALL_STAGES=(preflight node fetch piweb clis shared paseo omnigent wire service)

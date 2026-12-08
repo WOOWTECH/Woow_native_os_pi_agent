@@ -89,7 +89,8 @@ artifact platform/source/adapter/package-manifest checks remain authoritative.
   Descriptor-relative no-follow traversal rejects outside paths, links and
   collisions. Files read as state must be regular, singly linked, size bounded
   and stable across the read. Source/package inputs are locked by content: all
-  41 installer inputs in `tests/owned-native-acceptance.lock.json` and plugin
+  44 installer inputs in `tests/owned-native-acceptance.lock.json` (the 41 of the native line plus the three Windows
+  (WSL2) inputs `lib/wsl.sh`, `rootfs/bin/pi-agent-win` and `rootfs/skills/windows-from-wsl/SKILL.md`) and plugin
   archive `a5eb78fe…`. The lock was first frozen from commit
   `172522c8a4065f80e813d6d4710b26b13b6094c7` and its tree, which stay its base
   reference. Inputs changed since then (the hard-link repair in `install.sh` and

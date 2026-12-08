@@ -1,0 +1,171 @@
+# A LIVE test of the WSL2 install against a REAL Omnigent server (docs/WSL2-LIVE-TEST.md; E10 of docs/WSL2-PLAN.md).
+#
+# Not CI. It runs only for a push to a branch named wsl2-live/..., it needs three repository secrets (plus two
+# optional ones for a LiteLLM gateway), and it holds the machine open afterwards so that a person can open
+# conversations on this host from Omnigent, log Claude Code and Codex in, and switch models. The runner is a
+# single-use VM: when the job ends the VM, and everything logged in on it, is gone.
+#
+# GitHub hands a job its secrets when the job STARTS. A secret added after that is invisible to the run in flight, so
+# the way to pick one up is a new run -- and a new run replaces the old one (cancel-in-progress below), whose
+# Disconnect step still runs.
+#
+# The secrets reach only the steps that need them, as environment variables of that step, and go into the Linux side
+# through WSLENV -- never on a command line, never printed. GitHub masks them in the log as well.
+name: wsl2-live
+
+on:
+  push:
+    branches: ['wsl2-live/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wsl2-live
+  cancel-in-progress: true
+
+jobs:
+  # The prebuilt Pi Web tree that the install steps below hand to install.sh. install.sh takes a prebuilt tree only with
+  # the receipt of THIS commit (lib/artifact-manifest.mjs: VERSION, platform, Pi Web ref, adapter sha, frozen packages),
+  # and only a source build writes it. The tree these steps used to fetch, the one attached to the v0.2.4 release, has no
+  # receipt, so install.sh refuses it ("prebuilt Pi Web release binding failed"). So it is built from this commit, the way
+  # release.yml's artifact job does for linux-x64: `./install.sh node fetch piweb`, then scripts/build-piweb-artifact.sh.
+  piweb:
+    name: Pi Web tree of this commit (linux-x64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build pi-web from source (this writes the receipt)
+        run: ./install.sh node fetch piweb
+      - name: Package the tree
+        run: scripts/build-piweb-artifact.sh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: piweb-linux-x64
+          path: |
+            dist/piweb-*-linux-x64.tar.gz
+            dist/piweb-*-linux-x64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 3
+
+  live:
+    name: live (a real Omnigent server)
+    needs: piweb
+    runs-on: windows-2025
+    timeout-minutes: 140
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The secrets are set?
+        shell: pwsh
+        env:
+          OMNIGENT_SERVER: ${{ secrets.OMNIGENT_SERVER }}
+          OMNIGENT_USERNAME: ${{ secrets.OMNIGENT_USERNAME }}
+          OMNIGENT_PASSWORD: ${{ secrets.OMNIGENT_PASSWORD }}
+          LITELLM_BASE_URL: ${{ secrets.LITELLM_BASE_URL }}
+          LITELLM_API_KEY: ${{ secrets.LITELLM_API_KEY }}
+        run: |
+          # The three Omnigent ones are required. The LiteLLM pair is optional: without it Pi logs in with its own
+          # subscription (pi, then /login), like Claude Code and Codex.
+          $names = @('OMNIGENT_SERVER', 'OMNIGENT_USERNAME', 'OMNIGENT_PASSWORD')
+          $missing = @($names | Where-Object { [string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable($_)) })
+          if ($missing.Count -gt 0) {
+            Write-Host ('::error title=missing repository secrets::' + ($missing -join ', '))
+            exit 1
+          }
+          $gw = (-not [string]::IsNullOrEmpty($env:LITELLM_BASE_URL)) -and (-not [string]::IsNullOrEmpty($env:LITELLM_API_KEY))
+          Write-Host ('the three Omnigent secrets are set; the LiteLLM pair is ' + $(if ($gw) { 'set' } else { 'not set (Pi will use its own login)' }) + ' (values are not shown)')
+
+      - name: Build the installer bundle
+        shell: bash
+        run: |
+          mkdir -p dist
+          bash scripts/build-wsl-bundle.sh dist dev
+
+      # The Pi Web tree of this commit, from the piweb job: a local file, handed to the installer below.
+      - name: Fetch the Pi Web tree built from this commit
+        uses: actions/download-artifact@v4
+        with:
+          name: piweb-linux-x64
+          path: dist
+
+      # Windows PowerShell 5.1 on purpose: that is what a user has. No secrets in this step.
+      - name: Install
+        id: install
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $text = Get-Content -Raw -Encoding UTF8 windows\install-wsl.ps1
+          $script = Join-Path (Get-Location).Path 'dist\install-wsl.ps1'
+          [System.IO.File]::WriteAllText($script, $text, (New-Object System.Text.UTF8Encoding($true)))
+          $bundle = Join-Path (Get-Location).Path 'dist\pi-agent-installer-dev.tar.gz'
+          $piweb = (Get-ChildItem -LiteralPath (Join-Path (Get-Location).Path 'dist') | Where-Object { $_.Name -like 'piweb-*-linux-x64.tar.gz' } | Select-Object -First 1).FullName
+          if (-not $piweb) { throw 'no Pi Web tree in dist (the piweb job did not provide one)' }
+          & $script -Yes -NoAutostart -SkipSmoke -BundlePath $bundle -PiWebArtifact $piweb *>&1 | ForEach-Object { "$_" }
+          exit $LASTEXITCODE
+
+      - name: Point Pi at the LiteLLM gateway (only if the optional secrets are set)
+        shell: pwsh
+        env:
+          LITELLM_BASE_URL: ${{ secrets.LITELLM_BASE_URL }}
+          LITELLM_API_KEY: ${{ secrets.LITELLM_API_KEY }}
+        run: |
+          if ([string]::IsNullOrEmpty($env:LITELLM_BASE_URL) -or [string]::IsNullOrEmpty($env:LITELLM_API_KEY)) {
+            Write-Host 'no LiteLLM secrets: Pi will use its own subscription login (run pi, then /login)'
+            exit 0
+          }
+          $env:WSL_UTF8 = '1'
+          $env:WSLENV = 'LITELLM_BASE_URL:LITELLM_API_KEY'
+          $envs = @('XDG_RUNTIME_DIR=/run/user/1000', 'DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus')
+          wsl -d PiAgent -u piagent --exec /usr/bin/env @envs /bin/bash /home/piagent/pi-agent-installer/tests/live/set-pi-gateway.sh 2>&1 | ForEach-Object { "$_" }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Connect this machine to Omnigent as a host
+        id: connect
+        shell: pwsh
+        env:
+          OMNIGENT_SERVER: ${{ secrets.OMNIGENT_SERVER }}
+          OMNIGENT_USERNAME: ${{ secrets.OMNIGENT_USERNAME }}
+          OMNIGENT_PASSWORD: ${{ secrets.OMNIGENT_PASSWORD }}
+          LIVE_HOST_NAME: WSL2 CI ${{ github.run_id }} (pi-agent)
+        run: |
+          $env:WSL_UTF8 = '1'
+          $env:WSLENV = 'OMNIGENT_SERVER:OMNIGENT_USERNAME:OMNIGENT_PASSWORD:LIVE_HOST_NAME'
+          $envs = @('XDG_RUNTIME_DIR=/run/user/1000', 'DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus')
+          $pa = '/home/piagent/.local/share/pi-agent'
+          wsl -d PiAgent -u piagent --exec /usr/bin/env @envs /bin/bash /home/piagent/pi-agent-installer/tests/live/connect-omnigent.sh 2>&1 | ForEach-Object { "$_" }
+          $code = $LASTEXITCODE
+          Write-Host ('connect exit code: ' + $code)
+          $st = (wsl -d PiAgent -u piagent --exec /usr/bin/env @envs "$pa/bin/pi-omnigent" status 2>&1 | Out-String).Trim()
+          if ($st.Length -gt 3000) { $st = $st.Substring(0, 3000) }
+          Write-Host $st
+          $enc = ('host name: ' + $env:LIVE_HOST_NAME + "`n" + $st).Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+          Write-Host ('::notice title=HOST READY (open Omnigent and look for this name)::' + $enc)
+          if ($code -ne 0) { exit $code }
+
+      # Holds the machine open. Done = a file appears inside the Linux (somebody runs `touch /tmp/pa-live-done` in a
+      # terminal on this host), or the time runs out.
+      - name: Hold the machine open for the live test
+        shell: pwsh
+        run: |
+          $deadline = (Get-Date).AddMinutes(110)
+          while ((Get-Date) -lt $deadline) {
+            wsl -d PiAgent -u piagent --exec /usr/bin/test -f /tmp/pa-live-done
+            if ($LASTEXITCODE -eq 0) { Write-Host 'done marker found'; break }
+            Start-Sleep -Seconds 20
+          }
+          Write-Host ('left the hold at ' + (Get-Date -Format o))
+
+      - name: Disconnect and log everything out
+        if: always()
+        shell: pwsh
+        run: |
+          $envs = @('XDG_RUNTIME_DIR=/run/user/1000', 'DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus')
+          $pa = '/home/piagent/.local/share/pi-agent'
+          wsl -d PiAgent -u piagent --exec /usr/bin/env @envs "$pa/bin/pi-omnigent" disconnect 2>&1 | ForEach-Object { "$_" }
+          wsl -d PiAgent -u piagent --exec /usr/bin/env @envs "$pa/bin/pi-agent" stop 2>&1 | ForEach-Object { "$_" }
+          exit 0

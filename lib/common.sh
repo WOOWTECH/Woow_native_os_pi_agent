@@ -17,6 +17,10 @@ PA_HOME_DIR="$PI_AGENT_HOME/home"
 PA_LOG_DIR="$PI_AGENT_HOME/logs"
 PA_TMP_DIR="$PI_AGENT_HOME/tmp"
 
+# What the installer needs from apt on Debian/Ubuntu. install.sh's preflight installs
+# it with sudo; scripts/wsl-root-setup.sh installs it as root in a fresh WSL distro.
+PA_APT_PACKAGES="ca-certificates curl git gnupg jq openssh-client xz-utils build-essential python3 python3-venv python3-pip util-linux tmux procps"
+
 log()  { printf '\033[1;36m[pi-agent]\033[0m %s\n' "$*" >&2; }
 warn() { printf '\033[1;33m[pi-agent] WARN:\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31m[pi-agent] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -28,7 +32,8 @@ have() { command -v "$1" >/dev/null 2>&1; }
 # a system Node this works by accident; on a clean macOS there is none, and the
 # install fails with `sh: node: command not found`.
 PA_NODE() { PATH="$PA_NODE_DIR/bin:$PATH" "$PA_NODE_DIR/bin/node" "$@"; }
-PA_NPM()  { PATH="$PA_NODE_DIR/bin:$PATH" "$PA_NODE_DIR/bin/node" "$PA_NODE_DIR/bin/npm" "$@"; }
+# Five tries instead of npm's two: one lost connection among a thousand tarballs ended an install on a slow network.
+PA_NPM()  { PATH="$PA_NODE_DIR/bin:$PATH" npm_config_fetch_retries="${npm_config_fetch_retries:-5}" "$PA_NODE_DIR/bin/node" "$PA_NODE_DIR/bin/npm" "$@"; }
 
 # Total RAM in MiB (Linux /proc/meminfo, macOS sysctl).
 pa_ram_mib() {
@@ -136,7 +141,7 @@ pa_macos_python3_is_stub() {
 
 pa_os() {
   case "$(uname -s)" in
-    Linux)  if grep -qiE '(microsoft|wsl)' /proc/version 2>/dev/null; then echo wsl; else echo linux; fi ;;
+    Linux)  if grep -qiE '(microsoft|wsl)' "${PA_WSL_PROC_VERSION:-/proc/version}" 2>/dev/null; then echo wsl; else echo linux; fi ;;
     Darwin) echo macos ;;
     *)      echo unknown ;;
   esac

@@ -1,6 +1,12 @@
 # Manual dispatch stages version-bound candidates without publishing.
 # An explicitly pushed version tag retains the supported prebuilt-tree release
 # route. Unsigned Mac pkg files stay in Actions; maintainers sign separately.
+# The Windows (WSL2) preview line adds wsl-bundle -> windows-sign: a tag release also needs the
+# signed Windows installer set (scripts/request-windows-signing.py, docs/WSL2.md); the set is
+# downloaded to dist-wsl/, apart from dist/, which the "Bind public assets" step checks exactly.
+# windows-sign runs on a tag push (fail-closed: without a signed set for this exact commit the job fails, `release`
+# is skipped and nothing is published), on windows_only, and when a signed_run_id is given; a plain dispatch
+# stages the Mac/Linux candidate as before and leaves it out instead of ending red for lack of a signing run.
 name: release
 
 on:
@@ -11,12 +17,20 @@ on:
       version:
         description: Version to stamp when run manually, e.g. 0.1.0
         required: true
+      signed_run_id:
+        description: Successful woowtech-smart signing run ID for this exact commit
+        type: string
+      windows_only:
+        description: Build and sign only the Windows installer (no release publication)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   artifact:
+    if: ${{ !inputs.windows_only }}
     strategy:
       fail-fast: false
       matrix:
@@ -24,7 +38,11 @@ jobs:
           - { os: macos-15,       label: macos-arm64  }
           - { os: macos-15-intel, label: macos-x64    }
           - { os: ubuntu-latest,  label: linux-x64    }
+          # Windows on ARM runs WSL2 with an arm64 Ubuntu, which needs this tree. Not
+          # built in CI before, so a failure here must not stop the other releases.
+          - { os: ubuntu-24.04-arm, label: linux-arm64, experimental: true }
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.experimental == true }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -100,8 +118,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # Only the Pi Web trees and frozen packages of the artifact job. This run's Windows jobs upload
+      # wsl-bundle and wsl-signed as well; downloading every artifact would mix them in, depending on which
+      # job happened to finish first. The release job takes the signed Windows set separately (dist-wsl).
       - uses: actions/download-artifact@v4
-        with: { path: dist, merge-multiple: true }
+        with: { pattern: 'macos-*', path: dist, merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'linux-*', path: dist, merge-multiple: true }
       - name: Record exact candidate bytes for review
         shell: python
         run: |
@@ -125,8 +148,73 @@ jobs:
           path: dist
           if-no-files-found: error
 
+  # The Windows (WSL2) installer: the bundle it unpacks inside the new Linux, and
+  # install-wsl.ps1 stamped with this release's version, URLs and the bundle's sha256
+  # (scripts/build-wsl-bundle.sh; docs/WSL2.md).
+  wsl-bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the bundle and stamp the installer
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          VERSION="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"
+          scripts/build-wsl-bundle.sh dist-wsl "$VERSION" --tag "v$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wsl-bundle
+          path: dist-wsl/*
+
+  # Signing is bound to one commit, so this job only has something to check when a signed set was asked for. A tag
+  # push always asks for it: `release` needs this job, and a failed or skipped need means nothing is published.
+  windows-sign:
+    needs: wsl-bundle
+    if: ${{ github.event_name == 'push' || inputs.windows_only || inputs.signed_run_id != '' }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    env:
+      SIGNED_RUN_ID: ${{ inputs.signed_run_id || vars.WINDOWS_SIGNED_RUN_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate signing service run
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:SIGNED_RUN_ID -notmatch '^[1-9][0-9]*$') { throw 'First run scripts/request-windows-signing.py for this commit; supply signed_run_id or WINDOWS_SIGNED_RUN_ID' }
+          $config = Get-Content scripts/windows-signer.json -Raw | ConvertFrom-Json
+          $run = gh api "repos/WOOWTECH/woowtech-smart/actions/runs/$env:SIGNED_RUN_ID" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $run.conclusion -ne 'success' -or $run.event -ne 'workflow_dispatch' -or $run.path -ne '.github/workflows/desktop-release.yml' -or $run.head_sha -cne $config.sha -or $run.head_repository.full_name -cne 'WOOWTECH/woowtech-smart') { throw 'Unexpected signing workflow, source or result' }
+      - uses: actions/download-artifact@v4
+        with:
+          name: wsl-bundle
+          path: unsigned-wsl
+      - uses: actions/download-artifact@v4
+        with:
+          name: pi-agent-windows-signed
+          repository: WOOWTECH/woowtech-smart
+          run-id: ${{ env.SIGNED_RUN_ID }}
+          github-token: ${{ github.token }}
+          path: dist-wsl
+      - name: Verify provenance, exact bundle and signatures before running
+        shell: pwsh
+        run: |
+          ./scripts/verify-windows-artifact.ps1 -SignedDir dist-wsl -UnsignedDir unsigned-wsl -SourceSha $env:GITHUB_SHA -RunId $env:SIGNED_RUN_ID
+          & ./dist-wsl/Install-Pi-Agent.exe -DryRun
+          if ($LASTEXITCODE -ne 0) { throw 'Signed launcher dry run failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wsl-signed
+          path: dist-wsl/*
+          if-no-files-found: error
+          retention-days: 14
+
   release:
-    needs: review-candidate
+    needs: [review-candidate, windows-sign]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -136,6 +224,13 @@ jobs:
         with:
           name: native-reviewed-candidate-${{ github.sha }}
           path: dist
+      # The signed Windows installer set (pi-agent-installer-<ver>.tar.gz and its .sha256, install-wsl.ps1,
+      # Install-Pi-Agent.cmd, Install-Pi-Agent.exe) stays out of dist/: the next step binds every
+      # *.tar.gz / *.sha256 in dist/ to the reviewed candidate's receipt, and these files are not in it.
+      - uses: actions/download-artifact@v4
+        with:
+          name: wsl-signed
+          path: dist-wsl
       - name: Bind public assets to the actual tag build
         shell: python
         run: |
@@ -165,12 +260,20 @@ jobs:
       - name: Attach source-install assets to the tagged release
         uses: softprops/action-gh-release@v2
         with:
+          # v1.2.3-rc.1 is a pre-release, which GitHub never makes the latest release: what
+          # `releases/latest` gives everybody else stays as it is.
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             dist/*.tar.gz
             dist/*.sha256
             dist/*.tgz
             dist/frozen-packages.json
             dist/release-assets.json
+            dist-wsl/*.tar.gz
+            dist-wsl/*.sha256
+            dist-wsl/install-wsl.ps1
+            dist-wsl/Install-Pi-Agent.cmd
+            dist-wsl/Install-Pi-Agent.exe
           fail_on_unmatched_files: true
           body: |
             Prebuilt Pi Web trees for Linux x64 (Ubuntu/WSL2), macOS arm64 and Intel,
@@ -178,6 +281,70 @@ jobs:
             Use the matching source tag with PI_AGENT_PIWEB_ARTIFACT=<asset URL> ./install.sh.
             SHA256 files and release-assets.json identify these exact bytes and source tree.
             Frozen Agent Connect/Omnigent/shared-runtime archives retain their npm names and bytes.
+            ${{ contains(github.ref_name, '-') && '**Preview: not the latest release.** Read the status at the top of the guide linked below first.' || '' }}
+
+            Windows (WSL2): download `Install-Pi-Agent.exe` and double-click it.
+            The launcher and its embedded `install-wsl.ps1` are signed by WOOW TECH CO., LTD.
+            The launcher verifies the script before execution. Signing does not guarantee
+            that SmartScreen or an organization's policies will allow a new installer.
+            `Install-Pi-Agent.cmd` remains a legacy text entry point; it verifies the
+            downloaded script but the CMD file itself cannot carry this signature.
+
+            Options, what it changes and how to remove it:
+            https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/WSL2.md
 
             Signed macOS .pkg installers are prepared and attached separately by the maintainer.
             Unsigned CI review packages are not public release assets.
+
+  # The command in the guide, from where people get it: the script, the bundle and the pi-web tree all
+  # come from the release just published. This cannot unpublish anything: a failure here means telling
+  # nobody and fixing it in the next release candidate.
+  wsl-verify:
+    name: the guide's command on Windows (real WSL2)
+    needs: release
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run it
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          # Fresh install through the actual downloaded EXE, then exercise the guide
+          # as an upgrade over that installation. Both use the public release assets.
+          $cmdFile = Join-Path (Get-Location).Path 'Install-Pi-Agent.exe'
+          Invoke-WebRequest -UseBasicParsing -OutFile $cmdFile ('https://github.com/' + $env:GITHUB_REPOSITORY + '/releases/download/' + $env:GITHUB_REF_NAME + '/Install-Pi-Agent.exe')
+          $held = [IO.File]::Open($cmdFile, 'Open', 'Read', 'Read')
+          try {
+            $sig = Get-AuthenticodeSignature -LiteralPath $cmdFile
+            if ($sig.Status -ne 'Valid' -or -not $sig.TimeStamperCertificate -or $sig.SignerCertificate.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName,$false) -cne 'WOOW TECH CO., LTD.') { throw 'Downloaded EXE signature is invalid' }
+            & $cmdFile -Yes -NoAutostart 2>&1 | Tee-Object -FilePath exe-install.log
+            $cmdCode = $LASTEXITCODE
+          } finally { $held.Dispose() }
+          $doc = [IO.File]::ReadAllText((Join-Path (Get-Location).Path 'docs\WSL2.md'))
+          $m = [regex]::Match($doc, '(?s)<!-- signed-install-command -->\s*```powershell\s*(.*?)\s*```')
+          if (-not $m.Success) { Write-Output '::error::no install command in docs/WSL2.md'; exit 1 }
+          Write-Output $m.Groups[1].Value
+          $code = 1
+          try {
+            & ([ScriptBlock]::Create($m.Groups[1].Value.Replace('& $p', '& $p -Yes -NoAutostart'))) 2>&1 | Tee-Object -FilePath script-reinstall.log
+            $code = $LASTEXITCODE
+          } catch { Write-Output ('::error::Verified install command failed: ' + $_.Exception.Message) }
+          $marker = (wsl.exe -d PiAgent --exec /bin/cat /etc/pi-agent-distro | Out-String)
+          $want = 'installer=' + ($env:GITHUB_REF_NAME -replace '^v', '')
+          $ok = ($code -eq 0) -and ($cmdCode -eq 0) -and $marker.Contains($want)
+          # Annotations can be read through GitHub's API without signing in; the job log cannot.
+          $log = Join-Path $env:LOCALAPPDATA 'PiAgent\install.log'
+          $tail = if (Test-Path $log) { (Get-Content -LiteralPath $log -Tail 25 -Encoding UTF8) -join "`n" } else { '(no install.log)' }
+          $text = ('exit code {0}; double-click file exit code {1}; marker has {2}: {3}' -f $code, $cmdCode, $want, $marker.Contains($want)) + "`n" + $tail
+          $level = if ($ok) { 'notice' } else { 'error' }
+          Write-Output ('::' + $level + ' title=one-line install::' + $text.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A'))
+          if ($ok) { exit 0 } else { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: signed-windows-install-acceptance
+          path: |
+            exe-install.log
+            script-reinstall.log
+          retention-days: 14

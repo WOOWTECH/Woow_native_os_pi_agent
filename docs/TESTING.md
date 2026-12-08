@@ -1,5 +1,8 @@
 # Testing / QA
 
+> Each dated section records one run and the versions of that day (for example Claude Code 2.1.296, `@getpaseo/cli` 0.11.2 or the
+> Omnigent plugin 0.3.31 in the first sections). They are not the current pins; those are in `lib/pins.sh`.
+
 ## Linux — validated 2026-11-01 (on an internal Ubuntu 24.04 host)
 
 A full QA pass on a clean machine. All green.
@@ -48,7 +51,7 @@ isolated seam, safety-fixture scope and still-pending Ubuntu/WSL2 execution.
 - **Model availability** ("0 個模型") needs model auth: `claude auth login` /
   `codex login` (the user's own accounts) or an Omnigent server connection.
 - **macOS** is gated on the plugin portability item — see `DESIGN.md` §6.
-- **Windows (WSL2)** reuses this exact Linux path; pending a test target.
+- **Windows (WSL2)** reuses this exact Linux path; see the Windows 11 (WSL2) section below.
 
 ## Pi → LiteLLM gateway — validated 2026-11-01
 
@@ -292,6 +295,217 @@ Measured on real Macs rather than in a sandbox (the commands are in OPERATIONS-G
   16 conversations bound; Claude and Pi verified afterwards; memory never below 33% free, the two
   Apple review demos running throughout.
 
+## Windows 11 (WSL2) — 2026-11-05: preview; run on a hosted Windows runner, against a real Omnigent, on one real Windows 10 PC and in a Windows 11 virtual machine; not yet on a real Windows 11 PC
+
+See [`WSL2.md`](WSL2.md) for the feature and [`WSL2-PLAN.md`](WSL2-PLAN.md) for the design and the
+experiments (E1-E14) a real machine still has to settle.
+
+Everything in this section was run on `v0.3.0-rc.2` to `v0.3.0-rc.7` and the previews before them. The candidate `v0.3.0-rc.9` is
+covered only by the last Windows section of this file, which lists local Linux checks and the two runs on a GitHub Windows runner so far.
+
+**Linux side: 204 checks in a sandbox** (`bash tests/wsl.sh`; macOS 26.4, bash 3.2, as of `v0.3.0-rc.7`; the rc.9 candidate gives the
+same 204 on Linux, see the last Windows section). Every check runs against
+a throw-away directory and stubs -- Windows programs, `useradd`, `apt-get`, `loginctl`, `systemctl`, `/proc/version`,
+`/run/WSL`, `/run/user`, `/etc` -- so it never touches a real WSL, a real install or the real `/etc`. The same suite
+runs on Ubuntu and macOS in CI (`wsl2-linux.yml`).
+
+| section | checks | what it proves |
+|---|---|---|
+| `win` | 59 | `pi-agent-win`: finds a live interop channel when a systemd service has none, keeps the session's own, exit 3 and a clear message when none is live, exit 127 for a missing program; `ps` never loads the profile, never waits for input, forces UTF-8, passes the exit status through; `open` uses wslview or `Start-Process`, doubles quotes (no PowerShell injection through a URL), converts Linux paths; `doctor` lists every problem, skips what depends on a failed check |
+| `ctl` | 19 | `pi-agent`: `open` goes to the Windows browser on WSL and is unchanged elsewhere, `doctor` routes to `pi-agent-win`, `XDG_RUNTIME_DIR` is derived when a `wsl.exe -u USER --exec` session has none, and left alone when it has one or on macOS |
+| `env` | 12 | `pi-agent-env.sh`: System32 and PowerShell are appended LAST (a Windows node/npm/git cannot shadow ours), once, only when the installer recorded them and they exist; an existing `BROWSER` is kept |
+| `install` | 26 | `install.sh`: refuses a home on a Windows drive, warns without systemd, derives the user bus, survives a missing `$USER` under `set -u`, says where Windows finds pi-web, `wire` installs `pi-agent-win`; plain Linux is unchanged |
+| `rootsetup` | 39 | `scripts/wsl-root-setup.sh`: creates the user once, writes `wsl.conf` (interop on/off), switches off the first-run prompt and cloud-init, hands over the installer, records the Windows directory, refuses bad input and a non-root caller; `packages`; `linger` waits for the bus and times out |
+| `bundle` | 46 | `scripts/build-wsl-bundle.sh`: one-directory tarball, same commit gives the same bytes, published sha256 is the tarball's, stamped installer has a UTF-8 BOM and no placeholder left, refuses a VERSION mismatch, a bad version and an unknown placeholder |
+| `smoke` | 3 | `tests/smoke-wsl.sh` (until rc.7 `tests/smoke.sh`) under a real pty: what it runs has no terminal on stdin. The harness proves it really gives a terminal, and every program the self-check touches is a stand-in |
+
+Test strength was checked by hand with **32 deliberate regressions** (probe skipped, session channel ignored, profile
+loaded, output not UTF-8, quotes not doubled, `$USER` unguarded under `set -u`, user bus not prepared, Windows-drive
+install allowed, `wire` forgetting the tool, interop always on, user created every time, root accepted, bus not
+awaited, no BOM, VERSION not checked, ...). Every one makes the suite fail. `shellcheck -S warning` is clean.
+
+**Windows side: written without PowerShell or Windows, then run in CI** (`.github/workflows/wsl2-windows.yml`,
+`windows-2025`: Windows Server 2025 build 26100, WSL 3.0.3.0, Windows PowerShell 5.1 and pwsh 7). The first run
+answered the open question: **a hosted Windows runner does run a real WSL2 distro**. What it showed, in order:
+
+1. GitHub refused the workflow file (`matrix` is not allowed in a step's `shell:`).
+2. The installer got as far as the first call into the VM and died: the bundle's scripts had **CRLF** (`git archive`
+   honours the Windows `core.autocrlf=true`), so bash stopped at `set -euo pipefail\r`. Fixed by turning the conversion
+   off when archiving and by `.gitattributes`; `tests/wsl/bundle.sh` now reproduces it on any machine. The independent
+   review had predicted this one.
+3. With that fixed the **whole install ran green under Windows PowerShell 5.1**: exit 0, smoke 24/24, Windows reaches
+   pi-web on `localhost:30141`, and the keep-alive keeps the distro up where the control without it stops.
+4. Pester refused a `BeforeEach` in the root of the file (Pester 6 now exists; the tests are written for 5 and pinned
+   to it) and then, once wrapped in a `Describe`, 102 of 103 passed under both shells -- the one failure was a wrong
+   regular expression in the test itself.
+5. The end-to-end job also runs the installer again over the finished install, the interop from an ordinary session
+   and from a systemd user service, the logon task registration, `-Uninstall` (the service stays off when the distro is
+   started by hand), and `-Uninstall -PurgeData` with a real `wsl --export` (about 7 GB here) and `--unregister`.
+
+An independent review of the PowerShell (17 findings, each checked against the code) found, among others, two ways
+the uninstaller could delete data it should not, and that `tests/smoke.sh` overwrote and then emptied the user's own
+`mcp.json` (it now restores it, also when interrupted; that fix has no test of its own). Since rc.9 that script is
+`tests/smoke-wsl.sh`; `tests/smoke.sh` is now the refusal stub described at the top of this file.
+
+**The published release.** `release.yml` ends with a job that takes the command out of the guide and runs it with `-Yes -NoAutostart`
+on a hosted Windows runner, against the release just published: the HTTPS download and its redirect under Windows PowerShell 5.1, the stamped
+URLs and sha256, the pi-web tree from the release. It then downloads the release's `Install-Pi-Agent.cmd` and runs it over that install, with the
+same options and stdin from NUL. `v0.3.0-rc.2` and `v0.3.0-rc.3` (the first with the Windows 11 fixes, its keep-alive started through `conhost.exe --headless`): both exit 0, smoke 24/24 on the last, and the distro marker names that version. It is still a
+runner where WSL is already in place, not a real PC, and `cmd.exe` running the file is not a double-click: no mouse, no Windows warning. The same
+release: marked pre-release, `releases/latest` unchanged (v0.2.4 for rc.2, v0.2.5 for rc.3: someone else's release from main in between), and the script, bundle and double-click file byte for byte what a local build of that
+commit gives. That describes the job as it was at rc.2 and rc.3. Since rc.7 it is written to install with the signed `Install-Pi-Agent.exe` first (after checking its signature) and then to run the signed one-line command from the guide over that install; it no longer runs the `.cmd`.
+
+**The published rc.3 on the real Windows 10 PC (2026-11-05).** Someone was using the PC (irregular bursts of input, measured with `GetLastInputInfo`) with 0.6-1.2 GB of RAM free, so nobody double-clicked: at the owner's word, `Install-Pi-Agent.cmd` from the release (sha256 matches) ran from a one-shot task in the signed-in session through `conhost.exe --headless`, stdin from NUL, after a `-DryRun` of the same file. From the dev build (marker `installer=0.2.4`) to `0.3.0-rc.3`: exit 0, smoke 24/24, about 6 minutes, 5 of them downloading pi-web again over that PC's Wi-Fi. Port 30142 kept; the Claude, Codex and LiteLLM credential files unchanged in size and time; conversation and note counts the same; the Omnigent host id unchanged and connected; `doctor` 7/7; no `qa_*` left by the smoke test.
+
+A re-run does not replace a running keep-alive: the new process loses the mutex to the old one and exits, and `Wait-PaKeepalive` is satisfied by the old process, so on an upgrade the check does not exercise the new command line and the fallback cannot trigger (a bug, for the next version). So the old one was stopped by hand and the task started: up in 0.3 s, parent `conhost.exe`, no new window in 14 s of polling about every 15 ms. With the old `wsl.exe` gone, pi-web answered 32 of 32 probes over 100 s and the Linux did not restart (PID 1 up 104 251 s, kernel 104 253 s). `ps -o lstart` for that same PID moved by 8 seconds between two readings, so compare ages, not start times. Not covered by that run: the browser and Windows warnings on Windows 10, and a real sign-in with the new command.
+
+**The warnings and a sleep on the same PC, from outside (2026-11-05, evening).** Nobody was at the PC (no input for 27 minutes, checked again before each action, and `GetLastInputInfo` read over minutes tells a person's irregular bursts from a program's regular ones), and the owner asked for it to be tried without anyone there. Everything ran from one-shot tasks in the signed-in session through `conhost.exe --headless`, with UI Automation for reading and pressing, and `PrintWindow` on the test's own windows only, so no other window appears in a capture. Browsers ran on throw-away profiles (`--user-data-dir`), never the user's; they need `--force-renderer-accessibility` and `--disable-features=CalculateNativeWinOcclusion` to expose a page while covered by other windows. A trap: a new Edge profile signs itself in with the Windows Microsoft account and starts syncing, so it was closed and deleted at once; a next time should use `--guest`.
+
+- Chrome 157 downloaded the `.cmd` with no warning at all; Edge 156 asked to keep or delete, in the same words as on Windows 11. ZoneId=3 and a matching sha256 either way. Fresh profiles only.
+- The default action on the file in Explorer (a UI Automation Invoke, not a physical mouse) gave `Open File - Security Warning` in zh-TW, as on Windows 11. Its buttons expose no Invoke pattern, so `BM_CLICK` pressed Run. The console then showed Chinese and colours correctly, the streamed output stayed in column 0 (no proof of the carriage-return fix: this PC has no Windows Terminal, where the staircase was seen), and the run ended 24/24 at `pause` in 2 min 23 s.
+- UI Automation Invoke counts as input: `GetLastInputInfo` resets at that moment, so an idle check has to allow for the test's own actions.
+- Sleep: `SetSuspendState(Suspend)` after a 60-second cancelable countdown, with a `WakeToRun` task listed by `powercfg /waketimers` first. Asleep 5 min 22 s, woken by the timer (`powercfg` and the Power-Troubleshooter event agree). Port 22 answered from outside 5 s after the wake. The Omnigent host logged `Resumed from suspend (~311s)` and reconnected within a second. Reported connected on all 15 samples, from 42 s after the wake. Same keep-alive and `wsl.exe` PIDs, PID 1 and services not restarted, no crash or driver-error events, a real turn answered on Haiku 5.5. The clock in Linux was off by up to 2.7 s, in both directions, for about 5 minutes; 13 samples about 10 minutes after the wake were within 20 ms.
+- A PC woken by a timer goes back to sleep after two minutes unless someone touches it, so the task keeps `ES_SYSTEM_REQUIRED` set until `GetLastInputInfo` moves. Without that a PC that normally never sleeps would have been left asleep.
+- The first conversation after the wake got no reply, for a reason unrelated to the sleep: the message reached the runner at 19:01:42.97, Claude's input was ready at 19:01:44.68, and the message is not in the server's history. Sending 25 s after creating the session worked. Seen once.
+- Not covered: a longer sleep, a wake by keyboard or power button, a password on wake, a physical double-click.
+
+**A Windows 11 virtual machine (2026-11-05), not a real PC.** Nothing else answers what a double-click, a first-time WSL enable with a
+reboot, a sign-out, or a default Windows Terminal do, and no Windows 11 PC was within reach. A throw-away Actions job on a branch outside
+the repository's history (never merged, deleted afterwards) boots Windows 11 Enterprise Evaluation (zh-TW, build 26300.9457 = 26H2) under QEMU/KVM
+on an `ubuntu-latest` runner (4 vCPU, 15 GB, nested virtualization on) and is driven from outside. The runner cannot be reached, so
+commands go in through one git branch, results and screenshots come out through another, and a small agent inside the guest fetches PowerShell
+scripts and posts their output. Windows is installed unattended (LabConfig bypass for TPM and Secure Boot). Edge, Explorer and Windows Terminal were
+used by mouse and keyboard, as a user would, and judged from screenshots.
+
+The CPU flags Windows 11 with Hyper-V accepts on that host are `host,pmu=off,amd-psfd=off,+invtsc,hv_relaxed,hv_vapic,hv_time,hv_spinlocks=0x1fff`.
+More `hv_*` flags reset-loop the first boot from disk; none at all gives blue screen 0x3B in `HalpAllocatePmcCounterSetEx` (an `rdpmc`; KVM has no PMU there);
+`amd-psfd` left on makes Hyper-V's write to MSR 0x48 fault; without `invtsc` the root partition makes about 24 000 MSR exits a second and sign-in hangs.
+
+Limits. Windows under KVM under Azure is two levels of virtualization, WSL2 inside it a third: everything is 10 to 30 times slower and the machine froze
+four times (three at sign-in, one in the middle of the install) until it was reset by force. With Hyper-V running, three of four sign-ins hung.
+Adding `-svm` to the CPU (no AMD-V visible, so Windows starts no hypervisor) fixed that: 4 sign-ins and 2 reboots in a row, sign-in in 25 seconds. The sign-out/in,
+reboot, standard-user and no-virtualization checks ran in that state. So the Linux half did not finish on this machine (an import took close to 6 minutes, each
+`wsl.exe` that starts the Linux 1-2): its results come from the other environments. S3 sleep is not offered to the guest (hibernate is), so sleep and wake cannot
+be tested in a VM at all.
+
+What it showed is listed in [`WSL2.md`](WSL2.md) under "已在 Windows 11 的雲端虛擬機上驗證": the real Edge and Explorer warnings; Smart App Control blocking a `.cmd`
+and the two ways round it; first-time WSL enable, UAC, reboot prompt, reboot, automatic resume (twice); the 60 seconds the built-in `wsl.exe` waits for a key on a console
+(rc.2 sat still for 2 minutes there); the message when virtualization is off (E14); a standard user registering the logon task (E4); and three bugs found and fixed:
+a Windows Terminal window opened at every sign-in (`-WindowStyle Hidden` cannot hide it; `conhost.exe --headless` leaves no window), `ERROR_TIMEOUT` on the first import
+after a reboot, and a Linux that WSL could not start being called "not created by this installer" with `wsl --unregister` as the advice. Each fix has Pester tests; the
+keep-alive change was also run through the same logon task, a sign-out and in, and a reboot.
+
+**Against a real Omnigent server** (`wsl2-live.yml`, run by hand on the same kind of runner; procedure and results in
+[`WSL2-LIVE-TEST.md`](WSL2-LIVE-TEST.md)). The fourth attempt passed; each of the first three taught something:
+GitHub hands a job its secrets when the job starts (a key added a minute and a half later was never seen); the user's
+LiteLLM values were refused with HTTP 401 and, as a hard failure, took the whole test down (now a warning that carries
+no values); and `pi-omnigent connect` right after the install answered `OPERATION_BUSY` because the plugin installs
+Omnigent in the background for about 40 seconds while holding its `flock -n` lock (the helper now retries). Then:
+
+- The runner registered as an Omnigent host; the web UI opened conversations, a bash terminal and the file browser on it.
+- **Claude Code** (Haiku 5.5, switched to Sonnet 5.5) and **Codex** (GPT-6-Luna, switched to GPT-5.6-Terra) answered, and
+  the second answer named the new model. Each engine needed one login on the host, approved by a person.
+- **Paseo**: `pi-paseo acceptance` (two real turns per provider) passed for Claude and Codex once the daemon was restarted
+  -- after a fresh install the Claude provider was written as `enabled: false` and stayed so until then. Pairing the
+  Paseo web app through the official relay and a Sonnet 5.5 -> Opus 5.5 switch worked.
+- Agents drove Windows: PowerShell 5.1, Notepad and Edge started and closed, installed software listed, files written
+  both ways. The processes were **administrator** on this runner.
+
+- **Pi** (fifth run): `/login` -> OpenAI with the user's ChatGPT account worked (an authorize link, then the whole
+  `http://127.0.0.1:1455/auth/callback?...` redirect pasted back); Omnigent listed Pi's 38 OpenAI models and switched
+  between them. `gpt-5.5` (Pi's own pick) came back `model_not_found` for this account; `gpt-6-luna` and `gpt-5.6-terra`
+  were accepted and then refused with "The ChatGPT user has reached their Subscription Sharing usage limit" -- the
+  account's quota, so no Pi reply was ever seen. A session opened before the login kept its "no usable models" list.
+
+**First real PC, 2026-11-04** (Windows 10 Home 22H2 build 19045, Ryzen 5 4500, 7.9 GB, USB Wi-Fi; a PC in daily use with 0.4 GB
+free when the test began; desktop session, not elevated; `-Port 30142` because a Windows-native pi-web holds 30141). Result: exit 0,
+smoke 24/24, `pi-agent url`/`doctor`/`status` right from a new PowerShell, interop from a session and from a systemd service. What
+only a real PC showed:
+
+1. The Windows-version gate refused it. The 22621 came from a line in the `wsl.conf` docs, not from anything tried. Now 19041 is the
+   floor (what WSL2 itself needs) and anything below 22621 gets a warning.
+2. The in-box `wsl.exe` does not know `--install --no-distribution`, and `wsl --update` through the Store ended in "catastrophic
+   failure" after two minutes. `wsl --update --web-download` installed WSL 3.0.3.0, so the installer now falls back to it. That
+   fallback has not run inside the installer yet: WSL had been updated by hand by then.
+3. Store WSL does not start in a key-authenticated SSH session ("the file cannot be accessed by the system"); the same command works on
+   the desktop. So the test drove WSL through one-shot scheduled tasks in the desktop session, and the failure message now says so.
+4. Smoke was 23/24 from a terminal. `timeout` runs its command in a background process group, so the kernel stopped `claude mcp get`
+   for touching the terminal (state T, `do_signal_stop`, stdin a pts) and the check failed after its 25 s limit. A hosted runner has no
+   terminal, so CI never saw what every user running the installer from a PowerShell window would have hit. The self-check now runs
+   with stdin from /dev/null; `tests/wsl/smoke.sh` reproduces it under a real pty.
+5. `pi-agent url`, `open` and `doctor` looked at 30141 on an install made with another port, because `wsl.exe --exec` starts with an
+   empty environment. On this PC that is a different pi-web. `wire` now records the port in `$PI_AGENT_HOME/pi-web-port`.
+6. A re-run without `-Port` would have moved the service to 30141, where the other pi-web is. It now keeps the recorded port; a
+   `-DryRun` of the new installer on this PC says so and goes on to check 30142.
+7. Codex's command sandbox refuses the socket WSL interop needs (`UtilBindVsockAnyPort:317: socket failed 1`). Told nothing, Codex
+   reported that Windows could not be reached; misled by `pi-agent-win`'s "no working channel" and `doctor`'s "pi-web is not active",
+   it then suggested `wsl --shutdown`. A shared `windows-from-wsl` skill (installed only with interop on) and the tool's message now say
+   that a sandbox is in the way, that Windows is fine, and to ask to run the command outside it. Inside a sandbox `doctor` skips the
+   service check, which the sandbox hides too.
+8. With about 0.3 GB free, a Windows call sometimes timed out (`accept4 failed 110`). Pi and Claude Code each met one and recovered by
+   checking and retrying. Finding a channel now looks up to three times; a command the agent asked for is never run twice by that.
+
+**Through the real Omnigent server on that PC.** `pi-omnigent connect` with the password over stdin; `pi-omnigent verify` answered for all
+three engines. Then one request in plain words, not mentioning `pi-agent-win`: read the Windows version and computer name, create a test
+file, open it in Notepad, read the window title, close that Notepad by the PID it got, delete the file. Pi was also watched from outside
+while it worked: the Notepad and the file appeared and went, and no other program with a window changed. For Codex there is a before-and-after
+comparison: no Notepad and no file left. Three built-in apps had appeared meanwhile (Settings, Calculator, Media Player, all suspended, all
+started three minutes after sign-in); they are not in Codex's commands, and what started them was not looked into. Claude Code's result is its own report.
+
+| agent | did the request on | switched to, and answered |
+|---|---|---|
+| Pi, on a LiteLLM gateway (`probe --apply` kept 40 of 85 models) | Haiku 5.5, after Fable 5.1 came back `content_filter` | DeepSeek v4 flash |
+| Claude Code | Haiku 5.5 | Sonnet 5.5 |
+| Codex | GPT-6-Luna | GPT-5.6-Luna |
+
+The first Pi conversation was opened in the web UI; the rest, and every model switch, went through the same API (`PATCH /v1/sessions/{id}`),
+so the web menu itself was not clicked on this PC. Codex's first Windows command hit its sandbox; it then asked with
+`sandbox_permissions=require_escalated`, and Omnigent's default `approvals_reviewer="auto_review"` let it through with no card and no person.
+Someone later asked that conversation to turn off the wake password and set up automatic logon: the reviewer let `powercfg` through as well,
+Windows refused it for lack of rights, and the registry shows neither setting changed. Pi's own ChatGPT login failed three times with
+`invalid_grant` at the token exchange, on fresh links, with the clock right and a new device ID; the cause was not found.
+
+**Start at logon.** The blue screen below left the PC at the sign-in screen with the distro down. On sign-in the logon task started at
+13:56:29; Windows reached pi-web by 13:56:51; the Omnigent host was back online under the same id by 13:58:27, and `doctor` still passed 7/7
+two and a half hours later. Signing out and in again is untried. As for windows: afterwards none of the keep-alive's processes has a visible one.
+A task of the same shape, watched with `EnumWindows` every 20 ms or so, showed a console window for about 30-50 ms as PowerShell started and then
+hid it. The person signing in did not notice it. This PC has no Windows Terminal, so that risk is still open.
+
+Still open:
+
+- This PC's Wi-Fi dropped at 11:01:56, eight minutes after the first install, and came back at 11:27:12. The log says "the driver
+  disconnected the network", the same reason it gives for three drops on 10/07 and 10/25, before any of this. No reboot, no sleep, no crash,
+  and the distro kept running. It cannot be pinned on the install or cleared of it from these logs. It was unstable again from about 12:52
+  (40-100% packet loss, 500-900 ms) while the whole PC moved under 0.12 MB/s, so not a download filling the link.
+- **It blue-screened at 13:40**: `0x133 DPC_WATCHDOG_VIOLATION`, arg1 0: one DPC over its limit, 0x501 of 0x500 ticks, 20 s. After 28 days of
+  uptime, half an hour of poor network and with about 0.3 GB free. The minidump, read with a small standard-library parser and Microsoft's
+  public symbols (values found scanning the stack, not an unwind; oldest last):
+
+      nt!KeAcquireSpinLockRaiseToDpc+0x1a       the clock interrupt landed here: IRQL just raised to 2, the lock not touched yet
+      Wdf01000!FxNonPagedObject::Lock
+      Wdf01000!FxIoTarget::_RequestCompletionRoutine
+      nt!IopfCompleteRequest
+      UsbHub3!HUBPDO_EvtDeviceWdmIrpPreprocess  the hub completes the request at once
+      ACPI!ACPIDispatchForwardIrp
+      ACPI!AcpiSurpriseRemovedFilterIrpDispatch
+      ACPI!ACPIDispatchIrp
+      Wdf01000!FxIoTarget::Send
+      Wdf01000!imp_WdfRequestSend
+      rtwlanu6+0x9143, +0x13d912, +0x13db10, +0x13e256, +0x13de74
+      ndis (its timer routine)
+      nt!KiProcessExpiredTimerList, KiRetireDpcList, KiDpcInterrupt, KiIdleLoop
+
+  So a timer of the TP-Link adapter's Wi-Fi driver, sending USB requests down a stack where ACPI treats the device as surprise-removed, at
+  DISPATCH_LEVEL for 20 s. No `lxcore`, `vmswitch` or `vmbus` on the stack, and this driver logged "the driver disconnected the network" on
+  10/07 and 10/25 as well. The blue screen before it, in May 2023, was `0x116` in `nvlddmkm.sys`, unrelated. What this does not show: that the
+  20 s were all this one path (it is a single moment), or that the day's new load had no part in it.
+
+**Not covered at all:** a real Windows 11 PC; the first-time enablement with a UAC prompt and a reboot; start at logon actually
+happening (the task registers from a non-elevated desktop session, on an account in Administrators; nobody has signed out and back
+in, and a standard user is untried); the keep-alive window; sleep and wake; ARM64; Omnigent end to end on a real PC; and **a Pi reply** (the ChatGPT account's usage limit; the
+user's LiteLLM gateway answered 401).
+Parallels on Apple silicon cannot host WSL2 (Parallels KB 129497), so this Mac is not a test machine for it.
+
 ## Cut-over Apple silicon Macs, real runs — 2026-11-03 to 2026-11-06 (MacBook Air M1, macOS 26.7.1, 8 GB; MacBook Air M2, macOS 26.4.1, 8 GB)
 
 The two Macs the cutover was first run on (docs/RELEASE-0.2.3.md) stayed the test beds for the releases after it. The notes of
@@ -511,3 +725,35 @@ The v0.2.17 launcher started the server with the preview-mode id published in th
 Mutation check on the first two suites: each of eight required mutants (skip the props file, skip the manifest, different values in the two files, drop 0600, exit 0 on failure, print a secret, the start script ignoring a failing helper, the start script not calling the helper) and nineteen more is killed by at least one test.
 
 Not run: any macOS tree or macOS shell (`tests/session-home-macos.sh` was adapted to the new start script but needs a Mac); the linux-arm64 and macOS assets of the release; the Omnigent plugin's real launcher shim (the tests use a stand-in that runs the same `pi-web.js`); the genuine Ubuntu acceptance workflow.
+
+## Windows 11 (WSL2) preview candidate v0.3.0-rc.9 — 2026-12-08: local Linux checks, and two runs on a GitHub Windows runner (PR #29); nothing on a real Windows PC
+
+The candidate is the rc.7 Windows line merged with native main (the v0.2.17 stack and the Pi Web preview-secret rotation, PR #28), plus
+the fixes found when that merge was reviewed: the installer's self-check script (`tests/smoke-wsl.sh`), the version, the `windows-sign`
+gate in `release.yml`, the Pi Web tree the two Windows end-to-end workflows install, and these documents. What was run, on a Linux sandbox
+(Debian 12, bash 5.2.15, Node 22.23.5) from a clean `git archive` of the commit:
+
+| what | result |
+|---|---|
+| `bash tests/wsl.sh` | **204 passed, 0 failed**, section by section the same as the table in the Windows section above (`win` 59, `ctl` 19, `env` 12, `install` 26, `rootsetup` 39, `bundle` 46, `smoke` 3). The merged tree before the self-check got its own script gave 203 passed, 1 failed (in `smoke`): the installer's step 6 and that section both ran `tests/smoke.sh`, which main had turned into a refusal stub. |
+| `tests/smoke-wsl.sh` | exercised through the `smoke` section's stand-ins, and as the installer's step 6 in both GitHub runs below. It has 24 checks, as rc.7's `tests/smoke.sh` did, with two differences: the Omnigent plugin version it expects (0.3.43 instead of 0.3.32), and section 6, which asserts the shared runtime's bridge entries and served-server list instead of one entry per server (see the paragraphs below). On the runner it passed 19 of 24 in the first run (section 6 as rc.7 left it) and 24 of 24 in the install step of the second (section 6 as fixed; the re-install later in that run skipped the self-check). |
+
+**First run on a GitHub Windows runner: PR #29, commit `a6d853f`, `wsl2-windows.yml` job e2e (Windows Server 2025, build 26100, WSL 3.0.5.0).** The installer ran start to finish from the local bundle and the Pi Web tree built in the `piweb` job: the distro was imported, the packages and Pi Agent installed, pi-web answered on `http://localhost:30141/`, `pi-agent doctor` passed 7 of 7, and both pi-web starts in the journal logged the preview-secret rotation. After `wsl --shutdown` the keep-alive brought pi-web back in 13 s; the control without a keep-alive was down after 90 s. The self-check passed 19 of its 24 checks and the installer ended with exit 70. All 5 failures were in section 6 (MCP sharing): it still looked for one `qa_*` entry per server in `~/.claude.json` and `~/.codex/config.toml`, which is what the sharing of rc.7 wrote. The shared runtime of this stack (0.1.6) shares one `pi_shared_runtime` bridge per provider instead, and records the servers it serves in `shared-runtime/last-sync.json`; it also removes the per-server entries the older writer left. So the service was fine and the assertions were out of date. Section 6 now asserts the bridge entries and that list, as `tests/owned_native_acceptance.py` does, and sections 5 and 6 ask the sharing helper again, only when it answers "busy". Before that change went to GitHub it was run in a Linux sandbox (Pi SDK 1.4.0, Pi Web 0.10.0, Node 22.23.5) against the real `pi-agent-share-state.mjs` and the real shared runtime 0.1.6: the new sections 5 and 6 pass 10 of 10 (also with the runtime's sync lock held for 3 s), the previous section 6 fails the same 5 checks as on the runner, and injected faults (a helper that is always busy, says "disabled" or prints nothing, a helper that crashes, no shared runtime, a user-owned `pi_shared_runtime` entry, a prune that is never synced, a bridge entry pointing elsewhere) each fail a check meant to catch them. One kind of fault has no check: a bridge entry whose command or environment is wrong but which still points into this install's shared runtime (the runtime's own code is pinned, and `tests/owned_native_acceptance.py` compares those fields). The steps after the install (E1, E6/E7, E10a, E4/E11) were skipped in that first run because the install step failed.
+
+For that commit the other 12 of its 13 checks passed: the Pester suite (`windows/tests/install-wsl.Tests.ps1`, two expectations changed to name `tests/smoke-wsl.sh`)
+on Windows PowerShell and on pwsh, `shellcheck`, the `wsl2-linux.yml` suite on macOS 15 and Ubuntu 24.04, the `piweb` job, the full macOS installer
+on arm64 and x64, the owned Ubuntu acceptance, the recovery-and-plugin job, the bundle job and the `windows-signing-test` verification.
+
+**Second run on a GitHub Windows runner: PR #29, commit `910a911`, `wsl2-windows.yml` run 48003811942, job e2e (Windows Server 2025 Datacenter 10.0.26100.33828, WSL 3.0.5.0, kernel 6.18.58.1-1; 14.5 minutes).** The installer ran start to finish again, from the locally built bundle in dev mode (the bundle's hash is not verified and the script is not signed) and with `-NoAutostart`, and **ended with exit 0; its self-check, which ran once, in the install step, passed 24 of 24**, including the 3 skill-sharing checks of section 5 and the 7 MCP checks of section 6 (pi 1.4.0, Claude Code 2.1.296, Codex 0.162.1, and the Omnigent plugin 0.3.43 registered and active, reporting 3 engines: that is the plugin's own report, not a connection to an Omnigent server). The steps the first run never reached ran this time. Each of them is `continue-on-error`, so the green mark of the job does not say what they found (GitHub shows the two that the runner flagged, E10a and E3, as "failure" annotations on a green job; it printed "Process completed with exit code 1" for both, and the same "1" for the first run's install step, whose installer had returned 70, so that number is not necessarily the command's own exit code); this is what the log shows:
+
+- `pi-agent doctor` passed 7 of 7, and pi-web answered 200 on `http://localhost:30141/api/home` from Windows.
+- E1, an older form of the one-line command with `-DryRun` (the unsigned script is downloaded from a local test server, decoded and run as a ScriptBlock; [`WSL2.md`](WSL2.md) now documents a different, signed form, which checks the script's signature and would refuse this unsigned script): exit code 0 seen by the caller, the console stayed alive, the Chinese text came through, and the list of distros did not change. A double-click file stamped with a download URL that does not exist exited 1, as required. The legacy double-click `Install-Pi-Agent.cmd`, stamped with the URL of the local test server and run for the same dry run, also exited 1 and printed no dry-run lines; the log does not show its output. That file downloads the script and refuses one that is not signed by 'WOOW TECH CO., LTD.', and the script this workflow builds (version "dev") is not signed, so the refusal is the likely cause, not a defect. It also means that the successful path of the `.cmd` (download, signature check, run) cannot pass in this workflow and has no CI coverage at all: no other workflow runs the file, and `release.yml` runs the signed `Install-Pi-Agent.exe` and the signed one-line command from `docs/WSL2.md`, not the `.cmd` (the rc.2 and rc.3 runs described earlier in this file did run the `.cmd`; since rc.7 the job is written to run the EXE).
+- E6/E7: `pi-agent-win ps` and `pi-agent-win run cmd.exe /c ver` worked from an ordinary session, and `pi-agent-win ps` worked from a systemd user service (which has no WSL interop channel of its own).
+- E3: with the keep-alive, pi-web answered again 16 s after `wsl --shutdown` (13 s in the first run); the control, with its keep-alive and `wsl` processes stopped, was down after 90 s (`http=000`, "There are no running distributions"; the same in the first run). The runner flagged this step. The log does not print the exit code of each command; the last native command of the step is the control probe's `wsl -l --running`, which finds no running distribution, so that is the probable cause of the flag, not a failure of the experiment.
+- E4/E11: running the installer again over the finished install, with the autostart on and with `-SkipSmoke`, ended with exit 0: its last step saw pi-web answering, and the logon task was registered (state Ready; the first install had run with `-NoAutostart`, and no sign-in followed, so the task was never seen to fire). **That re-run did not run the self-check**, so the 24 of 24 above was seen once, in the install step. `-Uninstall` kept the distro and its data, removed the logon task and the command folder, and a distro started by hand did not bring the service back. `-Uninstall -PurgeData -Yes` removed the distro after writing a backup tar of 6216 MiB, and the install folder was gone.
+- E10a, the Omnigent plugin against a throwaway local Omnigent server and the Paseo check, **did not test what it was written for**. The step looked for the Omnigent tool (`data/omnigent-plugin/uv/tools/omnigent/bin/omnigent`, the path this stack uses) at one moment only: the three commands that use that path (`ls`, a direct run of it, and the `systemd-run` that was to start the throwaway server) failed within half a second of each other, about 34 s after pi-web first started and about 22 s after its restart (the self-check restarts it, in its section 7; times from the log), and the step never tried again. The plugin installs its own copy of Omnigent in the background after the service starts (10 to 76 s on the Macs where that was measured, [`OPERATIONS-GOTCHAS.md`](OPERATIONS-GOTCHAS.md) section 21), so the tool may simply not have been there yet; the same document also describes a busy first boot in which it never appears, and the log does not show which of the two happened, or whether the tool appeared later (the one direct sign is the list of the service's processes that the log printed about 7 s before the check: it shows no `uv` or `pip` process). Because of that the throwaway server never started, and `pi-omnigent connect`, `status`, `doctor` and `catalog` were skipped. The step has to wait for the tool before it can say anything. `/paseo-web` answered 404, which is expected: that route was removed with Agent Connect 0.1.23. The rest of the Paseo part did run: the daemon 0.18.1 was up on `127.0.0.1:6769`, `pi-paseo status` and `health` showed the providers claude, codex and pi as ready (`diagnose` listed claude and codex as "loading"), neither claude nor codex had a credential (`credentialPresent: false`) and no chat was verified, and `pi-paseo models` listed models for claude and codex. `pi-paseo models opencode` failed (opencode is not a provider here). The runner flagged this step too, and the log does not show which command that comes from: the last output is that failure, and the step's last statement stops the throwaway server's unit, which was never created, with its output discarded. So no connection to a real Omnigent server has been observed for this stack on Windows: the smoke test only checks that the plugin is registered and active, lists three engine entries in its own report and has version 0.3.43.
+- Claude Code and Codex were not logged in (`credentialPresent: false`, `chatVerified: false`), so no model chat was tried.
+
+The other 12 of the head commit's 13 checks (they belong to its 6 workflow runs) passed as well, so all 13 were green: the Pester suite on Windows PowerShell and on pwsh, `shellcheck`, `wsl2-linux.yml` on macOS 15 and Ubuntu 24.04, the `piweb` job, the full macOS installer on arm64 and x64, the owned Ubuntu acceptance, the recovery-and-plugin job, the bundle job and the `windows-signing-test` verification.
+
+Not run, so nothing is claimed about it: the installer on a real Windows PC (10 or 11) and everything that needs one (the double-click warnings, a restart and sign-in, sleep); a connection to a real Omnigent server from this stack on Windows (step E10a looked for the Omnigent tool at one moment only, possibly too early, and has to be changed to wait for it, see above); a chat with Claude Code or Codex from this stack on Windows (nobody was logged in); a self-check after the re-install (that re-run used `-SkipSmoke`); the successful path of the legacy double-click `Install-Pi-Agent.cmd` (the file's signature check refuses the unsigned CI script, and no workflow runs it on a signed script); the signed one-line command that [`WSL2.md`](WSL2.md) now documents, against a real signed release (E1 runs the older unsigned form, which this one would refuse; the `windows-signing-test` verification, green on `910a911`, runs the documented command with test certificates and a mocked download and checks only that a tampered script is not executed, not why (it would also pass if the command failed before downloading anything); downloading a real signed release asset, verifying it and installing with it is left to the `wsl-verify` job of `release.yml`, after a release); the workflows `wsl2-live.yml` and `release.yml` on GitHub; the signed EXE and PS1 (not touched, not rebuilt); and every item that [`WSL2.md`](WSL2.md) lists as not yet verified ("還沒驗證"). The code the second run tested is the code of this tree: GitHub tests the merge of the PR into `main`, and the tree of that merge was identical to the tree of `910a911` (main was already merged into the branch); after it only documents (this section, the README, `docs/WSL2.md`, `docs/RELEASE-PREPARATION.md`) and the files that pin their checksums changed.

@@ -19,6 +19,25 @@
   - **Upgrade note.** Restart pi-web once after upgrading (`pi-web.service` on Linux; the macOS installer
     reloads it): a running server keeps the id it read when it started.
 
+## 0.3.0-rc.9 — Windows preview candidate (not signed, not published)
+
+This tree is the Windows (WSL2) preview line (`v0.3.0-rc.7`, signed and published) merged with native main (the v0.2.17 stack and the
+Pi Web preview-mode rotation above), plus the fixes the review of that merge asked for. `VERSION` is `0.3.0-rc.9`; the macOS package
+tests use `0.3.0-rc.8` as a test value, so the Windows candidate is not named rc.8. Nothing in it has been signed, tagged or released, and it has never run on a real Windows PC; on a GitHub Windows runner (PR #29) it has been installed twice, and the second install passed its 24 self-checks (the results, and what that run did not test, are in `docs/TESTING.md`).
+
+- The installer's step 6 runs `tests/smoke-wsl.sh` (the former `tests/smoke.sh`, whose name main turned into a refusal stub).
+- `windows-sign` in `release.yml` runs on a tag push, on `windows_only` and when a `signed_run_id` is given. A tag push without a signed
+  set for that exact commit still fails there, so `release` is skipped and nothing is published; a plain dispatch no longer ends red.
+- `wsl2-windows.yml` and `wsl2-live.yml` build the Pi Web tree of the commit (a `piweb` job) and install from that file, instead of the
+  v0.2.4 asset, which has no release receipt.
+- The version literals, `docs/WSL2.md`, the README and the owned-acceptance pins (44 installer inputs: main's 41 and the three Windows
+  ones) follow. The command in `docs/WSL2.md` names the `v0.3.0-rc.9` asset URL and stays dead until the release exists.
+
+Still to do before it is signed and tagged (none of it is done here): review the merge and these changes; run `wsl2-linux.yml`,
+`wsl2-windows.yml`, `wsl2-live.yml` and a dispatch of `release.yml` on the branch (on PR #29 the `piweb` job passed, the e2e install ended with exit 0 and 24 of 24 self-checks, and the steps after the install ran too; what they did not test: step E10a looked for the Omnigent tool at one moment only, possibly too early, so no Omnigent connection was tried and the step has to wait for the tool; the re-install of E4/E11 ran with `-SkipSmoke`, so it had no self-check; E1 ran an older unsigned form of the one-line command, not the signed one that `docs/WSL2.md` now documents (the `windows-signing-test` verification only checks, with test certificates and a mocked download, that this command does not run a tampered script; running it against a real signed release is left to `release.yml`, after a release); the legacy double-click `Install-Pi-Agent.cmd` refuses the unsigned CI script and no workflow runs it on a signed one, so its successful path has no CI coverage; `wsl2-live.yml` and a dispatch of `release.yml` have not run); run `tests/pi-web-preview-live.mjs` against the linux-x64 tree, as in the checklist under Unreleased; get a signed
+set for this exact commit from the signing service and record its run id (`docs/WSL2.md`, section for engineers); only then tag
+`v0.3.0-rc.9` (`release.yml` requires the tag to equal `v` plus `VERSION`).
+
 ## 0.2.17
 
 Changes from 0.2.16:

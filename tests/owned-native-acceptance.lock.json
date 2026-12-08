@@ -4,10 +4,10 @@
   "files": [
     {
       "path": "VERSION",
-      "bytes": 7,
+      "bytes": 11,
       "mode": 420,
-      "sha256": "bb3db68c7005dee2ba048079b9eb034320aaeef59a16196d7b5b3b22f559d2c6",
-      "gitBlob": "0fcb3bba7e0b87a35c839487e3e6abe8296e9571"
+      "sha256": "484f693db762de6f84e9858df5449260a92e10547c82e74e00804ad36598a333",
+      "gitBlob": "55cc30472a8f0ec6c4f839437d801dfdd9358224"
     },
     {
       "path": "candidate-packages/manifest.json",
@@ -46,10 +46,10 @@
     },
     {
       "path": "install.sh",
-      "bytes": 41198,
+      "bytes": 41981,
       "mode": 493,
-      "sha256": "1a7af5bfb6dcb421c49c139eb7c74f4671d241bb1bd9523bbc8c142e771c35f4",
-      "gitBlob": "917e84a67b8b60df05c4491ffa060c8f5ed92dd2"
+      "sha256": "2fb7249c0f967f4f6d46168c356e907afb31f9c66e191befba87f5facb6b4160",
+      "gitBlob": "1e60753f8823308d56693618e0193ca3c0b57cc5"
     },
     {
       "path": "lib/artifact-manifest.mjs",
@@ -60,10 +60,10 @@
     },
     {
       "path": "lib/common.sh",
-      "bytes": 6328,
+      "bytes": 6849,
       "mode": 420,
-      "sha256": "7bb7d8e6be7a1bc940904cda850477cfddd0f9f7e6617e4f66eb88d0484b48c0",
-      "gitBlob": "2631abfb272d42e9643864ef7b93a9cd75b69457"
+      "sha256": "dcfd7c6e568d08ec192457e9059c2aec94584ec8f89f6eae81f2c24650f6dbcf",
+      "gitBlob": "8e5311e60dbe2e1ac6fc65b80c1938f7327daddf"
     },
     {
       "path": "lib/pins.sh",
@@ -71,6 +71,13 @@
       "mode": 420,
       "sha256": "63f218bd27d1f3a6542eb285a04fd2d053e43d4c8dd563a6bc31135c110fd3c2",
       "gitBlob": "37349224798d5f95a22f2a189624c566d4ade224"
+    },
+    {
+      "path": "lib/wsl.sh",
+      "bytes": 1570,
+      "mode": 420,
+      "sha256": "0e2f1841b86ca665e618937cc6c6fd4670a839759403fe906e75481127d732c1",
+      "gitBlob": "62ef4a502a082bc711e4820da90f1cab968bea1b"
     },
     {
       "path": "rootfs/bin/_ref-pi",
@@ -172,10 +179,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent",
-      "bytes": 2171,
+      "bytes": 3669,
       "mode": 493,
-      "sha256": "80db96a8109a1c5c4bd8c5c7abd15b6b92a739a0768c6c5b6c104248aaf43be4",
-      "gitBlob": "1725832e4865a654e7d48345d4bc6cddc6016ef4"
+      "sha256": "377e97ed6768f972e71723fbe07d44d7a929c0556a5ae73de404ae98cdf0d155",
+      "gitBlob": "b315e0f7c456af85257084371f780206912cb97c"
     },
     {
       "path": "rootfs/bin/pi-agent-adopt-logins",
@@ -186,10 +193,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent-env.sh",
-      "bytes": 4724,
+      "bytes": 6172,
       "mode": 420,
-      "sha256": "f8cfc291e96700c3c734604cd3c2c63f70530980beb0ff152c3945721f1c9c1f",
-      "gitBlob": "903abcec68f3470df7c498d46d33f38d12890625"
+      "sha256": "06a49458dd94c553ddd205cb74f0f1563cc65d44f7aa1f888419a42fb7abd987",
+      "gitBlob": "563d776473dcc32a25177afa5f57640ed0f03b46"
     },
     {
       "path": "rootfs/bin/pi-agent-host-name",
@@ -255,6 +262,13 @@
       "gitBlob": "b17734dc78b576c0e02d622288d9520b09ffec10"
     },
     {
+      "path": "rootfs/bin/pi-agent-win",
+      "bytes": 7900,
+      "mode": 493,
+      "sha256": "cc7fd302f20a3f1c6c85cdb0f101ad03caafb08f0d5fbfa2dc721d0bc8a9b5ac",
+      "gitBlob": "adef35ec7b72d9fa9bbeb41a437f962ec8ea0311"
+    },
+    {
       "path": "rootfs/bin/pi-omnigent",
       "bytes": 1133,
       "mode": 493,
@@ -281,6 +295,13 @@
       "mode": 493,
       "sha256": "65ae7c5b8fbf681ed5551318e114ed5ee433db41546486195a2d4f7d4b5ea8eb",
       "gitBlob": "b1bea942b11bad0abd0bee3841ae9773aff9c98c"
+    },
+    {
+      "path": "rootfs/skills/windows-from-wsl/SKILL.md",
+      "bytes": 2292,
+      "mode": 420,
+      "sha256": "711242541bd3f8ce2aa8168588932cca4153d57b5d1f2abe3cac7dbd7cd5bc23",
+      "gitBlob": "26039116ea1951cc5434f187f3eb55f80d19cfe9"
     },
     {
       "path": "vendor/omnigent-requirements.lock",
