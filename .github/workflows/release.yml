@@ -198,5 +198,5 @@ jobs:
             What changed, how to upgrade, and who reviewed the source:
             ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/docs/RELEASE-PREPARATION.md
 
-            Signed macOS .pkg installers are prepared and attached separately by the maintainer.
+            A signed macOS .pkg is not included; the maintainer prepares those separately.
             Unsigned CI review packages are not public release assets.

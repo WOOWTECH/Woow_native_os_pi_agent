@@ -388,7 +388,7 @@ def git(*args, source=None):
                             env=MINIMAL, stdin=subprocess.DEVNULL,
                             capture_output=True, timeout=10, check=False)
     need(result.returncode == 0 and len(result.stdout) <= 4096, 'GIT_IDENTITY')
-    return result.stdout.decode().strip()
+    return result.stdout.decode().rstrip('\n')
 
 
 def source_identity(expected_head, *, source=None, prepared=None):
@@ -691,8 +691,8 @@ def release(commit):
         named = re.findall('^Last reviewed commit: `([a-f0-9]{40})`$', read(SOURCE / REVIEW).decode(), re.M)
         need(len(named) == 1, 'REVIEWED_COMMIT_NOT_NAMED')
         need(git('merge-base', named[0], commit) == named[0], 'REVIEWED_COMMIT_NOT_IN_HISTORY')
-        need(set(git('diff', '--name-only', '--no-renames', named[0], commit).splitlines()) <= REVIEW_FILES,
-             'CHANGED_AFTER_REVIEW')
+        changed = git('diff', '-z', '--name-only', '--no-renames', named[0], commit).split('\0')
+        need(set(changed) <= REVIEW_FILES | {''}, 'CHANGED_AFTER_REVIEW')
     except Exception as error:
         print('HOLD: release: ' + (str(error) if isinstance(error, Hold) else type(error).__name__), file=sys.stderr)
         return 1

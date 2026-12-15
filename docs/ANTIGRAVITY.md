@@ -162,8 +162,8 @@ In `agy acp`, agy itself starts the MCP servers behind a new conversation. Pi's 
 to 8 seconds after the launch, and Agent Connect sends the first message of a new
 conversation at once, so **there the first answer can come without Pi's MCP tools; from the
 next message on they are there**. `agy -p` had them from the start, also at the first launch
-in a HOME. Seen on 2026-12-15 with Agent Connect 0.18.1 and the real agy 1.5.25, on the
-laptop of "Start-up time".
+in a HOME. Seen on 2026-12-15 with Paseo 0.18.1, the runtime of Agent Connect, and the real
+agy 1.5.25, on the laptop of "Start-up time".
 
 A settings file that is not plain JSON (comments, trailing commas), or whose `mcpServers`
 is not an object, is left alone: the launch says so in one line and agy starts without the

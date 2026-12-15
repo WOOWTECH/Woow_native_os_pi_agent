@@ -17,10 +17,10 @@ these conditions, all of them required:
 
 1. AI reviewers that did not write the change review the whole difference from `main`. Every confirmed
    finding is fixed, or listed under "Known limits" below.
-2. The local suites and every CI check pass on the exact commit, the owned Ubuntu run included. The macOS and
-   Ubuntu installer checks run neither on `main` nor for a tag, so that commit is the last one of the pull request, and
-   the merge commit that gets the tag has to have the same tree (`git rev-parse 'COMMIT^{tree}'`). The prebuilt trees pass
-   `tests/pi-web-preview-live.mjs`. agy is exercised on real hosts.
+2. The local suites and every CI check pass on the exact commit, the owned Ubuntu run included. `macos-installer.yml`
+   and `owned-ubuntu-acceptance.yml` start neither for a push to `main` nor for a tag, so that commit is the last one of
+   the pull request, and the commit that gets the tag has to have the same tree: compare `git rev-parse 'COMMIT^{tree}'`,
+   no program does it. The prebuilt trees pass `tests/pi-web-preview-live.mjs`. agy is exercised on real hosts.
 3. The owner accepts the release knowing that no person has reviewed the source.
 
 `DRAFT_SOURCE_ONLY` still blocks: the controller refuses it before any target runs. `release.yml` asks the same
@@ -28,11 +28,15 @@ controller before it builds a tag (`release COMMIT`), and stops unless the recor
 operational ones, every bound file still has its recorded content and the checkout is exactly that commit. Changing a
 frozen file after the review needs a review of that change and a new freeze.
 
-The controller binds 85 files by their hashes, not the whole tree. For all the others `release COMMIT` compares the
+The controller binds 84 files by their hashes, not the whole tree. For all the others `release COMMIT` compares the
 commit with the last reviewed one, which the review record below names in a line of its own. The two may differ only in
 the five files that record the review: this page, `tests/owned-acceptance-component-source.json`,
 `tests/owned-acceptance-component-source.tar.gz`, `tests/owned-acceptance-component-handoff.json` and
 `scripts/owned-ubuntu-acceptance-ci.lock.json`. By hand: `git diff --name-only --no-renames REVIEWED TAGGED`.
+
+The reviewed commit also has to be in the history of the tagged one, so the pull request needs a **merge commit**. After
+a squash or a rebase the tag is refused (`REVIEWED_COMMIT_NOT_IN_HISTORY`); tag the last commit of the pull request then,
+or a merge commit that has it as a parent.
 
 Neither label is production, WSL2, reboot, provider or real-account approval.
 
@@ -118,6 +122,9 @@ three has a tag or a release of its own.
 - **What the tag check cannot know.** It compares files with their recorded hashes and the commit with the last reviewed
   one. Whether the commit that this page names was really reviewed, by whom and how well, no program here can tell: the
   same people who write the source write this page.
+- **Earlier test builds.** What a killed installation of an unreleased candidate left under the temporary names of that
+  time (`tmp/agy.*`, `bin/.agy.*`, `.install.*` and `.agy.*` in `clis/antigravity`) is not swept up. No release used
+  them; delete them by hand.
 - **The macOS package** installs agy with a new Pi Agent when the Mac has none, and cannot leave it out; its first page
   says so. No signed package is published with 0.2.18.
 - **A Node that is kept.** On an upgrade from 0.2.17 or earlier with extra tools in the scoped Node folder, that Node
@@ -194,3 +201,14 @@ invocation into the handoff, then regenerate the consumer lock from those raw do
 the driver and controller constants, the plugin member inventory and the source closure whenever their inputs change. A
 containing commit hash does not belong inside its own freeze. A successful owned-Ubuntu receipt still is not production,
 WSL2, reboot, provider or real-account approval.
+
+The last commit before a release changes the five files of the record and nothing else:
+
+1. The review record gets the line ``Last reviewed commit: `COMMIT` `` with the full hash, and a line that starts with
+   `Accepted by the repository owner on YYYY-MM-DD`. Each begins its line and occurs once. The controller reads the first;
+   `tests/test_owned_ci_authority.py` checks both.
+2. This page is frozen too. So after the last edit the freeze, the source archive, the handoff and the consumer lock are
+   made again, in this order, with the classification that the record supports.
+3. Before the tag, in a clean and complete clone, the controller has to answer with the classification and the commit:
+   `/usr/bin/python3 -I -S -B scripts/owned-ubuntu-acceptance-ci.py release "$(git rev-parse HEAD)"`.
+   A manual run of `release.yml` on the branch prints the same answer on all three platforms and publishes nothing.

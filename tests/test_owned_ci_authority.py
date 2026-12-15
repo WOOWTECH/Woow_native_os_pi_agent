@@ -182,8 +182,9 @@ class AuthorityTests(unittest.TestCase):
         else:
             self.assertEqual(label, 'AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY', 'the page says that no person reviewed it')
             self.assertNotIn('Not complete', record)
-            # The controller compares this commit with the one that is released.
-            self.assertEqual(len(re.findall('^Last reviewed commit: `[a-f0-9]{40}`$', record, re.M)), 1)
+            # The controller compares this commit with the one that is released. It reads the whole page, not only the record.
+            for text in (record, page):
+                self.assertEqual(len(re.findall('^Last reviewed commit: `[a-f0-9]{40}`$', text, re.M)), 1)
             self.assertEqual(len(re.findall('^Accepted by the repository owner on 20[0-9]{2}-[0-9]{2}-[0-9]{2}', record, re.M)), 1)
 
     def test_current_composition_binds_the_release_source(self):
@@ -313,6 +314,13 @@ class AuthorityTests(unittest.TestCase):
         (self.fixture.root / unbound).rename(self.fixture.root / archive)
         answer('CHANGED_AFTER_REVIEW')
         self.fixture.write(unbound, original)
+        # Added under a name that is one of the five after trimming, or two of them when read line by line.
+        self.record(reviewed)
+        for name in (' ' + controller.REVIEW, archive + ' ', controller.LOCK + '\n' + archive):
+            self.fixture.write(name, b'')
+            answer('CHANGED_AFTER_REVIEW')
+            (self.fixture.root / name).unlink()
+        answer(controller.OPERATIONAL[1])
         # The page has to name exactly one commit, in full, and it has to be part of what is released.
         beside = self.git('commit-tree', reviewed + '^{tree}', '-p', before, '-m', 'never merged')
         for commits, says in (((), 'REVIEWED_COMMIT_NOT_NAMED'), ((reviewed, before), 'REVIEWED_COMMIT_NOT_NAMED'), ((reviewed[:12],), 'REVIEWED_COMMIT_NOT_NAMED'),
