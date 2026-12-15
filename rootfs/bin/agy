@@ -31,10 +31,11 @@ fi
 # Only the helper's child receives distribution environment; agy inherits the caller's HOME, cwd and environment.
 # A launch that starts a conversation updates the shared skills and MCP entry in the caller's ~/.gemini
 # (docs/ANTIGRAVITY.md, "What a launch writes"). stdout belongs to agy, and agy starts even where nobody can read
-# the message.
+# the message: macOS keeps what could not be written and prints it when the subshell ends, so all of that goes to
+# stderr and not only the echo.
 if [ -x "$PI_AGENT_HOME/node/bin/node" ]; then
   "$PI_AGENT_HOME/node/bin/node" --no-warnings "$PI_AGENT_HOME/bin/pi-agent-agy-session.mjs" "$@" </dev/null >/dev/null || \
-    ( trap '' PIPE; echo 'pi-agent: Antigravity session sharing unavailable; starting with existing settings' >&2 ) || true
+    ( trap '' PIPE; echo 'pi-agent: Antigravity session sharing unavailable; starting with existing settings' ) >&2 || true
 fi
 # agy replaces its own binary at launch when it can write the directory that holds it, and the hash check
 # above would then refuse every later launch. Only the exact value `true` turns that off; `1` does not.

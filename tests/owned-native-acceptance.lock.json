@@ -102,10 +102,10 @@
     },
     {
       "path": "rootfs/bin/agy",
-      "bytes": 3392,
+      "bytes": 3523,
       "mode": 493,
-      "sha256": "d9c51160b03e880f7695c7e2a39b21272f72678fffead69232348d71fe4c67a1",
-      "gitBlob": "e800f9bffc02a77488844bc6a110655cc3d0acc5"
+      "sha256": "5429b71575056c03040155639c0cc404c525f7a5433553d543cd555b9e892c6d",
+      "gitBlob": "761e1847ef3989d84e12eb731e438a481bb79980"
     },
     {
       "path": "rootfs/bin/claude",

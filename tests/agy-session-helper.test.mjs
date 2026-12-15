@@ -74,7 +74,7 @@ export const syncAntigravity = async ({ geminiDir, remove }) => step('syncAntigr
   const launch = async (args, env, stderr) => {
     const run = await start(args, env, stderr);
     assert.equal(run.status, 0, run.stderr.join('\n'));
-    assert.equal(run.stdout, `AGY RAN ${args.join(' ')}\n`, 'agy starts whatever happened before, and nothing else writes to its stdout');
+    assert.equal(run.stdout, `AGY RAN ${args.join(' ')}\n`, `agy starts whatever happened before, and nothing else writes to its stdout (stderr: ${stderr ?? 'read'})`);
     return run;
   };
   return { root, pa, home, shims, release, calls, start, launch };
