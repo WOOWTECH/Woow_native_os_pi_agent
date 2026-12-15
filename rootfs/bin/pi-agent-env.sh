@@ -38,6 +38,9 @@ export DISABLE_AUTOUPDATER="${DISABLE_AUTOUPDATER:-1}"
 # also be discoverable before its plugin has bootstrapped a private tool copy:
 # Agent Connect inspects the seeded .omnigent/config.yaml with Omnigent's own
 # adjacent Python, even for a fresh config with no gateway or credentials.
+# The `omnigent` command of that venv only hands over to the plugin's copy, so
+# that the plugin does not take it for an installed Omnigent (install.sh,
+# hand_over_omnigent; docs/OPERATIONS-GOTCHAS.md section 27).
 export PATH="${PI_AGENT_HOME}/bin:${PI_AGENT_HOME}/node/bin:${PI_AGENT_HOME}/omnigent/venv/bin:${PATH}"
 
 # macOS only: Homebrew is not on PATH in a non-login shell or a launchd job, so

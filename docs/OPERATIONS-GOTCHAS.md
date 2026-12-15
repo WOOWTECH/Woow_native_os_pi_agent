@@ -465,6 +465,7 @@ like the host-name guard) makes the plugin run the patch itself right after its
 own `uv tool install`, with the tool's interpreter, before it looks at the result -- so no
 host can have started from that omnigent yet, and it does not matter which process installs
 it. Inert when `PI_AGENT_HOME` is unset (the container images) and it never fails the install.
+Since 0.2.18 it runs the patch of section 24 in the same place.
 
 **Measured on one Intel Mac, same machine, before and after** (`list-models` matches in the
 omnigent the plugin had just installed; 0 is unpatched, 4 patched): `pi-omnigent
@@ -714,9 +715,8 @@ directory with the original's mode, is synced and renamed over the old one, so n
 nor a concurrent run sees a partial file; `bridge.py.orig` is created exclusively from the bytes
 that were analysed, and a symlink at that name makes the patch refuse. `pi-web-start.sh` applies
 it at every start, under the omnigent tool's own interpreter, and `install.sh wire` installs the
-file. **From the next start, not the first:** on a fresh install the plugin installs omnigent
-after the start script has run, so the patch lands at the second start and an Antigravity
-conversation opened before that still meets the wizard problem; the same holds after the plugin
+file. On a fresh install the plugin installs omnigent after the start script has run; the hook of
+section 21 then applies the patch right after that installation, and also when the plugin
 reinstalls omnigent in place.
 
 **A host that is already running does not need a restart, but it gets slower to start
@@ -912,3 +912,89 @@ whole file again although nothing seems to have changed, delete
 
 **Not covered here.** Root ignores directory permissions: an install run as root is protected from the
 update at launch only. The measurements are for 1.5.25; a newer pinned agy has to be measured again.
+
+## 27. Omnigent cannot be set up on a new installation of 0.2.9 to 0.2.17
+
+**Symptom.** Pi Agent was installed on this machine for the first time, and Settings → Omnigent
+reports missing dependencies. No server can be connected. `data/omnigent-plugin/state.json` says
+`phase: error`, `DEPENDENCIES_MISSING`, on Linux and WSL2 with the reason `unsafe-source-file`.
+The message recommends `pi-omnigent repair --update`; that fails in the same way. The folder
+`data/omnigent-plugin/uv` does not exist.
+
+A machine that already had Omnigent from Pi Agent 0.2.7 or earlier is not affected. One that
+started with 0.2.8 works until it is upgraded, because the plugin of 0.2.8 has no guard yet (read in
+the source, not tried).
+
+**Cause.** Two changes that are each right on their own:
+
+- Since 0.2.8, `omnigent/venv/bin` is on Pi Web's PATH. That is the venv in which the installer
+  proves that the pinned omnigent can be installed. Agent Connect needs it there: it reads the
+  Omnigent config with the Python that lies next to an `omnigent` command.
+- The Omnigent plugin takes the first `omnigent` that it finds, if that answers `--version`, and
+  installs its own under `data/omnigent-plugin` only if it does not. From 0.3.35 (0.2.9) it also has
+  a guard, which accepts an omnigent without the maintenance patch only where the plugin installed
+  it.
+
+So a new installation offered the installer's copy, the plugin never installed its own, and the
+guard refused what it had been given. On Linux the first thing it objects to is that uv hard-links
+the files of that venv with its cache (section 22). `repair --update` renews only a copy that the
+plugin installed itself.
+
+No test saw it. They start Pi Web and ask for its pages, and the plugin answers there with its name
+and version whether it can be used or not.
+
+**Measured 2026-12-16** on an Ubuntu 24.04 laptop: the public 0.2.17, installed as the README says
+into an empty folder, failed as above, before and after a start of Pi Web. (0.2.9 to 0.2.16 have the
+same two pieces in their source; they were not installed for this.) 0.2.18 was then installed over it.
+44 seconds after the next start of Pi Web the plugin had its own copy, with both patches of sections 21
+and 24, and `needs-login` without an `issue`.
+
+**Fix (0.2.18).** The omnigent stage replaces the commands `omnigent` and `omni` of that venv with a
+script. It runs the plugin's own copy, and while there is none it says so and exits with 69. So the
+plugin finds no Omnigent and installs its own when Pi Web starts, as up to 0.2.7. The venv stays on
+PATH and its Python stays where it was, so nothing changes for Agent Connect. The first host also
+starts with both patches (sections 21 and 24).
+
+**A machine that has the problem.** Install 0.2.18 or later over it and restart Pi Web, on Linux
+with `systemctl --user restart pi-web.service`. The plugin then downloads and installs Omnigent in the
+background. That took less than a minute here; until it is done, Settings still shows the old message.
+Then connect in Settings → Omnigent.
+
+**If that installation is interrupted** (Pi Web restarted again, the computer switched off), the next
+start of Pi Web does it again. That needed a change of its own, because uv goes on in the environment
+that the interrupted installation has left:
+
+- Stopped during the download, it then writes `#!…/bin/python3` into the commands where it writes
+  `#!…/bin/python` in a new environment. The guard accepts only the second
+  (`unsupported-python-console-script`), and as there is a command now, the plugin would not install
+  it again.
+- Stopped while it copies the packages, uv fails the next time, and in some cases every time.
+
+So the overlay of section 21 lets the plugin install as before, and where that fails or leaves a
+refused command, it has uv build a new environment, with `--force`. Not every time: when two processes
+install at the same moment, a forced build takes the environment away from the other one, and both
+fail. `pi-omnigent install-dependencies` can run beside the installation that Pi Web is doing;
+`pi-omnigent repair` does the same work, and answers `OPERATION_BUSY` in that case.
+
+**What it costs.** The plugin's copy takes about 1.1 GB under `data/omnigent-plugin`, half of it uv's
+cache. An installation in which Omnigent works already has it.
+
+**Check.** `~/.local/share/pi-agent/omnigent/venv/bin/omnigent --version` prints a version when the
+plugin has its own copy, and otherwise "Omnigent is not installed yet".
+`~/.local/share/pi-agent/bin/pi-omnigent status` then says `needs-setup` or `needs-login` on a machine
+that has not been connected yet, and no `issue`. `pi-omnigent repair` installs the copy without Pi Web;
+its exit status is 1 as long as Omnigent is not connected to a server.
+
+`tests/omnigent-fresh-install.sh` runs the real installer stage, the real plugin and the real lookup
+of Agent Connect with a stand-in for uv, and shows as a control that the plugin takes the command
+that uv writes. The macOS installer job and the Ubuntu acceptance let the plugin install the real
+omnigent and require that its guard accepts it; the macOS job does it a second time over what an
+interrupted installation leaves.
+
+**Not covered here.**
+
+- An install root with a space in its path, or with more than 74 characters. uv then puts a shell
+  script in front of its Python commands (measured with uv 0.12.10), and the guard refuses that with
+  `unsupported-python-console-script`. The default location is short enough.
+- An Omnigent of your own in `/usr/local/bin`. The plugin looks there before it looks for its own copy
+  (read in the source, not tried), and the guard refuses it. One in `~/.local/bin` is not in the way.

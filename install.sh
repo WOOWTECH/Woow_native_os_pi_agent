@@ -723,9 +723,10 @@ stage_omnigent() {
   # --clear: this stage must converge when it is run again over an existing install -- that is how an install
   # is updated ("install the pkg again"). uv 0.12 refuses to create a venv over a non-empty directory
   # ("A virtual environment already exists ... Use the `--clear` flag"), and by then the earlier stages had
-  # already replaced the plugin and pi-web trees, leaving the machine half updated. Nothing runs from this
-  # venv (the host uses the plugin's own tool venv under data/omnigent-plugin); it only exists so the pinned
-  # omnigent is proven installable from the hash-locked requirements, and `uv pip sync` below rebuilds it.
+  # already replaced the plugin and pi-web trees, leaving the machine half updated. No host runs from this venv
+  # (the plugin has its own tool venv under data/omnigent-plugin): it proves that the pinned omnigent can be
+  # installed from the hash-locked requirements, and its Python reads the Omnigent config for Agent Connect.
+  # `uv pip sync` below rebuilds it.
   UV_CACHE_DIR="$uv_cache" UV_PYTHON_INSTALL_DIR="$PA_OMNIGENT_DIR/python" \
     "$uv" venv --clear --python "$PIN_PYTHON_VERSION" "$PA_OMNIGENT_DIR/venv"
   UV_CACHE_DIR="$uv_cache" "$uv" pip sync --python "$PA_OMNIGENT_DIR/venv/bin/python" --require-hashes "$reqs"
@@ -734,7 +735,30 @@ stage_omnigent() {
   # `uv tool install omnigent` resolves against them (pi-agent-env.sh points PI_OMNIGENT_UV_CONSTRAINTS
   # here): resolved afresh, it picks releases that publish no x86_64 macOS wheel -- see the lock's header.
   install -m 0644 "$reqs" "$PA_OMNIGENT_DIR/requirements.lock"
+  hand_over_omnigent "$PA_OMNIGENT_DIR/venv/bin"
   log "omnigent OK"
+}
+
+# The commands of that venv must not pass for a working Omnigent (docs/OPERATIONS-GOTCHAS.md section 27).
+# pi-agent-env.sh puts the venv on PATH, because Agent Connect needs the Python next to an `omnigent` command.
+# The Omnigent plugin takes any `omnigent` on PATH that answers `--version`, and then refuses an unpatched one
+# that it did not install itself: with the commands that uv writes here, a new installation never got the
+# plugin's own copy, and Omnigent could not be set up. So they hand over to that copy, and fail until it exists.
+hand_over_omnigent() {
+  local name
+  for name in omnigent omni; do
+    cat > "$1/$name.new" <<'EOF'
+#!/bin/sh
+# Written by install.sh: runs the Omnigent that the Omnigent plugin has installed for itself.
+self="$(readlink -f "$0" 2>/dev/null || echo "$0")"
+own="${PI_AGENT_DATA_DIR:-${self%/*}/../../../data}/omnigent-plugin/bin/${self##*/}"
+[ -x "$own" ] && exec "$own" "$@"
+echo "Omnigent is not installed yet. Pi Web installs it in the background when it starts; without Pi Web, or to try again: pi-omnigent repair" >&2
+exit 69
+EOF
+    chmod 755 "$1/$name.new"
+    mv -f "$1/$name.new" "$1/$name"
+  done
 }
 
 # --------------------------------------------------------------------- wire ---

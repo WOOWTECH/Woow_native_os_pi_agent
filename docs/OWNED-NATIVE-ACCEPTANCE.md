@@ -57,7 +57,9 @@ their own sessions. It does not permit unrelated processes or a changed guardian
 A separately created, canonical, user-owned mode
 0700 parent directory, an absolute regular local Pi Web artifact, and its
 independently trusted SHA256 are required through `--parent`,
-`--piweb-artifact`, and `--piweb-artifact-sha256`. The runner has no existing
+`--piweb-artifact`, and `--piweb-artifact-sha256`. The path of the parent may
+have at most 35 characters and no space: with a longer one uv writes the commands
+of the plugin's Omnigent in a form that the plugin refuses (`PRIVATE_PARENT_PATH`). The runner has no existing
 install-root or credential-adoption option. Acceptance refuses UID0. Python
 3.11+ with Linux procfs, pidfds and subreaper support is required.
 
@@ -105,6 +107,11 @@ artifact platform/source/adapter/package-manifest checks remain authoritative.
   commands, then checks every expected package member before starting Pi Web.
   The installed plugin has to hold exactly those members and one link,
   `node_modules`, which `install.sh` points at the packages of Pi Web.
+- Then `pi-omnigent install-dependencies` runs as a command of its own. The
+  plugin has to install its own Omnigent under `install/data/omnigent-plugin`,
+  accept it with its own guard, and leave both native patches in it before any
+  host starts. Pi Web starts the same installation when it starts; done first,
+  nothing is being downloaded while the processes of the web phase are counted.
 - HOME, install/data, XDG roots, temporary files and caches are private. An
   explicit child environment drops ambient keys, proxy settings, login state,
   adopted HOME, SSH agents, Python/Node hooks and controller configuration.
@@ -441,10 +448,11 @@ Cleanup pre-scans at most 250000
 entries/64 levels and removes only descriptor-bound owned items within 30
 seconds. Exceeding a bound produces HOLD.
 
-The bounds suit a small and idle machine such as the CI runner. A busy laptop
-(16 CPU threads, 870 TCP connections, 2026-12-16) went over three of them
-without a defect: 3 seconds for the first page, 128 identities because Node
-starts more threads there, and 4 MiB of `/proc` reads in one check.
+The bounds suit a small and idle machine such as the CI runner (run 49632771780
+of 2026-12-16 stayed within them). A busy laptop (16 CPU threads, 870 TCP
+connections, the same day) went over three of them without a defect: 3 seconds
+for the first page, 128 identities because Node starts more threads there, and
+4 MiB of `/proc` reads in one check.
 
 The receipt is exclusively created beside the private run directory, mode
 0600. Raw command output stays bounded in memory and is not written to the

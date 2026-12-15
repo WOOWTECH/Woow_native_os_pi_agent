@@ -70,6 +70,11 @@ Not complete at this commit: the recorded classification is still `DRAFT_SOURCE_
   the links to the shared skills and the single `pi_shared_runtime` MCP entry into the caller's Gemini configuration,
   plus `{}` into an MCP file that is missing or that agy left empty. Except for an Omnigent conversation, a second,
   detached process does this work while agy already runs; it ends after 120 seconds at the latest.
+- **Omnigent on a new installation.** The omnigent stage of `install.sh` replaces the `omnigent` and `omni` commands of
+  its own venv with a script that runs the plugin's copy and fails while there is none, so that the plugin installs its
+  own (`docs/OPERATIONS-GOTCHAS.md` section 27). The overlay of the plugin's `src/installer.mjs` runs both Omnigent
+  patches right after that installation, and has it done once more with `--force` where an interrupted one has
+  spoiled it.
 - **An optional stage that may fail.** `main()` in `install.sh` goes on when the Antigravity stage of a fresh default
   install fails, but not when it was asked for by name or interrupted.
 - **Bundled components.** The three archives in `candidate-packages/manifest.json` (next section).
@@ -152,6 +157,8 @@ three has a tag or a release of its own.
   `rootfs/bin/pi-web-rotate-preview.mjs`. The payload takes the whole of `rootfs`, and `install.sh` stops without the
   helper, so no failure path is known.
 - **Root.** An install run as root is protected from agy's update at launch only; root ignores directory permissions.
+- **Install roots that Omnigent does not accept.** With a space in the path of the install root, or with more than 74
+  characters, the plugin's guard refuses the Omnigent that it has installed (`docs/OPERATIONS-GOTCHAS.md` section 27).
 - **Hosts patched by hand before this release** may carry the first version of the patch's helper in `bridge.py`,
   whose comment ends with a superseded sentence (`docs/OPERATIONS-GOTCHAS.md` section 24). It behaves the same.
 

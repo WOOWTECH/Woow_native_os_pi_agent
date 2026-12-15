@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /**
- * Apply the Pi model-options patch to the omnigent the plugin installs, at the moment it installs it.
+ * Apply the Pi model-options patch, and the first-run patch for Antigravity, to the omnigent the plugin
+ * installs, at the moment it installs it; and build that omnigent anew where an interrupted installation
+ * has spoiled it.
  *
  * What goes wrong without it. omnigent-model-options-patch.py teaches Omnigent's Pi model picker to ask
  * `pi --list-models`, so models a gateway (LiteLLM, Ollama, vLLM) declares in models.json show up. It must be
@@ -13,17 +15,33 @@
  * `ready: false` and no models in Omnigent, and a service restart does not change that: only a restart of the
  * host does. The same happens whenever the plugin reinstalls omnigent (`uv tool install --force` builds a new
  * venv, and the patch went with the old one).
+ * omnigent-agy-onboarding-patch.py (docs/OPERATIONS-GOTCHAS.md section 24) has the same gap: an Antigravity
+ * conversation opened before the second start would stop at agy's first-run wizard, and applied under a running
+ * host the patch makes that host slower to start conversations.
  *
- * The fix is one edit to src/installer.mjs: right after a successful `uv tool install`, before the plugin
- * looks at the result and so before anything can start a host from it, run the patch with the tool's own
- * interpreter -- the same command, the same interpreter, as pi-web-start.sh. Whatever process performs the
+ * The fix is an edit to src/installer.mjs: right after a successful `uv tool install`, before the plugin
+ * looks at the result and so before anything can start a host from it, run both patches with the tool's own
+ * interpreter -- the same commands, the same interpreter, as pi-web-start.sh. Whatever process performs the
  * install does it (pi-web's boot, `pi-omnigent connect`, `pi-omnigent install-dependencies`), so no ordering
  * between processes has to be won.
  *
  * What it needs is already in the plugin's environment: PI_AGENT_HOME (pi-agent-env.sh exports it to pi-web
- * and to the pi-omnigent wrapper). It is inert when PI_AGENT_HOME is unset or the patch file is not there --
+ * and to the pi-omnigent wrapper). It is inert when PI_AGENT_HOME is unset or a patch file is not there --
  * the container images bake an omnigent into the image and never run this install path -- and it never fails
- * the install: the patch is a convenience, and pi-web-start.sh still applies it at the next start.
+ * the install: the patches are a convenience, each runs whatever became of the other, and pi-web-start.sh still
+ * applies them at the next start.
+ *
+ * The second edit is for an installation that was interrupted (docs/OPERATIONS-GOTCHAS.md section 27). The first
+ * one downloads for about a minute in the background of Pi Web. Stopped in that time -- Pi Web restarted, the
+ * computer switched off -- it leaves an environment without the omnigent command, and the next `uv tool install`
+ * goes on in it. Measured with uv 0.12.10: stopped during the download, the commands then start with
+ * `#!.../bin/python3` where a new environment gives `#!.../bin/python`, and the plugin's maintenance guard accepts
+ * only the second; stopped while it copies the packages, uv fails, in some cases every time. Out of the first only
+ * `pi-omnigent repair --update` leads, out of the second only deleting the folder. So where the install has
+ * failed, or has left a command that the guard refuses, it is done once more with the arguments of an update:
+ * with --force uv builds a new environment. Not every time, because a forced build takes the environment away from
+ * another process that installs at the same moment, and then both fail (measured too). Plugins before 0.3.35
+ * have no such guard and keep their installation as it is.
  *
  * Like the darwin patch beside it, this belongs upstream in WOOWTECH/pi-omnigent-plugin and is applied here
  * only until a release carries it: version-gated, exact-anchor, idempotent, keeps a .orig, never fails the
@@ -51,17 +69,40 @@ const HOOK_MARKER = 'model-options-hook (Woow native installer)';
 const HOOK_OLD = `        discovery = { ...blankDiscovery(), ...await find(env, { fresh }) };
         if (discovery.omnigent?.available) {`;
 const HOOK_NEW = `        // ${HOOK_MARKER}: no host has started from this omnigent yet. Patch it now, so
-        // the first one loads the patched module -- pi-web-start.sh does the same at every
+        // the first one loads the patched modules -- pi-web-start.sh does the same at every
         // start, but on a fresh install the first start comes before this install.
-        try {
-          const patch = env.PI_AGENT_HOME && path.join(env.PI_AGENT_HOME, 'bin', 'omnigent-model-options-patch.py');
-          const tool = path.join(stateDir, 'uv', 'tools', 'omnigent');
-          if (patch) {
-            await access(patch);
-            await run(path.join(tool, 'bin', 'python'), [patch, '--tool-dir', tool], { env, cwd: stateDir, timeoutMs: 30_000 });
-          }
-        } catch {}
+        for (const name of ['omnigent-model-options-patch.py', 'omnigent-agy-onboarding-patch.py']) {
+          try {
+            const patch = env.PI_AGENT_HOME && path.join(env.PI_AGENT_HOME, 'bin', name);
+            const tool = path.join(stateDir, 'uv', 'tools', 'omnigent');
+            if (patch) {
+              await access(patch);
+              await run(path.join(tool, 'bin', 'python'), [patch, '--tool-dir', tool], { env, cwd: stateDir, timeoutMs: 30_000 });
+            }
+          } catch {}
+        }
 ${HOOK_OLD}`;
+
+// src/installer.mjs: what the plugin does after that `uv tool install`, before it judges the outcome.
+const REBUILD_MARKER = 'interrupted-install (Woow native installer)';
+const REBUILD_OLD = `      if (execution?.code !== 0) {
+        issues.push('Omnigent dependency installation failed. Check container network access, uv, and registry access, then retry.');`;
+const REBUILD_NEW = `      // ${REBUILD_MARKER}: uv goes on in the environment that an installation stopped
+      // halfway has left. It then fails, or its commands start with .../bin/python3, which the maintenance
+      // guard refuses. In both cases have it built anew, as an update would.
+      if (action === 'install') {
+        let again = execution?.code !== 0;
+        try {
+          const { readFile } = await import('node:fs/promises');
+          const refused = '#!' + path.join(stateDir, 'uv', 'tools', 'omnigent', 'bin', 'python3') + '\\n';
+          again ||= (await readFile(path.join(stateDir, 'bin', 'omnigent'), 'utf8')).startsWith(refused);
+        } catch {}
+        if (again) {
+          try { execution = await run(discovery.uv.path, [...args.slice(0, -1), '--force', ...args.slice(-1)], { env: installEnv, cwd: stateDir, timeoutMs: 600_000 }); }
+          catch { execution = { code: null }; }
+        }
+      }
+${REBUILD_OLD}`;
 
 const log = (m) => console.log(`[omnigent-plugin-model-options-hook-patch] ${m}`);
 
@@ -118,10 +159,17 @@ function main() {
     if (source.split(anchor).length !== 2) { log('reviewed maintenance boundary differs — SKIPPING'); return 0; }
   }
 
-  return edit(root, 'installer.mjs', version, {
+  edit(root, 'installer.mjs', version, {
     marker: HOOK_MARKER,
     required: [['re-discovery after the omnigent install', HOOK_OLD, HOOK_NEW]],
   });
+  if (MAINTENANCE_AWARE_VERSIONS.includes(version)) {
+    edit(root, 'installer.mjs', version, {
+      marker: REBUILD_MARKER,
+      required: [['judgement of the omnigent install', REBUILD_OLD, REBUILD_NEW]],
+    });
+  }
+  return 0;
 }
 
 process.exit(main());

@@ -46,10 +46,10 @@
     },
     {
       "path": "install.sh",
-      "bytes": 61208,
+      "bytes": 62458,
       "mode": 493,
-      "sha256": "b428aed73937ede167fa160e57475ea95e77478762d8e824dc6a9128e48a3f66",
-      "gitBlob": "964a2ae7f0f0e6e05be913f21a52b020ac322c32"
+      "sha256": "b9e723b5e683969e49fbb3ca56a7fbd1058733be2494ad057aa3b4b2788a0026",
+      "gitBlob": "9b4c9ceb6f19c609324d0acf522a01b2bbf45926"
     },
     {
       "path": "lib/artifact-manifest.mjs",
@@ -172,10 +172,10 @@
     },
     {
       "path": "rootfs/bin/omnigent-plugin-model-options-hook-patch.mjs",
-      "bytes": 7761,
+      "bytes": 11055,
       "mode": 493,
-      "sha256": "35e9052f4731e5b65ee187108cbdfd989835e0185beca35854c7cc4d58c4639a",
-      "gitBlob": "2a7599c3d4e8d551ecc8a843b960e2f66bd44b4b"
+      "sha256": "9754c8859a741798a2899ad14ee0915976e0fdae0099ab46c5e31744f7e0d719",
+      "gitBlob": "6469adb7e0207b093a01fd91e2987b523c3c5723"
     },
     {
       "path": "rootfs/bin/omnigent-plugin-session-home-patch.mjs",
@@ -214,10 +214,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent-env.sh",
-      "bytes": 4960,
+      "bytes": 5175,
       "mode": 420,
-      "sha256": "b124c774df2e709323944fa8fb798390c346ddcd8c609a960603efb08d19c19c",
-      "gitBlob": "9f6f948730cb642d1695ed6e1c89322f2d9d5ac2"
+      "sha256": "5f3c24f1442ae5487aabac7e490566002bf491075b4379686e44ae41a894ed4a",
+      "gitBlob": "4be21cbb751b358a563b6c5d219073e36842c590"
     },
     {
       "path": "rootfs/bin/pi-agent-host-name",
@@ -430,8 +430,8 @@
       "mode": 420
     },
     "src/installer.mjs": {
-      "sha256": "feedd6fb5bc83721d7d33f4ab36dee803314509263498c91e178ae6dad8c61d0",
-      "bytes": 18720,
+      "sha256": "4b30eb6f49e5a66fffa8376e46f9599fb5f6abe3f7ab501663f5462702514eb6",
+      "bytes": 19763,
       "mode": 420
     },
     "src/installer.mjs.orig": {

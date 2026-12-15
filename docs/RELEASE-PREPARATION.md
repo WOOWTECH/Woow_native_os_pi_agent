@@ -67,6 +67,12 @@ Changes from 0.2.17:
   release directory without write permission and the wrapper turns the launch-time updater off
   (`docs/OPERATIONS-GOTCHAS.md` section 26). Deleting the install needs
   `chmod -R u+w ~/.local/share/pi-agent/clis/antigravity` first.
+- **Omnigent can be set up on a new installation again.** On a machine that got Pi Agent for the first time with 0.2.8
+  or later, 0.2.9 to 0.2.17 could not connect Omnigent: `DEPENDENCIES_MISSING`, also after `pi-omnigent repair
+  --update`. The plugin took the copy in which the installer only proves the pinned version, and then refused it. Now
+  it installs its own when Pi Web starts (`docs/OPERATIONS-GOTCHAS.md` section 27). Such a machine is repaired by
+  installing 0.2.18 over it and restarting Pi Web; the plugin's copy takes about 1.1 GB. Where Omnigent already works,
+  nothing changes.
 - **`claude`, `codex` and `pi` start also where nobody can read what they say.** Each refreshes the shared MCP servers
   and skills before a session. When that failed while stderr was closed or had no reader, the wrapper ended there
   instead of starting the program.

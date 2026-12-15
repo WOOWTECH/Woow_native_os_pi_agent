@@ -483,7 +483,7 @@ class ScenarioTests(unittest.TestCase):
             events.append('all40-bound')
 
         def owned_web_fixture(run, port):
-            case.assertIn('all40-bound', events)
+            case.assertIn('fixture-own-omnigent', events)
             events.append('owned-loopback-web-fixture')
             child = run.spawn([sys.executable, '-I', '-S', '-B',
                                str(HERE / 'fixtures/owned_acceptance_child.py'), 'listen'])
@@ -494,6 +494,8 @@ class ScenarioTests(unittest.TestCase):
         tree = ast.parse((HERE / 'owned_native_acceptance.py').read_text())
         function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'acceptance_pipeline')
         namespace = {'stage_source': mod.stage_source, 'copy_artifact': mod.copy_artifact,
+                     'require_usable_root': lambda run: events.append('root-checked'),
+                     'own_omnigent': lambda run: events.append('fixture-own-omnigent'),
                      'INSTALL_STAGES': mod.INSTALL_STAGES, 'finalize_installed_sources': finalize,
                      'SharingScenario': FixtureSharing, 'reserve_port': mod.reserve_port,
                      'installed_web': owned_web_fixture, 'require': mod.require}
@@ -509,8 +511,8 @@ class ScenarioTests(unittest.TestCase):
             failure = None
             try:
                 namespace['acceptance_pipeline'](run, HERE.parent, path, mod.digest(path.read_bytes()))
-                self.assertEqual(events[:8], ['fixture-install-' + s for s in mod.INSTALL_STAGES])
-                self.assertEqual(events[8:12], ['static-overlay'] * 3 + ['all40-bound'])
+                self.assertEqual(events[:9], ['root-checked', *('fixture-install-' + s for s in mod.INSTALL_STAGES)])
+                self.assertEqual(events[9:14], ['static-overlay'] * 3 + ['all40-bound', 'fixture-own-omnigent'])
                 self.assertEqual(events.count('owned-loopback-web-fixture'), 2)
                 self.assertEqual(run.ws.read('source/VERSION')[0].strip(), b'0.2.18')
             except BaseException as error:
@@ -645,6 +647,69 @@ class ScenarioTests(unittest.TestCase):
                 raise
             finally:
                 run.finish(failure)
+
+    def test_the_plugin_must_have_installed_its_own_omnigent(self):
+        """What the step accepts, and each way in which a new installation can miss it. Nothing is installed."""
+        harnesses = mod.OWN_TOOL + '/lib/python3.12/site-packages/omnigent/harnesses/'
+        with tempfile.TemporaryDirectory() as parent:
+            os.chmod(parent, 0o700)
+            run = mod.OwnedRun(Path(parent), scope='safety-fixture')
+            own = str(run.ws.root / 'install/data/omnigent-plugin/bin/omnigent')
+            good = {'ok': True, 'installed': ['omnigent'], 'omnigent': {'path': own},
+                    'maintenancePreservation': {'ok': True}}
+            asked = []
+            def answer(value):
+                def command(argv, **kwargs):
+                    asked.append(argv)
+                    return value if isinstance(value, bytes) else json.dumps(value).encode()
+                return command
+            failure = None
+            try:
+                run.ws.write_new(harnesses + 'pi_native/credentials.py', b'["pi", "--list-models"]\n')
+                run.ws.write_new(harnesses + 'antigravity_native/bridge.py', b'def _real_agy_onboarding_is_complete():\n')
+                with mock.patch.object(run, 'command', answer(good)):
+                    mod.own_omnigent(run)
+                self.assertEqual(asked, [['/bin/bash', str(run.ws.root / 'install/bin/pi-omnigent'), 'install-dependencies']])
+                self.assertEqual(run.receipt['checks'], ['plugin-installs-its-own-omnigent'])
+                installers = str(run.ws.root / 'install/omnigent/venv/bin/omnigent')
+                for change in ({'ok': False}, {'installed': []}, {'omnigent': {'path': installers}},
+                               {'maintenancePreservation': {'ok': False, 'reason': 'unsafe-source-file'}}):
+                    with self.subTest(change=change), mock.patch.object(run, 'command', answer({**good, **change})), \
+                            self.assertRaisesRegex(mod.Hold, '^OWN_OMNIGENT$'):
+                        mod.own_omnigent(run)
+                for value in (b'', b'{}'):  # No answer, or one without the fields: main() turns these into a hold.
+                    with self.subTest(value=value), mock.patch.object(run, 'command', answer(value)), \
+                            self.assertRaises((ValueError, KeyError)):
+                        mod.own_omnigent(run)
+                for name in ('pi_native/credentials.py', 'antigravity_native/bridge.py'):
+                    before = run.ws.read(harnesses + name)
+                    run.ws.replace(harnesses + name, before, b'# as released\n')
+                    with self.subTest(name=name), mock.patch.object(run, 'command', answer(good)), \
+                            self.assertRaisesRegex(mod.Hold, '^OWN_OMNIGENT_UNPATCHED$'):
+                        mod.own_omnigent(run)
+                    run.ws.replace(harnesses + name, run.ws.read(harnesses + name), before[0])
+                self.assertEqual(run.receipt['checks'], ['plugin-installs-its-own-omnigent'])
+            except BaseException as error:
+                failure = error
+                raise
+            finally:
+                run.finish(failure)
+
+    def test_the_private_root_leaves_room_for_the_commands_of_the_plugins_omnigent(self):
+        def root(path):
+            return mock.Mock(ws=mock.Mock(root=Path(path)))
+        rest = len('/install/data/omnigent-plugin/uv/tools/omnigent/bin/python')
+        mod.require_usable_root(root('/' + 'x' * (123 - rest)))
+        for path in ('/' + 'x' * (124 - rest), '/tmp/a b'):
+            with self.subTest(path=path), self.assertRaisesRegex(mod.Hold, '^PRIVATE_PARENT_PATH$'):
+                mod.require_usable_root(root(path))
+        # The folders that the controller makes on a GitHub runner, with the name that Workspace.create adds.
+        with tempfile.TemporaryDirectory() as parent:
+            os.chmod(parent, 0o700)
+            workspace = mod.Workspace.create(Path(parent))
+            name = workspace.name
+            workspace.close(remove=True)
+        mod.require_usable_root(root('/tmp/own-ub-12345678/acceptance/' + name))
 
     def test_installed_plugin_inventory_rejects_extra_links_special_files_and_missing_overlay(self):
         """Use actual pinned archive/overlays; never run the installer or a provider."""

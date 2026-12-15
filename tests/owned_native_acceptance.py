@@ -35,7 +35,7 @@ MAX_PLUGIN_ENTRIES = 128
 MAX_PLUGIN_DEPTH = 32
 PLUGIN_SCAN_SECONDS = 10
 NOFOLLOW = os.O_NOFOLLOW
-SOURCE_LOCK_SHA = 'c4e191599418dfb4fa2d9d354eee4ed2b1cf9119789b4e5c5d123ead62e7ac58'
+SOURCE_LOCK_SHA = 'a6d27a3d522f2d2e00aabd85a4975300bcaff33aaa3f0dc4d5274589618ce5c1'
 INSTALL_STAGES = ('node', 'fetch', 'piweb', 'clis', 'shared', 'paseo', 'omnigent', 'wire')
 
 
@@ -79,7 +79,7 @@ class Workspace:
         try:
             st = os.fstat(pfd)
             require(st.st_uid == os.getuid() and stat.S_IMODE(st.st_mode) == 0o700, 'PARENT_NOT_PRIVATE')
-            name = 'native-acceptance-' + secrets.token_hex(12)
+            name = 'native-acceptance-' + secrets.token_hex(6)  # Short: see require_usable_root.
             os.mkdir(name, 0o700, dir_fd=pfd)
             fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | NOFOLLOW, dir_fd=pfd)
             os.fchmod(fd, 0o700)
@@ -1242,7 +1242,37 @@ def finalize_installed_sources(run, source):
     archive_bindings(run, source)
 
 
+PLUGIN_STATE = 'install/data/omnigent-plugin'
+OWN_TOOL = PLUGIN_STATE + '/uv/tools/omnigent'
+
+
+def require_usable_root(run):
+    """uv puts the path of a tool's Python in the first line of its commands, but only up to 124 characters and
+    without a space. Otherwise it writes a shell script, which the guard of the Omnigent plugin refuses."""
+    python = os.fsencode(run.ws.root / OWN_TOOL / 'bin/python')
+    require(len(python) <= 124 and b' ' not in python, 'PRIVATE_PARENT_PATH')
+
+
+def own_omnigent(run):
+    """On a new installation the Omnigent plugin installs its own Omnigent and accepts that copy.
+
+    Pi Web has this done in the background when it starts. Here it is a step of its own: the result can be
+    checked, and nothing is downloaded while the processes of the web phase are counted.
+    """
+    result = json.loads(run.command(['/bin/bash', str(run.ws.root / 'install/bin/pi-omnigent'), 'install-dependencies']))
+    require(result['ok'] is True and result['installed'] == ['omnigent']
+            and result['omnigent']['path'] == str(run.ws.root / PLUGIN_STATE / 'bin/omnigent')
+            and result['maintenancePreservation']['ok'] is True, 'OWN_OMNIGENT')
+    # The two patches that a host must find on disk before its first start.
+    for name, mark in (('pi_native/credentials.py', b'list-models'),
+                       ('antigravity_native/bridge.py', b'_real_agy_onboarding_is_complete')):
+        text, _ = run.ws.read(OWN_TOOL + '/lib/python3.12/site-packages/omnigent/harnesses/' + name)
+        require(mark in text, 'OWN_OMNIGENT_UNPATCHED')
+    run.receipt['checks'].append('plugin-installs-its-own-omnigent')
+
+
 def acceptance_pipeline(run, source, artifact, artifact_sha):
+    require_usable_root(run)
     stage_source(run, source)
     copied_artifact = copy_artifact(run, artifact, artifact_sha)
     run.env['PI_AGENT_PIWEB_ARTIFACT'] = str(copied_artifact)
@@ -1251,6 +1281,7 @@ def acceptance_pipeline(run, source, artifact, artifact_sha):
         run.receipt['checks'].append('install-' + stage)
     finalize_installed_sources(run, source)
     run.receipt['checks'].append('immutable-installed-package-members')
+    own_omnigent(run)
     scenario = SharingScenario(run)
     reservation = reserve_port()
     port = reservation.getsockname()[1]

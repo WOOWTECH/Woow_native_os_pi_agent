@@ -2,12 +2,12 @@
   "classification": "DRAFT_SOURCE_ONLY",
   "files": [
     {
-      "bytes": 5353,
-      "gitBlob": "e9686cc43a9cdc4f134b2eca2bfff6235b8b98de",
+      "bytes": 5400,
+      "gitBlob": "97069578a34b4bc08f19cee25edfd51d2251d953",
       "gitMode": "100644",
       "mode": 420,
       "path": ".github/workflows/deployment-ci.yml",
-      "sha256": "5367a81f12248dfae7c93fab369fb4431f785bf0f8c9c4f49fff8c7a408023c4"
+      "sha256": "6ecdec5bb797a917284cf742642e413758e7c3f82ae134e0c20215078ce04209"
     },
     {
       "bytes": 1601,
@@ -42,20 +42,20 @@
       "sha256": "5f7a7f123557346ae2e375e30838af73a3dc04b1c7ca756bf8a190550ff79f77"
     },
     {
-      "bytes": 17739,
-      "gitBlob": "3fc78d1a7aa0205319920785c458959c46f1042e",
+      "bytes": 18457,
+      "gitBlob": "ccc83f617f85cb105f87bbeaf32c4c3d0a30daf4",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/OWNED-DRAFT-AUTHORITY-REVIEW.md",
-      "sha256": "14bd41ddc1780db4dc87c545a6ca1add5b9b3c8b667e9263caef126052cda14a"
+      "sha256": "0c73b80cc0d7b301fd7efa45243bf3e2177c08ae344c983e1b8b2639aa0e2024"
     },
     {
-      "bytes": 33496,
-      "gitBlob": "56c6621cc81d3246fee03be46679cbf34b3f5d97",
+      "bytes": 34135,
+      "gitBlob": "557575f5a62ce921d8902918d49ac33841638a2c",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/OWNED-NATIVE-ACCEPTANCE.md",
-      "sha256": "4b82c62e67f194de0e6d1b14fae2e03235d65515830de981963f5389f245d1cd"
+      "sha256": "7ab59d5dbb2bb169495a080f985a75a511f81c724a54a71fa3f4a3cf550859d5"
     },
     {
       "bytes": 11285,
@@ -66,12 +66,12 @@
       "sha256": "ac8de26ba4ba79be4f1862e9ed02b61126cfd4a75047cf27c8973d7828f17867"
     },
     {
-      "bytes": 65628,
-      "gitBlob": "826a794bd0d857f3aa23a45425a9f058e518343c",
+      "bytes": 70049,
+      "gitBlob": "378f453e5db2e4ee24940ee7e21fb0167d304e32",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/TESTING.md",
-      "sha256": "43a56a2812ab353473d74a87a3cc08a769847066be7bfa9d59977b5a804e8d0a"
+      "sha256": "a67b2ed83ae1abfd1cec33d2e5123a3739e7fa3c8821378bb126b8535c8e387b"
     },
     {
       "bytes": 3477,
@@ -99,11 +99,11 @@
     },
     {
       "bytes": 38069,
-      "gitBlob": "d8b7e526214aced28245c71a8168fcfb30e75386",
+      "gitBlob": "f230eeb7f1b1dddda4f645059d84d3620c8e04fd",
       "gitMode": "100644",
       "mode": 420,
       "path": "scripts/owned-ubuntu-acceptance-ci.py",
-      "sha256": "a33eb5fca58d5ad9321fccaba46184cd673f44f8fbd039584cd4f094199db896"
+      "sha256": "ec5ddd3f4d106f705300b20ded7bc48d2a83edb164859f32d18e20b11ff00708"
     },
     {
       "bytes": 18566,
@@ -202,12 +202,12 @@
       "sha256": "f73c0043a2edde3cbe4d08698ba374346a6d0d54a434e9e7a82747c31a5ed49e"
     },
     {
-      "bytes": 65689,
-      "gitBlob": "fe6055a1f35f49539b3fe4f5080fa4fa9964a46c",
+      "bytes": 67428,
+      "gitBlob": "59b4b8f06bdeb5a57fc8defd70ed0ccc74784d55",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/owned_native_acceptance.py",
-      "sha256": "ac85194559df4db7e2d1a28cd58be5c9d6fe72e797fd154f257a53c43815f32e"
+      "sha256": "4c09fd8f3f772b26e404a79dce653621d45bbb93a66cb86801280c2818b7dfca"
     },
     {
       "bytes": 47284,
@@ -258,12 +258,12 @@
       "sha256": "ffef5fd125836259593c422dabb47e2da7af421daa1ad711dc8d5cd44f57162d"
     },
     {
-      "bytes": 60581,
-      "gitBlob": "d7b4e3557a0790d79535420a4efeb5934df75d05",
+      "bytes": 64963,
+      "gitBlob": "df1edeb3df7d65a726972b4f08aa365f5e5b9346",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/test_owned_native_acceptance.py",
-      "sha256": "6072da2aa39114af3745e53b20fab5f9ef9b5ad536459a3d5fb1dffa4363c2ec"
+      "sha256": "4731c549faabfe6cc8b1332eec286c8bdc780d227a713851a9dff321fcba6d18"
     },
     {
       "bytes": 19553,
@@ -343,5 +343,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "cc9784e22ebef31c66e24d87534808d52280e95ca5d3dcd5f6f64f83e511c550"
+  "sourceRowsSha256": "5c1b84998e22d9abcf3b7163f6c22a98cd6056da8566b3efd8196dd1732ee729"
 }
