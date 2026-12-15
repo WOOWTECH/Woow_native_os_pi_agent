@@ -26,12 +26,12 @@
       "sha256": "579da1297fa25586742ea0cc3ad3f3ae57bd4b9abb85f35bd40e6f5d107a90dd"
     },
     {
-      "bytes": 9183,
-      "gitBlob": "2b9b9df2176dafc2473ec7dfd7c6531b87e5c085",
+      "bytes": 9415,
+      "gitBlob": "633cc90c414a2bf1eabffed2f6e1f2c99374b8ca",
       "gitMode": "100644",
       "mode": 420,
       "path": ".github/workflows/release.yml",
-      "sha256": "166993a0385742071436d0a88096f516107a971e3802a1236e69cb3b81c881d9"
+      "sha256": "4cc3493ee595d8e3e333ba3d7c90a41b0429c423d704465e59ee0331610d3213"
     },
     {
       "bytes": 3491,
@@ -42,12 +42,12 @@
       "sha256": "99afa54634ffbddab6884ebca321bed7210b0f9a4e99234eaf63f09bf3e65942"
     },
     {
-      "bytes": 11670,
-      "gitBlob": "bd1f3a1084455093e949591ab2302025a373f0b9",
+      "bytes": 11740,
+      "gitBlob": "2ac7df1eca8e6e0144e3c419b7eb010a016edc7c",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/OWNED-DRAFT-AUTHORITY-REVIEW.md",
-      "sha256": "da990733989e2968d1db9950f36e1d7a8b585f2b15c88d6f6892b5aea2abcf9d"
+      "sha256": "0b2ce546a873b8957e64c8700fdd155af765a77c640dd65c929c4da3dd5b5ae4"
     },
     {
       "bytes": 33057,
@@ -258,12 +258,12 @@
       "sha256": "ffef5fd125836259593c422dabb47e2da7af421daa1ad711dc8d5cd44f57162d"
     },
     {
-      "bytes": 58396,
-      "gitBlob": "8cdf2ce0fae4fca0c334d70b6846a97f5669f3b6",
+      "bytes": 60448,
+      "gitBlob": "8ddb5e1a7c44a775ca7d38bc5a967e6c12757fbc",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/test_owned_native_acceptance.py",
-      "sha256": "2b2f54c6f7575c991b3858fa536e24065e567f7bcf7fc3d88127b20a76bad979"
+      "sha256": "6281ffdf86baa22a69aba3c92e676d9c6907cf8c4f9060b9965ff2af464177c1"
     },
     {
       "bytes": 19553,
@@ -343,5 +343,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "3a1ec86840faf7e847cb9d46605e91bc63815622f888c0623890d4b9277330d0"
+  "sourceRowsSha256": "2f40c141d0e156c539b9810ad7b1ec23fa9a7bc73d13db70d716353d2ae3b2a3"
 }

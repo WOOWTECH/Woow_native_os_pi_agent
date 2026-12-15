@@ -22,7 +22,8 @@ these conditions, all of them required:
 3. The owner accepts the release knowing that no person has reviewed the source.
 
 `DRAFT_SOURCE_ONLY` still blocks: the controller refuses it before any target runs, and `release.yml` stops a
-tag. Changing a frozen file after the review needs a review of that change and a new freeze.
+tag unless the recorded classification is one of the two operational ones. Changing a frozen file after the
+review needs a review of that change and a new freeze.
 
 Neither label is production, WSL2, reboot, provider or real-account approval.
 

@@ -36,8 +36,10 @@ jobs:
           version="$(cat VERSION)"
           test "${REQUESTED_VERSION:-$version}" = "$version"
           if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$version"; fi
-          if [ "$GITHUB_REF_TYPE" = tag ] && grep -q '"classification": "DRAFT_SOURCE_ONLY"' tests/owned-acceptance-component-source.json; then
-            echo 'A draft source authority is not eligible for release' >&2
+          # Only a source authority the acceptance controller would run (its OPERATIONAL list) may be released.
+          # A draft, an unknown label or a file laid out differently stops the tag.
+          if [ "$GITHUB_REF_TYPE" = tag ] && ! grep -qxE '  "classification": "(AI_REVIEWED_OWNER_ACCEPTED|REVIEWED)_SOURCE_ONLY",' tests/owned-acceptance-component-source.json; then
+            echo 'This source authority is not eligible for release' >&2
             exit 1
           fi
 

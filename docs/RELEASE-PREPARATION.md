@@ -50,8 +50,8 @@ Changes from 0.2.17:
 - **Who reviewed this release.** No person has reviewed the source changes. On 2026-12-15 the repository owner
   replaced the draft's "independent human review" condition with "AI review by agents that did not write the
   change, tests, and the owner's acceptance". The rule, the review record and the known limits:
-  `docs/OWNED-DRAFT-AUTHORITY-REVIEW.md`. `release.yml` refuses a tag while the recorded source authority is
-  `DRAFT_SOURCE_ONLY`.
+  `docs/OWNED-DRAFT-AUTHORITY-REVIEW.md`. `release.yml` refuses a tag unless the recorded source authority is
+  an operational one; a draft is not.
 - **Upgrade.** Use this tag's own Pi Web artifact; an older one is refused before anything is replaced. Restart
   pi-web once, and stop and start Agent Connect once.
 - **Not covered.** No signed macOS `.pkg`. No Windows or WSL2 host was tested with this release; the Windows
