@@ -37,6 +37,21 @@ NODE
   printf 'keep old install\n' > "$1/node/sentinel"
 }
 
+# What 0.2.17 and earlier leave behind: a working Node of the version that is still pinned, and no receipt.
+seed_legacy() {
+  mkdir -p "$1/node/bin" "$1/node/lib/node_modules/npm"
+  cat > "$1/node/bin/node" <<'NODE'
+#!/usr/bin/env bash
+printf 'legacy executed\n' >> "$NODE_TEST_RUNS"
+printf 'v22.23.4\n'
+NODE
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$1/node/bin/npm"
+  chmod +x "$1/node/bin/node" "$1/node/bin/npm"
+  printf 'keep old install\n' > "$1/node/sentinel"
+}
+# Names, file contents and link targets; not times, because taking the lock touches the install directory.
+snapshot() { (cd "$1" || exit; find . -print | LC_ALL=C sort; find . -type f -exec cksum {} + | LC_ALL=C sort; find . -type l -exec readlink {} \; | LC_ALL=C sort); }
+
 # Only transport and the fixture pin are substituted. The real stage, checksum,
 # extraction, receipts, activation and cleanup run on private test directories.
 run_node() (
@@ -210,6 +225,62 @@ for risk in package hidden-package command prefix-symlink lib-symlink; do
   esac
   printf 'PASS %s: user tools or ambiguous layout prevent replacement\n' "$risk"
 done
+
+# The refusal names everything that is in the way at once, and where the way out is written down.
+install_dir="$TEST_DIR/risk-several"; seed_old "$install_dir"; reset_logs
+mkdir -p "$install_dir/node/lib/node_modules/@scope/tool"
+printf 'x\n' > "$install_dir/node/bin/one"; ln -s ../lib/nowhere "$install_dir/node/bin/two"
+printf '#!/bin/sh\n' > "$install_dir/node/bin/npm"; chmod +x "$install_dir/node/bin/npm"   # complete, but not the pinned version
+if run_node "$install_dir" linux x64 good > "$TEST_DIR/run.log" 2>&1; then fail 'several foreign items accepted'; fi
+for item in bin/one bin/two lib/node_modules/@scope; do assert grep -qF "$install_dir/node/$item" "$TEST_DIR/run.log"; done
+assert grep -q 'docs/NODE-INSTALL-RECOVERY.md' "$TEST_DIR/run.log"
+assert test ! -e "$install_dir/.node-install.lock"
+printf 'PASS refusal lists every foreign item and the recovery document\n'
+
+# 0.2.17 went on with such an install. So does this stage: it keeps that Node, says so, and changes nothing.
+for legacy in tools prefix-symlink lib-symlink retained-copy; do
+  install_dir="$TEST_DIR/legacy-$legacy"; seed_legacy "$install_dir"; reset_logs; named=""
+  case "$legacy" in
+    tools|retained-copy)
+      # What Claude Code's own updater and `corepack enable` were seen to leave, dangling links included.
+      mkdir -p "$install_dir/node/lib/node_modules/@anthropic-ai/claude-code"
+      ln -s ../lib/node_modules/@anthropic-ai/claude-code/cli.js "$install_dir/node/bin/claude"
+      ln -s ../lib/node_modules/corepack/dist/pnpm.js "$install_dir/node/bin/pnpm"
+      named='node/lib/node_modules/@anthropic-ai node/bin/claude node/bin/pnpm' ;;
+    prefix-symlink) mv "$install_dir/node" "$install_dir/actual-node"; ln -s actual-node "$install_dir/node"; named=node ;;
+    lib-symlink) mv "$install_dir/node/lib" "$install_dir/custom-lib"; ln -s ../custom-lib "$install_dir/node/lib"; named=node/lib ;;
+  esac
+  if [ "$legacy" = retained-copy ]; then mkdir -p "$install_dir/.node-previous/node"; fi
+  before="$(snapshot "$install_dir")"
+  run_node "$install_dir" linux x64 good > "$TEST_DIR/run.log" 2>&1 || fail "legacy install refused: $legacy"
+  assert test "$(snapshot "$install_dir")" = "$before"
+  assert test ! -s "$TEST_DIR/curl"
+  assert grep -q WARN "$TEST_DIR/run.log"
+  for item in $named; do assert grep -qF "$install_dir/$item" "$TEST_DIR/run.log"; done
+  printf 'PASS legacy %s: the pinned Node in use is kept with a warning, nothing is changed\n' "$legacy"
+done
+install_dir="$TEST_DIR/legacy-clean"; seed_legacy "$install_dir"; reset_logs
+run_node "$install_dir" linux x64 good > "$TEST_DIR/run.log" 2>&1 || fail 'clean legacy install refused'
+assert test -f "$install_dir/node/.pi-agent-node-receipt"
+assert test -f "$install_dir/.node-previous/node/sentinel"
+assert grep -qF "rm -rf '$install_dir/.node-previous'" "$TEST_DIR/run.log"
+printf 'PASS legacy clean: refreshed once from the verified archive; the log says how to drop the old copy\n'
+install_dir="$TEST_DIR/legacy-late"; seed_legacy "$install_dir"; reset_logs
+run_node "$install_dir" linux x64 late_command > "$TEST_DIR/run.log" 2>&1 || fail 'legacy install with a late tool refused'
+assert test "$(cat "$install_dir/node/bin/late-tool")" = 'late command'
+assert test -f "$install_dir/node/sentinel"
+set -- "$install_dir"/.node-*
+assert test ! -e "$1"
+printf 'PASS legacy late tool: kept after the second scan, no lock, staging or copy left behind\n'
+# A receipt that no longer matches means the binary changed after it was verified: its own word does not count.
+install_dir="$TEST_DIR/altered-with-tool"; reset_logs
+run_node "$install_dir" linux x64 good > "$TEST_DIR/run.log" 2>&1 || fail 'altered fixture install'
+printf '#!/bin/bash\necho altered >> "$NODE_TEST_RUNS"\nprintf "v22.23.4\\n"\n' > "$install_dir/node/bin/node"
+printf 'x\n' > "$install_dir/node/bin/custom-tool"; reset_logs
+if run_node "$install_dir" linux x64 good > "$TEST_DIR/run.log" 2>&1; then fail 'altered binary with a tool accepted'; fi
+assert test ! -s "$TEST_DIR/runs"
+assert test -f "$install_dir/node/bin/custom-tool"
+printf 'PASS altered binary is neither executed nor kept on its own word\n'
 
 for risk in late_package late_command; do
   install_dir="$TEST_DIR/$risk"; seed_old "$install_dir"; reset_logs
@@ -440,6 +511,7 @@ install_dir="$TEST_DIR/backup-conflict"; seed_old "$install_dir"; reset_logs
 mkdir -p "$install_dir/.node-previous"; printf 'personal\n' > "$install_dir/.node-previous/data"
 if run_node "$install_dir" linux x64 good > "$TEST_DIR/run.log" 2>&1; then fail 'existing backup overwritten'; fi
 assert test "$(cat "$install_dir/.node-previous/data")" = personal
+assert grep -q 'docs/NODE-INSTALL-RECOVERY.md' "$TEST_DIR/run.log"
 assert test -f "$install_dir/node/sentinel"
 assert test ! -s "$TEST_DIR/curl"
 printf 'PASS existing backup path is not overwritten\n'
@@ -451,6 +523,7 @@ assert test ! -s "$TEST_DIR/runs"
 assert test ! -s "$TEST_DIR/curl"
 mkdir "$install_dir/.node-install.lock"
 if run_node "$install_dir" linux x64 good > "$TEST_DIR/run.log" 2>&1; then fail 'existing lock ignored'; fi
+assert grep -q 'docs/NODE-INSTALL-RECOVERY.md' "$TEST_DIR/run.log"
 assert test -d "$install_dir/.node-install.lock"
 assert test -f "$install_dir/node/sentinel"
 assert test ! -s "$TEST_DIR/curl"

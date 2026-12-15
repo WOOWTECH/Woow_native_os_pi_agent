@@ -26,6 +26,10 @@ jobs:
           node-version: '22.23.4'
       - name: Node archive verification and rollback fixtures
         run: /bin/bash tests/node-sha256.sh
+      - name: Antigravity stage, wrapper and helper fixtures
+        run: |
+          /bin/bash tests/antigravity-installer.sh
+          node --test tests/agy-session-helper.test.mjs
       - name: Complete scoped install and credential-free lifecycle
         env:
           NATIVE_MAC_ARCH: ${{ matrix.arch }}

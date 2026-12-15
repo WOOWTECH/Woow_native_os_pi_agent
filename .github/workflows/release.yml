@@ -36,12 +36,10 @@ jobs:
           version="$(cat VERSION)"
           test "${REQUESTED_VERSION:-$version}" = "$version"
           if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$version"; fi
-          # Only a source authority the acceptance controller would run (its OPERATIONAL list) may be released.
-          # A draft, an unknown label or a file laid out differently stops the tag.
-          if [ "$GITHUB_REF_TYPE" = tag ] && ! grep -qxE '  "classification": "(AI_REVIEWED_OWNER_ACCEPTED|REVIEWED)_SOURCE_ONLY",' tests/owned-acceptance-component-source.json; then
-            echo 'This source authority is not eligible for release' >&2
-            exit 1
-          fi
+          # The acceptance controller's own answer for this commit: the review label, every bound file, a clean
+          # checkout (so this stays the first step after it). A tag stops here when the answer is no; a trial build
+          # (workflow_dispatch on a branch) only shows it.
+          /usr/bin/python3 -I -S -B scripts/owned-ubuntu-acceptance-ci.py release "$GITHUB_SHA" || [ "$GITHUB_REF_TYPE" != tag ]
 
       # Only the stages the artifact needs: the scoped Node, the verified
       # plugin tarballs (the settings patch lives in one of them), and the

@@ -21,9 +21,10 @@ these conditions, all of them required:
    trees pass `tests/pi-web-preview-live.mjs`. agy is exercised on real hosts.
 3. The owner accepts the release knowing that no person has reviewed the source.
 
-`DRAFT_SOURCE_ONLY` still blocks: the controller refuses it before any target runs, and `release.yml` stops a
-tag unless the recorded classification is one of the two operational ones. Changing a frozen file after the
-review needs a review of that change and a new freeze.
+`DRAFT_SOURCE_ONLY` still blocks: the controller refuses it before any target runs. `release.yml` asks the same
+controller before it builds a tag (`release COMMIT`), and stops unless the recorded classification is one of the two
+operational ones, every bound file still has its recorded content and the checkout is exactly that commit. Changing a
+frozen file after the review needs a review of that change and a new freeze.
 
 Neither label is production, WSL2, reboot, provider or real-account approval.
 
@@ -36,7 +37,8 @@ Not complete at this commit: the recorded classification is still `DRAFT_SOURCE_
 `docs/RELEASE-PREPARATION.md` ("0.2.18") lists it for users. For a reviewer, the parts that carry risk are:
 
 - **agy.** `stage_antigravity` in `install.sh` downloads a pinned archive, checks its SHA-512, installs an
-  immutable version directory, closes it (mode 0555) and switches one symlink. `rootfs/bin/agy` checks the
+  immutable version directory, closes it (mode 0555) and switches one symlink. It reuses a release whose file still
+  has its hash and whose receipt names the pinned archive. `rootfs/bin/agy` checks the
   file's SHA-256 at every launch, runs the sharing helper, turns agy's launch-time updater off and runs the
   pinned file under the wrapper's own path (`exec -a`).
 - **Omnigent first-run patch.** `rootfs/bin/omnigent-agy-onboarding-patch.py` changes one condition in
@@ -48,9 +50,14 @@ Not complete at this commit: the recorded classification is still `DRAFT_SOURCE_
   the preview-secret rotation (PR #28, already on `main`) runs later and refuses to start on any failure. The
   two share no variables.
 - **Node.** `stage_node` verifies the official archive before unpacking it and replaces the scoped Node with an
-  atomic no-replace rename (`lib/node-rename-noreplace.sh`, `docs/NODE-INSTALL-RECOVERY.md`).
-- **Sharing.** `rootfs/bin/pi-agent-agy-session.mjs` writes only the shared skills and the single
-  `pi_shared_runtime` MCP entry into the caller's Gemini configuration.
+  atomic no-replace rename (`lib/node-rename-noreplace.sh`, `docs/NODE-INSTALL-RECOVERY.md`). It never replaces a
+  folder that holds anything else: it keeps a pinned-version Node that has no receipt, with a warning, and stops in
+  every other case.
+- **Sharing.** `rootfs/bin/pi-agent-agy-session.mjs` runs before every launch and writes only the links to the shared
+  skills and the single `pi_shared_runtime` MCP entry into the caller's Gemini configuration, plus `{}` into an MCP
+  file that agy left empty.
+- **An optional stage that may fail.** `main()` in `install.sh` goes on when the Antigravity stage of a fresh default
+  install fails, but not when it was asked for by name or interrupted.
 - **Bundled components.** The three archives in `candidate-packages/manifest.json` (next section).
 
 ## The bundled components
@@ -72,15 +79,25 @@ three has a tag or a release of its own.
 
 ## Known limits (not fixed)
 
-- **Dependency audit.** The Omnigent plugin repository's full `npm audit` reports 13 advisories, one of them high
-  (the existing `dompurify@3.4.17` override); its production audit reports none. When a consumer installs Agent
-  Connect with `--ignore-scripts` it can still get older dependencies embedded in the Pi SDK, and that consumer
-  lock still reports advisories.
-- **Empty MCP file.** A 0-byte `~/.gemini/config/mcp_config.json`, which agy has been seen to leave behind, makes
-  the shared skills/MCP synchronization fail with a `SyntaxError`. agy still starts; sharing is missing until the
-  file holds `{}`. A synchronization that finds the lock busy is not retried.
-- **First login is per HOME on some hosts.** Where agy keeps its login in a file, Omnigent's and Agent Connect's
-  HOMEs need one sign-in each (`docs/ANTIGRAVITY.md`).
+- **Dependency audit.** `npm audit` on 2026-12-15, on the lock this release ships (Pi Web 0.10.0 with the combined
+  patch): none in the production dependencies; 12 in the development ones (5 low, 7 moderate, none high). `katex` and
+  `mermaid` (low) are development dependencies of Pi Web that its build compiles into the pages it serves. The 13
+  advisories and the `dompurify@3.4.17` blocker named inside the bundled Omnigent archive are older: the patch that
+  ships has `dompurify` 3.5.1. When somebody installs Agent Connect on its own with `--ignore-scripts`, the Pi SDK
+  can still bring older dependencies of its own.
+- **agy's MCP file.** A `~/.gemini/config/mcp_config.json` that is not plain JSON (comments, trailing commas, a byte
+  order mark) is left alone; the launch says so in one line and agy starts without the shared skills and MCP. A
+  plain launch that finds the sharing lock busy does not wait, because Agent Connect gives `agy acp` 10 s in all; an
+  Omnigent conversation waits up to 10 s.
+- **Login and first screens are per HOME**, and Omnigent does not see a login in the Linux desktop keyring (HTTP
+  412). Both are explained, not solved (`docs/ANTIGRAVITY.md`, "Sign in").
+- **Full access is Paseo's default for Antigravity.** Every app paired with the install, and anything that starts a
+  conversation without naming a mode, gets it (`docs/ANTIGRAVITY.md`, "Permissions in Agent Connect").
+- **Hash check at every launch.** The wrapper reads all 304 MiB of agy each time: about 1 s on a 2021 laptop, not
+  measured on a small ARM board. Agent Connect gives agy 5 s for its version and 10 s to start.
+- **A Node that is kept.** On an upgrade from 0.2.17 or earlier with extra tools in the scoped Node folder, that Node
+  stays in use without having been checked against the published SHA-256; the installer says so
+  (`docs/NODE-INSTALL-RECOVERY.md`).
 - **Patch scope (F5).** The scope guard of `omnigent-agy-onboarding-patch.py` resolves `site-packages` only. A
   symlink planted inside `site-packages` would be followed, and `bridge.py.orig` would be created there. That
   needs write access to the package directory, which already means running code as the user.
@@ -136,6 +153,7 @@ node --test tests/artifact-manifest.test.mjs
 bash tests/cli-wrappers.sh
 bash tests/node-sha256.sh
 bash tests/antigravity-installer.sh
+node --test tests/agy-session-helper.test.mjs
 ```
 
 The hash command includes retained historical fixture archives; compare only the three manifest rows as the active

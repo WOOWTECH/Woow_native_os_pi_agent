@@ -52,7 +52,12 @@ test('pi-web launcher environment resolves managed agy for real Omnigent with se
     const bin = path.join(pa, 'bin'), scoped = path.join(pa, 'home/.local/bin');
     const web = path.join(pa, 'piweb/lib/node_modules/@agegr/pi-web/bin');
     for (const dir of [bin, scoped, web, path.join(pa, 'node/bin'), path.join(home, '.local/bin')]) fs.mkdirSync(dir, { recursive: true });
-    for (const file of ['pi-agent-env.sh', 'pi-web-start.sh']) fs.copyFileSync(path.join(repo, 'rootfs/bin', file), path.join(bin, file));
+    for (const file of ['pi-agent-env.sh', 'pi-web-start.sh', 'pi-web-rotate-preview.mjs']) fs.copyFileSync(path.join(repo, 'rootfs/bin', file), path.join(bin, file));
+    // pi-web-start.sh does not start Pi Web before its preview secrets are replaced, so there has to be a build with some.
+    const build = path.join(web, '../.next'), preview = { previewModeId: 'a', previewModeSigningKey: 'b', previewModeEncryptionKey: 'c' };
+    fs.mkdirSync(path.join(build, 'server'), { recursive: true });
+    fs.writeFileSync(path.join(build, 'prerender-manifest.json'), JSON.stringify({ preview }));
+    fs.writeFileSync(path.join(build, 'server/preview-props.json'), JSON.stringify(preview));
     fs.symlinkSync(process.execPath, path.join(pa, 'node/bin/node'));
     fs.writeFileSync(path.join(bin, 'pi-agent-share-state.mjs'), '');
     const managed = path.join(bin, 'agy'), scopedAgy = path.join(scoped, 'agy'), userAgy = path.join(home, '.local/bin/agy');

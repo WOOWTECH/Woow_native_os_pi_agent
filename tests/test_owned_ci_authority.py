@@ -169,9 +169,22 @@ class AuthorityTests(unittest.TestCase):
         with self.assertRaisesRegex(controller.Hold, 'COMPOSITION_PENDING'):
             controller.verify_authority(self.fixture.root)
 
-    def test_current_composition_binds_the_draft_source(self):
+    def test_the_review_record_says_what_the_label_says(self):
+        # The label opens the release. The only explanation of it is this page, which no other check reads.
+        label = controller.verify_authority(ROOT)['classification']
+        page = (ROOT / 'docs/OWNED-DRAFT-AUTHORITY-REVIEW.md').read_text(encoding='utf-8')
+        record = page.split('\n## Review record\n', 1)[1].split('\n## ', 1)[0].strip()
+        pending = 'Not complete at this commit: the recorded classification is still `DRAFT_SOURCE_ONLY`.'
+        self.assertIn('**No person has reviewed the source changes in this release.**', page)
+        if label == 'DRAFT_SOURCE_ONLY':
+            self.assertEqual(record, pending)
+        else:
+            self.assertEqual(label, 'AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY', 'the page says that no person reviewed it')
+            self.assertNotIn('Not complete', record)
+            self.assertRegex(record, r'\b[0-9a-f]{40}\b', 'the record names the exact commits that were reviewed')
+
+    def test_current_composition_binds_the_release_source(self):
         proof = controller.verify_authority(ROOT)
-        self.assertEqual(proof['classification'], 'DRAFT_SOURCE_ONLY')
         self.assertEqual(proof['custodyMode'], 'owned-subreaper')
         self.assertIn('tests/test_owned_custody_runtime_p2.py', proof['roles']['safetySuites'])
         for name in ('tests/antigravity-installer.sh', 'tests/antigravity-session.test.mjs', 'tests/artifact-manifest.test.mjs', 'tests/cli-wrappers.sh', 'tests/node-sha256.sh', 'tests/build-macos-pkg.sh'):
@@ -209,6 +222,55 @@ class AuthorityTests(unittest.TestCase):
                 self.classify(*pair)
                 with self.assertRaisesRegex(controller.Hold, 'COMPONENT_SCHEMA'):
                     controller.verify_authority(self.fixture.root)
+
+    def commit(self):
+        identity = ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false']
+        run = lambda *args: subprocess.run(['/usr/bin/git', '-C', str(self.fixture.root), *args], env=controller.MINIMAL,
+                                           check=True, capture_output=True, text=True).stdout.strip()
+        if not (self.fixture.root / '.git').exists():
+            run('init', '-q')
+        run('add', '-A')
+        run(*identity, 'commit', '-q', '--allow-empty', '-m', 'fixture')
+        return run('rev-parse', 'HEAD')
+
+    def test_release_tag_is_built_only_with_the_controllers_own_consent(self):
+        """The real first step of release.yml, with the real controller, in a checkout of synthetic documents."""
+        import yaml
+        steps = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())['jobs']['artifact']['steps']
+        guard, = [step['run'] for step in steps if step.get('name') == 'Require the source release version']
+        version = (ROOT / 'VERSION').read_text().strip()
+
+        def passes(ref='v' + version, kind='tag', head=None, says=''):
+            result = subprocess.run(['/bin/bash', '-e', '-c', guard], cwd=self.fixture.root, capture_output=True, text=True, env={
+                'PATH': '/usr/bin:/bin', 'REQUESTED_VERSION': '', 'GITHUB_REF_TYPE': kind, 'GITHUB_REF_NAME': ref,
+                'GITHUB_SHA': head or self.commit()})
+            self.assertIn(says, result.stdout + result.stderr)
+            return result.returncode == 0
+
+        for label in controller.OPERATIONAL:
+            self.classify(label)
+            self.assertTrue(passes(says=label), label)
+            self.assertFalse(passes(ref='v0.0.1'), 'a tag that is not this version')
+            self.assertFalse(passes(head='a' * 40, says='CHECKOUT_NOT_PR_HEAD'))
+        head = self.commit()
+        self.fixture.write('left-over', b'x')
+        self.assertFalse(passes(head=head, says='DIRTY_CHECKOUT'))
+        (self.fixture.root / 'left-over').unlink()
+        # A commit after the freeze that touches a bound file: the label alone would still say yes.
+        for name, code in (('install.sh', 'IMMUTABLE_SOURCE_DRIFT'), ('docs/TESTING.md', 'SOURCE_PIN_DRIFT')):
+            original, mode = (self.fixture.root / name).read_bytes(), (ROOT / name).stat().st_mode & 0o777
+            self.fixture.write(name, original + b'\n', mode)
+            self.assertFalse(passes(says=code), name)
+            self.fixture.write(name, original, mode)
+        self.assertTrue(passes(), 'back to the frozen bytes')
+        freeze = (self.fixture.root / controller.FREEZE).read_bytes()
+        self.classify('DRAFT_SOURCE_ONLY')
+        self.assertFalse(passes(says='DRAFT_AUTHORITY_NOT_REVIEWED'))
+        self.assertTrue(passes(kind='branch', ref='a-branch', says='DRAFT_AUTHORITY_NOT_REVIEWED'), 'trial builds stay possible')
+        self.fixture.write(controller.FREEZE, freeze)
+        self.assertFalse(passes(says='METADATA_PIN_DRIFT'), 'only the label was changed')
+        self.classify('SYNTHETIC_FIXTURE')
+        self.assertFalse(passes(says='SYNTHETIC_AUTHORITY_NOT_OPERATIONAL'))
 
     def test_checked_in_source_archive_matches_freeze_and_handoff(self):
         freeze = json.loads((ROOT / controller.FREEZE).read_text())
@@ -525,6 +587,26 @@ class AuthorityTests(unittest.TestCase):
         fixture.write(controller.LOCK, raw_json(baseline))
         self.assertEqual(controller.verify_authority(fixture.root)['classification'], 'SYNTHETIC_FIXTURE')
 
+    def test_lock_cannot_name_another_archive_than_the_handoff(self):
+        fixture = self.fixture
+        for key, value in (('sha256', '0' * 64), ('bytes', 1)):
+            with self.subTest(key):
+                fixture.publish()
+                changed = json.loads((fixture.root / controller.LOCK).read_text())
+                changed['componentSource']['archive'][key] = value
+                fixture.write(controller.LOCK, raw_json(changed))
+                with self.assertRaisesRegex(controller.Hold, 'ARCHIVE_BINDING'):
+                    controller.verify_authority(fixture.root)
+
+    def test_git_blob_is_recomputed_from_the_bytes(self):
+        fixture = self.fixture
+        fixture.freeze['files'][0]['gitBlob'] = '0' * 40
+        rows = digest(controller.canonical(fixture.freeze['files']))
+        fixture.freeze['sourceRowsSha256'] = fixture.handoff['archive']['sourceRowsSha256'] = rows
+        fixture.publish()
+        with self.assertRaisesRegex(controller.Hold, 'SOURCE_PIN_DRIFT'):
+            controller.verify_authority(fixture.root)
+
     def test_reserved_scenario_alternate_spellings_refuse_before_any_target_or_git_probe(self):
         fixture = self.fixture
         state, _ = fixture.state_and_receipt()
@@ -834,6 +916,30 @@ class WorkflowTests(unittest.TestCase):
         self.assertLess(runs.index('prepare '), runs.index('build '))
         self.assertLess(runs.index('build '), runs.index('accept '))
         self.assertNotIn('--supervisor owned-pgid', runs)
+
+    def test_release_workflow_publishes_only_from_a_guarded_tag(self):
+        """How the guard is wired: every leg of the build passes it, and only a pushed version tag may write."""
+        import yaml
+        workflow = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())
+        self.assertEqual(workflow.get('on', workflow.get(True)), {'push': {'tags': ['v*']}, 'workflow_dispatch': {
+            'inputs': {'version': {'description': 'Version to stamp when run manually, e.g. 0.1.0', 'required': True}}}})
+        jobs = workflow['jobs']
+        self.assertEqual(set(jobs), {'artifact', 'review-candidate', 'release'})
+        self.assertEqual(workflow['permissions'], {'contents': 'read'})
+        self.assertEqual({name: job.get('permissions') for name, job in jobs.items()},
+                         {'artifact': None, 'review-candidate': None, 'release': {'contents': 'write'}})
+        for name, needs, condition in (('artifact', None, None), ('review-candidate', 'artifact', None),
+                                       ('release', 'review-candidate', "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')")):
+            self.assertEqual((jobs[name].get('needs'), jobs[name].get('if')), (needs, condition), name)
+            for part in (jobs[name], *jobs[name]['steps']):
+                self.assertNotIn('continue-on-error', part, name)
+        # The guard needs the checkout as it was committed, so nothing runs in between.
+        checkout, guard = jobs['artifact']['steps'][:2]
+        self.assertEqual(checkout, {'uses': 'actions/checkout@v4', 'with': {'persist-credentials': False}})
+        self.assertEqual(set(guard), {'name', 'env', 'run'})
+        self.assertEqual(guard['env'], {'REQUESTED_VERSION': '${{ inputs.version }}'})
+        self.assertIn('scripts/owned-ubuntu-acceptance-ci.py release "$GITHUB_SHA"', guard['run'])
+        self.assertEqual([name for name, job in jobs.items() for step in job['steps'] if 'gh-release' in step.get('uses', '')], ['release'])
 
     def test_fixture_node_is_the_provisioned_node22(self):
         search = os.environ.get('PATH')

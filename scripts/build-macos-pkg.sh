@@ -201,6 +201,8 @@ cat > "$WORK/resources/conclusion.html" <<'HTML'
 <html><body><h1>Pi Agent</h1>
 <p>Open Applications → Pi Agent.command to start Pi Agent in your browser.
 Terminal shows startup progress. Internet is required for first setup.</p>
+<p>First setup also downloads Google's Antigravity CLI (agy, about 100 MB) unless this Mac already has it.
+It does nothing until you sign in to it. How to remove it: docs/ANTIGRAVITY.md in the project repository.</p>
 <p>If setup failed, open Pi Agent Repair.command to retry while keeping your data.
 Setup logs: ~/.local/share/pi-agent/logs/macos-setup.log (or your existing custom install directory).
 Installer log: /var/log/woow-pi-agent-install.log.</p></body></html>

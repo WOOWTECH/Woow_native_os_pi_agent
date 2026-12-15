@@ -21,7 +21,8 @@ Status as of 2026-11-01, verified on an **M2 MacBook Air, macOS 26.4.1, 8 GB RAM
 **Neither Homebrew nor the Command Line Tools is required for the `.pkg`
 install** (the prebuilt pi-web path). What runs is part of macOS itself —
 `curl`, `bsdtar` (which reads `.tar.xz` through libarchive, so no `xz` binary is
-needed) and `/usr/bin/perl` — or is installed scoped under `$PI_AGENT_HOME`:
+needed), `/usr/bin/perl` and `/usr/bin/ruby` with its Fiddle module (one system
+call that replaces the scoped Node atomically) — or is installed scoped under `$PI_AGENT_HOME`:
 its own Node, the pinned **uv** binary, uv's own CPython for the Omnigent venv,
 a `flock` shim and the bundled `tmux`.
 

@@ -176,34 +176,6 @@ class WorkflowTests(unittest.TestCase):
         self.assertLess(indexes[0], next(i for i, step in enumerate(steps)
                                         if step.get('name') == 'Shared runtime archive and migration contracts'))
 
-    def test_release_tag_needs_an_operational_source_authority(self):
-        """Run the real guard step: a tag passes only with a label the controller itself would run."""
-        import yaml
-        workflow = yaml.safe_load((HERE.parent / '.github/workflows/release.yml').read_text())
-        guard, = [step['run'] for step in workflow['jobs']['artifact']['steps']
-                  if step.get('name') == 'Require the source release version']
-        located = importlib.util.spec_from_file_location('ci_controller', HERE.parent / 'scripts/owned-ubuntu-acceptance-ci.py')
-        controller = importlib.util.module_from_spec(located)
-        located.loader.exec_module(controller)
-        with tempfile.TemporaryDirectory() as parent:
-            freeze = Path(parent) / 'tests/owned-acceptance-component-source.json'
-            freeze.parent.mkdir()
-            (Path(parent) / 'VERSION').write_text('1.2.3\n')
-
-            def passes(label, ref_type='tag', ref='v1.2.3', indent=2):
-                freeze.write_text(json.dumps({'classification': label, 'schema': 1}, indent=indent, sort_keys=True) + '\n')
-                env = {'PATH': '/usr/bin:/bin', 'REQUESTED_VERSION': '', 'GITHUB_REF_TYPE': ref_type, 'GITHUB_REF_NAME': ref}
-                return subprocess.run(['/bin/bash', '-e', '-c', guard], cwd=parent, env=env,
-                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
-
-            for label in controller.OPERATIONAL:
-                self.assertTrue(passes(label), label)
-                self.assertFalse(passes(label, ref='v1.2.4'), 'a tag that is not this version')
-                self.assertFalse(passes(label, indent=None), 'a layout the guard cannot read is refused')
-            for label in ('DRAFT_SOURCE_ONLY', 'SYNTHETIC_FIXTURE', '', 'NOT_REVIEWED_SOURCE_ONLY', 'AI_REVIEWED_SOURCE_ONLY'):
-                self.assertFalse(passes(label), label)
-            self.assertTrue(passes('DRAFT_SOURCE_ONLY', ref_type='branch', ref='a-branch'), 'trial builds stay possible')
-
 
 class WorkspaceTests(unittest.TestCase):
     def test_special_file_and_oversized_read_refused_without_blocking(self):

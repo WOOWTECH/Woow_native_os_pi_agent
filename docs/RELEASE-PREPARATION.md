@@ -9,7 +9,7 @@ Changes from 0.2.17:
   `pi-web-start.sh` runs it before it starts the server, on both launch paths, and refuses to start when it
   cannot (`docs/OPERATIONS-GOTCHAS.md` section 23). Until now a request carrying the published
   `x-prerender-revalidate` id skipped the password gate and the Host / Origin checks of a Pi Web 0.10.0 install.
-  The prebuilt artifacts are not changed. The wire stage installs the helper ahead of the start script, and
+  Pi Web 0.10.0 itself is unchanged; its artifacts are rebuilt for this tag. The wire stage installs the helper ahead of the start script, and
   the owned-acceptance and CI source locks cover it.
   - **Checked on every published tree.** `release.yml` runs `tests/pi-web-preview-live.mjs` on each tree it has
     just packaged, on that tree's own platform, and publishes nothing if a line fails: the build's own id must
@@ -21,20 +21,40 @@ Changes from 0.2.17:
 - **Google's Antigravity CLI (`agy`) as an engine.** The managed `agy` 1.5.25 (pinned by SHA-512), Agent
   Connect's Antigravity provider, the Omnigent pairing, shared skills and MCP for agy, the Omnigent first-run
   patch (`rootfs/bin/omnigent-agy-onboarding-patch.py`) and a wrapper that keeps its own path as agy's argv[0].
-  A fresh install gets agy when the machine has none; an existing install gets it only with
-  `PI_AGENT_ANTIGRAVITY=install`. How to use it: `docs/ANTIGRAVITY.md`; operations notes:
-  `docs/OPERATIONS-GOTCHAS.md` sections 24 to 26.
+  A fresh install gets agy when the machine has none (about 104 MiB from Google;
+  `PI_AGENT_ANTIGRAVITY=skip` leaves it out); an existing install gets it only with
+  `PI_AGENT_ANTIGRAVITY=install`. Nobody asked for it by name on a fresh install, so a failed download is a
+  warning there and the rest of the installation goes on. How to use it: `docs/ANTIGRAVITY.md`; operations
+  notes: `docs/OPERATIONS-GOTCHAS.md` sections 24 to 26.
   - **Components.** Agent Connect 0.1.28 -> `0.1.29-antigravity.0`, Omnigent 0.3.43 -> `0.3.44-antigravity.0`,
     shared runtime 0.1.6 -> `0.1.7-antigravity.0`. They are bundled with this source under those versions: they
     are the exact archives that were tested. Their trees are on the component repositories' main, without a tag
     or a release of their own, so `candidate-packages/manifest.json` gives no release URL for them.
+    Because the bytes are the tested ones, the README, CHANGELOG and metadata inside the Agent Connect and
+    Omnigent archives still say "draft", "unpublished" and "not release-ready", and the Omnigent ones still name
+    13 audit advisories with `dompurify@3.4.17` as a blocker. That text was written before the combined Pi Web
+    patch moved to `dompurify` 3.5.1 and before this release; this page and `docs/OWNED-DRAFT-AUTHORITY-REVIEW.md`
+    replace it. "Does not install or patch Omnigent" is true of the plugin; this install's start script does patch
+    one condition in Omnigent (next points).
   - **Paseo runtime.** The revision moves from `0.18.1-r1-5c179b2ea977` to `0.18.1-r1-0eab31a359a7` (Paseo
     itself stays 0.18.1). A running daemon keeps serving and reports `RESTART_REQUIRED`; stop and start Agent
     Connect once. The same `PASEO_HOME` is kept.
+  - **Permissions.** A new Antigravity conversation in Agent Connect, and in every app paired with it, starts in
+    Full access, the default of Paseo 0.18.1's own provider: commands and file changes are not asked for.
+    `Default` in the mode menu asks.
   - **First-run wizard (owner decision, 2026-12-15).** Omnigent conversations skip agy's first-run wizard, the
-    Terms of Service & Data Use screen included, for a user who has not finished it. Which data-use setting
-    applies then was not determined. Users are asked to run `agy` once in a terminal first
-    (`docs/OPERATIONS-GOTCHAS.md` section 24).
+    Terms of Service & Data Use screen included, for a user who has not finished it in the HOME Omnigent runs
+    with (by default `$PI_AGENT_HOME/home`, not the user's own). Which data-use setting applies then was not
+    determined. Users are asked to run `agy` once in that HOME first (`docs/ANTIGRAVITY.md`, "Sign in").
+  - **Linux keyring.** Omnigent 0.16.0 finds only a login that agy keeps in a file. With one in the desktop keyring
+    Agent Connect works and Omnigent refuses the conversation (HTTP 412) until a second sign-in (same section).
+  - **What every install gets, with or without agy.** At its next start Pi Web patches one condition in the
+    Antigravity part of the managed Omnigent; only Antigravity conversations use that code. On macOS an Omnigent
+    host that keeps running across the Pi Web restart starts new conversations more slowly from then on, until it
+    is restarted too (`docs/OPERATIONS-GOTCHAS.md` section 24). Pi Web's PATH now has the install's own `bin`
+    before the scoped `~/.local/bin`, so this install's `claude`, `codex` and `agy` win over copies there.
+  - **A launch writes to `~/.gemini`** of the HOME it runs in: one MCP entry and the links to the shared skills
+    (`docs/ANTIGRAVITY.md`, "What a launch writes", also for how to undo it).
 - **agy can no longer replace its own pinned file.** agy updates itself at launch and on `agy update`; the
   wrapper then refused the new file and Antigravity stopped until a reinstall. The installer now leaves the
   release directory without write permission and the wrapper turns the launch-time updater off
@@ -44,14 +64,21 @@ Changes from 0.2.17:
   `pi` is missing. An existing launcher, an earlier standalone Pi included, stays in use, and a caller can
   override the policy. The audit of Pi Web's SDK 1.4 says nothing about standalone Pi 1.0.
 - **Node archives are verified** against pinned SHA-256 values before they are unpacked, and the scoped Node is
-  replaced atomically with recovery after an interruption (`docs/NODE-INSTALL-RECOVERY.md`).
+  replaced atomically with recovery after an interruption (`docs/NODE-INSTALL-RECOVERY.md`). The first upgrade
+  from 0.2.17 or earlier does this once, although the version stays 22.23.4, because those installs have no
+  record of a verified archive. The old folder is kept at `$PI_AGENT_HOME/.node-previous` (about 200 MB); delete
+  it when Pi Agent works, because a later Node update stops while it is there. If tools were added to that
+  folder (`npm install -g`, `corepack enable`, an old self-update of Claude Code), the installer keeps the Node
+  that is there, says that it was not verified and lists them.
 - **Who reviewed this release.** No person has reviewed the source changes. On 2026-12-15 the repository owner
   replaced the draft's "independent human review" condition with "AI review by agents that did not write the
   change, tests, and the owner's acceptance". The rule, the review record and the known limits:
-  `docs/OWNED-DRAFT-AUTHORITY-REVIEW.md`. `release.yml` refuses a tag unless the recorded source authority is
-  an operational one; a draft is not.
+  `docs/OWNED-DRAFT-AUTHORITY-REVIEW.md`. For a tag, `release.yml` asks the acceptance controller before it
+  builds anything, and stops unless the recorded label is an operational one, every bound file has its recorded
+  content and the checkout is exactly that commit. A draft is refused.
 - **Upgrade.** Use this tag's own Pi Web artifact; an older one is refused before anything is replaced. Restart
-  pi-web once, and stop and start Agent Connect once.
+  pi-web once, then stop and start Agent Connect once, in this order: until the first restart the running Pi Web
+  still has the old plugin loaded.
 - **Not covered.** No signed macOS `.pkg`. No Windows or WSL2 host was tested with this release; the Windows
   preview channel is separate.
 

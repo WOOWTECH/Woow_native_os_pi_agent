@@ -1,6 +1,6 @@
 # Integration and acceptance authority notes
 
-This branch starts at `af668607` and vendors the coordinated shared-runtime candidate.
+Notes from the work on 0.2.18, which started from 0.2.17 (`af668607`) and vendors the coordinated shared runtime.
 The wrapper imports `seedDistribution(loc)` and
 `syncAntigravity({loc, geminiDir, cwd, remove})` from that package; it does not
 apply the optional Omnigent Python patch. Do not use both integration paths

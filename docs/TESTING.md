@@ -537,3 +537,19 @@ agy replaces its own pinned file when it can write the directory that holds it, 
 | the stand-in really does replace itself | control with neither protection: the file changes |
 
 The suite fails on the previous source, with only the wrapper changed, and with only the installer changed. The cases that depend on directory permissions are skipped for root, which ignores them. On macOS the full installer job (`tests/macos-installer.mjs`) runs `agy update` on the real pinned binary and requires it to fail with the file unchanged.
+
+
+## 0.2.18 review fixes: the Node and Antigravity stages, the sharing helper, the release gate — 2026-12-15 (Linux x86_64, bash 5.2.21)
+
+An AI review of commit `c1066ad8a50a0ed1a0a67ae4f1bbef24f1bf2c82` confirmed 23 findings ([OWNED-DRAFT-AUTHORITY-REVIEW.md](OWNED-DRAFT-AUTHORITY-REVIEW.md)). These suites hold the behaviour that was changed for them. All are offline and use temporary directories; `curl`, Google's archive and `agy` are stand-ins.
+
+| suite | what it pins now | result |
+|---|---|---|
+| `tests/node-sha256.sh` | a Node left by 0.2.17 or earlier is replaced once when the folder holds only Node's own files; with extra commands, packages or links in it, the pinned version stays in use with a warning that lists them all, and any other version makes the stage stop before it changes anything | 50 checks passed |
+| `tests/antigravity-installer.sh` | a failed or broken download leaves nothing behind, costs a fresh default install only agy, and is tried again at the next run; asked for by name it is an error; Ctrl-C ends the installer; an intact release is not downloaded again, a changed one or another pin is; foreign files in the way are refused before the download; which stages each setting selects, in order; the removal commands of [ANTIGRAVITY.md](ANTIGRAVITY.md) | passed |
+| `tests/agy-session-helper.test.mjs` (new) | the real wrapper and helper against a stand-in shared runtime: agy starts whatever the helper meets and nothing else writes to stdout; a settings file that is not plain JSON is left alone and named in one line; an empty one becomes `{}`; a plain launch does not wait for a busy lock, an Omnigent conversation does, for a bounded time; turning sharing off still cleans up | 5 passed |
+| `tests/test_owned_ci_authority.py` | `release COMMIT` with real Git and the real controller: refuses a draft, a changed bound file, another commit and a checkout that is not clean; `release.yml` asks it before anything else and cannot publish without it; the recorded label and the review record agree; lock, handoff and archive agree with each other | 63 passed |
+
+Deliberately broken copies, each of which has to fail at least one of these suites: 30 of the two installer stages, 16 of the helper and wrapper, 17 of the gate (controller, lock, workflow). Two installer ones got through at first (an archive pin that was ignored when a release is reused, and a Node of any version that was kept); cases were added for both, and then every one was caught.
+
+`deployment-ci` runs all four on Ubuntu. The macOS installer job runs the first three, the shell suites under `/bin/bash` 3.2, before the full installation.

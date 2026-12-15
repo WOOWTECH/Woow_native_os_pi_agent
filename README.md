@@ -24,9 +24,12 @@ acceptance require separate host evidence.
 
 **0.2.18 adds Google's Antigravity CLI (`agy`) and closes a way around Pi Web's password.**
 
-- **Antigravity.** A fresh install also installs `agy` 1.5.25 when the machine has none. An existing install gets it only with `PI_AGENT_ANTIGRAVITY=install`. After you sign in with Google yourself, it can be chosen in Agent Connect and in Omnigent. See [docs/ANTIGRAVITY.md](docs/ANTIGRAVITY.md).
-- **Run `agy` once in a terminal and answer its first screens before you use it in Omnigent.** Until you have, Omnigent conversations skip agy's first-run wizard, Google's Terms of Service & Data Use screen included, and which data-use setting then applies was not determined.
-- **Pi Web.** Its preview-mode secrets are replaced at every start ([security note](#security-note-pi-webs-preview-mode-secrets)). Restart Pi Web once after upgrading.
+- **Antigravity.** A fresh install also installs `agy` 1.5.25 when the machine has none: about 104 MiB from Google, 304 MiB unpacked. `PI_AGENT_ANTIGRAVITY=skip` leaves it out, and when the download fails the rest of the installation goes on. An existing install gets it only with `PI_AGENT_ANTIGRAVITY=install`. After you sign in with Google yourself, it can be chosen in Agent Connect and in Omnigent. See [docs/ANTIGRAVITY.md](docs/ANTIGRAVITY.md).
+- **Before you use it in Omnigent, sign in and answer agy's first screens once, in Pi Agent's own HOME:** `env HOME="$HOME/.local/share/pi-agent/home" ~/.local/share/pi-agent/bin/agy`. Doing it in your own HOME does not count there. Until you have, Omnigent conversations skip agy's first-run wizard, Google's Terms of Service & Data Use screen included, and which data-use setting then applies was not determined.
+- **On Linux, Omnigent does not see a login in the desktop keyring** and refuses a new Antigravity conversation. One more sign-in, kept in a file, solves it: [docs/ANTIGRAVITY.md, "Sign in"](docs/ANTIGRAVITY.md#sign-in).
+- **In Agent Connect, and in every app paired with it, a new Antigravity conversation starts in Full access**: it runs commands and changes files without asking. Choose `Default` in the mode menu first if you want to be asked.
+- **Pi Web.** Its preview-mode secrets are replaced at every start ([security note](#security-note-pi-webs-preview-mode-secrets)). Restart Pi Web once after upgrading, then stop and start Agent Connect once.
+- **Node.** The first upgrade replaces the scoped Node once with a verified copy of the same version and keeps the old folder, about 200 MB, at `~/.local/share/pi-agent/.node-previous`; delete it when Pi Agent works. If you added tools to that folder, the Node that is there stays, with a warning: [docs/NODE-INSTALL-RECOVERY.md](docs/NODE-INSTALL-RECOVERY.md).
 - **No person has reviewed the source changes in this release.** AI agents wrote them, other AI agents reviewed them, CI and real hosts exercised them, and the repository owner accepted the release on that basis. What was checked, and the known limits: [docs/OWNED-DRAFT-AUTHORITY-REVIEW.md](docs/OWNED-DRAFT-AUTHORITY-REVIEW.md).
 - It bundles Agent Connect `0.1.29-antigravity.0`, Omnigent `0.3.44-antigravity.0` and shared runtime `0.1.7-antigravity.0`, which are not released separately. Changes and upgrade notes: [docs/RELEASE-PREPARATION.md](docs/RELEASE-PREPARATION.md#0218).
 
@@ -181,7 +184,7 @@ cd Woow_native_os_pi_agent
 Run one or more stages instead of the whole thing:
 
 ```bash
-./install.sh preflight node fetch piweb clis paseo omnigent wire service
+./install.sh preflight node fetch piweb clis shared paseo omnigent wire service
 ```
 
 Prereqs are auto-installed per OS (Homebrew / apt / dnf). Override the install

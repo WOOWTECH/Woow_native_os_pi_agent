@@ -4,7 +4,7 @@
     {
       "file": "woowtech-pi-agent-shared-runtime-0.1.7-antigravity.0.tgz",
       "sha256": "7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e",
-      "status": "unpublished candidate; not a registry/release asset",
+      "status": "bundled with this native release; merged on the component repository's main, not released separately",
       "sourceCommit": "d82f9eccd531d2ca532d7dbfb4d2381c8e06ef06"
     },
     {

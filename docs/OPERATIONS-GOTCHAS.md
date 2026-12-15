@@ -679,7 +679,9 @@ does not help.
 auth-flow state, in every conversation); otherwise the synthetic marker is written, exactly as
 when the file is absent.
 
-**What that means for the user, stated plainly.** Whenever the user's real marker is not recorded
+**What that means for the user, stated plainly.** The "real marker" is the one in the HOME the
+Omnigent host runs with: `$PI_AGENT_HOME/home` by default, the user's own HOME only after
+`pi-agent-session-home enable`. Whenever it is not recorded
 as complete, each Omnigent conversation gets its own marker,
 `{"consumerOnboardingComplete": true, "enterpriseOnboardingComplete": true,
 "onboardingComplete": true}`, so agy skips its whole first-run wizard **inside those
@@ -690,11 +692,13 @@ unfinished" (before, such conversations were broken instead: the first message n
 Where agy records the data-use choice, on the Google account or in a local file, was **not
 verified**, so this document does not say that it is kept on the account, and **which data-use
 setting applies when the screen is skipped was not determined**. A terminal `agy` is not
-affected: it still shows the wizard until the user completes it there, and from then on the
-user's real marker is complete and is copied. The patch only reads the user's marker; it never
-writes any of the user's own files (`~/.gemini` is not touched).
+affected: it still shows the wizard until the user completes it there. Once it has been completed
+**in the HOME named above**, that marker is complete and is copied; completing it in another HOME
+changes nothing for Omnigent. The patch only reads the marker and never writes in `~/.gemini`
+(launching the managed `agy` does: `docs/ANTIGRAVITY.md`, "What a launch writes").
 
-**Recommended:** run `agy` once in a terminal and answer the wizard yourself. **Owner decision
+**Recommended:** run `agy` once in that HOME and answer the wizard yourself:
+`env HOME="$HOME/.local/share/pi-agent/home" ~/.local/share/pi-agent/bin/agy`. **Owner decision
 (2026-12-15): this behaviour ships.** The alternative, not implemented, is to fail the launch of an
 Omnigent Antigravity conversation with exactly that instruction ("run `agy` once in a terminal")
 instead of seeding a complete marker. It would keep the choice with the user, at the price of a
@@ -796,7 +800,11 @@ is configured from two token files only (`~/.gemini/oauth_creds.json`,
 `~/.gemini/antigravity-cli/antigravity-oauth-token`). An agy login kept in the OS keyring is
 invisible to it and the server refuses to create the conversation (`harness_not_configured`,
 HTTP 412). agy writes the token file instead when `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` is
-set where it runs, which is also why one host can be signed in by file and another by keyring.
+set where it runs, which is also why one host can be signed in by file and another by keyring
+(google-antigravity/antigravity-cli issue 1336 describes the same). What to do about it is in
+`docs/ANTIGRAVITY.md`, "Sign in". Done once, on an Ubuntu desktop on 2026-12-07, with
+`SSH_CONNECTION` and `SSH_CLIENT` set and no D-Bus session in the environment: agy wrote
+`antigravity-oauth-token`, the login in the keyring stayed, and Agent Connect went on using it.
 
 ## 25. An Omnigent Antigravity conversation stays "running" and never shows agy's answer
 
@@ -876,7 +884,9 @@ a test conversation. On scratch copies of the Linux x64 binary:
 closes one that an earlier installer left writable when the stage runs again. The wrapper sets
 `AGY_CLI_DISABLE_AUTO_UPDATE=true`; `1` does not work. `tests/antigravity-installer.sh` runs the real
 stage with a stand-in that updates itself the same way, and fails if either half is missing; the
-macOS installer job runs `agy update` on the real binary and requires it to fail.
+macOS installer job runs `agy update` on the real binary and requires it to fail. The stage downloads
+nothing when the release it would install is already there and its file still has the pinned hash, so
+running it again is cheap.
 
 **A host that is already broken.** Run `./install.sh antigravity`: it installs a fresh verified copy
 and keeps the changed one for inspection. Agent Connect may go on showing the old provider state until

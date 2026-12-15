@@ -13,9 +13,11 @@ elif command -v shasum >/dev/null 2>&1; then actual="$(shasum -a 256 "$BIN" | aw
 else echo 'pi-agent: SHA-256 tool missing' >&2; exit 1; fi
 [ "$actual" = "$(cat "$SUM")" ] || { echo 'pi-agent: managed agy changed; reinstall the pinned version with install.sh antigravity' >&2; exit 1; }
 # Only the helper's child receives distribution environment; agy inherits the
-# caller's HOME, cwd and environment. Probes and ordinary direct calls do no sync.
+# caller's HOME, cwd and environment. Every launch updates the shared skills and
+# MCP entry in the caller's ~/.gemini, except one that only asks for --version or
+# --help (docs/ANTIGRAVITY.md, "What a launch writes").
 if [ -x "$PI_AGENT_HOME/node/bin/node" ]; then
-  "$PI_AGENT_HOME/node/bin/node" "$PI_AGENT_HOME/bin/pi-agent-agy-session.mjs" "$@" || \
+  "$PI_AGENT_HOME/node/bin/node" --no-warnings "$PI_AGENT_HOME/bin/pi-agent-agy-session.mjs" "$@" || \
     echo 'pi-agent: Antigravity session sharing unavailable; starting with existing settings' >&2
 fi
 # agy replaces its own binary at launch when it can write the directory that holds it, and the hash check

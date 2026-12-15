@@ -4,6 +4,9 @@
 Only a later authorized workflow invokes these phases. Never run this helper as
 a source check. Raw build/runtime output is discarded; private roots are retained
 on failure until runner disposal. Uploaded evidence is an explicit allowlist.
+
+`release COMMIT` is not a phase: release.yml asks it whether this checkout may be
+published under a version tag. It reads, and neither writes nor starts anything.
 """
 import argparse
 import ctypes
@@ -29,7 +32,7 @@ ARTIFACT = 'piweb-0.10.0-linux-x64.tar.gz'
 LOCK = 'scripts/owned-ubuntu-acceptance-ci.lock.json'
 FREEZE = 'tests/owned-acceptance-component-source.json'
 HANDOFF = 'tests/owned-acceptance-component-handoff.json'
-INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': '7c569b88385bee2a4396881ae636f16a5667e502813aa2cde24cc7b51d8a0fb1', 'count': 45, 'bytes': 18135}
+INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': 'e234f2dca8bc0bc96e18fd3932580e4aa49cd6e7842e7c1cb7c0788dea76f1b3', 'count': 45, 'bytes': 18135}
 PLUGIN_SHA = '24e4d03b6451283dd4fdadae8adda69acaf7c8d52424af914ede5b07a7690e83'
 PACKAGER = {'path': 'scripts/build-piweb-artifact.sh',
             'sha256': '157eae7044a6dcb641f60306fb60cf1e2d024be9c64130ca714a170648ad0263',
@@ -675,7 +678,20 @@ def collect(state_dir, evidence):
     return collect_bound_receipt(state, root, evidence, recorded['sha256'])
 
 
+def release(commit):
+    """The identity gate of `prepare`: an operational label, every bound byte, this commit, a clean checkout."""
+    try:
+        label = source_identity(commit)['sourceAuthority']['classification']
+    except Exception as error:
+        print('HOLD: release: ' + (str(error) if isinstance(error, Hold) else type(error).__name__), file=sys.stderr)
+        return 1
+    print('release: ' + label + ' ' + commit)
+    return 0
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == 'release':
+        return release(sys.argv[2])
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('phase', choices=('prepare', 'build', 'accept', 'collect'))
     parser.add_argument('state', type=Path)

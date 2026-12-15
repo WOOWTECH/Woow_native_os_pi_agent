@@ -11,10 +11,10 @@
     },
     {
       "path": "candidate-packages/manifest.json",
-      "bytes": 1186,
+      "bytes": 1235,
       "mode": 420,
-      "sha256": "b67597317b599670c34e1e2ca824732d96da04ca76075125d9fdac64ee6d8ba5",
-      "gitBlob": "2111414b0974fb62dbec4385284c24cede9843ca"
+      "sha256": "87acf59dd721dd64820de4bc2bbd0795963ad026753596e52b0c6cbfd5a9ad54",
+      "gitBlob": "8e4d3b95208bc6ab79e96e97aa8f3e4f465fc920"
     },
     {
       "path": "candidate-packages/woowtech-pi-agent-shared-runtime-0.1.7-antigravity.0.tgz",
@@ -46,10 +46,10 @@
     },
     {
       "path": "install.sh",
-      "bytes": 55036,
+      "bytes": 59735,
       "mode": 493,
-      "sha256": "c6815086f767407bfae767b22d3770a3124f60a2571e507d119db2f242c7141f",
-      "gitBlob": "0d96d295e7fee5d3ceb38b2785979aae8e1c027e"
+      "sha256": "515f28bfc2e7f72a58601a9d5f397295662b49adb4f571a00e9430b951540d79",
+      "gitBlob": "c7d2b346a178179ced408c2b1fe923afa4b2498b"
     },
     {
       "path": "lib/artifact-manifest.mjs",
@@ -102,10 +102,10 @@
     },
     {
       "path": "rootfs/bin/agy",
-      "bytes": 2080,
+      "bytes": 2230,
       "mode": 493,
-      "sha256": "702073cbf434afe2756554c713f93279119dd79040ac15cdfa5bb3308311fcec",
-      "gitBlob": "75a4469a26162040852bab30dad60f52fc76b116"
+      "sha256": "a6fe07c2af759ec85ed9f3af7c870fd3110f2a2673495e2b54b4959e5d8c3e65",
+      "gitBlob": "fabf7518a928a6742be984ea24c18bc9b16ec1e4"
     },
     {
       "path": "rootfs/bin/claude",
@@ -158,31 +158,31 @@
     },
     {
       "path": "rootfs/bin/omnigent-plugin-darwin-patch.mjs",
-      "bytes": 14825,
+      "bytes": 14987,
       "mode": 420,
-      "sha256": "f87972af35039a514093adcc8b89a4b7e51c4dfeff2df2a767923dc0e4ebeb45",
-      "gitBlob": "2d0e31b80627449f3159efddd94443f42b2e4ba7"
+      "sha256": "02803c056eb0cf4dca937509116fb1758914d9a97a5254287896ac9b80db9ea1",
+      "gitBlob": "feac50a8d5e5f3a4c2ce8ac44948614d1ed172be"
     },
     {
       "path": "rootfs/bin/omnigent-plugin-host-name-guard-patch.mjs",
-      "bytes": 18643,
+      "bytes": 18805,
       "mode": 493,
-      "sha256": "0dd1cae4e45bc316c203bce0f13b72451c2338e5637450ec504d2f6fe5eac946",
-      "gitBlob": "c3b96769a0a4361f07dddc111f1aa0c0d157962d"
+      "sha256": "2fc9b084f05f7b8fdd662ac003b4957d70fbbd408275fe350a2815c172eecb93",
+      "gitBlob": "e60d08b200b6aebebb94e3959e740294231d1ac6"
     },
     {
       "path": "rootfs/bin/omnigent-plugin-model-options-hook-patch.mjs",
-      "bytes": 7599,
+      "bytes": 7761,
       "mode": 493,
-      "sha256": "6c590544ed4d00ca15879c41fd07d668fa9825f203ceafca1af2f707109ff8a4",
-      "gitBlob": "b1b848977baf60fbea248ba0fa1c792412c64bdc"
+      "sha256": "35e9052f4731e5b65ee187108cbdfd989835e0185beca35854c7cc4d58c4639a",
+      "gitBlob": "2a7599c3d4e8d551ecc8a843b960e2f66bd44b4b"
     },
     {
       "path": "rootfs/bin/omnigent-plugin-session-home-patch.mjs",
-      "bytes": 5514,
+      "bytes": 5676,
       "mode": 493,
-      "sha256": "d6e85b5a8e56e200aa593df84f187a9be2d89f7847f0cdc63b98970a031a0c48",
-      "gitBlob": "af18587ee0f20398a5618e8371913b480fefcf41"
+      "sha256": "ab4c490f3064f9577db19ba82f6d6ab2b82841fbf80335e1b49cd8b2106e9cd6",
+      "gitBlob": "0e6e5027f071d6eaa4421548f1895044e4d92cc8"
     },
     {
       "path": "rootfs/bin/pi",
@@ -207,10 +207,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent-agy-session.mjs",
-      "bytes": 4634,
+      "bytes": 6261,
       "mode": 493,
-      "sha256": "672844d29e12dbb6032201d34b6a9dcc1fb1c17aed34321cab039f8bafec7fa8",
-      "gitBlob": "51f9942784b11240843b62836be89c011bdc40e3"
+      "sha256": "6bd2289fd9cffe834b983deafddf19f84d827ec7b2285096ffc31307ef1464b8",
+      "gitBlob": "803babdd26c3b1ce258e2a90e31c6e28f5c02a06"
     },
     {
       "path": "rootfs/bin/pi-agent-env.sh",
