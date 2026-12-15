@@ -64,6 +64,15 @@ jobs:
       - name: Package artifact
         run: scripts/build-piweb-artifact.sh dist
 
+      # The live check of docs/OPERATIONS-GOTCHAS.md section 23 on the exact bytes that get published, on the
+      # platform they are for: started by this checkout's launcher, the packaged tree must refuse the
+      # preview-mode id that every copy of it carries.
+      - name: The packaged tree refuses its own published preview id
+        run: |
+          mkdir "$RUNNER_TEMP/piweb-live"
+          tar xzf dist/piweb-*.tar.gz -C "$RUNNER_TEMP/piweb-live"
+          PIWEB_TREE="$RUNNER_TEMP/piweb-live" "${PI_AGENT_HOME:-$HOME/.local/share/pi-agent}/node/bin/node" tests/pi-web-preview-live.mjs
+
       # No credentials or Apple submission: these pkg files are CI candidates.
       - name: Build the bundled tmux
         if: startsWith(matrix.label, 'macos-')

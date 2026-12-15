@@ -641,8 +641,8 @@ stat -c '%a %y %n' "${PI_AGENT_HOME:-$HOME/.local/share/pi-agent}"/piweb/lib/nod
 through the real `pi-web-start.sh` on a private copy and prints only status codes. With the id of
 the published tree: 401 with a password set, 403 for an untrusted Host without one (the v0.2.17
 launcher answers 200 to both). The id the server really holds still answers 200, so the test can
-see a bypass, and after a restart the previous id answers 401. The release checklist runs it
-against every prebuilt tree ([RELEASE-PREPARATION.md](RELEASE-PREPARATION.md)).
+see a bypass, and after a restart the previous id answers 401. `release.yml` runs it on every tree
+it packages, on that tree's own platform, before anything is published.
 
 ## 24. Omnigent's Antigravity conversations stop at agy's first-run wizard
 

@@ -27,9 +27,11 @@
  * Point PIWEB_REPO at another checkout (for instance a worktree of the previous release) to see the same
  * requests against that launcher: with a launcher that does not rotate, the build-time id answers 200.
  *
- * Not part of CI: it needs the multi-hundred-MiB asset (the release's piweb-<version>-<platform>.tar.gz,
- * unpacked) and starts a Next.js server. tests/pi-web-rotate-preview.test.mjs and tests/pi-web-start-rotation.sh
- * are the CI tests; this is the check that the real artifact behaves the way their fakes assume.
+ * Not part of the pull-request checks: it needs the multi-hundred-MiB asset (the release's
+ * piweb-<version>-<platform>.tar.gz, unpacked) and starts a Next.js server. release.yml runs it on each tree it has
+ * just packaged, on that tree's own platform, before anything is published. tests/pi-web-rotate-preview.test.mjs and
+ * tests/pi-web-start-rotation.sh are the pull-request tests; this is the check that the real artifact behaves the
+ * way their fakes assume. (Without /proc, on macOS, the "left no process" checks only see the start script.)
  *
  * Environment:
  *   PIWEB_TREE       required. The unpacked asset (or the package directory itself).

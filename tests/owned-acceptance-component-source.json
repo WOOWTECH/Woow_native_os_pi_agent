@@ -26,12 +26,12 @@
       "sha256": "579da1297fa25586742ea0cc3ad3f3ae57bd4b9abb85f35bd40e6f5d107a90dd"
     },
     {
-      "bytes": 9415,
-      "gitBlob": "633cc90c414a2bf1eabffed2f6e1f2c99374b8ca",
+      "bytes": 10015,
+      "gitBlob": "3b0c0a97d5abc1a1206d2194a7bd76519bd91e43",
       "gitMode": "100644",
       "mode": 420,
       "path": ".github/workflows/release.yml",
-      "sha256": "4cc3493ee595d8e3e333ba3d7c90a41b0429c423d704465e59ee0331610d3213"
+      "sha256": "17cfeb92bc84959682dd3f5b210358b7a9994d99752d6c5bae721ce1d0d35e65"
     },
     {
       "bytes": 3491,
@@ -66,12 +66,12 @@
       "sha256": "e2e6538962de6108149755aaa16f01e4de11bfcf2c87efa400628bf84d5c7580"
     },
     {
-      "bytes": 58815,
-      "gitBlob": "532e16d442767280ad68a9306f31ca2495ac92d2",
+      "bytes": 58848,
+      "gitBlob": "ea81ef44551d74be59ea70a9289ea3e467940aac",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/TESTING.md",
-      "sha256": "ec840ca0607afef8b7cfa56605b7b457cb3eb90567ceef150307dd02d288223d"
+      "sha256": "9c9dc1da8ad5ae1b478e6f0b18d57994739dee0c2cdf77ed0059b0384c13ee80"
     },
     {
       "bytes": 3477,
@@ -343,5 +343,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "2f40c141d0e156c539b9810ad7b1ec23fa9a7bc73d13db70d716353d2ae3b2a3"
+  "sourceRowsSha256": "9f0390a83585f96db8ea91a1cfd2572b82cd7c6ac3ebd8f2a904e608c16ba7a3"
 }

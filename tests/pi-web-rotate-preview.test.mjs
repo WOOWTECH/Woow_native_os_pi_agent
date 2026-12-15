@@ -4,7 +4,7 @@
 //   node --test tests/pi-web-rotate-preview.test.mjs
 //
 // Hermetic: temp trees under os.tmpdir(), no network, no server. What a real Next server does with
-// the rotated files is tests/pi-web-preview-live.mjs (needs a built Pi Web tree; not run in CI).
+// the rotated files is tests/pi-web-preview-live.mjs (needs a built Pi Web tree; release.yml runs it, the pull-request CI does not).
 //
 // Values are never printed: a failing assertion names the key or the file, not its content.
 import assert from 'node:assert/strict';
