@@ -32,7 +32,10 @@ ARTIFACT = 'piweb-0.10.0-linux-x64.tar.gz'
 LOCK = 'scripts/owned-ubuntu-acceptance-ci.lock.json'
 FREEZE = 'tests/owned-acceptance-component-source.json'
 HANDOFF = 'tests/owned-acceptance-component-handoff.json'
-INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': '5612e6e8a2fc6e7a202b741b2bc73970a5f45050c893ad02eb496edda264bdcf', 'count': 45, 'bytes': 18135}
+# The page that records the review, and the only files that may change between the last reviewed commit and a release.
+REVIEW = 'docs/OWNED-DRAFT-AUTHORITY-REVIEW.md'
+REVIEW_FILES = {REVIEW, LOCK, FREEZE, HANDOFF, 'tests/owned-acceptance-component-source.tar.gz'}
+INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': 'c4e191599418dfb4fa2d9d354eee4ed2b1cf9119789b4e5c5d123ead62e7ac58', 'count': 45, 'bytes': 18135}
 PLUGIN_SHA = '24e4d03b6451283dd4fdadae8adda69acaf7c8d52424af914ede5b07a7690e83'
 PACKAGER = {'path': 'scripts/build-piweb-artifact.sh',
             'sha256': '157eae7044a6dcb641f60306fb60cf1e2d024be9c64130ca714a170648ad0263',
@@ -679,9 +682,17 @@ def collect(state_dir, evidence):
 
 
 def release(commit):
-    """The identity gate of `prepare`: an operational label, every bound byte, this commit, a clean checkout."""
+    """The identity gate of `prepare`: an operational label, every bound byte, this commit, a clean checkout.
+
+    Then the files that nothing binds: the review page names the last reviewed commit, and everything that changed
+    since then belongs to the record of the review. This needs the history between the two."""
     try:
         label = source_identity(commit)['sourceAuthority']['classification']
+        named = re.findall('^Last reviewed commit: `([a-f0-9]{40})`$', read(SOURCE / REVIEW).decode(), re.M)
+        need(len(named) == 1, 'REVIEWED_COMMIT_NOT_NAMED')
+        need(git('merge-base', named[0], commit) == named[0], 'REVIEWED_COMMIT_NOT_IN_HISTORY')
+        need(set(git('diff', '--name-only', '--no-renames', named[0], commit).splitlines()) <= REVIEW_FILES,
+             'CHANGED_AFTER_REVIEW')
     except Exception as error:
         print('HOLD: release: ' + (str(error) if isinstance(error, Hold) else type(error).__name__), file=sys.stderr)
         return 1

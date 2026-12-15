@@ -104,7 +104,7 @@ test('managed agy and real shared API preserve native Omnigent relay, HOME, args
       run('tar', ['-xzf', archive, '--strip-components=1', '-C', bundle], process.env);
     } else {
       fs.cpSync(path.join(shared, 'src'), path.join(bundle, 'src'), { recursive: true });
-      fs.writeFileSync(path.join(bundle, 'src/pi.mjs'), `export async function loadResources() { return {loader:{getSkills:()=>({skills:[{name:'sample',filePath:process.env.PI_TEST_SKILL}]})}} }\n`);
+      fs.writeFileSync(path.join(bundle, 'src/pi.mjs'), `export async function sdk() {}\nexport async function loadResources() { return {loader:{getSkills:()=>({skills:[{name:'sample',filePath:process.env.PI_TEST_SKILL}]})}} }\n`);
     }
     fs.symlinkSync(dependencies, path.join(bundle, 'node_modules'), 'dir');
     fs.writeFileSync(path.join(source, 'SKILL.md'), '---\nname: sample\ndescription: sample\n---\n');
@@ -132,6 +132,9 @@ test('managed agy and real shared API preserve native Omnigent relay, HOME, args
     let out = run(which, ['--model', 'model with spaces'], env);
     assert.match(out, new RegExp(`HOME=${home.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
     assert.match(out, /ARG=--model\nARG=model with spaces/);
+    // agy starts after 3 seconds at the latest; a second process finishes the sharing behind it, however long that takes.
+    const finished = () => JSON.parse(fs.readFileSync(globalConfig)).mcpServers.pi_shared_runtime && fs.existsSync(path.join(home, '.gemini/skills/sample'));
+    for (let i = 0; i < 1200 && !finished(); i++) await new Promise(resolve => setTimeout(resolve, 100));
     let global = JSON.parse(fs.readFileSync(globalConfig));
     assert.ok(global.mcpServers.personal); assert.ok(global.mcpServers.pi_shared_runtime);
     assert.equal(fs.readFileSync(credential, 'utf8'), 'private-fixture');

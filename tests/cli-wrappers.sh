@@ -12,8 +12,10 @@
 #      filtered environment Omnigent gives its sessions, and from pi-web-start.sh, whose environment pi-web, the
 #      Omnigent host it launches and the Paseo daemon inherit; a value the caller set wins
 #
+#   E  the sync fails: the CLI (here also pi) starts all the same, also where nobody can read the message about it
+#
 #   tests/cli-wrappers.sh
-#   PI_TEST_CLAUDE=... PI_TEST_CODEX=... PI_TEST_ENV=... tests/cli-wrappers.sh   older copies: expect failures, that is the check
+#   PI_TEST_CLAUDE=... PI_TEST_CODEX=... PI_TEST_PI=... PI_TEST_ENV=... tests/cli-wrappers.sh   older copies: expect failures, that is the check
 #
 # Hermetic: a temp directory, a fake node that only notes what it is asked to run, and fake CLIs that report their
 # arguments and environment. Nothing else is started. pi-web-start.sh also rotates Pi Web's preview-mode secrets before
@@ -23,6 +25,7 @@ set -u
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 CLAUDE_W="${PI_TEST_CLAUDE:-$HERE/rootfs/bin/claude}"
 CODEX_W="${PI_TEST_CODEX:-$HERE/rootfs/bin/codex}"
+PI_W="${PI_TEST_PI:-$HERE/rootfs/bin/pi}"
 ENV_SH="${PI_TEST_ENV:-$HERE/rootfs/bin/pi-agent-env.sh}"
 pass=0; fail=0
 ok() { printf '  PASS  %s\n' "$1"; pass=$((pass + 1)); }
@@ -51,6 +54,8 @@ printf '%s\n' "\$1" >> "$NODE_LOG"
 case "\$1" in
   */pi-web.js) echo "pi-web DISABLE_AUTOUPDATER=\${DISABLE_AUTOUPDATER-unset}"; echo "pi-web PI_PASEO_BLOCK_LEGACY_PI_INSTALL=\${PI_PASEO_BLOCK_LEGACY_PI_INSTALL-unset}"; echo "AGY=\$(command -v agy || :)"; echo "SESSION_HOME=\${PI_AGENT_SESSION_HOME-unset}" ;;
   */cli.mjs) echo "pi-paseo PI_PASEO_BLOCK_LEGACY_PI_INSTALL=\${PI_PASEO_BLOCK_LEGACY_PI_INSTALL-unset}" ;;
+  */pi-agent-share-state.mjs|*/pi-agent-shared-session.mjs) [ ! -e "$W/sync-fails" ] || exit 1 ;;
+  */pi-coding-agent/dist/cli.js) shift; echo "ARGS=\$*"; echo "DISABLE_AUTOUPDATER=\${DISABLE_AUTOUPDATER-unset}" ;;
   */pi-web-rotate-preview.mjs) exec "${REAL_NODE:-/nonexistent-node}" "\$@" ;;
 esac
 exit 0
@@ -137,6 +142,24 @@ rm "$PA/bin/agy"
 out="$(env -i HOME="$REAL_HOME" PATH=/usr/bin:/bin TMPDIR="$W" PI_AGENT_HOME="$PA" PI_AGENT_SESSION_HOME="$REAL_HOME" /bin/bash "$PA/bin/pi-web-start.sh" 2>&1)"
 [ "$(field "$out" AGY)" = "$PA/home/.local/bin/agy" ] && ok "without managed agy the scoped command remains usable" || no "scoped agy fallback" "$out"
 [ -x "$REAL_HOME/.local/bin/agy" ] && ok "the real HOME command is preserved" || no "real HOME command was changed"
+
+echo "== E. the CLI starts although the sync fails"
+cp "$PI_W" "$PA/bin/pi"; : > "$PA/bin/pi-agent-shared-session.mjs"
+pi_cli="$PA/piweb/lib/node_modules/@agegr/pi-web/node_modules/@earendil-works/pi-coding-agent/dist/cli.js"
+mkdir -p "$(dirname "$pi_cli")"; : > "$pi_cli"
+: > "$W/sync-fails"
+mkfifo "$W/pipe"; ( exec 3< "$W/pipe" ) & exec 8> "$W/pipe"; wait "$!" # 8: a pipe whose reader has gone
+start() { env -i HOME="$REAL_HOME" PATH=/usr/bin:/bin PI_AGENT_HOME="$PA" /bin/bash "$PA/bin/$cli" -p hi; }
+want="$(printf 'ARGS=-p hi\nDISABLE_AUTOUPDATER=1')"
+for cli in claude codex pi; do
+  what='MCP/skills'; [ "$cli" != pi ] || what=session
+  out="$(start 2> "$W/stderr")"
+  [ "$out" = "$want" ] && [ "$(cat "$W/stderr")" = "pi-agent: shared $what sync failed; starting $cli with previous settings" ] \
+    && ok "$cli: one line on stderr says so" || no "$cli: one line on stderr says so" "stdout '$out', stderr '$(cat "$W/stderr")'"
+  out="$(start 2>&-)"; [ "$out" = "$want" ] && ok "$cli: with stderr closed" || no "$cli: with stderr closed" "'$out'"
+  out="$(start 2>&8)"; [ "$out" = "$want" ] && ok "$cli: with stderr on a pipe that nobody reads" || no "$cli: with stderr on a pipe that nobody reads" "'$out'"
+done
+exec 8>&-
 
 echo
 printf 'claude/codex wrappers: %s passed, %s failed\n' "$pass" "$fail"

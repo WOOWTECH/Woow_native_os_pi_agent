@@ -12,8 +12,8 @@ import { fileURLToPath } from 'node:url';
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // The stand-ins write down, in order, what they were asked for. agy notes itself when it starts.
 const AGY = '#!/bin/sh\necho "0 agy $*" >> "$LOG"\n[ -z "${ENV_LOG:-}" ] || env > "$ENV_LOG"\nprintf "AGY RAN %s\\n" "$*"\n';
-// Every call of the shared runtime notes itself. BUSY_AT is busy until BUSY_MS after the first one; loading the SDK
-// takes SLOW_MS, fails with FAIL, and is noisy, as it is when it runs npm. At the step MEDDLE_AT somebody else empties
+// Every call of the shared runtime notes itself. BUSY_AT is busy until BUSY_MS after the first one (or several with a
+// time each); loading the SDK takes SLOW_MS, fails with FAIL, and is noisy, as it is when it runs npm. At the step MEDDLE_AT somebody else empties
 // the settings file MEDDLE; the steps of the second process are called "... behind" there.
 const RUNTIME = `import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -22,7 +22,8 @@ const step = (name, detail, result) => {
   const first = fs.existsSync(LOG) ? Number(fs.readFileSync(LOG, 'utf8').split(' ')[0]) : Date.now();
   fs.appendFileSync(LOG, Date.now() + ' ' + name + ' ' + detail + '\\n');
   if (name + (process.env.PI_AGENT_AGY_SHARING ? ' behind' : '') === MEDDLE_AT) fs.writeFileSync(MEDDLE, '');
-  return name === BUSY_AT && Date.now() - first < Number(BUSY_MS) ? { busy: true } : result;
+  const at = BUSY_AT.split(',').indexOf(name);
+  return at >= 0 && Date.now() - first < Number(BUSY_MS.split(',')[at]) ? { busy: true } : result;
 };
 `;
 
@@ -156,7 +157,7 @@ test('where they are not, agy waits a moment, says so and starts; the rest is do
   for (const env of [{ SLOW_MS: '5000', NOISE: 'npm warn' }, { BUSY_MS: '5000' }]) {
     const { stderr, ms, calls: before } = await launch(['acp'], env);
     assert.equal(stderr.length, 1, stderr.join('\n'));
-    assert.match(stderr[0], /^pi-agent: Pi's skills and MCP servers are still being prepared; agy has them the next time it starts$/);
+    assert.match(stderr[0], /^pi-agent: Pi's skills and MCP servers are still being prepared; agy should have them the next time it starts$/);
     assert.ok(ms >= 3000 && ms < 5000, `${ms} ms`);
     assert.equal(before.at(-1), 'agy acp');
     const tries = calls().length;
@@ -164,6 +165,10 @@ test('where they are not, agy waits a moment, says so and starts; the rest is do
     if (env.BUSY_MS) await until(() => Number(fs.readFileSync(path.join(path.dirname(home), 'log'), 'utf8').trim().split('\n').at(-1).split(' ')[0]) -
       Number(fs.readFileSync(path.join(path.dirname(home), 'log'), 'utf8').split(' ')[0]) >= 5000, 'it kept trying until the lock was free');
   }
+  // The 3 seconds are for other launches and for the second process together.
+  const both = await launch(['acp'], { BUSY_AT: 'seedDistribution', BUSY_MS: '2750', SLOW_MS: '6000' });
+  assert.equal(both.stderr.length, 1, both.stderr.join('\n'));
+  assert.ok(both.ms >= 2750 && both.ms < 5500, `${both.ms} ms`);
 });
 
 test('what goes wrong is said in one line before agy starts, and agy starts', async t => {
@@ -200,11 +205,12 @@ test('sharing switched off is taken back before agy starts, without loading the 
 test('settings that cannot be updated are named in one line, without a stack trace, and are left alone', async t => {
   const { root, home, launch } = install(t);
   const config = settings(home), withByteOrderMark = String.fromCharCode(0xfeff) + '{}\n';
-  for (const text of ['// mine\n{}\n', '{"mcpServers": {},}\n', withByteOrderMark]) {
+  const notJson = ['// mine\n{}\n', '{"mcpServers": {},}\n', withByteOrderMark], notServers = ['{"mcpServers": null}\n', '{"mcpServers": []}', '[]', 'null', '3'];
+  for (const text of [...notJson, ...notServers]) {
     write(config, text);
     const { stderr, calls } = await launch(['chat']);
     assert.equal(stderr.length, 2, stderr.join('\n'));
-    assert.ok(stderr[0].startsWith(`pi-agent: ${config} is not plain JSON`), stderr[0]);
+    assert.ok(stderr[0].startsWith(`pi-agent: ${config} ${notJson.includes(text) ? 'is not plain JSON' : 'has no usable "mcpServers" object'}`), stderr[0]);
     assert.equal(stderr[1], 'pi-agent: Antigravity session sharing unavailable; starting with existing settings');
     assert.deepEqual(calls, ['seedDistribution -', 'agy chat']);
     // Switching the sharing off still takes the skill links back; the shared runtime leaves such a file alone itself.
@@ -234,7 +240,7 @@ test('an empty settings file, which agy itself leaves behind, does not switch th
 });
 
 test('an Omnigent conversation waits for its own copy, also behind other launches; it does not wait for ever', async t => {
-  const { root, home, launch } = install(t);
+  const { root, pa, home, launch } = install(t);
   const gemini = conversation(home), args = [`--gemini_dir=${gemini}`, '--model', 'x'], done = [`syncAntigravity ${home}/.gemini`, `syncAntigravity ${gemini}`];
   alreadyShared(home); // its own folder still needs them
   const alone = await launch(args);
@@ -254,6 +260,70 @@ test('an Omnigent conversation waits for its own copy, also behind other launche
   const meddled = await launch(args, { MEDDLE: path.join(gemini, 'config/mcp_config.json'), MEDDLE_AT: 'sdk' });
   assert.match(meddled.stderr[0], /^pi-agent: the conversation's settings changed while they were being prepared/);
   assert.ok(!meddled.calls.includes(`syncAntigravity ${gemini}`));
+  // It has its 10 seconds, here 2, at every step: many conversations may start at the same time.
+  conversation(home);
+  const helper = path.join(pa, 'bin/pi-agent-agy-session.mjs'), source = fs.readFileSync(helper, 'utf8');
+  fs.writeFileSync(helper, source.replace('patience = 10_000', 'patience = 2_000'));
+  assert.notEqual(fs.readFileSync(helper, 'utf8'), source);
+  const twice = await launch(args, { BUSY_AT: 'seedDistribution,syncAntigravity', BUSY_MS: '1200,2700' });
+  assert.deepEqual([twice.stderr, twice.calls.slice(-3, -1)], [[], done]);
+});
+
+test('a folder that Omnigent did not make for a conversation is not touched, and neither is anything else', async t => {
+  const { root, home, launch } = install(t);
+  const name = 'a'.repeat(32), bridges = path.join(home, '.omnigent/antigravity-native'), bridge = path.join(bridges, name);
+  const gemini = path.join(bridge, 'agy-home/.gemini'), config = path.join(gemini, 'config/mcp_config.json'), elsewhere = path.join(root, 'elsewhere');
+  const relay = change => () => { const all = JSON.parse(fs.readFileSync(config, 'utf8')); change(all.mcpServers); write(config, JSON.stringify(all)); };
+  const argument = (at, value) => relay(servers => { servers.omnigent.args[at] = value; });
+  const linked = file => () => { fs.renameSync(file, elsewhere); fs.symlinkSync(elsewhere, file); };
+  const copied = (from, to, dir) => () => { fs.cpSync(from, elsewhere, { recursive: true }); fs.renameSync(elsewhere, to); return [`--gemini_dir=${dir}`]; };
+  const renamed = other => () => { // with its relay: only the name is wrong
+    argument(5, path.join(bridges, other))();
+    fs.renameSync(bridge, path.join(bridges, other));
+    return [`--gemini_dir=${path.join(bridges, other, 'agy-home/.gemini')}`];
+  };
+  const cases = {
+    'another folder': () => { fs.mkdirSync(elsewhere); return [`--gemini_dir=${elsewhere}`]; },
+    'a relative path': () => [`--gemini_dir=${path.relative(root, gemini)}`],
+    'a path with a detour': () => [`--gemini_dir=${bridges}/./${name}/agy-home/.gemini`],
+    'two folders': () => [`--gemini_dir=${gemini}`, `--gemini_dir=${gemini}`],
+    'the folder as an argument of its own': () => ['--gemini_dir', gemini],
+    'a name that is too short': renamed(name.slice(1)),
+    'a name that is not hexadecimal': renamed('x'.repeat(32)),
+    'a copy under another name': copied(path.join(bridge, 'agy-home'), path.join(bridge, 'other'), `${bridge}/other/.gemini`),
+    'a copy next to it': copied(gemini, path.join(bridge, 'agy-home/other'), `${bridge}/agy-home/other`),
+    'a copy inside it': copied(gemini, path.join(gemini, 'deeper'), `${gemini}/deeper`),
+    'a folder of all conversations that is a link': linked(bridges),
+    'a folder of the conversation that is a link': linked(bridge),
+    'a HOME for agy that is a link': linked(path.join(bridge, 'agy-home')),
+    'a folder that is a link': linked(gemini),
+    'a settings folder that is a link': linked(path.join(gemini, 'config')),
+    'a settings file that is a link': linked(config),
+    'a settings file with a second name': () => { fs.linkSync(config, elsewhere); },
+    'settings that are not JSON': () => { write(config, '{,}'); },
+    'no bridge.json': () => { fs.rmSync(path.join(bridge, 'bridge.json')); },
+    'a bridge.json that is a link': linked(path.join(bridge, 'bridge.json')),
+    'no relay': relay(servers => { delete servers.omnigent; }),
+    'a relay without arguments': relay(servers => { delete servers.omnigent.args; }),
+    'a relay with one argument more': relay(servers => { servers.omnigent.args.push('--verbose'); }),
+    'a relay with another option': argument(0, '-B'),
+    'a relay that runs a script': argument(1, '-c'),
+    'a relay that runs another module': argument(2, 'omnigent.other'),
+    'a relay with another command': argument(3, 'serve'),
+    'a relay with another argument name': argument(4, '--dir'),
+    'a relay of another conversation': argument(5, path.join(bridges, 'b'.repeat(32))),
+    'a relay for another HOME': relay(servers => { servers.omnigent.env.HOME = root; }),
+    'a relay without HOME': relay(servers => { delete servers.omnigent.env; }),
+    'a relay without a command': relay(servers => { delete servers.omnigent.command; }),
+    'a relay that is searched on PATH': relay(servers => { servers.omnigent.command = 'python3'; }),
+  };
+  for (const [what, damage] of [['nothing wrong', () => {}], ...Object.entries(cases)]) {
+    for (const leftover of [path.join(home, '.omnigent'), path.join(home, '.gemini'), elsewhere]) fs.rmSync(leftover, { recursive: true, force: true });
+    conversation(home);
+    const args = damage() ?? [`--gemini_dir=${gemini}`], { stderr, calls } = await launch(args);
+    if (what === 'nothing wrong') assert.equal(calls.at(-2), `syncAntigravity ${gemini}`);
+    else assert.deepEqual([stderr, calls, fs.existsSync(path.join(home, '.gemini'))], [[], [`agy ${args.join(' ')}`], false], what);
+  }
 });
 
 test('agy gets the environment of its caller, not that of the sharing', async t => {

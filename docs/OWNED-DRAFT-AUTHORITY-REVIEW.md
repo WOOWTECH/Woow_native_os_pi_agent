@@ -17,8 +17,10 @@ these conditions, all of them required:
 
 1. AI reviewers that did not write the change review the whole difference from `main`. Every confirmed
    finding is fixed, or listed under "Known limits" below.
-2. The local suites and every CI check pass on the exact commit, the owned Ubuntu run included. The prebuilt
-   trees pass `tests/pi-web-preview-live.mjs`. agy is exercised on real hosts.
+2. The local suites and every CI check pass on the exact commit, the owned Ubuntu run included. The macOS and
+   Ubuntu installer checks run neither on `main` nor for a tag, so that commit is the last one of the pull request, and
+   the merge commit that gets the tag has to have the same tree (`git rev-parse 'COMMIT^{tree}'`). The prebuilt trees pass
+   `tests/pi-web-preview-live.mjs`. agy is exercised on real hosts.
 3. The owner accepts the release knowing that no person has reviewed the source.
 
 `DRAFT_SOURCE_ONLY` still blocks: the controller refuses it before any target runs. `release.yml` asks the same
@@ -26,11 +28,11 @@ controller before it builds a tag (`release COMMIT`), and stops unless the recor
 operational ones, every bound file still has its recorded content and the checkout is exactly that commit. Changing a
 frozen file after the review needs a review of that change and a new freeze.
 
-The controller binds 85 files, not the whole tree (see "Known limits"), so the rule for a tag is stricter than what it
-can check: the tagged commit may differ from the last reviewed one only in the five files that record the review, which
-are this page, `tests/owned-acceptance-component-source.json`, `tests/owned-acceptance-component-source.tar.gz`,
-`tests/owned-acceptance-component-handoff.json` and `scripts/owned-ubuntu-acceptance-ci.lock.json`. Check it with
-`git diff --name-only REVIEWED TAGGED`.
+The controller binds 85 files by their hashes, not the whole tree. For all the others `release COMMIT` compares the
+commit with the last reviewed one, which the review record below names in a line of its own. The two may differ only in
+the five files that record the review: this page, `tests/owned-acceptance-component-source.json`,
+`tests/owned-acceptance-component-source.tar.gz`, `tests/owned-acceptance-component-handoff.json` and
+`scripts/owned-ubuntu-acceptance-ci.lock.json`. By hand: `git diff --name-only --no-renames REVIEWED TAGGED`.
 
 Neither label is production, WSL2, reboot, provider or real-account approval.
 
@@ -94,9 +96,11 @@ three has a tag or a release of its own.
   ships has `dompurify` 3.5.1. When somebody installs Agent Connect on its own with `--ignore-scripts`, the Pi SDK
   can still bring older dependencies of its own.
 - **agy's MCP file.** A `~/.gemini/config/mcp_config.json` that is not plain JSON (comments, trailing commas, a byte
-  order mark) is left alone; the launch says so in one line and agy starts without the shared skills and MCP. An
-  Omnigent conversation waits up to 10 s for other launches that are writing; if that is not enough it starts without
-  the shared skills and MCP, and says so.
+  order mark), or whose `mcpServers` is not an object, is left alone; the launch says so in one line and agy starts
+  without the shared skills and MCP. An Omnigent conversation waits up to 10 s at each of its three steps for other
+  launches that are writing; if that is not enough it starts without the shared skills and MCP, and says so.
+- **Failures behind agy.** What goes wrong in the second process of a plain launch is not shown; how to see it is in
+  `docs/ANTIGRAVITY.md`, "What a launch writes".
 - **Login and first screens are per HOME**, and Omnigent does not see a login in the Linux desktop keyring (HTTP
   412). Both are explained, not solved (`docs/ANTIGRAVITY.md`, "Sign in"). A whole sign-in on a Linux host without a
   keyring (a server, WSL2) was not tried; only that agy reads its login file there was.
@@ -111,14 +115,11 @@ three has a tag or a release of its own.
   time"). No ARM board and no Mac was measured.
 - **Mac without an Antigravity login.** A connected Omnigent host starts `agy models` about five times a minute to look
   for one. The wrapper's part of that is small now; agy's own is as it is.
-- **What the tag check does not bind.** Besides most documents and most of the suites that CI runs, these files take
-  part in a release and are not among the 85: `scripts/stage-frozen-packages.py`, `scripts/build-macos-tmux.sh`,
-  `scripts/sign-macos-piweb-artifact.sh`, `scripts/verify-macos-pkg.sh`, `scripts/macos/*`,
-  `tests/test_release_packages.py`, `tests/pi-web-preview-live.mjs`, `tests/shared-distribution.test.mjs` and
-  `tests/shared-session.test.mjs`. The review covers them; a later change to them would not stop a tag, which is why
-  the rule above compares whole commits.
-- **The macOS package** installs agy when the Mac has none and cannot leave it out; its first page says so. No signed
-  package is published with 0.2.18.
+- **What the tag check cannot know.** It compares files with their recorded hashes and the commit with the last reviewed
+  one. Whether the commit that this page names was really reviewed, by whom and how well, no program here can tell: the
+  same people who write the source write this page.
+- **The macOS package** installs agy with a new Pi Agent when the Mac has none, and cannot leave it out; its first page
+  says so. No signed package is published with 0.2.18.
 - **A Node that is kept.** On an upgrade from 0.2.17 or earlier with extra tools in the scoped Node folder, that Node
   stays in use without having been checked against the published SHA-256; the installer says so
   (`docs/NODE-INSTALL-RECOVERY.md`).

@@ -56,7 +56,8 @@ Changes from 0.2.17:
     before the scoped `~/.local/bin`, so this install's `claude`, `codex` and `agy` win over copies there.
   - **A launch that starts a conversation writes to `~/.gemini`** of the HOME it runs in: one MCP entry and the links
     to the shared skills (`docs/ANTIGRAVITY.md`, "What a launch writes", also for how to undo it). agy does not wait
-    for that work, except for at most 3 seconds the first time and in an Omnigent conversation.
+    for that work, with two exceptions: the first such launch in a HOME waits for it, but at most 3 seconds, and an
+    Omnigent conversation waits until it is done.
   - **The login.** Omnigent copies agy's login files into a private folder for every conversation. Removing Antigravity
     does not remove the login (`docs/ANTIGRAVITY.md`).
   - **Checking the pinned file** takes one to a few seconds at the first launch after an install, and is then
@@ -66,6 +67,9 @@ Changes from 0.2.17:
   release directory without write permission and the wrapper turns the launch-time updater off
   (`docs/OPERATIONS-GOTCHAS.md` section 26). Deleting the install needs
   `chmod -R u+w ~/.local/share/pi-agent/clis/antigravity` first.
+- **`claude`, `codex` and `pi` start also where nobody can read what they say.** Each refreshes the shared MCP servers
+  and skills before a session. When that failed while stderr was closed or had no reader, the wrapper ended there
+  instead of starting the program.
 - **Missing `pi`.** The native launchers stop Agent Connect from installing its old standalone Pi 1.0.0 when
   `pi` is missing. An existing launcher, an earlier standalone Pi included, stays in use, and a caller can
   override the policy. The audit of Pi Web's SDK 1.4 says nothing about standalone Pi 1.0.
@@ -81,13 +85,14 @@ Changes from 0.2.17:
   change, tests, and the owner's acceptance". The rule, the review record and the known limits:
   `docs/OWNED-DRAFT-AUTHORITY-REVIEW.md`. For a tag, `release.yml` asks the acceptance controller before it
   builds anything, and stops unless the recorded label is an operational one, every bound file has its recorded
-  content and the checkout is exactly that commit. A draft is refused.
+  content, nothing but the record of the review has changed since the commit that was reviewed last, and the checkout
+  is exactly that commit. A draft is refused.
 - **Upgrade.** Use this tag's own Pi Web artifact; an older one is refused before anything is replaced. Restart
   pi-web once, then stop and start Agent Connect once, in this order: until the first restart the running Pi Web
   still has the old plugin loaded.
-- **Not covered.** No signed macOS `.pkg`; that package installs agy on a Mac that has none and cannot leave it out,
-  which its first page says. No Windows or WSL2 host was tested with this release; the Windows preview channel is
-  separate.
+- **Not covered.** No signed macOS `.pkg`; that package installs agy with a new Pi Agent on a Mac that has none and
+  cannot leave it out, which its first page says. No Windows or WSL2 host was tested with this release; the Windows
+  preview channel is separate.
 
 ## 0.2.17
 

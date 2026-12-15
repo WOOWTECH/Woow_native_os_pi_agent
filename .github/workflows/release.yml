@@ -29,6 +29,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0 # the next step compares this commit with the last reviewed one
       - name: Require the source release version
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
@@ -37,8 +38,9 @@ jobs:
           test "${REQUESTED_VERSION:-$version}" = "$version"
           if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$version"; fi
           # The acceptance controller's own answer for this commit: the review label, every bound file, a clean
-          # checkout (so this stays the first step after it). A tag stops here when the answer is no; a trial build
-          # (workflow_dispatch on a branch) only shows it.
+          # checkout (so this stays the first step after it), and nothing but the record of the review changed since
+          # the last reviewed commit. A tag stops here when the answer is no; a trial build (workflow_dispatch on a
+          # branch) only shows it.
           /usr/bin/python3 -I -S -B scripts/owned-ubuntu-acceptance-ci.py release "$GITHUB_SHA" || [ "$GITHUB_REF_TYPE" != tag ]
 
       # Only the stages the artifact needs: the scoped Node, the verified

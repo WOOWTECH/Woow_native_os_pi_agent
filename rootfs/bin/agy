@@ -24,7 +24,7 @@ if [ -z "$id" ] || [ "$(cat "$SEEN" 2>/dev/null || true)" != "$want $id" ]; then
   [ "$actual" = "$want" ] || { echo 'pi-agent: managed agy changed; reinstall the pinned version with install.sh antigravity' >&2; exit 1; }
   # ctime is read in whole seconds: a file from this very second could still change without showing it.
   if [ -n "$id" ] && [ "$((now - ${id##* }))" -ge 2 ]; then
-    new="$RELEASES/.agy.$$" # install.sh sweeps up this name after a kill
+    new="$RELEASES/.pi-agent-agy.$$" # install.sh sweeps up this name after a kill
     { printf '%s\n' "$want $id" > "$new" && mv -f "$new" "$SEEN"; } 2>/dev/null || rm -f "$new" 2>/dev/null || true
   fi
 fi

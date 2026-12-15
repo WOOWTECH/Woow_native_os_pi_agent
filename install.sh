@@ -554,9 +554,9 @@ stage_antigravity() (
   trap cleanup_agy_stage EXIT
   trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
   # A run that was killed outright cleaned nothing up. Older than a day (two with GNU find), so that this never
-  # takes the staging of a run that is still at work.
-  find "$PA_TMP_DIR" -maxdepth 1 -name 'agy.*' -mtime +1 -exec rm -rf {} + || true
-  find "$releases" "$PA_BIN_DIR" -maxdepth 1 \( -name '.install.*' -o -name '.agy.*' \) -mtime +1 -exec rm -rf {} + || true
+  # takes the staging of a run that is still at work. Everything temporary here has this one name, which nobody
+  # else uses (the wrapper too); -H because tmp may be a link to a larger disk.
+  find -H "$PA_TMP_DIR" "$releases" "$PA_BIN_DIR" -maxdepth 1 -name '.pi-agent-agy.*' -mtime +1 -exec rm -rf {} + || true
   # Never replace a command that is not this installer's, and say so before downloading anything. A file equal to
   # the one about to be installed is ours whatever its receipt says: a run interrupted between the two leaves that.
   [ ! -e "$releases/current" ] || [ -L "$releases/current" ] || die "Antigravity current is not a symlink"
@@ -585,7 +585,7 @@ stage_antigravity() (
   if [ -n "$version" ]; then
     log "Antigravity $PIN_AGY_VERSION is already here and unchanged"
   else
-    stage="$(mktemp -d "$PA_TMP_DIR/agy.XXXXXXXX")"
+    stage="$(mktemp -d "$PA_TMP_DIR/.pi-agent-agy.XXXXXXXX")"
     archive="$stage/archive.tgz"
     if [ -n "${PI_AGENT_ASSET_CACHE:-}" ] && [ -f "$PI_AGENT_ASSET_CACHE/${asset##*/}" ]; then
       cp "$PI_AGENT_ASSET_CACHE/${asset##*/}" "$archive" || die "cannot copy the Antigravity archive"
@@ -608,11 +608,11 @@ stage_antigravity() (
     # A failed download, hash, extraction, or staging step keeps the old target.
     got="$(sha256_of "$stage/antigravity")"
     version="v${PIN_AGY_VERSION}-${got}"
-    newdir="$(mktemp -d "$releases/.install.XXXXXXXX")"
+    newdir="$(mktemp -d "$releases/.pi-agent-agy.XXXXXXXX")"
     mv "$stage/antigravity" "$newdir/agy"
     printf '%s\n' "$got" > "$newdir/sha256"
     # Retain a drifted version for inspection and install a fresh verified copy next to it.
-    if [ -e "$releases/$version" ] && ! agy_release_intact "$version"; then version="$version-repair-${newdir##*.install.}"; fi
+    if [ -e "$releases/$version" ] && ! agy_release_intact "$version"; then version="$version-repair-${newdir##*.}"; fi
     if [ ! -e "$releases/$version" ]; then
       # rename(2) itself: where another run was faster, mv would put this directory inside that one. Then that
       # one's is used and this one's goes.
@@ -626,10 +626,10 @@ stage_antigravity() (
   chmod 0555 "$releases/$version" || die "cannot make $releases/$version read-only"
   install -m 0755 "$HERE/rootfs/bin/pi-agent-agy-session.mjs" "$PA_BIN_DIR/pi-agent-agy-session.mjs"
   sha256_of "$PA_BIN_DIR/pi-agent-agy-session.mjs" > "$releases/pi-agent-agy-session.mjs.sha256"
-  wrapper="$(mktemp "$PA_BIN_DIR/.agy.XXXXXXXX")"
+  wrapper="$(mktemp "$PA_BIN_DIR/.pi-agent-agy.XXXXXXXX")"
   install -m 0755 "$HERE/rootfs/bin/agy" "$wrapper"
   # Node rename replaces the symlink itself on both macOS and Linux.
-  PA_NODE -e 'const fs=require("fs"),p=require("path"),d=process.argv[1],v=process.argv[2],t=p.join(d,".current-"+process.pid); fs.symlinkSync(v,t); try { fs.renameSync(t,p.join(d,"current")) } finally { try { fs.unlinkSync(t) } catch(e) { if(e.code!=="ENOENT") throw e } }' "$releases" "$version"
+  PA_NODE -e 'const fs=require("fs"),p=require("path"),d=process.argv[1],v=process.argv[2],t=p.join(d,".pi-agent-agy.current-"+process.pid); fs.symlinkSync(v,t); try { fs.renameSync(t,p.join(d,"current")) } finally { try { fs.unlinkSync(t) } catch(e) { if(e.code!=="ENOENT") throw e } }' "$releases" "$version"
   mv "$wrapper" "$PA_BIN_DIR/agy"; wrapper=""
   sha256_of "$PA_BIN_DIR/agy" > "$releases/agy.sha256"
   printf '%s %s\n' "$sha" "$version" > "$releases/archive.sha512"

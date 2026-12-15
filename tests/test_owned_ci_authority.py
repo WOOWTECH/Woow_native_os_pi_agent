@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -181,7 +182,9 @@ class AuthorityTests(unittest.TestCase):
         else:
             self.assertEqual(label, 'AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY', 'the page says that no person reviewed it')
             self.assertNotIn('Not complete', record)
-            self.assertRegex(record, r'\b[0-9a-f]{40}\b', 'the record names the exact commits that were reviewed')
+            # The controller compares this commit with the one that is released.
+            self.assertEqual(len(re.findall('^Last reviewed commit: `[a-f0-9]{40}`$', record, re.M)), 1)
+            self.assertEqual(len(re.findall('^Accepted by the repository owner on 20[0-9]{2}-[0-9]{2}-[0-9]{2}', record, re.M)), 1)
 
     def test_current_composition_binds_the_release_source(self):
         proof = controller.verify_authority(ROOT)
@@ -223,15 +226,19 @@ class AuthorityTests(unittest.TestCase):
                 with self.assertRaisesRegex(controller.Hold, 'COMPONENT_SCHEMA'):
                     controller.verify_authority(self.fixture.root)
 
+    def git(self, *args):
+        return subprocess.run(['/usr/bin/git', '-C', str(self.fixture.root), '-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid',
+                               '-c', 'commit.gpgsign=false', *args], env=controller.MINIMAL, check=True, capture_output=True, text=True).stdout.strip()
+
     def commit(self):
-        identity = ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false']
-        run = lambda *args: subprocess.run(['/usr/bin/git', '-C', str(self.fixture.root), *args], env=controller.MINIMAL,
-                                           check=True, capture_output=True, text=True).stdout.strip()
         if not (self.fixture.root / '.git').exists():
-            run('init', '-q')
-        run('add', '-A')
-        run(*identity, 'commit', '-q', '--allow-empty', '-m', 'fixture')
-        return run('rev-parse', 'HEAD')
+            self.git('init', '-q')
+        self.git('add', '-A')
+        self.git('commit', '-q', '--allow-empty', '-m', 'fixture')
+        return self.git('rev-parse', 'HEAD')
+
+    def record(self, *commits, line='Last reviewed commit: `%s`\n'):
+        self.fixture.write(controller.REVIEW, ('# Who reviewed it\n\n' + ''.join(line % name for name in commits)).encode())
 
     def test_release_tag_is_built_only_with_the_controllers_own_consent(self):
         """The real first step of release.yml, with the real controller, in a checkout of synthetic documents."""
@@ -248,6 +255,8 @@ class AuthorityTests(unittest.TestCase):
             return result.returncode == 0
 
         for label in controller.OPERATIONAL:
+            reviewed = self.commit()
+            self.record(reviewed)
             self.classify(label)
             self.assertTrue(passes(says=label), label)
             self.assertFalse(passes(ref='v0.0.1'), 'a tag that is not this version')
@@ -271,6 +280,47 @@ class AuthorityTests(unittest.TestCase):
         self.assertFalse(passes(says='METADATA_PIN_DRIFT'), 'only the label was changed')
         self.classify('SYNTHETIC_FIXTURE')
         self.assertFalse(passes(says='SYNTHETIC_AUTHORITY_NOT_OPERATIONAL'))
+
+    def test_release_differs_from_the_last_reviewed_commit_only_in_the_record_of_the_review(self):
+        """What no hash binds (most documents and suites, some packaging scripts) could change without a new freeze."""
+        archive, unbound = 'tests/owned-acceptance-component-source.tar.gz', 'scripts/unbound.py'
+        self.classify(controller.OPERATIONAL[0])
+        self.fixture.write(unbound, b'# reviewed, and bound by no hash\n' * 20)
+        before = self.commit()
+        self.fixture.write(archive, b'the archive at the review')
+        reviewed = self.commit()
+
+        def answer(says):
+            result = subprocess.run(['/usr/bin/python3', '-I', '-S', '-B', 'scripts/owned-ubuntu-acceptance-ci.py', 'release', self.commit()],
+                                    cwd=self.fixture.root, capture_output=True, text=True)
+            self.assertEqual((result.returncode, result.stdout + result.stderr), (0 if says in controller.OPERATIONAL else 1, mock.ANY))
+            self.assertIn(says, result.stdout + result.stderr)
+
+        # All five files of the record may change, and only those.
+        self.record(reviewed)
+        self.classify(controller.OPERATIONAL[1])
+        self.fixture.write(archive, b'the archive of the release')
+        answer(controller.OPERATIONAL[1])
+        self.assertEqual(set(self.git('diff', '--name-only', reviewed, 'HEAD').splitlines()), controller.REVIEW_FILES)
+        original = (self.fixture.root / unbound).read_bytes()
+        for raw, mode in ((original + b'# one line more\n', 0o644), (original, 0o755)):
+            self.fixture.write(unbound, raw, mode)
+            answer('CHANGED_AFTER_REVIEW')
+        self.fixture.write(unbound, original)
+        answer(controller.OPERATIONAL[1])
+        # Renamed to one of the five that was not there before: Git would list only the new name.
+        self.record(before)
+        (self.fixture.root / unbound).rename(self.fixture.root / archive)
+        answer('CHANGED_AFTER_REVIEW')
+        self.fixture.write(unbound, original)
+        # The page has to name exactly one commit, in full, and it has to be part of what is released.
+        beside = self.git('commit-tree', reviewed + '^{tree}', '-p', before, '-m', 'never merged')
+        for commits, says in (((), 'REVIEWED_COMMIT_NOT_NAMED'), ((reviewed, before), 'REVIEWED_COMMIT_NOT_NAMED'), ((reviewed[:12],), 'REVIEWED_COMMIT_NOT_NAMED'),
+                              ((beside,), 'REVIEWED_COMMIT_NOT_IN_HISTORY'), (('0' * 40,), 'GIT_IDENTITY')):
+            self.record(*commits)
+            answer(says)
+        self.record(reviewed)
+        answer(controller.OPERATIONAL[1])
 
     def test_checked_in_source_archive_matches_freeze_and_handoff(self):
         freeze = json.loads((ROOT / controller.FREEZE).read_text())
@@ -337,23 +387,59 @@ class AuthorityTests(unittest.TestCase):
 
     def test_immutable_packager_and_installer_inputs_cannot_be_rebased(self):
         fixture = self.fixture
-        for name in ['scripts/build-piweb-artifact.sh', 'VERSION',
-                     'rootfs/bin/omnigent-plugin-session-home-patch.mjs']:
-            with self.subTest(path=name):
-                original, mode = (fixture.root / name).read_bytes(), (ROOT / name).stat().st_mode & 0o777
-                # Longer; as long as before; only another mode.
-                for raw, changed in ((original + b'\n', mode), (bytes([original[0] ^ 1]) + original[1:], mode), (original, mode ^ 0o111)):
-                    fixture.write(name, raw, changed)
-                    with self.assertRaisesRegex(controller.Hold, 'IMMUTABLE_SOURCE_DRIFT'):
-                        controller.verify_authority(fixture.root)
-                fixture.write(name, original, mode)
-                controller.verify_authority(fixture.root)
-        # The list of those inputs and their hashes, with one digit of one hash changed.
         name = 'tests/owned-native-acceptance.lock.json'
         listed = (fixture.root / name).read_bytes()
+        inputs = [item['path'] for item in json.loads(listed)['files']]
+        self.assertEqual(len(inputs), 45)
+        for path in ['scripts/build-piweb-artifact.sh', *inputs]:
+            with self.subTest(path=path):
+                original, mode = (fixture.root / path).read_bytes(), (ROOT / path).stat().st_mode & 0o777
+                # Longer; as long as before; only another mode.
+                for raw, changed in ((original + b'\n', mode), (bytes([original[0] ^ 1]) + original[1:], mode), (original, mode ^ 0o111)):
+                    fixture.write(path, raw, changed)
+                    with self.assertRaisesRegex(controller.Hold, 'IMMUTABLE_SOURCE_DRIFT'):
+                        controller.verify_authority(fixture.root)
+                fixture.write(path, original, mode)
+        controller.verify_authority(fixture.root)
+        # The list of those inputs and their hashes: one digit of one hash; only another mode.
         pin = json.loads(listed)['files'][0]['sha256'].encode()
-        fixture.write(name, listed.replace(pin, pin[:-1] + (b'0' if pin[-1:] != b'0' else b'1'), 1))
-        with self.assertRaisesRegex(controller.Hold, 'INSTALLER_LOCK_DRIFT'):
+        for raw, mode in ((listed.replace(pin, pin[:-1] + (b'0' if pin[-1:] != b'0' else b'1'), 1), 0o644), (listed, 0o755)):
+            fixture.write(name, raw, mode)
+            with self.assertRaisesRegex(controller.Hold, 'INSTALLER_LOCK_DRIFT'):
+                controller.verify_authority(fixture.root)
+
+    def test_lock_and_documents_have_their_own_mode_and_the_base_of_the_controller(self):
+        fixture = self.fixture
+        for key in ('baseCommit', 'baseTree', 'installerInputLock', 'packager'):
+            with self.subTest(key):
+                fixture.write(controller.LOCK, raw_json(dict(fixture.lock, **{key: controller.BASE_TREE if key == 'baseCommit' else controller.BASE_COMMIT})))
+                with self.assertRaisesRegex(controller.Hold, 'IMMUTABLE_AUTHORITY'):
+                    controller.verify_authority(fixture.root)
+        fixture.write(controller.LOCK, raw_json(fixture.lock), 0o755)
+        with self.assertRaisesRegex(controller.Hold, 'AUTHORITY_LOCK_MODE'):
+            controller.verify_authority(fixture.root)
+        for key, name in (('freeze', controller.FREEZE), ('handoff', controller.HANDOFF)):
+            with self.subTest(name):
+                fixture.publish()
+                fixture.lock['componentSource'][key]['mode'] = 0o755  # pinned as what it is, but not what it may be
+                fixture.write(controller.LOCK, raw_json(fixture.lock))
+                (fixture.root / name).chmod(0o755)
+                with self.assertRaisesRegex(controller.Hold, 'METADATA_PIN$'):
+                    controller.verify_authority(fixture.root)
+
+    def test_rows_are_source_files_that_a_role_names(self):
+        for name in (controller.LOCK, controller.FREEZE, controller.HANDOFF, controller.INSTALLER['path'], controller.PACKAGER['path']):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                fixture = SyntheticAuthority(Path(tmp))
+                fixture.freeze['roles']['docs'] = sorted([*fixture.freeze['roles']['docs'], name])
+                fixture.refresh()
+                with self.assertRaisesRegex(controller.Hold, 'CIRCULAR_OR_IMMUTABLE_ROW'):
+                    controller.verify_authority(fixture.root)
+        fixture = self.fixture
+        fixture.write('tests/nobodys.py', b'# a row that no role names\n')
+        fixture.freeze['files'] = sorted([*fixture.freeze['files'], row(fixture.root, 'tests/nobodys.py')], key=lambda item: item['path'])
+        fixture.publish()
+        with self.assertRaisesRegex(controller.Hold, 'SOURCE_CLOSURE'):
             controller.verify_authority(fixture.root)
 
     def test_duplicate_json_key_is_not_last_writer_wins(self):
@@ -608,14 +694,17 @@ class AuthorityTests(unittest.TestCase):
                 with self.assertRaisesRegex(controller.Hold, 'ARCHIVE_BINDING'):
                     controller.verify_authority(fixture.root)
 
-    def test_git_blob_is_recomputed_from_the_bytes(self):
+    def test_both_hashes_of_a_row_are_recomputed_from_the_bytes(self):
         fixture = self.fixture
-        fixture.freeze['files'][0]['gitBlob'] = '0' * 40
-        rows = digest(controller.canonical(fixture.freeze['files']))
-        fixture.freeze['sourceRowsSha256'] = fixture.handoff['archive']['sourceRowsSha256'] = rows
-        fixture.publish()
-        with self.assertRaisesRegex(controller.Hold, 'SOURCE_PIN_DRIFT'):
-            controller.verify_authority(fixture.root)
+        for key, wrong in (('gitBlob', '0' * 40), ('sha256', '0' * 64)):
+            with self.subTest(key):
+                fixture.refresh()
+                fixture.freeze['files'][0][key] = wrong
+                rows = digest(controller.canonical(fixture.freeze['files']))
+                fixture.freeze['sourceRowsSha256'] = fixture.handoff['archive']['sourceRowsSha256'] = rows
+                fixture.publish()
+                with self.assertRaisesRegex(controller.Hold, 'SOURCE_PIN_DRIFT'):
+                    controller.verify_authority(fixture.root)
 
     def test_reserved_scenario_alternate_spellings_refuse_before_any_target_or_git_probe(self):
         fixture = self.fixture
@@ -945,7 +1034,7 @@ class WorkflowTests(unittest.TestCase):
                 self.assertNotIn('continue-on-error', part, name)
         # The guard needs the checkout as it was committed, so nothing runs in between.
         checkout, guard = jobs['artifact']['steps'][:2]
-        self.assertEqual(checkout, {'uses': 'actions/checkout@v4', 'with': {'persist-credentials': False}})
+        self.assertEqual(checkout, {'uses': 'actions/checkout@v4', 'with': {'persist-credentials': False, 'fetch-depth': 0}})
         self.assertEqual(set(guard), {'name', 'env', 'run'})
         self.assertEqual(guard['env'], {'REQUESTED_VERSION': '${{ inputs.version }}'})
         self.assertIn('/usr/bin/python3 -I -S -B scripts/owned-ubuntu-acceptance-ci.py release "$GITHUB_SHA" || [ "$GITHUB_REF_TYPE" != tag ]',
@@ -957,14 +1046,75 @@ class WorkflowTests(unittest.TestCase):
             'mkdir "$RUNNER_TEMP/piweb-live"\n'
             'tar xzf dist/piweb-*.tar.gz -C "$RUNNER_TEMP/piweb-live"\n'
             'PIWEB_TREE="$RUNNER_TEMP/piweb-live" "${PI_AGENT_HOME:-$HOME/.local/share/pi-agent}/node/bin/node" tests/pi-web-preview-live.mjs\n'})
-        self.assertEqual([name for name, job in jobs.items() for step in job['steps'] if 'gh-release' in step.get('uses', '')], ['release'])
+        # What becomes public: these files and no others, in particular no unsigned package.
+        published, = [(name, step) for name, job in jobs.items() for step in job['steps'] if 'gh-release' in step.get('uses', '')]
+        self.assertEqual((published[0], set(published[1]), set(published[1]['with'])), ('release', {'name', 'uses', 'with'}, {'files', 'fail_on_unmatched_files', 'body'}))
+        self.assertEqual(published[1]['with']['files'].split(), ['dist/*.tar.gz', 'dist/*.sha256', 'dist/*.tgz', 'dist/frozen-packages.json', 'dist/release-assets.json'])
+        self.assertIs(published[1]['with']['fail_on_unmatched_files'], True)
+
+    def test_public_assets_are_the_bytes_of_this_build_of_this_commit(self):
+        """The two scripts between the build and the release, run on small files."""
+        import yaml
+        jobs = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())['jobs']
+        record, bind = [next(step['run'] for step in jobs[job]['steps'] if step.get('shell') == 'python') for job in ('review-candidate', 'release')]
+
+        def attempt(at=None, meddle=lambda dist: None, recorded={}, bound={}):
+            """Runs both; `meddle` changes the files before the first or the second of them."""
+            with tempfile.TemporaryDirectory() as tmp:
+                root, dist = Path(tmp), Path(tmp) / 'dist'
+                (dist / 'unsigned').mkdir(parents=True)
+                (root / 'VERSION').write_text('0.0.9\n')
+                git = lambda *args: subprocess.run(['/usr/bin/git', '-C', tmp, '-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', '-c',
+                    'commit.gpgsign=false', *args], env=controller.MINIMAL, check=True, capture_output=True, text=True).stdout.strip()
+                git('init', '-q'), git('add', 'VERSION'), git('commit', '-q', '-m', 'fixture')
+                trees = ['piweb-0.10.0-' + platform for platform in ('linux-x64', 'macos-arm64', 'macos-x64')]
+                for name in (*trees, 'tools-macos-arm64', 'tools-macos-x64'):
+                    (dist / (name + '.tar.gz')).write_text(name)
+                    (dist / (name + '.tar.gz.sha256')).write_text(digest(name.encode()) + '\n')
+                for name in ('one.tgz', 'two.tgz', 'three.tgz'):
+                    (dist / name).write_text(name)
+                (dist / 'frozen-packages.json').write_text(json.dumps({'artifacts': [
+                    {'file': name, 'sha256': digest(name.encode())} for name in ('one.tgz', 'two.tgz', 'three.tgz')]}))
+                (dist / 'unsigned/candidate.pkg').write_text('unsigned')
+                env = {'PATH': '/usr/bin:/bin', 'GITHUB_SHA': git('rev-parse', 'HEAD'), 'GITHUB_RUN_ID': '42', 'GITHUB_REF_NAME': 'v0.0.9'}
+                for name, script, change in (('record', record, recorded), ('bind', bind, bound)):
+                    if at == name:
+                        meddle(dist)
+                    if subprocess.run([sys.executable, '-c', script], cwd=tmp, env={**env, **change}, capture_output=True).returncode:
+                        return name
+                return json.loads((dist / 'release-assets.json').read_text())
+
+        done = attempt()
+        self.assertEqual((done['version'], done['tag'], done['runId'], len(done['files'])), ('0.0.9', 'v0.0.9', '42', 14))
+        self.assertFalse([name for name in done['files'] if 'pkg' in name])
+        rewrite = lambda name: lambda dist: (dist / name).write_text('other bytes')
+        remove = lambda name: lambda dist: (dist / name).unlink()
+        for stopped, case in (
+                ('record', dict(recorded={'GITHUB_SHA': 'a' * 40})),
+                ('record', dict(at='record', meddle=rewrite('one.tgz'))),
+                ('record', dict(at='record', meddle=rewrite('four.tgz'))),
+                ('record', dict(at='record', meddle=remove('two.tgz'))),
+                ('bind', dict(bound={'GITHUB_SHA': 'a' * 40})),
+                ('bind', dict(bound={'GITHUB_REF_NAME': 'v0.0.8'})),
+                ('bind', dict(bound={'GITHUB_RUN_ID': '41'})),
+                ('bind', dict(at='record', meddle=remove('piweb-0.10.0-macos-x64.tar.gz'))),
+                ('bind', dict(at='record', meddle=remove('piweb-0.10.0-linux-x64.tar.gz.sha256'))),
+                ('bind', dict(at='record', meddle=rewrite('piweb-0.11.0-linux-x64.tar.gz'))),
+                ('bind', dict(at='bind', meddle=rewrite('piweb-0.10.0-macos-arm64.tar.gz'))),
+                ('bind', dict(at='bind', meddle=rewrite('piweb-0.10.0-macos-arm64.tar.gz.sha256'))),
+                ('bind', dict(at='bind', meddle=rewrite('three.tgz'))),
+                ('bind', dict(at='bind', meddle=remove('three.tgz'))),
+                ('bind', dict(at='bind', meddle=rewrite('late.tar.gz')))):
+            with self.subTest(stopped=stopped, case=str(case)[:80]):
+                self.assertEqual(attempt(**case), stopped)
 
     def test_the_launch_and_installer_suites_run_on_both_systems(self):
         import yaml
         for name in ('deployment-ci', 'macos-installer'):
             jobs = yaml.safe_load((ROOT / f'.github/workflows/{name}.yml').read_text())['jobs']
             lines = [line.strip() for job in jobs.values() for step in job['steps'] for line in step.get('run', '').splitlines()]
-            for suite in ('node --test tests/agy-session-helper.test.mjs', 'tests/antigravity-installer.sh', 'tests/node-sha256.sh'):
+            for suite in ('node --test tests/agy-session-helper.test.mjs', 'tests/antigravity-installer.sh', 'tests/node-sha256.sh',
+                          'tests/cli-wrappers.sh'):
                 self.assertTrue([line for line in lines if line.endswith(suite)], (name, suite))
 
     def test_fixture_node_is_the_provisioned_node22(self):

@@ -46,10 +46,10 @@
     },
     {
       "path": "install.sh",
-      "bytes": 61126,
+      "bytes": 61208,
       "mode": 493,
-      "sha256": "a041fdf4c8a645f5e8a31c3ed907eb59a1316e1713357fe9bc1482511f9996d0",
-      "gitBlob": "a134e978dfe497e1a65cd535018f6f8b0b936684"
+      "sha256": "b428aed73937ede167fa160e57475ea95e77478762d8e824dc6a9128e48a3f66",
+      "gitBlob": "964a2ae7f0f0e6e05be913f21a52b020ac322c32"
     },
     {
       "path": "lib/artifact-manifest.mjs",
@@ -102,24 +102,24 @@
     },
     {
       "path": "rootfs/bin/agy",
-      "bytes": 3523,
+      "bytes": 3532,
       "mode": 493,
-      "sha256": "5429b71575056c03040155639c0cc404c525f7a5433553d543cd555b9e892c6d",
-      "gitBlob": "761e1847ef3989d84e12eb731e438a481bb79980"
+      "sha256": "70b5d9405b00480ec2f7f7d24346fd9082e22261522df92414ba95ecf2ca1b79",
+      "gitBlob": "cf7eb39dcacb1dee0c247fddfa4a892ec4f39891"
     },
     {
       "path": "rootfs/bin/claude",
-      "bytes": 2970,
+      "bytes": 3100,
       "mode": 493,
-      "sha256": "2bd3a416f5de3614dbc3d8416fe6a5b78f4ba769852d34a5b811fdb6fce2235d",
-      "gitBlob": "224412403eaa1bf20ab099be80f845bc1dbbaf5b"
+      "sha256": "0aa99e8bdd80144b2a0c2ad186d1dde31651566d369f36b3fb52e0cd27d81d1c",
+      "gitBlob": "1e3a1766eb6f10efe2172f30799c8ed34acc3474"
     },
     {
       "path": "rootfs/bin/codex",
-      "bytes": 1878,
+      "bytes": 2007,
       "mode": 493,
-      "sha256": "5e081cfd405a4c141fd85acb8849eac2a3f17672bc8492f9b0724f8bf73e6dcf",
-      "gitBlob": "c4d375be019a9d4be101523443c72ec9ddcf07d8"
+      "sha256": "e1d103e79773f41a6ac3726933755fcf41aa2141b545b2bf50d18d6a503d8d37",
+      "gitBlob": "f9bed51ef2df5ee4f1a1b3e8ea71fede56a75bfa"
     },
     {
       "path": "rootfs/bin/fix-unicode-space-paths.mjs",
@@ -186,10 +186,10 @@
     },
     {
       "path": "rootfs/bin/pi",
-      "bytes": 3920,
+      "bytes": 4046,
       "mode": 493,
-      "sha256": "e29900416c72c01375c38242dca611a6244a55333f1771d94b8eb8e06e18e9b3",
-      "gitBlob": "689596ac3fd1ff65e484ad718efb6970b681e575"
+      "sha256": "2a4e4ad18cc3cbbbe840f27039b956f70184bd7ff3c5ba935ee35015252cabf9",
+      "gitBlob": "1ad28be3b71a71b6dd1c959dbd537441999027b3"
     },
     {
       "path": "rootfs/bin/pi-agent",
@@ -207,10 +207,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent-agy-session.mjs",
-      "bytes": 8779,
+      "bytes": 9161,
       "mode": 493,
-      "sha256": "f4ad13921133f5d24f6a84b7bd3e9db19c985288e3119f5c2b8ef67b7fd90901",
-      "gitBlob": "7b652d0a717b5bcff06807dff6a671535e85c40e"
+      "sha256": "28d3cbea7d2b83ca427a2faa6ccd46abe0561cb1bcea631a7a1af0b86c9fa36b",
+      "gitBlob": "7166a2719cb44ec7373a81e5a6f53800654da607"
     },
     {
       "path": "rootfs/bin/pi-agent-env.sh",

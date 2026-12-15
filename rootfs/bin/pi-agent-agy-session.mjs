@@ -55,17 +55,17 @@ if (flags.length) {
 // Loading the Pi SDK takes some 3 s on a laptop and several times that on a small board,
 // and Agent Connect gives `agy acp` 10 s in all. An Omnigent conversation waits for it: only
 // this launch puts the shared tools into its private settings folder. Any other launch
-// leaves the work to a second process (IN_BACKGROUND) and waits a MOMENT at most, and
-// only where ~/.gemini does not have the shared tools yet.
+// leaves the work to a second process (IN_BACKGROUND) and waits 3 s at most, for that and
+// for other launches together, and only where ~/.gemini does not have the shared tools yet.
 const IN_BACKGROUND = process.env.PI_AGENT_AGY_SHARING === 'background';
-const MOMENT = 3_000;
+let patience = 3_000;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function unlessBusy(step) {
-  const end = Date.now() + (session || IN_BACKGROUND ? 10_000 : MOMENT);
-  for (;;) {
+  if (session || IN_BACKGROUND) patience = 10_000; // at every step
+  for (;; patience -= 250) {
     const result = await step();
     if (!result?.busy) return result;
-    if (Date.now() >= end) throw Error('another launch is updating the shared skills and MCP at this moment');
+    if (patience <= 0) throw Error('another launch is updating the shared skills and MCP at this moment');
     await pause(250);
   }
 }
@@ -80,16 +80,17 @@ async function inBackground(shared) {
   if (shared) return;
   let said = '';
   child.stderr.on('data', chunk => { said += chunk; });
-  const [code] = await Promise.race([end, pause(MOMENT).then(() => ['late'])]);
+  const [code] = await Promise.race([end, pause(patience).then(() => ['late'])]);
   if (said) console.error(said.trimEnd());
-  if (code === 'late') console.error('pi-agent: Pi\'s skills and MCP servers are still being prepared; agy has them the next time it starts');
+  if (code === 'late') console.error('pi-agent: Pi\'s skills and MCP servers are still being prepared; agy should have them the next time it starts');
   else if (code !== 0) process.exit(1);
 }
 // The shared runtime edits this file but reads only plain JSON. agy itself can
 // leave it empty (seen on three hosts): that holds nothing of anybody's, so it
 // becomes {}, and a missing one is made here, before agy can. Anything else the
 // runtime cannot read stays as it is, and is named here, because its own error
-// does not say which file it means.
+// does not say which file it means and would come from the second process.
+const isObject = value => typeof value === 'object' && value !== null && !Array.isArray(value);
 function plainJson(file) {
   let text = '';
   try { text = read(file); }
@@ -98,8 +99,11 @@ function plainJson(file) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
   }
   if (!text.trim()) { fs.writeFileSync(file, '{}\n', { mode: 0o600 }); return {}; }
-  try { return JSON.parse(text); }
+  let data;
+  try { data = JSON.parse(text); }
   catch { throw Error(`${file} is not plain JSON (comments or trailing commas?), so it was left alone`); }
+  if (isObject(data) && (data.mcpServers === undefined || isObject(data.mcpServers))) return data;
+  throw Error(`${file} has no usable "mcpServers" object, so it was left alone`);
 }
 async function share() {
   // Never write through a symlink for the global root, config directory or file.

@@ -28,8 +28,9 @@ runtime's PATH puts its own bin first; other shells still resolve their existing
 already managed binary. To invoke the managed CLI directly, use
 `$PI_AGENT_HOME/bin/agy` (default `~/.local/share/pi-agent/bin/agy`).
 
-The macOS `.pkg` runs the whole first setup by itself and has no way to say `skip`; its
-first page says so. To leave Antigravity out there, install from source instead.
+The macOS `.pkg` runs the whole setup by itself and has no way to say `skip`, so a new Pi
+Agent comes with agy there; its first page says so. To leave Antigravity out, install from
+source instead.
 
 `HOME`, cwd and every argument pass unchanged through the wrapper. It exports two
 variables: `PI_AGENT_HOME`, and `AGY_CLI_DISABLE_AUTO_UPDATE=true` (see "The pinned
@@ -144,13 +145,29 @@ is missing stays missing until Pi itself installs it.
 agy does not wait for this work. A second process does it and goes on for some seconds
 after agy has started, so a skill that Pi got since the last launch can be missing until the
 next one. Only the first launch in a HOME, when nothing is shared there yet, waits: 3
-seconds at most. If that was not enough it says so in one line, and agy has the shared
-tools the next time. An Omnigent conversation always waits, because its private folder is
-made for that one launch; when other launches are writing at that moment, for up to 10
-seconds more.
+seconds at most. If that was not enough it says so in one line, and agy should have the
+shared tools the next time. An Omnigent conversation always waits, because its private
+folder is made for that one launch; when other launches are writing at that moment, it waits
+for them as well, at most 10 seconds at each of its three steps.
 
-A settings file that is not plain JSON (comments, trailing commas) is left alone: the
-launch says so in one line and agy starts without the sharing.
+If that line comes back at every launch, the second process fails where nobody sees it.
+This does the same work in front of you and ends with the reason:
+
+```bash
+PI_AGENT_HOME=~/.local/share/pi-agent PI_AGENT_AGY_SHARING=background \
+  ~/.local/share/pi-agent/node/bin/node ~/.local/share/pi-agent/bin/pi-agent-agy-session.mjs
+```
+
+In `agy acp`, agy itself starts the MCP servers behind a new conversation. Pi's were ready 4
+to 8 seconds after the launch, and Agent Connect sends the first message of a new
+conversation at once, so **there the first answer can come without Pi's MCP tools; from the
+next message on they are there**. `agy -p` had them from the start, also at the first launch
+in a HOME. Seen on 2026-12-15 with Agent Connect 0.18.1 and the real agy 1.5.25, on the
+laptop of "Start-up time".
+
+A settings file that is not plain JSON (comments, trailing commas), or whose `mcpServers`
+is not an object, is left alone: the launch says so in one line and agy starts without the
+sharing.
 
 To take it back, turn the shared package off in Pi, or start a plain `agy` with
 `PI_SHARED_AGY=0` in the same HOME: the entry and the links go, and an ordinary
@@ -212,6 +229,10 @@ line below. A later `./install.sh` does not bring it back unless
 ```sh
 cd ~/.local/share/pi-agent && chmod -R u+w clis/antigravity && rm -rf clis/antigravity bin/agy bin/pi-agent-agy-session.mjs
 ```
+
+An installation that was killed or lost its power may have left up to 430 MB in a folder
+`tmp/.pi-agent-agy.` with eight more characters. The next `./install.sh antigravity` deletes
+it once it is two days old; if you do not run that any more, delete it yourself.
 
 This does not sign you out of Google. The login stays in the keyring or Keychain, or in the
 files named under "Sign in", in every HOME you signed in with; Omnigent's copies are under

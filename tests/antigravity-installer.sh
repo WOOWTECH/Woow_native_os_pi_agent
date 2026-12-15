@@ -5,10 +5,14 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d)"; trap 'chmod -R u+w "$T" 2>/dev/null || true; rm -rf "$T"' EXIT
 mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
-# Whatever way the stage ends, its own temporary files (430 MB with the real agy) are gone.
+# Whatever way the stage ends, its own temporary files (430 MB with the real agy) are gone: there is nothing but what
+# it is meant to install.
 no_leftovers() {
   local left
-  left="$(find "$1/tmp" "$1/bin" "$1/clis/antigravity" \( -name 'agy.*' -o -name '.agy.*' -o -name '.install.*' \) ! -name agy.sha256 2>/dev/null || true)"
+  left="$( (find -H "$1/tmp" -mindepth 1 -maxdepth 1
+    find "$1/bin" -mindepth 1 -maxdepth 1 ! -name agy ! -name pi-agent-agy-session.mjs
+    find "$1/clis/antigravity" -mindepth 1 -maxdepth 1 ! -name 'v[0-9]*' ! -name current ! -name verified \
+      ! -name agy.sha256 ! -name pi-agent-agy-session.mjs.sha256 ! -name archive.sha512) 2>/dev/null || true)"
   [ -z "$left" ] || fail "left behind: $left"
 }
 export HOME="$T/home" PI_AGENT_HOME="$T/install" PI_AGENT_ASSET_CACHE="$T/cache"
@@ -109,12 +113,18 @@ for at in 1 2; do
   no_leftovers "$PI_AGENT_HOME"; [ ! -e "$PI_AGENT_HOME/bin/agy" ] || fail "switched on after a failed move: $at"
 done
 # A run that was killed outright cleans nothing up. The next one does, once that is more than a day or two ago:
-# a younger directory may belong to a run that is still at work.
-mkdir -p "$PI_AGENT_HOME/tmp/agy.killed00" "$PI_AGENT_HOME/clis/antigravity/.install.killed00" "$PI_AGENT_HOME/tmp/agy.atwork00"
-touch "$PI_AGENT_HOME/bin/.agy.killed00" "$PI_AGENT_HOME/tmp/agy.killed00/archive.tgz" "$PI_AGENT_HOME/tmp/not-ours"
-touch -t 202601010000 "$PI_AGENT_HOME/tmp/agy.killed00" "$PI_AGENT_HOME/clis/antigravity/.install.killed00" "$PI_AGENT_HOME/bin/.agy.killed00" "$PI_AGENT_HOME/tmp/not-ours"
-stage_with :; rmdir "$PI_AGENT_HOME/tmp/agy.atwork00" || fail 'the staging of a run that is at work was deleted'
-no_leftovers "$PI_AGENT_HOME"; [ -e "$PI_AGENT_HOME/tmp/not-ours" ] || fail 'something else was deleted'
+# a younger directory may belong to a run that is still at work. tmp may be a link to another disk, and what an editor
+# or the user left next to the wrapper is not the installer's. The stage's three names and the wrapper's one:
+names="$(grep -oh '/\.pi-agent-agy\.[X$]*"' "$ROOT/install.sh" "$ROOT/rootfs/bin/agy" | tr -d '\n')"
+[ "$names" = '/.pi-agent-agy.XXXXXXXX"/.pi-agent-agy.XXXXXXXX"/.pi-agent-agy.XXXXXXXX"/.pi-agent-agy.$$"' ] || fail "temporary names: $names"
+mv "$PI_AGENT_HOME/tmp" "$T/larger-disk"; ln -s "$T/larger-disk" "$PI_AGENT_HOME/tmp"
+killed=("$PI_AGENT_HOME/tmp/.pi-agent-agy.killed00" "$PI_AGENT_HOME/clis/antigravity/.pi-agent-agy.killed00" "$PI_AGENT_HOME/bin/.pi-agent-agy.killed00" "$PI_AGENT_HOME/clis/antigravity/.pi-agent-agy.4242")
+theirs=("$PI_AGENT_HOME/bin/.agy.swp" "$PI_AGENT_HOME/bin/.agy.original" "$PI_AGENT_HOME/bin/.install.notes000" "$PI_AGENT_HOME/tmp/agy.notes000" "$PI_AGENT_HOME/tmp/not-ours")
+mkdir -p "${killed[0]}" "${killed[1]}" "$PI_AGENT_HOME/tmp/.pi-agent-agy.atwork00"
+touch "${killed[0]}/archive.tgz" "${killed[2]}" "${killed[3]}" "${theirs[@]}"; touch -t 202601010000 "${killed[@]}" "${theirs[@]}"
+stage_with :; rmdir "$PI_AGENT_HOME/tmp/.pi-agent-agy.atwork00" || fail 'the staging of a run that is at work was deleted'
+for item in "${theirs[@]}"; do [ -e "$item" ] || fail "something else was deleted: $item"; done
+rm "${theirs[@]}"; no_leftovers "$PI_AGENT_HOME"
 # Another run put the same release there first: this one uses it. A rename that fails for another reason says which.
 export PI_AGENT_HOME="$T/race"; mkdir -p "$PI_AGENT_HOME/node/bin"; ln -s "$(command -v node)" "$PI_AGENT_HOME/node/bin/node"
 stage_with 'PA_NODE() { case "$*" in *renameSync\(process.argv\[1\]*) cp -R "$3" "$4" ;; esac; "$PA_NODE_DIR/bin/node" "$@"; }' || { cat "$T/log" >&2; fail 'the slower of two runs failed'; }

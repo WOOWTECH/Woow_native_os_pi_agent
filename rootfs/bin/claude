@@ -37,8 +37,9 @@ if [ "$#" -gt 0 ]; then
   done
 fi
 if [ "$_pa_sync" = 1 ]; then
+  # claude starts even where nobody can read the message; why it is a subshell that writes it: bin/agy.
   "${PI_AGENT_HOME}/node/bin/node" "${PI_AGENT_HOME}/bin/pi-agent-share-state.mjs" >/dev/null \
-    || echo "pi-agent: shared MCP/skills sync failed; starting claude with previous settings" >&2
+    || ( trap '' PIPE; echo "pi-agent: shared MCP/skills sync failed; starting claude with previous settings" ) >&2 || true
 fi
 
 # On a Mac without the Command Line Tools, /usr/bin/git is a stub that opens their install dialog. Claude Code runs git
