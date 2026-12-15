@@ -4,17 +4,17 @@
   "files": [
     {
       "path": "VERSION",
-      "bytes": 21,
+      "bytes": 7,
       "mode": 420,
-      "sha256": "9e8bf59f2037ce23c60a5c3dcfa8cc948b974f396a378070218253f998aa4b5d",
-      "gitBlob": "e303ef63f1f68972254dcefb1f79551c4785b087"
+      "sha256": "3fa69719d0146f620eac46461ac7f66c9113fcab8daf858dc7ac4a6dcc5f599d",
+      "gitBlob": "51e8fdc95c2bab6d2126668779687746053b45ef"
     },
     {
       "path": "candidate-packages/manifest.json",
-      "bytes": 1104,
+      "bytes": 1186,
       "mode": 420,
-      "sha256": "fa444b511cdaa61e8659713c3e3e90a2a19cd067bea4766ff7d9eaf823059d8f",
-      "gitBlob": "9be4bf98c6941279526da1256f8509fe08f3fb9b"
+      "sha256": "b67597317b599670c34e1e2ca824732d96da04ca76075125d9fdac64ee6d8ba5",
+      "gitBlob": "2111414b0974fb62dbec4385284c24cede9843ca"
     },
     {
       "path": "candidate-packages/woowtech-pi-agent-shared-runtime-0.1.7-antigravity.0.tgz",
@@ -46,10 +46,10 @@
     },
     {
       "path": "install.sh",
-      "bytes": 54685,
+      "bytes": 55036,
       "mode": 493,
-      "sha256": "acad3a13f84f69f8c9beb24ad8b43083087542da844bdb0cd3b76fd4483660c7",
-      "gitBlob": "4dfd167b8cc1aa531a5d473f2aa79597e69fedd1"
+      "sha256": "c6815086f767407bfae767b22d3770a3124f60a2571e507d119db2f242c7141f",
+      "gitBlob": "0d96d295e7fee5d3ceb38b2785979aae8e1c027e"
     },
     {
       "path": "lib/artifact-manifest.mjs",
@@ -102,10 +102,10 @@
     },
     {
       "path": "rootfs/bin/agy",
-      "bytes": 1720,
+      "bytes": 2080,
       "mode": 493,
-      "sha256": "bb92dd02d7f3804b599dd09a7e93a5e1c8b9dccb67defe59ead8b079d5d1f646",
-      "gitBlob": "f4ebcd9f60e98717d489afcfa421a35fe899f037"
+      "sha256": "702073cbf434afe2756554c713f93279119dd79040ac15cdfa5bb3308311fcec",
+      "gitBlob": "75a4469a26162040852bab30dad60f52fc76b116"
     },
     {
       "path": "rootfs/bin/claude",

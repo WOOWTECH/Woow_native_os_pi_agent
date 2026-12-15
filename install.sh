@@ -555,6 +555,10 @@ stage_antigravity() {
   else
     mv "$newdir" "$releases/$version"
   fi
+  # agy replaces its own binary, at launch and on `agy update`, when it can write this directory; the wrapper
+  # then refuses the changed file. Without write permission agy leaves it alone. A directory that an earlier
+  # installer left writable is closed here too.
+  chmod 0555 "$releases/$version" || die "cannot make $releases/$version read-only"
   [ ! -e "$releases/current" ] || [ -L "$releases/current" ] || die "Antigravity current is not a symlink"
   # Do not replace a user-owned command even inside this installation's bin.
   local item currenthash receipt

@@ -181,10 +181,34 @@ class AuthorityTests(unittest.TestCase):
         self.assertIn('.github/workflows/macos-installer.yml', proof['roles']['workflows'])
         self.assertIn('.github/workflows/release.yml', proof['roles']['workflows'])
 
+    def classify(self, freeze, handoff=None):
+        self.fixture.freeze['classification'] = freeze
+        self.fixture.handoff['classification'] = handoff or freeze
+        self.fixture.publish()
+
     def test_draft_source_cannot_authorize_a_target(self):
+        self.classify('DRAFT_SOURCE_ONLY')
         with mock.patch.object(controller, 'git', side_effect=AssertionError('must refuse before Git/target')):
             with self.assertRaisesRegex(controller.Hold, 'DRAFT_AUTHORITY_NOT_REVIEWED'):
-                controller.source_identity('a' * 40, source=ROOT)
+                controller.source_identity('a' * 40, source=self.fixture.root)
+
+    def test_operational_classifications_pass_the_gate_and_stay_visible(self):
+        for name in ('REVIEWED_SOURCE_ONLY', 'AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY'):
+            with self.subTest(name):
+                self.classify(name)
+                self.assertEqual(controller.verify_authority(self.fixture.root)['classification'], name)
+                with mock.patch.object(controller, 'git', side_effect=AssertionError('reached the head probe')):
+                    with self.assertRaisesRegex(AssertionError, 'reached the head probe'):
+                        controller.source_identity('a' * 40, source=self.fixture.root)
+
+    def test_unknown_or_disagreeing_classification_is_refused(self):
+        for pair in (('AI_REVIEWED_SOURCE_ONLY', None), ('OWNER_ACCEPTED_SOURCE_ONLY', None), ('', None),
+                     ('AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY', 'REVIEWED_SOURCE_ONLY'),
+                     ('DRAFT_SOURCE_ONLY', 'AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY')):
+            with self.subTest(pair):
+                self.classify(*pair)
+                with self.assertRaisesRegex(controller.Hold, 'COMPONENT_SCHEMA'):
+                    controller.verify_authority(self.fixture.root)
 
     def test_checked_in_source_archive_matches_freeze_and_handoff(self):
         freeze = json.loads((ROOT / controller.FREEZE).read_text())

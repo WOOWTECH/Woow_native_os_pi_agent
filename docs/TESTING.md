@@ -524,3 +524,16 @@ Omnigent's own Antigravity engine seeds every conversation's isolated Gemini dir
 Mutation check on the first suite: the first version of the script (shared temporary name, check-then-copy backup, narrow read errors, no regular-file guard in the helper) fails 13 of its checks; a helper without the regular-file guard fails 3 and one with the narrow `except` fails 3; against the first version the concurrency check failed in 6 of 6 runs at 16 rounds (it depends on timing, the other checks do not). The wrapper suite fails 2 of its checks against a wrapper that ends in `exec "$BIN" "$@"`.
 
 Not run: macOS (the wrapper was deployed to a Mac whose `/bin/bash` is 3.2.57 and ran there, but these suites were not); a real Omnigent host or a real `agy` (nothing in them needs one, and where agy records the data-use choice was not checked).
+
+## agy and its own updater — 2026-12-15 (Linux x86_64, bash 5.2.21)
+
+agy replaces its own pinned file when it can write the directory that holds it, and the wrapper then refuses the result ([OPERATIONS-GOTCHAS.md](OPERATIONS-GOTCHAS.md) section 26, which also has the measurements on the real binary). `tests/antigravity-installer.sh` runs the real `stage_antigravity` on an offline archive whose `agy` is a stand-in that follows those measurements: at launch it replaces itself when the directory is writable, unless `AGY_CLI_DISABLE_AUTO_UPDATE` is exactly `true`; `update` ignores the variable.
+
+| what it pins | how |
+|---|---|
+| the release directory is 0555 after an install, after a second install over a directory that was left writable, and for the repair copy made after drift | mode read back each time; the version pointer does not move when the pinned file is already right |
+| the read-only directory alone is enough | the binary started directly, without the wrapper and without the variable, and `agy update` through the wrapper: file and receipt still agree, nothing left beside them |
+| the wrapper's variable alone stops the update at launch | the directory made writable again, one launch; a caller's own `AGY_CLI_DISABLE_AUTO_UPDATE=1` is overridden |
+| the stand-in really does replace itself | control with neither protection: the file changes |
+
+The suite fails on the previous source, with only the wrapper changed, and with only the installer changed. The cases that depend on directory permissions are skipped for root, which ignores them. On macOS the full installer job (`tests/macos-installer.mjs`) runs `agy update` on the real pinned binary and requires it to fail with the file unchanged.

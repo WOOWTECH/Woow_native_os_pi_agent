@@ -40,8 +40,9 @@ Pi Web artifact manifests: build an artifact for this candidate rather than
 reusing one pinned to shared-runtime 0.1.6.
 
 Freeze, handoff and controller records are recomposed in D → F → H → L order.
-Independent source/commit review, external run authorization and new actual
-CI receipts remain necessary; historical receipts do not attest this candidate.
+Who reviewed the source, and on what basis it was released, is recorded in
+[OWNED-DRAFT-AUTHORITY-REVIEW.md](OWNED-DRAFT-AUTHORITY-REVIEW.md); historical
+receipts do not attest this composition.
 
 `src/native-maintenance/source-lock.json` is not in this repository: it is a
 member of the vendored Omnigent plugin archive, and its member digest is pinned

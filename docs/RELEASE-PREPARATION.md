@@ -1,6 +1,8 @@
 # Native release preparation
 
-## Unreleased
+## 0.2.18
+
+Changes from 0.2.17:
 
 - **Pi Web preview-mode secrets are replaced at every start.** `rootfs/bin/pi-web-rotate-preview.mjs` rewrites
   `.next/server/preview-props.json` and `.next/prerender-manifest.json` with fresh random values, and
@@ -18,20 +20,42 @@
     and the id the server holds must answer 200. A new Pi Web or Next version can move these files.
   - **Upgrade note.** Restart pi-web once after upgrading (`pi-web.service` on Linux; the macOS installer
     reloads it): a running server keeps the id it read when it started.
-- **Antigravity candidate (draft; not released).** `VERSION` is `0.2.18-antigravity.0` and stays so: no
-  tag, no release. The candidate adds the managed `agy` CLI (1.5.25, pinned), Agent Connect's Antigravity
-  provider (`0.1.29-antigravity.0`), the Omnigent pairing (`0.3.44-antigravity.0`), the shared runtime
-  (`0.1.7-antigravity.0`), the Omnigent first-run patch (`rootfs/bin/omnigent-agy-onboarding-patch.py`) and a
-  wrapper that keeps its own path as agy's argv[0]. Source authority is `DRAFT_SOURCE_ONLY`; no independent
-  human review has taken place, and `release.yml` refuses any tag of this draft ("Draft paired candidates
-  are not eligible for release"). What it is and how to use it: `docs/ANTIGRAVITY.md`; what to check and
-  what is not covered: `docs/OWNED-DRAFT-AUTHORITY-REVIEW.md`; operations notes:
-  `docs/OPERATIONS-GOTCHAS.md` sections 24 and 25.
-  - **Open owner decision before any release.** Whether Omnigent conversations may skip agy's first-run
-    wizard, the Terms of Service & Data Use screen included, for a user who has not finished it (today's
-    behaviour, the same as upstream's for an absent marker; which data-use setting applies when the
-    screen is skipped was not determined), or whether the launch should fail and ask the
-    user to run `agy` once in a terminal (`docs/OPERATIONS-GOTCHAS.md` section 24). Not implemented.
+- **Google's Antigravity CLI (`agy`) as an engine.** The managed `agy` 1.5.25 (pinned by SHA-512), Agent
+  Connect's Antigravity provider, the Omnigent pairing, shared skills and MCP for agy, the Omnigent first-run
+  patch (`rootfs/bin/omnigent-agy-onboarding-patch.py`) and a wrapper that keeps its own path as agy's argv[0].
+  A fresh install gets agy when the machine has none; an existing install gets it only with
+  `PI_AGENT_ANTIGRAVITY=install`. How to use it: `docs/ANTIGRAVITY.md`; operations notes:
+  `docs/OPERATIONS-GOTCHAS.md` sections 24 to 26.
+  - **Components.** Agent Connect 0.1.28 -> `0.1.29-antigravity.0`, Omnigent 0.3.43 -> `0.3.44-antigravity.0`,
+    shared runtime 0.1.6 -> `0.1.7-antigravity.0`. They are bundled with this source under those versions: they
+    are the exact archives that were tested. Their trees are on the component repositories' main, without a tag
+    or a release of their own, so `candidate-packages/manifest.json` gives no release URL for them.
+  - **Paseo runtime.** The revision moves from `0.18.1-r1-5c179b2ea977` to `0.18.1-r1-0eab31a359a7` (Paseo
+    itself stays 0.18.1). A running daemon keeps serving and reports `RESTART_REQUIRED`; stop and start Agent
+    Connect once. The same `PASEO_HOME` is kept.
+  - **First-run wizard (owner decision, 2026-12-15).** Omnigent conversations skip agy's first-run wizard, the
+    Terms of Service & Data Use screen included, for a user who has not finished it. Which data-use setting
+    applies then was not determined. Users are asked to run `agy` once in a terminal first
+    (`docs/OPERATIONS-GOTCHAS.md` section 24).
+- **agy can no longer replace its own pinned file.** agy updates itself at launch and on `agy update`; the
+  wrapper then refused the new file and Antigravity stopped until a reinstall. The installer now leaves the
+  release directory without write permission and the wrapper turns the launch-time updater off
+  (`docs/OPERATIONS-GOTCHAS.md` section 26). Deleting the install needs
+  `chmod -R u+w ~/.local/share/pi-agent/clis/antigravity` first.
+- **Missing `pi`.** The native launchers stop Agent Connect from installing its old standalone Pi 1.0.0 when
+  `pi` is missing. An existing launcher, an earlier standalone Pi included, stays in use, and a caller can
+  override the policy. The audit of Pi Web's SDK 1.4 says nothing about standalone Pi 1.0.
+- **Node archives are verified** against pinned SHA-256 values before they are unpacked, and the scoped Node is
+  replaced atomically with recovery after an interruption (`docs/NODE-INSTALL-RECOVERY.md`).
+- **Who reviewed this release.** No person has reviewed the source changes. On 2026-12-15 the repository owner
+  replaced the draft's "independent human review" condition with "AI review by agents that did not write the
+  change, tests, and the owner's acceptance". The rule, the review record and the known limits:
+  `docs/OWNED-DRAFT-AUTHORITY-REVIEW.md`. `release.yml` refuses a tag while the recorded source authority is
+  `DRAFT_SOURCE_ONLY`.
+- **Upgrade.** Use this tag's own Pi Web artifact; an older one is refused before anything is replaced. Restart
+  pi-web once, and stop and start Agent Connect once.
+- **Not covered.** No signed macOS `.pkg`. No Windows or WSL2 host was tested with this release; the Windows
+  preview channel is separate.
 
 ## 0.2.17
 

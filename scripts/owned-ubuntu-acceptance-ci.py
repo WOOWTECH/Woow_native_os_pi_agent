@@ -29,7 +29,7 @@ ARTIFACT = 'piweb-0.10.0-linux-x64.tar.gz'
 LOCK = 'scripts/owned-ubuntu-acceptance-ci.lock.json'
 FREEZE = 'tests/owned-acceptance-component-source.json'
 HANDOFF = 'tests/owned-acceptance-component-handoff.json'
-INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': '4547633a7489c46f5712e8e395fd44f7dd7db330d18001b382cd8690f7bdda76', 'count': 45, 'bytes': 18136}
+INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': '7c569b88385bee2a4396881ae636f16a5667e502813aa2cde24cc7b51d8a0fb1', 'count': 45, 'bytes': 18135}
 PLUGIN_SHA = '24e4d03b6451283dd4fdadae8adda69acaf7c8d52424af914ede5b07a7690e83'
 PACKAGER = {'path': 'scripts/build-piweb-artifact.sh',
             'sha256': '157eae7044a6dcb641f60306fb60cf1e2d024be9c64130ca714a170648ad0263',
@@ -57,6 +57,10 @@ TEMPLATE_VALUES = {'python', 'driver', 'custody_mode', 'parent', 'artifact',
                    'artifact_sha256', 'run_token', 'authority_sha256'}
 RUNNER_KEYS = ('CI_REPOSITORY', 'CI_RUN_ID', 'CI_RUN_ATTEMPT', 'CI_EVENT_SHA',
                'CI_WORKFLOW_SHA', 'CI_WORKFLOW_REF')
+# Classifications that may run a target. The second one says in the record itself who looked: AI reviewers that
+# did not write the change, the tests, and the repository owner, who accepted that basis. It exists so that a
+# release no person has reviewed is never recorded as plainly "reviewed" (docs/OWNED-DRAFT-AUTHORITY-REVIEW.md).
+OPERATIONAL = ('REVIEWED_SOURCE_ONLY', 'AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY')
 ROUTE_FILES = ('.github/workflows/owned-ubuntu-acceptance.yml',
                'scripts/owned-ubuntu-acceptance-ci.py', LOCK,
                'docs/OWNED-UBUNTU-GENUINE-CI.md',
@@ -326,7 +330,7 @@ def _verify_authority(source):
     shape(handoff, ('schema', 'classification', 'freezeSha256', 'archive', 'roles', 'closure', 'invocation'), 'HANDOFF_SHAPE')
     need(freeze['schema'] == 'owned-component-source/v1'
          and handoff['schema'] == 'owned-component-handoff/v1'
-         and freeze['classification'] in ('SYNTHETIC_FIXTURE', 'DRAFT_SOURCE_ONLY', 'REVIEWED_SOURCE_ONLY')
+         and freeze['classification'] in ('SYNTHETIC_FIXTURE', 'DRAFT_SOURCE_ONLY', *OPERATIONAL)
          and handoff['classification'] == freeze['classification'], 'COMPONENT_SCHEMA')
     paths = validate_rows(freeze['files'])
     validate_rows(component['files'])
@@ -386,7 +390,7 @@ def source_identity(expected_head, *, source=None, prepared=None):
     authority = (verify_authority(source) if prepared is None
                  else check_prepared_authority(prepared, source))
     need(authority['classification'] != 'DRAFT_SOURCE_ONLY', 'DRAFT_AUTHORITY_NOT_REVIEWED')
-    need(authority['classification'] == 'REVIEWED_SOURCE_ONLY', 'SYNTHETIC_AUTHORITY_NOT_OPERATIONAL')
+    need(authority['classification'] in OPERATIONAL, 'SYNTHETIC_AUTHORITY_NOT_OPERATIONAL')
     need(re.fullmatch('[a-f0-9]{40}', expected_head or ''), 'EXPECTED_PR_HEAD')
     need(git('rev-parse', 'HEAD', source=source) == expected_head, 'CHECKOUT_NOT_PR_HEAD')
     need(not git('status', '--porcelain', '--untracked-files=normal', source=source), 'DIRTY_CHECKOUT')

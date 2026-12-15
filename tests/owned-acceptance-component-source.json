@@ -26,12 +26,12 @@
       "sha256": "579da1297fa25586742ea0cc3ad3f3ae57bd4b9abb85f35bd40e6f5d107a90dd"
     },
     {
-      "bytes": 9087,
-      "gitBlob": "e8294a44c5e56800bfea586bf12410c1b02c8411",
+      "bytes": 9183,
+      "gitBlob": "2b9b9df2176dafc2473ec7dfd7c6531b87e5c085",
       "gitMode": "100644",
       "mode": 420,
       "path": ".github/workflows/release.yml",
-      "sha256": "4b78ed39b6b16f9df921a2502c782e24dfbf8bf1408c6ab4a9090da0524ac296"
+      "sha256": "166993a0385742071436d0a88096f516107a971e3802a1236e69cb3b81c881d9"
     },
     {
       "bytes": 3491,
@@ -42,12 +42,12 @@
       "sha256": "99afa54634ffbddab6884ebca321bed7210b0f9a4e99234eaf63f09bf3e65942"
     },
     {
-      "bytes": 20141,
-      "gitBlob": "de8c3224fe9b8490c67e4e7c68ad6d8537f74685",
+      "bytes": 11670,
+      "gitBlob": "bd1f3a1084455093e949591ab2302025a373f0b9",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/OWNED-DRAFT-AUTHORITY-REVIEW.md",
-      "sha256": "a8cf2bbf2b30d351dd7279321d76574486e34a3c793e5c2ee680e71220d56929"
+      "sha256": "da990733989e2968d1db9950f36e1d7a8b585f2b15c88d6f6892b5aea2abcf9d"
     },
     {
       "bytes": 33057,
@@ -58,20 +58,20 @@
       "sha256": "24fc8db1e3e1052a44d515eb8519270b7eac70bc32a5e9ec4f9ac708a1550fc2"
     },
     {
-      "bytes": 10592,
-      "gitBlob": "7f58b87be278bcbb1bfcd07ad4ae8abb6965af1c",
+      "bytes": 10848,
+      "gitBlob": "b7993b47904f1c21673e5f6e3232fe202ce318ac",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/OWNED-UBUNTU-GENUINE-CI.md",
-      "sha256": "2d6d30826b5f2cd6271c25d1ba0f34089be3d4d26f23346ff1aead93a487e41c"
+      "sha256": "e2e6538962de6108149755aaa16f01e4de11bfcf2c87efa400628bf84d5c7580"
     },
     {
-      "bytes": 57090,
-      "gitBlob": "b6459e25e9bc21f1a08bd3794f0eb2e8df9ab43a",
+      "bytes": 58815,
+      "gitBlob": "532e16d442767280ad68a9306f31ca2495ac92d2",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/TESTING.md",
-      "sha256": "79ed4df299e897bf00b2f3e420492b67042626bbf8f8393307a2addbe67e3d7e"
+      "sha256": "ec840ca0607afef8b7cfa56605b7b457cb3eb90567ceef150307dd02d288223d"
     },
     {
       "bytes": 3477,
@@ -98,20 +98,20 @@
       "sha256": "1833506d451007b2787471134418c874d31098d0587de3dea5640bac15369974"
     },
     {
-      "bytes": 36059,
-      "gitBlob": "2fba61d80c13fa73eb8576f69082a8722dfda3cf",
+      "bytes": 36454,
+      "gitBlob": "62110d2846acd0ce002d6f3c6802316fe19ea861",
       "gitMode": "100644",
       "mode": 420,
       "path": "scripts/owned-ubuntu-acceptance-ci.py",
-      "sha256": "c7aa4d6f396b02b80531c33c1f5c30091cfae8145451f7604561a421892aaff1"
+      "sha256": "840081323aa586596080307166a35688b977f22ae212ea58179594ebf442c5f2"
     },
     {
-      "bytes": 4307,
-      "gitBlob": "fcd6a2ce6e312ba457b18b003adf988b8082252e",
+      "bytes": 6939,
+      "gitBlob": "faaaafb646a7295c1771f78565ba4d31fe2c3e0a",
       "gitMode": "100755",
       "mode": 493,
       "path": "tests/antigravity-installer.sh",
-      "sha256": "a7f679221d3cd82a8befa1a9832c1dd68af52ff2c681e7023dc79de976882ff2"
+      "sha256": "a4e2a831e6bfcd2e4871b8525c72bacaef6053dd60ce50cb330fff56188a2e4f"
     },
     {
       "bytes": 13223,
@@ -123,11 +123,11 @@
     },
     {
       "bytes": 15018,
-      "gitBlob": "49fc51cebd40b13166b2bafb1615cc3d632fa0ef",
+      "gitBlob": "a2825926ebfcf279a5d9508eb756e1690625190a",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/artifact-manifest.test.mjs",
-      "sha256": "ddf64e8115633bce6f642c490119aac533031497c7833682e0e59b99ff67c4a0"
+      "sha256": "8adc00a09af98968fe7fc827451659633a4344959c73ae12e86cf6e1948df78e"
     },
     {
       "bytes": 7714,
@@ -203,11 +203,11 @@
     },
     {
       "bytes": 65055,
-      "gitBlob": "05ed5c75f1974b320d9667f02bf843cc3b9a0eff",
+      "gitBlob": "222496b79ad06072820543d729ddc168d6f2e1ac",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/owned_native_acceptance.py",
-      "sha256": "8f0191cbce3c80cc3dc2102577fda2dc09ac5088a79ffd46ada7684e147cc0b9"
+      "sha256": "39efa7ab0d671c1da62f2e6f2b8a52c9e64d08db1de6a2813462ae0c0cf82566"
     },
     {
       "bytes": 47284,
@@ -226,12 +226,12 @@
       "sha256": "2023ab29ae20656a3adfa1b646342c4ca515759b07337c56adc5cbd27429e6dd"
     },
     {
-      "bytes": 45491,
-      "gitBlob": "56538fa4b7c7d0380ca95de4839e5161fd362ce5",
+      "bytes": 46959,
+      "gitBlob": "e4aa5490ec5bd9ae14d74dcce3477e842234c385",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/test_owned_ci_authority.py",
-      "sha256": "07fbd42f0548c442ad1095925863a24a67eb03ee90d75b7835d43a6cc231c83d"
+      "sha256": "71a548dfdea4a41c2486d066332b4597fc4c51fb48e65cbfb5e312107dc9fe87"
     },
     {
       "bytes": 82665,
@@ -258,12 +258,12 @@
       "sha256": "ffef5fd125836259593c422dabb47e2da7af421daa1ad711dc8d5cd44f57162d"
     },
     {
-      "bytes": 58452,
-      "gitBlob": "69b2892ba30746e940b0faa6ab7a7357083a0817",
+      "bytes": 58396,
+      "gitBlob": "8cdf2ce0fae4fca0c334d70b6846a97f5669f3b6",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/test_owned_native_acceptance.py",
-      "sha256": "606988ebf1f55a7dc2ab1fe8435e584370bbe2f7ac2c112cd165e3386ddb2e55"
+      "sha256": "2b2f54c6f7575c991b3858fa536e24065e567f7bcf7fc3d88127b20a76bad979"
     },
     {
       "bytes": 19553,
@@ -343,5 +343,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "d2742b9da26939227d00e7aa276d3c78594968ff551ad8a5ab628bed40d02042"
+  "sourceRowsSha256": "3a1ec86840faf7e847cb9d46605e91bc63815622f888c0623890d4b9277330d0"
 }

@@ -24,7 +24,8 @@ runtime's PATH puts its own bin first; other shells still resolve their existing
 already managed binary. To invoke the managed CLI directly, use
 `$PI_AGENT_HOME/bin/agy` (default `~/.local/share/pi-agent/bin/agy`).
 
-`HOME`, cwd and every argument pass unchanged through the wrapper. Sign in
+`HOME`, cwd and every argument pass unchanged through the wrapper; it adds one
+variable, `AGY_CLI_DISABLE_AUTO_UPDATE=true` (see "The pinned version"). Sign in
 interactively in the HOME that actually runs the session. Google documents a
 browser OAuth flow and a manual URL/code flow over SSH. Keychain on macOS or
 Secret Service on Linux must be available to that user. WSL2 has its own Linux
@@ -41,13 +42,13 @@ user HOME; that setting does not change the Paseo daemon's HOME. Consequently,
 an existing Mac `agy` login, or a login used by an Omnigent session, is not
 known to be available automatically to Agent Connect. Installing the managed
 CLI or synchronizing Pi resources does not copy or adopt that login. Verify
-authentication in the actual Agent Connect provider environment; this candidate
-has not demonstrated login sharing there. If authentication is unavailable, a
+authentication in the actual Agent Connect provider environment; login sharing
+there depends on where agy kept the login (OS keyring or a file in that HOME). If authentication is unavailable, a
 separate interactive login in the provider's effective HOME may be needed, if
 the provider and Google authentication flow support it.
 
 A provider-specific HOME that safely uses the real user's login is future work,
-not a supported configuration in this candidate. Do not change the HOME of the
+not a supported configuration in this release. Do not change the HOME of the
 whole Pi Web or Paseo daemon to work around this: that affects other processes
 and requires separate design and testing.
 
@@ -63,9 +64,9 @@ already does this when the file is absent; the patch extends it to a file that i
 unfinished (such conversations used to be broken). Where agy records the data-use choice was not
 verified, and neither was which setting applies when the screen is skipped. A terminal `agy` still
 shows the wizard until you complete it there, and your own files are
-never written. **Run `agy` once in a terminal and answer the wizard yourself.** Whether Omnigent should
-instead refuse to start the conversation and ask for exactly that is an open owner decision, not
-implemented (docs/OPERATIONS-GOTCHAS.md section 24).
+never written. **Run `agy` once in a terminal and answer the wizard yourself.** The repository owner
+decided on 2026-12-15 to ship this behaviour; the alternative, refusing to start the conversation and
+asking for exactly that, is not implemented (docs/OPERATIONS-GOTCHAS.md section 24).
 
 For a normal managed launch, the updated shared-runtime synchronizes Pi skills
 and the single `pi_shared_runtime` MCP entry in the caller's global Gemini
@@ -81,15 +82,37 @@ must be selected by Omnigent's PATH; commands resolved to an existing absolute
 binary bypass it. Verify in the intended session/host environment, especially
 when another launcher filters PATH.
 
+### The pinned version
+
 The source pins the four Google stable 1.5.25 platform URLs and SHA-512 values
 captured from Google's official manifests on 2026-12-05. It verifies the archive
 before extraction and changes an installer-owned version pointer only after a
-successful staged install. Its launch-time SHA-256 guard detects binary drift;
-Google's installer says the CLI can self-update, so a changed binary is refused
-on the next launch and `./install.sh antigravity` restores the pin. Previously
-installed version directories are retained for inspection. SHA-512 was provided
-by the same HTTPS distribution service as the archive; it is a checked-in pin,
-not an independently signed release attestation.
+successful staged install. SHA-512 was provided by the same HTTPS distribution
+service as the archive; it is a checked-in pin, not an independently signed
+release attestation.
+
+agy updates itself: in the background at launch, and when asked with `agy update`.
+It replaces its own file, if it can write the directory that holds it. The
+wrapper checks the file's SHA-256 at every launch and refuses a changed one, so
+an update used to stop Antigravity until the next reinstall. Two things now keep
+the pinned file in place:
+
+- the installer leaves the release directory without write permission, which
+  stops both kinds of update;
+- the wrapper sets `AGY_CLI_DISABLE_AUTO_UPDATE=true`, which stops the one at
+  launch even where the directory is writable.
+
+`agy update` therefore ends with `Error: directory ... is not fully accessible`.
+A newer agy comes with a newer Pi Agent release. If a launch still says `managed
+agy changed`, run `./install.sh antigravity`; it restores the pin and keeps the
+changed copy for inspection (docs/OPERATIONS-GOTCHAS.md section 26).
+
+Because of the missing write permission, deleting an old version directory, or
+the whole install, needs one step first:
+
+```sh
+chmod -R u+w ~/.local/share/pi-agent/clis/antigravity
+```
 
 The installer vendors the coordinated shared-runtime candidate
 `0.1.7-antigravity.0` (source `d82f9ec`, SHA-256

@@ -119,7 +119,7 @@ for (const [label, mutate] of [
   assert.throws(() => expectedManifest(dir,'linux','x64',pins.version,pins.ref,pins.adapter));
 });
 
-test('paired draft archives bind exact source and runtime provenance', () => {
+test('paired archives bind exact source and runtime provenance', () => {
   const rows = JSON.parse(fs.readFileSync(path.join(repo, 'candidate-packages/manifest.json'))).artifacts;
   const paseo = rows.find(x => x.file === 'woowtech-pi-paseo-0.1.29-antigravity.0.tgz');
   const omni = rows.find(x => x.file === 'woowtech-pi-omnigent-plugin-0.3.44-antigravity.0.tgz');
@@ -128,7 +128,7 @@ test('paired draft archives bind exact source and runtime provenance', () => {
   assert.equal(paseo.runtimeLockSha256, '0eab31a359a7707f1162d2a328371876ba89346b39c1cc20c25e0c898d529c6a');
   assert.equal(omni.sourceCommit, '566c20bd10023398bd4824f6d7bf0f3d91a2f318');
   for (const row of [paseo, omni]) {
-    assert.match(row.status, /unpublished draft/);
+    assert.match(row.status, /not released separately/);
     assert.equal(row.releaseURL, undefined);
   }
 });

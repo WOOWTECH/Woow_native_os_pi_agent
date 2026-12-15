@@ -694,11 +694,11 @@ affected: it still shows the wizard until the user completes it there, and from 
 user's real marker is complete and is copied. The patch only reads the user's marker; it never
 writes any of the user's own files (`~/.gemini` is not touched).
 
-**Recommended:** run `agy` once in a terminal and answer the wizard yourself. **Owner decision,
-not implemented:** the alternative design is to fail the launch of an Omnigent Antigravity
-conversation with exactly that instruction ("run `agy` once in a terminal") instead of seeding a
-complete marker. It would keep the choice with the user, at the price of a conversation that
-cannot start until they have done it.
+**Recommended:** run `agy` once in a terminal and answer the wizard yourself. **Owner decision
+(2026-12-15): this behaviour ships.** The alternative, not implemented, is to fail the launch of an
+Omnigent Antigravity conversation with exactly that instruction ("run `agy` once in a terminal")
+instead of seeding a complete marker. It would keep the choice with the user, at the price of a
+conversation that cannot start until they have done it.
 
 Like the Pi model-options patch (section 21) it is version-gated (0.16.0 and 0.24.0 were read and
 run against it; any other release is reported and skipped), anchored on the exact function and
@@ -841,3 +841,53 @@ well. The wrapper is bound by the frozen installer lock, so this needs the candi
 
 **Check.** With an Antigravity conversation open: `pgrep -f bin/agy` must list a process whose name
 is `agy` (`ps -o comm= -p <pid>`), not just tmux.
+
+## 26. "managed agy changed": agy replaced its own pinned binary
+
+**Symptom.** Antigravity worked, then stops on a host where nobody changed anything. The managed
+command prints `pi-agent: managed agy changed; reinstall the pinned version with install.sh
+antigravity` and exits 1. It is easy to mistake for a lost Google login, because of where it shows:
+
+- Omnigent on macOS asks agy itself (`agy models`), so the host reports `antigravity-native` as not
+  configured and the server refuses a new conversation with HTTP 412 `harness_not_configured`.
+- Omnigent on Linux looks only at agy's login files, so the host still reports the engine as
+  configured; the conversation fails when agy is launched.
+- Agent Connect shows its Antigravity provider in error (`ACP connection closed`).
+
+**Cause.** agy 1.5.25 updates itself. At launch it looks for a newer version in the background and,
+when it can write the directory that holds its file, renames that file to `agy.<timestamp>.old` and
+puts the newer one in its place. `agy update` does the same on request. The wrapper's SHA-256 check
+then refuses the new file at every later launch. The launch that triggers the update still works, so
+whoever tests at that moment sees a healthy host.
+
+**Measured 2026-12-15.** On a Mac (arm64) the file had been replaced on 2026-12-08 and nobody had
+noticed; on three Ubuntu hosts it was replaced within about a minute of each other, each time during
+a test conversation. On scratch copies of the Linux x64 binary:
+
+| command | directory | `AGY_CLI_DISABLE_AUTO_UPDATE` | the pinned file |
+|---|---|---|---|
+| `agy models` | writable | `1` | replaced by 1.5.31 within 27 s |
+| `agy models` | writable | `true` | kept (watched for 107 s); agy's log: `Auto-update disabled via environment variable` |
+| `agy models` | mode 0555 | not set | kept (watched for 108 s); agy's log: `is not fully accessible (readable: true, writable: false), skipping update` |
+| `agy update` | writable | `true` | replaced: this command ignores the variable |
+| `agy update` | mode 0555 | `true` | kept; exit 1, `Error: directory ... is not fully accessible` |
+
+**Fix.** `install.sh` leaves every Antigravity release directory without write permission (0555), and
+closes one that an earlier installer left writable when the stage runs again. The wrapper sets
+`AGY_CLI_DISABLE_AUTO_UPDATE=true`; `1` does not work. `tests/antigravity-installer.sh` runs the real
+stage with a stand-in that updates itself the same way, and fails if either half is missing; the
+macOS installer job runs `agy update` on the real binary and requires it to fail.
+
+**A host that is already broken.** Run `./install.sh antigravity`: it installs a fresh verified copy
+and keeps the changed one for inspection. Agent Connect may go on showing the old provider state until
+it is stopped and started once.
+
+**Check.** `stat -c %a ~/.local/share/pi-agent/clis/antigravity/current/` (Linux) or
+`stat -f %Lp ~/.local/share/pi-agent/clis/antigravity/current/` (macOS) prints `555`, and
+`~/.local/share/pi-agent/bin/agy --version` prints the pinned version.
+
+**Side effect.** Deleting an old version directory, or the whole install, first needs
+`chmod -R u+w ~/.local/share/pi-agent/clis/antigravity`.
+
+**Not covered here.** Root ignores directory permissions: an install run as root is protected from the
+update at launch only. The measurements are for 1.5.25; a newer pinned agy has to be measured again.

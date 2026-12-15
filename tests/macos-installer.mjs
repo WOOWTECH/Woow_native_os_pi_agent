@@ -159,6 +159,17 @@ try {
   }
   assert.equal(run(bin('agy'), ['--version']), pins.PIN_AGY_VERSION, 'installed Antigravity wrapper');
   receipt.versions.antigravity = pins.PIN_AGY_VERSION;
+  // agy replaces its own binary when it can write the directory that holds it. An explicit `agy update` is the
+  // strongest form: it must fail, and the pinned binary must stay what the installer verified.
+  const agyRelease = fs.realpathSync(path.join(install, 'clis/antigravity/current'));
+  assert.equal(fs.statSync(agyRelease).mode & 0o777, 0o555, 'Antigravity release directory is read-only');
+  const agyUpdate = spawnSync(bin('agy'), ['update'], { env, encoding: 'utf8', timeout: 120000 });
+  assert.equal(agyUpdate.error, undefined, 'agy update ran');
+  assert.notEqual(agyUpdate.status, 0, 'agy update cannot replace the pinned binary');
+  assert.deepEqual(fs.readdirSync(agyRelease).sort(), ['agy', 'sha256']);
+  assert.equal(sha(path.join(agyRelease, 'agy')), fs.readFileSync(path.join(agyRelease, 'sha256'), 'utf8').trim());
+  assert.equal(run(bin('agy'), ['--version']), pins.PIN_AGY_VERSION, 'Antigravity still runs after agy update');
+  receipt.checks.antigravityPinned = true;
   assert.equal(run(bin('tmux'), ['-V']), `tmux ${pins.PIN_TMUX_VERSION}`);
   assert.equal(run(path.join(install, 'omnigent/venv/bin/python'), ['-c', 'import importlib.metadata;print(importlib.metadata.version("omnigent"))']), pins.PIN_OMNIGENT_VERSION);
   run(path.join(install, 'omnigent/venv/bin/omnigent'), ['--help']);
@@ -276,6 +287,10 @@ try {
   receipt.checks.finalStop = stopped;
   if (!stopped) { receipt.success = false; process.exitCode = 1; }
   save();
-  if (stopped) fs.rmSync(scratch, { recursive: true, force: true });
+  if (stopped) {
+    const releases = path.join(install, 'clis/antigravity');
+    if (fs.existsSync(releases)) spawnSync('/bin/chmod', ['-R', 'u+w', releases]);
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
   console.log(JSON.stringify(receipt, null, 2));
 }

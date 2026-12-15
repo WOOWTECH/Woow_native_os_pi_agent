@@ -1,17 +1,5 @@
 # Woow Native OS Pi Agent
 
-**Draft integration only — do not release or install on production hosts.** This
-candidate pairs Agent Connect 0.1.29-antigravity.0 and Omnigent
-0.3.44-antigravity.0 with the shared Antigravity runtime. The exact candidate
-archives, source commits and runtime lock are in `candidate-packages/manifest.json`.
-Consumer audit remediation, reviewed source authority, and signed-in real-device
-acceptance are pending. The source authority is draft and cannot authorize the
-operational acceptance route; tagging this draft cannot publish a release.
-Native launchers default to blocking the Agent Connect Pi 1.0.0 installation
-fallback when `pi` is missing. An existing launcher, including a previously
-installed Pi, remains in use; callers may explicitly override the policy. The
-Pi Web 1.4 consumer audit does not establish safety for standalone Pi 1.0.
-
 Install the full WOOWTECH **Pi Agent** stack **natively** on a developer/user
 machine — macOS, Linux, or Windows — **not** inside a container. A 4th deployment
 target alongside the PaaS (k8s), the Home Assistant add-on, and the k3s root image.
@@ -33,6 +21,14 @@ acceptance require separate host evidence.
 | **macOS** (arm64, 26.4 verified) | ✅ installed + running under launchd · 24/24 smoke · see [`docs/MACOS.md`](docs/MACOS.md) |
 | **macOS** (Intel x86_64, 13.7 + 15.4 verified) | ✅ installs end to end with no compiler, Omnigent dependencies complete · since v0.2.5 · see [`docs/MACOS.md`](docs/MACOS.md#intel-macs-x86_64) |
 | **Windows (WSL2)** | ⏳ reuses the Linux path |
+
+**0.2.18 adds Google's Antigravity CLI (`agy`) and closes a way around Pi Web's password.**
+
+- **Antigravity.** A fresh install also installs `agy` 1.5.25 when the machine has none. An existing install gets it only with `PI_AGENT_ANTIGRAVITY=install`. After you sign in with Google yourself, it can be chosen in Agent Connect and in Omnigent. See [docs/ANTIGRAVITY.md](docs/ANTIGRAVITY.md).
+- **Run `agy` once in a terminal and answer its first screens before you use it in Omnigent.** Until you have, Omnigent conversations skip agy's first-run wizard, Google's Terms of Service & Data Use screen included, and which data-use setting then applies was not determined.
+- **Pi Web.** Its preview-mode secrets are replaced at every start ([security note](#security-note-pi-webs-preview-mode-secrets)). Restart Pi Web once after upgrading.
+- **No person has reviewed the source changes in this release.** AI agents wrote them, other AI agents reviewed them, CI and real hosts exercised them, and the repository owner accepted the release on that basis. What was checked, and the known limits: [docs/OWNED-DRAFT-AUTHORITY-REVIEW.md](docs/OWNED-DRAFT-AUTHORITY-REVIEW.md).
+- It bundles Agent Connect `0.1.29-antigravity.0`, Omnigent `0.3.44-antigravity.0` and shared runtime `0.1.7-antigravity.0`, which are not released separately. Changes and upgrade notes: [docs/RELEASE-PREPARATION.md](docs/RELEASE-PREPARATION.md#0218).
 
 **0.2.17 moves Agent Connect to official Paseo 0.18.1.** It pairs Agent Connect `0.1.28` (source `5f93b865a63a64bbacbdd9a0401c96575d726111`, archive SHA-256 `da94791ed9dad247766b5e2821736726926e78a1e747c0b90df2dbfc207f59e0`) with Omnigent `0.3.43` (source `90a8fb6f21224bfef494fb4db9111016a9340c82`, archive SHA-256 `a6a30b4f1180ab9f4efae91bda63a2d94cda0ee60e2714e8422addef3478e420`); both are GitHub release assets, and Omnigent 0.3.43 accepts only Agent Connect 0.1.28, so the two move together. The managed daemon runtime is `0.18.1-r1-5c179b2ea977`. A running 0.17.5 daemon keeps serving with `RESTART_REQUIRED` until a normal stop and start, which keeps the same `PASEO_HOME` with its server identity, pairing, workspaces, Tasks and settings; the 0.17.5 runtime stays available for rollback. Upgrading from Agent Connect 0.1.4–0.1.23 no longer turns on a Paseo the host had switched off. Pi Web 0.10.0, the combined adapter (`8d55d6824307023eed5ead7fa89080650d3981fae1746378db9a400fab8a9632`) and shared runtime 0.1.6 are unchanged. Details: [docs/RELEASE-PREPARATION.md](docs/RELEASE-PREPARATION.md#0217).
 
@@ -67,11 +63,6 @@ hard-linking them.
 
 ## Install
 
-This checkout is the **0.2.18 candidate**, not a published release. The
-v0.2.17 commands below install the published release; do not use its prebuilt
-Pi Web artifacts with this candidate. A candidate install needs a freshly
-built Pi Web artifact whose manifest matches this checkout.
-
 Antigravity CLI is included for fresh installs when no user `agy` is present.
 For existing installations, opt in and review login, PATH, and sharing details in
 [docs/ANTIGRAVITY.md](docs/ANTIGRAVITY.md).
@@ -81,21 +72,21 @@ For existing installations, opt in and review login, PATH, and sharing details i
 Check out the source that matches the release:
 
 ```bash
-git clone --branch v0.2.17 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.18 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
 ```
 
 Then run the command for your Mac. **Apple silicon (arm64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.17/piweb-0.10.0-macos-arm64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.18/piweb-0.10.0-macos-arm64.tar.gz \
   ./install.sh
 ```
 
 **Intel (x64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.17/piweb-0.10.0-macos-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.18/piweb-0.10.0-macos-x64.tar.gz \
   ./install.sh
 ```
 
@@ -116,9 +107,9 @@ full toolchain. Releases ship that tree prebuilt per platform, so no compiler is
 needed and the build disappears entirely.
 
 ```bash
-git clone --branch v0.2.17 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.18 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.17/piweb-0.10.0-linux-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.18/piweb-0.10.0-linux-x64.tar.gz \
   ./install.sh
 ```
 
