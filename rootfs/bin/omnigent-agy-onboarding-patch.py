@@ -29,9 +29,10 @@ unfinished (such conversations used to be broken instead). Where agy records the
 Google account or in a local file) was NOT verified, so nothing here says it is kept on the account. A
 terminal `agy` is not affected: it shows the wizard until the user completes it there, and from then on
 the user's REAL marker is complete and is copied. The patch only reads the user's marker; it never writes
-any of the user's own files. Recommended: run `agy` once in a terminal and answer the wizard yourself.
-Owner decision, not implemented: fail the launch with that instruction instead of seeding a complete
-marker.
+any of the user's own files. "Real" means: in the HOME the Omnigent host runs with, by default
+$PI_AGENT_HOME/home and not the user's own. Recommended: run `agy` once with THAT HOME and answer the
+wizard yourself (docs/ANTIGRAVITY.md, "Sign in", has the command). Owner decision, not implemented: fail the
+launch with that instruction instead of seeding a complete marker.
 
 Why a runtime patch: the code lives in the omnigent venv the Omnigent plugin installs, and upstream
 exposes no hook for it. The seeding runs in a per-session process, so the patched file is picked up by
@@ -104,8 +105,9 @@ def _real_agy_onboarding_is_complete(path) -> bool:
     extends it to a file that is present but unfinished (such sessions used to be broken). Where agy
     records the data-use choice was not verified. A terminal ``agy`` still shows the wizard until the user
     completes it there; after that the real marker is complete and is copied. This function only reads
-    the user's marker and writes nothing. Recommended: run ``agy`` once in a terminal and answer the
-    wizard yourself. (Owner decision, not implemented: fail the launch with that instruction.)
+    the user's marker and writes nothing. "Real" means: in the HOME this Omnigent host runs with, by
+    default Pi Agent's own and not the user's. Recommended: run ``agy`` once with THAT HOME and answer
+    the wizard yourself. (Owner decision, not implemented: fail the launch with that instruction.)
     """
     try:
         if not path.is_file():

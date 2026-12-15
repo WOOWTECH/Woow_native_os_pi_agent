@@ -28,6 +28,9 @@ runtime's PATH puts its own bin first; other shells still resolve their existing
 already managed binary. To invoke the managed CLI directly, use
 `$PI_AGENT_HOME/bin/agy` (default `~/.local/share/pi-agent/bin/agy`).
 
+The macOS `.pkg` runs the whole first setup by itself and has no way to say `skip`; its
+first page says so. To leave Antigravity out there, install from source instead.
+
 `HOME`, cwd and every argument pass unchanged through the wrapper. It exports two
 variables: `PI_AGENT_HOME`, and `AGY_CLI_DISABLE_AUTO_UPDATE=true` (see "The pinned
 version"). The installer and the wrapper do not sign in, convert API keys or
@@ -46,8 +49,9 @@ env HOME="$HOME/.local/share/pi-agent/home" ~/.local/share/pi-agent/bin/agy
 ```
 
 Use the full path: a fresh install does not put the managed `agy` on your own
-shell's PATH. In Pi Web's terminal `agy` is enough: that terminal has Pi Agent's
-HOME and PATH.
+shell's PATH. Pi Web's terminal already has Pi Agent's HOME, so there the command is
+`"$PI_AGENT_HOME/bin/agy"` (a plain `agy` is not found where the login shell sets its
+own PATH, as Debian's does).
 
 | What runs agy | Its HOME |
 | --- | --- |
@@ -68,7 +72,8 @@ own Linux HOME and keyring: a Windows login does not appear there.
 On Linux, agy keeps the login in the desktop keyring (Secret Service) when it can,
 and in a file when it runs in an SSH session. Omnigent 0.16.0 looks only for the
 file: `~/.gemini/antigravity-cli/antigravity-oauth-token` or
-`~/.gemini/oauth_creds.json` in its HOME, or a `GEMINI_API_KEY` in its environment.
+`~/.gemini/oauth_creds.json` in its HOME. (It also accepts a `GEMINI_API_KEY` in its
+environment, but Google says that such a key alone does nothing for agy.)
 With a login in the keyring, Agent Connect works, but Omnigent refuses a new
 Antigravity conversation (HTTP 412, `harness_not_configured`), and its hint to run
 `omni setup` does not help.
@@ -81,7 +86,23 @@ env SSH_CONNECTION=1 HOME="$HOME/.local/share/pi-agent/home" ~/.local/share/pi-a
 ```
 
 agy then prints a URL and waits for the code you get there. Afterwards
-`antigravity-oauth-token` exists (docs/OPERATIONS-GOTCHAS.md, end of section 24).
+`antigravity-oauth-token` exists (docs/OPERATIONS-GOTCHAS.md, end of section 24). That
+is a login in a plain file: only your user account can read it (mode 0600), but every
+program you run can.
+
+A host without a keyring, such as a server without a desktop, should not need the second
+sign-in: there agy 1.5.25 turns to the file by itself. On 2026-12-15 this was checked as far
+as the reading goes, with a message bus that has no keyring service; a whole sign-in on such
+a host, or on WSL2, was not tried.
+
+### Omnigent copies the login into every conversation
+
+Omnigent 0.16.0 gives every Antigravity conversation a private folder,
+`~/.omnigent/antigravity-native/<id>/agy-home/.gemini` in its HOME, and copies the login
+files of that HOME's `~/.gemini` into it (`antigravity-oauth-token`, `oauth_creds.json`,
+`google_accounts.json`; mode 0600). It removes the folder at one of its later clean-ups,
+after the process that ran the conversation has ended. This is Omnigent's own behaviour; the
+installer and the wrapper copy no login.
 
 ### What Omnigent does when the first screens are unanswered
 
@@ -107,36 +128,46 @@ section 24).
 
 ## What a launch writes
 
-Every launch of the managed `agy`, except one that only asks for `--version` or
-`--help`, first shares Pi's skills and MCP servers with agy. It writes to
-`~/.gemini` of the HOME it is started with:
+A launch of the managed `agy` that starts a conversation (plain `agy`, `agy -p`,
+`agy acp`, `agy remote-control`) shares Pi's skills and MCP servers with agy. `--version`,
+`--help` and agy's other commands, such as `agy models`, share nothing. The sharing writes
+to `~/.gemini` of the HOME agy is started with, next to what agy itself keeps there:
 
-- one entry, `pi_shared_runtime`, in `~/.gemini/config/mcp_config.json` (the file is
-  created when it is missing; one that agy left empty becomes `{}` first);
+- one entry, `pi_shared_runtime`, in `~/.gemini/config/mcp_config.json` (a missing file,
+  or one that agy left empty, becomes `{}` first);
 - one link per shared skill in `~/.gemini/skills` (in
   `~/.gemini/antigravity-cli/skills` when the first is itself a link).
 
-Everything else in there stays as it is. A settings file that is not plain JSON
-(comments, trailing commas) is left alone: the launch says so in one line and agy
-starts without the sharing. The same happens when another launch is writing at that
-moment; an Omnigent conversation waits up to 10 seconds for it first.
+Everything else in there stays as it is. Nothing is installed for it: a Pi package that
+is missing stays missing until Pi itself installs it.
 
-To take it back, turn the shared package off in Pi, or start agy with
+agy does not wait for this work. A second process does it and goes on for some seconds
+after agy has started, so a skill that Pi got since the last launch can be missing until the
+next one. Only the first launch in a HOME, when nothing is shared there yet, waits: 3
+seconds at most. If that was not enough it says so in one line, and agy has the shared
+tools the next time. An Omnigent conversation always waits, because its private folder is
+made for that one launch; when other launches are writing at that moment, for up to 10
+seconds more.
+
+A settings file that is not plain JSON (comments, trailing commas) is left alone: the
+launch says so in one line and agy starts without the sharing.
+
+To take it back, turn the shared package off in Pi, or start a plain `agy` with
 `PI_SHARED_AGY=0` in the same HOME: the entry and the links go, and an ordinary
 launch puts them back. **Do it last before you delete the install by hand**;
 otherwise they stay behind in `~/.gemini` and point to nothing.
 
-For an Omnigent native session the launch updates the global settings first, then
+For an Omnigent native session the launch updates the HOME's own settings first, then
 recognizes only a validated
 `$HOME/.omnigent/antigravity-native/<32 hex>/agy-home/.gemini` with Omnigent's
 matching pre-existing relay and merges sharing there too. Omnigent's relay and
 unowned entries survive; skill directory symlinks are not written through.
 Other explicit `--gemini_dir` values pass through untouched. Sharing obeys the
-shared package choice and `PI_SHARED_AGY=0`; name conflicts are preserved and
-reported. Existing sessions may require restart or skill reload. The wrapper
-must be selected by Omnigent's PATH; commands resolved to an existing absolute
-binary bypass it. Verify in the intended session/host environment, especially
-when another launcher filters PATH.
+shared package choice and `PI_SHARED_AGY=0`; what already has one of the names is
+left alone, and a launch that waits for the sharing says so. Existing sessions may
+require restart or skill reload. The wrapper must be selected by Omnigent's PATH;
+commands resolved to an existing absolute binary bypass it. Verify in the intended
+session/host environment, especially when another launcher filters PATH.
 
 ## The pinned version
 
@@ -149,7 +180,7 @@ release attestation.
 
 agy updates itself: in the background at launch, and when asked with `agy update`.
 It replaces its own file, if it can write the directory that holds it. The
-wrapper checks the file's SHA-256 at every launch and refuses a changed one, so
+wrapper checks the file's SHA-256 and refuses a changed one, so
 an update used to stop Antigravity until the next reinstall. Two things now keep
 the pinned file in place:
 
@@ -157,6 +188,10 @@ the pinned file in place:
   stops both kinds of update;
 - the wrapper sets `AGY_CLI_DISABLE_AUTO_UPDATE=true`, which stops the one at
   launch even where the directory is writable.
+
+The wrapper reads the file for that check at the first launch after an install, and again
+whenever the file system shows another file or a later change. What it checked last is in
+`clis/antigravity/verified`; without that file it checks at the next launch.
 
 `agy update` therefore ends with `Error: directory ... is not fully accessible`.
 A newer agy comes with a newer Pi Agent release. If a launch still says `managed
@@ -178,6 +213,10 @@ line below. A later `./install.sh` does not bring it back unless
 cd ~/.local/share/pi-agent && chmod -R u+w clis/antigravity && rm -rf clis/antigravity bin/agy bin/pi-agent-agy-session.mjs
 ```
 
+This does not sign you out of Google. The login stays in the keyring or Keychain, or in the
+files named under "Sign in", in every HOME you signed in with; Omnigent's copies are under
+`~/.omnigent/antigravity-native`. Delete those files as well if the login has to go.
+
 ## Permissions in Agent Connect
 
 **A new Antigravity conversation in Agent Connect starts in Full access: agy runs
@@ -189,16 +228,35 @@ before you send the first message. Checked on 2026-12-15 in the web app against 
 real agy 1.5.25: Full access was preselected; in `Default` a shell command waited
 for an answer, and after Deny it had not run.
 
-Antigravity can be selected there if the bundled Paseo provider detects a usable
-`agy` and authentication in its own environment (see "Sign in").
+Agent Connect offers Antigravity as soon as `agy --version` answers with a version that is
+new enough. That says nothing about the login: without one, only the conversation fails
+(see "Sign in").
 
 ## Start-up time
 
-The wrapper reads the whole pinned file, 304 MiB, before every launch to check its
-SHA-256. That takes about one second on a laptop from 2021. It was not measured on a small
-ARM board, where it can take several. Agent Connect gives agy 5 seconds to print its
-version and 10 seconds to start; on a machine that needs longer, Antigravity can show
-as unavailable there until a later try, when the file is already in memory.
+This is the time the wrapper and the sharing add before agy itself starts. Measured on
+2026-12-15 with a stand-in for agy of the same size, on a busy laptop from 2021, and on the same
+laptop with a quarter of one processor core, to have an idea of a small board:
+
+| Launch | Laptop | A quarter of a core |
+| --- | --- | --- |
+| the first one after an install or an update: reads all 304 MiB for the SHA-256 check | 1.0 to 3.5 s | 4.0 to 8.5 s |
+| `agy --version`, `agy models` after that | 0.1 to 0.2 s | 0.4 to 0.7 s |
+| `agy acp` (Agent Connect), the first one in a HOME | 2.5 to 3.0 s | 4.1 to 4.4 s |
+| `agy acp` after that | 0.2 to 0.4 s | 1.2 to 1.4 s |
+| an Omnigent conversation | 2.2 to 2.3 s; 3.4 to 4.6 s when eight start at once | not measured |
+
+The file was in memory already; reading it from a slow memory card takes longer. No ARM board
+and no Mac was measured.
+
+Agent Connect gives agy 5 seconds to print its version and 10 seconds to start. If it calls
+Antigravity unavailable on a slow machine, run the managed agy once in a terminal with
+`--version` (the full path, see "Sign in"): the result of the check is remembered, and the
+next try in Agent Connect is fast.
+
+On a Mac where nobody has signed in, a connected Omnigent host starts `agy models` several
+times a minute to ask whether that has changed. That is Omnigent's own way to find out. Once
+you have signed in it asks much less often.
 
 ## Versions and references
 

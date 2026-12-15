@@ -46,10 +46,10 @@
     },
     {
       "path": "install.sh",
-      "bytes": 59988,
+      "bytes": 61126,
       "mode": 493,
-      "sha256": "830c50f75d7d5b4f06eb69c1fcaa3c8174f38d4875d409e5b5f5b72c2ccef1b8",
-      "gitBlob": "813a4a544ace3c70e99bd3a1899708426736cfb7"
+      "sha256": "a041fdf4c8a645f5e8a31c3ed907eb59a1316e1713357fe9bc1482511f9996d0",
+      "gitBlob": "a134e978dfe497e1a65cd535018f6f8b0b936684"
     },
     {
       "path": "lib/artifact-manifest.mjs",
@@ -102,10 +102,10 @@
     },
     {
       "path": "rootfs/bin/agy",
-      "bytes": 2230,
+      "bytes": 3392,
       "mode": 493,
-      "sha256": "a6fe07c2af759ec85ed9f3af7c870fd3110f2a2673495e2b54b4959e5d8c3e65",
-      "gitBlob": "fabf7518a928a6742be984ea24c18bc9b16ec1e4"
+      "sha256": "d9c51160b03e880f7695c7e2a39b21272f72678fffead69232348d71fe4c67a1",
+      "gitBlob": "e800f9bffc02a77488844bc6a110655cc3d0acc5"
     },
     {
       "path": "rootfs/bin/claude",
@@ -144,10 +144,10 @@
     },
     {
       "path": "rootfs/bin/omnigent-agy-onboarding-patch.py",
-      "bytes": 18245,
+      "bytes": 18513,
       "mode": 493,
-      "sha256": "5bad9e9d880f676c764e78f5b8b680ba7d1c853d913b74ff5631cba0973e4677",
-      "gitBlob": "21cf2ae77fa4c2b9cbbbde7baa2d6984297b7c02"
+      "sha256": "8b4a1cc15cfc25c58110df19bfac1288d9f47e14181301ac018851e7fc77db34",
+      "gitBlob": "4f04f6d13d095c87250614b9d3110ba8f98eecbe"
     },
     {
       "path": "rootfs/bin/omnigent-model-options-patch.py",
@@ -207,10 +207,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent-agy-session.mjs",
-      "bytes": 6261,
+      "bytes": 8779,
       "mode": 493,
-      "sha256": "6bd2289fd9cffe834b983deafddf19f84d827ec7b2285096ffc31307ef1464b8",
-      "gitBlob": "803babdd26c3b1ce258e2a90e31c6e28f5c02a06"
+      "sha256": "f4ad13921133f5d24f6a84b7bd3e9db19c985288e3119f5c2b8ef67b7fd90901",
+      "gitBlob": "7b652d0a717b5bcff06807dff6a671535e85c40e"
     },
     {
       "path": "rootfs/bin/pi-agent-env.sh",

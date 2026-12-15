@@ -1,14 +1,21 @@
 #!/usr/bin/env node
-// Called before exec. Only global settings or a verified Omnigent session may
+// Called before agy starts. Only global settings or a verified Omnigent session may
 // be synchronized; arbitrary caller-provided Gemini dirs are never modified.
 // agy starts whatever happens here, so a refusal is one line, not a stack trace.
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const args = process.argv.slice(2);
-// Pure discovery probes should be fast and must not initialize user state.
-if (args.length && args.every(a => ['--version', '-v', '-V', '--help', '-h'].includes(a))) process.exit(0);
+// What starts no conversation needs nothing shared and must not initialize user state:
+// questions about agy, and its commands except `acp` and `remote-control`. On a Mac where
+// nobody signed in, Omnigent asks `agy models` several times a minute.
+const QUESTIONS = ['--version', '-v', '-V', '--help', '-h'];
+const COMMANDS = ['agent', 'agents', 'changelog', 'conversations', 'help', 'install', 'mcp',
+  'mic-serve', 'models', 'plugin', 'plugins', 'update', 'usage'];
+if (COMMANDS.includes(args[0]) || (args.length && args.every(a => QUESTIONS.includes(a)))) process.exit(0);
 const flags = args.filter(a => a.startsWith('--gemini_dir='));
 if (flags.length > 1 || args.some(a => a === '--gemini_dir')) process.exit(0);
 const home = process.env.HOME;
@@ -45,28 +52,53 @@ if (flags.length) {
       relay.env?.HOME !== home || typeof relay.command !== 'string' || !path.isAbsolute(relay.command)) process.exit(0);
   session = { dir, file, before, dirs };
 }
-// A launch or the background watcher holds the lock while the Pi SDK loads, some
-// 3 s. An Omnigent conversation waits for it: only this launch puts the shared
-// tools into its private settings folder. A plain launch does not: the holder is
-// writing the same global settings, and Paseo gives `agy acp` 10 s in all.
-const patience = Date.now() + (session ? 10_000 : 0);
+// Loading the Pi SDK takes some 3 s on a laptop and several times that on a small board,
+// and Agent Connect gives `agy acp` 10 s in all. An Omnigent conversation waits for it: only
+// this launch puts the shared tools into its private settings folder. Any other launch
+// leaves the work to a second process (IN_BACKGROUND) and waits a MOMENT at most, and
+// only where ~/.gemini does not have the shared tools yet.
+const IN_BACKGROUND = process.env.PI_AGENT_AGY_SHARING === 'background';
+const MOMENT = 3_000;
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function unlessBusy(step) {
+  const end = Date.now() + (session || IN_BACKGROUND ? 10_000 : MOMENT);
   for (;;) {
     const result = await step();
     if (!result?.busy) return result;
-    if (Date.now() >= patience) throw Error('another launch is updating the shared skills and MCP at this moment');
-    await new Promise(resolve => setTimeout(resolve, 250));
+    if (Date.now() >= end) throw Error('another launch is updating the shared skills and MCP at this moment');
+    await pause(250);
   }
+}
+// Detached, because Agent Connect ends a start that takes too long, and silent once agy is
+// there: the terminal is agy's then.
+async function inBackground(shared) {
+  const child = spawn(process.execPath, ['--no-warnings', fileURLToPath(import.meta.url)], { cwd: '/', detached: true,
+    env: { ...process.env, PI_AGENT_AGY_SHARING: 'background' }, stdio: ['ignore', 'ignore', shared ? 'ignore' : 'pipe'] });
+  const end = once(child, 'close');
+  end.catch(() => {}); // the same failure as in the next line
+  await once(child, 'spawn');
+  if (shared) return;
+  let said = '';
+  child.stderr.on('data', chunk => { said += chunk; });
+  const [code] = await Promise.race([end, pause(MOMENT).then(() => ['late'])]);
+  if (said) console.error(said.trimEnd());
+  if (code === 'late') console.error('pi-agent: Pi\'s skills and MCP servers are still being prepared; agy has them the next time it starts');
+  else if (code !== 0) process.exit(1);
 }
 // The shared runtime edits this file but reads only plain JSON. agy itself can
 // leave it empty (seen on three hosts): that holds nothing of anybody's, so it
-// becomes {}. Anything else it cannot read stays as it is, and is named here,
-// because the shared runtime's own error does not say which file it means.
+// becomes {}, and a missing one is made here, before agy can. Anything else the
+// runtime cannot read stays as it is, and is named here, because its own error
+// does not say which file it means.
 function plainJson(file) {
-  let text;
-  try { text = read(file); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
-  if (!text.trim()) { fs.writeFileSync(file, '{}\n'); return; }
-  try { JSON.parse(text); }
+  let text = '';
+  try { text = read(file); }
+  catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+  }
+  if (!text.trim()) { fs.writeFileSync(file, '{}\n', { mode: 0o600 }); return {}; }
+  try { return JSON.parse(text); }
   catch { throw Error(`${file} is not plain JSON (comments or trailing commas?), so it was left alone`); }
 }
 async function share() {
@@ -91,20 +123,32 @@ async function share() {
   const loc = { home, data, state: path.join(data, 'shared-runtime') };
   process.env.PI_SHARED_BRIDGE = '1';
   process.env.PI_SHARED_SDK_ROOT ||= path.join(install, 'piweb/lib/node_modules/@agegr/pi-web');
+  // A launch uses the packages that are there; installing one that is missing is Pi's business.
+  process.env.PI_OFFLINE = '1';
   const registration = await unlessBusy(() => seedDistribution(loc));
   const remove = registration.status !== 'enabled' || process.env.PI_SHARED_AGY === '0';
   async function sync(dir) {
     const result = await unlessBusy(() => syncAntigravity({ loc, geminiDir: dir, cwd: home, remove }));
     if (result?.conflicts?.length) console.error('pi-agent: Antigravity shared state has conflicts; existing items preserved');
   }
-  if (!remove) plainJson(globalConfig);
+  if (!remove) {
+    // Not in the background: agy may be writing that file by then.
+    const settings = IN_BACKGROUND ? undefined : plainJson(globalConfig);
+    if (!session && !IN_BACKGROUND) return inBackground(settings?.mcpServers?.pi_shared_runtime !== undefined);
+    // The largest part of the work, before taking the lock that other launches wait for.
+    await (await moduleAt('src/pi.mjs')).sdk();
+  }
   await sync(globalDir);
   if (session) {
     if (!session.dirs.every(ownDir) || !ownFile(session.file) || read(session.file) !== session.before) throw Error('the conversation\'s settings changed while they were being prepared');
     await sync(session.dir);
   }
 }
-try { await share(); }
+if (IN_BACKGROUND) {
+  process.stderr.on('error', () => {}); // whoever started this may be gone
+  setTimeout(() => process.exit(1), 120_000).unref(); // the lock is not held for ever
+}
+try { await share(); process.exit(0); }
 catch (error) {
   console.error(`pi-agent: ${error?.message ?? error}`);
   process.exit(1);

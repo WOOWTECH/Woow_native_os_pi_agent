@@ -32,7 +32,7 @@ ARTIFACT = 'piweb-0.10.0-linux-x64.tar.gz'
 LOCK = 'scripts/owned-ubuntu-acceptance-ci.lock.json'
 FREEZE = 'tests/owned-acceptance-component-source.json'
 HANDOFF = 'tests/owned-acceptance-component-handoff.json'
-INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': 'c16e49af79e05ec340869dd32fead1c8e55015c6cc695bc4594e736e1436bccc', 'count': 45, 'bytes': 18135}
+INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': '319c3195b8e8eac6cc37921132e573a2d56847e365ff9cd04130f0335a2078c7', 'count': 45, 'bytes': 18135}
 PLUGIN_SHA = '24e4d03b6451283dd4fdadae8adda69acaf7c8d52424af914ede5b07a7690e83'
 PACKAGER = {'path': 'scripts/build-piweb-artifact.sh',
             'sha256': '157eae7044a6dcb641f60306fb60cf1e2d024be9c64130ca714a170648ad0263',

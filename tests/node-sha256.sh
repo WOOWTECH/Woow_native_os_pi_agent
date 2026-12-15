@@ -202,11 +202,13 @@ assert test -f "$install_dir/.node-previous/node/lib/node_modules/npm/bin/npm-cl
 assert test -L "$install_dir/.node-previous/node/bin/npm"
 printf 'PASS standard npm and corepack layout can be replaced and retained\n'
 
-for risk in package hidden-package command prefix-symlink lib-symlink; do
+for risk in package hidden-package npm-symlink command hidden-command prefix-symlink lib-symlink; do
   install_dir="$TEST_DIR/risk-$risk"; seed_old "$install_dir"; reset_logs
   case "$risk" in
     package) mkdir -p "$install_dir/node/lib/node_modules/user-tool"; printf 'user package\n' > "$install_dir/node/lib/node_modules/user-tool/data" ;;
     hidden-package) mkdir -p "$install_dir/node/lib/node_modules/.custom" ;;
+    npm-symlink) mkdir -p "$install_dir/own-npm" "$install_dir/node/lib/node_modules"; ln -s "$install_dir/own-npm" "$install_dir/node/lib/node_modules/npm" ;;
+    hidden-command) printf 'mine\n' > "$install_dir/node/bin/.custom" ;;
     command) printf '#!/bin/sh\necho user-command\n' > "$install_dir/node/bin/custom-tool"; chmod +x "$install_dir/node/bin/custom-tool" ;;
     prefix-symlink) mv "$install_dir/node" "$install_dir/actual-node"; ln -s actual-node "$install_dir/node" ;;
     lib-symlink) mkdir "$install_dir/custom-lib"; ln -s "$install_dir/custom-lib" "$install_dir/node/lib" ;;
@@ -219,6 +221,8 @@ for risk in package hidden-package command prefix-symlink lib-symlink; do
   case "$risk" in
     package) assert test "$(cat "$install_dir/node/lib/node_modules/user-tool/data")" = 'user package' ;;
     hidden-package) assert test -d "$install_dir/node/lib/node_modules/.custom" ;;
+    npm-symlink) assert test -L "$install_dir/node/lib/node_modules/npm" ;;
+    hidden-command) assert test "$(cat "$install_dir/node/bin/.custom")" = mine ;;
     command) assert test "$("$install_dir/node/bin/custom-tool")" = 'user-command' ;;
     prefix-symlink) assert test -L "$install_dir/node" ;;
     lib-symlink) assert test -L "$install_dir/node/lib" ;;

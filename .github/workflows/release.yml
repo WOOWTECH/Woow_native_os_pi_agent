@@ -193,5 +193,8 @@ jobs:
             SHA256 files and release-assets.json identify these exact bytes and source tree.
             Frozen Agent Connect/Omnigent/shared-runtime archives retain their npm names and bytes.
 
+            What changed, how to upgrade, and who reviewed the source:
+            ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/docs/RELEASE-PREPARATION.md
+
             Signed macOS .pkg installers are prepared and attached separately by the maintainer.
             Unsigned CI review packages are not public release assets.

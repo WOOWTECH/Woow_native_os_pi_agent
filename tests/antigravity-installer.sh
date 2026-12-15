@@ -98,9 +98,33 @@ cp "$T/cache/cli_mac_x64.tar.gz" "$T/cache/cli_linux_x64.tar.gz"
 # The repaired copy is reused from then on, not joined by another one at every run.
 repaired="$(readlink "$PI_AGENT_HOME/clis/antigravity/current")"; stage_again >/dev/null
 [ "$(readlink "$PI_AGENT_HOME/clis/antigravity/current")" = "$repaired" ]
-[ "$(find "$PI_AGENT_HOME/clis/antigravity" -maxdepth 1 -name 'v*' | wc -l | tr -d ' ')" = 2 ]
+[ "$(find "$PI_AGENT_HOME/clis/antigravity" -maxdepth 1 -type d -name 'v*' | wc -l | tr -d ' ')" = 2 ]
 [ "$(mode_of "$PI_AGENT_HOME/clis/antigravity/$(readlink "$PI_AGENT_HOME/clis/antigravity/current")")" = 555 ]
 "$PI_AGENT_HOME/bin/agy" --version >/dev/null
+# Each `mv` of the stage fails once. Nothing staged stays behind, and what was in use is still in use.
+export PI_AGENT_HOME="$T/steps"; mkdir -p "$PI_AGENT_HOME/node/bin"; ln -s "$(command -v node)" "$PI_AGENT_HOME/node/bin/node"
+stage_with() { (cd "$ROOT" && bash -c 'source ./install.sh; OS=linux; ARCH=x64; PIN_AGY_LINUX_X64_SHA512="$1"; '"$1"'; stage_antigravity' _ "$sha" 2>"$T/log"); }
+for at in 1 2; do
+  if stage_with 'n=0; mv() { n=$((n + 1)); [ "$n" != '"$at"' ] || return 1; command mv "$@"; }'; then fail "a failed move went unnoticed: $at"; fi
+  no_leftovers "$PI_AGENT_HOME"; [ ! -e "$PI_AGENT_HOME/bin/agy" ] || fail "switched on after a failed move: $at"
+done
+# A run that was killed outright cleans nothing up. The next one does, once that is more than a day or two ago:
+# a younger directory may belong to a run that is still at work.
+mkdir -p "$PI_AGENT_HOME/tmp/agy.killed00" "$PI_AGENT_HOME/clis/antigravity/.install.killed00" "$PI_AGENT_HOME/tmp/agy.atwork00"
+touch "$PI_AGENT_HOME/bin/.agy.killed00" "$PI_AGENT_HOME/tmp/agy.killed00/archive.tgz" "$PI_AGENT_HOME/tmp/not-ours"
+touch -t 202601010000 "$PI_AGENT_HOME/tmp/agy.killed00" "$PI_AGENT_HOME/clis/antigravity/.install.killed00" "$PI_AGENT_HOME/bin/.agy.killed00" "$PI_AGENT_HOME/tmp/not-ours"
+stage_with :; rmdir "$PI_AGENT_HOME/tmp/agy.atwork00" || fail 'the staging of a run that is at work was deleted'
+no_leftovers "$PI_AGENT_HOME"; [ -e "$PI_AGENT_HOME/tmp/not-ours" ] || fail 'something else was deleted'
+# Another run put the same release there first: this one uses it. A rename that fails for another reason says which.
+export PI_AGENT_HOME="$T/race"; mkdir -p "$PI_AGENT_HOME/node/bin"; ln -s "$(command -v node)" "$PI_AGENT_HOME/node/bin/node"
+stage_with 'PA_NODE() { case "$*" in *renameSync\(process.argv\[1\]*) cp -R "$3" "$4" ;; esac; "$PA_NODE_DIR/bin/node" "$@"; }' || { cat "$T/log" >&2; fail 'the slower of two runs failed'; }
+no_leftovers "$PI_AGENT_HOME"; "$PI_AGENT_HOME/bin/agy" --version >/dev/null
+[ "$(find "$PI_AGENT_HOME/clis/antigravity" -name agy | wc -l | tr -d ' ')" = 1 ] || fail 'one run ended up inside the other'
+export PI_AGENT_HOME="$T/race2"; mkdir -p "$PI_AGENT_HOME/node/bin"; ln -s "$(command -v node)" "$PI_AGENT_HOME/node/bin/node"
+if stage_with 'PA_NODE() { case "$*" in *renameSync\(process.argv\[1\]*) mkdir "$4"; echo other > "$4/agy" ;; esac; "$PA_NODE_DIR/bin/node" "$@"; }'; then fail 'a foreign release directory was accepted'; fi
+grep -q 'ENOTEMPTY' "$T/log"; grep -q 'cannot put Antigravity in place' "$T/log"
+[ "$(grep -vcF '[pi-agent]' "$T/log")" = 0 ] || { cat "$T/log" >&2; fail 'a stack trace instead of one line'; }
+no_leftovers "$PI_AGENT_HOME"
 # Refuse an unrelated command already present in Pi's bin.
 export PI_AGENT_HOME="$T/conflict"
 mkdir -p "$PI_AGENT_HOME/node/bin" "$PI_AGENT_HOME/bin"
@@ -131,17 +155,17 @@ CURL
 chmod +x "$T/fakebin/curl"; export T
 # main() with every stage replaced by its name, except the real antigravity stage.
 default_install() {
-  (cd "$ROOT" && env -u PI_AGENT_ASSET_CACHE PATH="$T/fakebin:$PATH" "$@" \
+  (cd "$ROOT" && env -u PI_AGENT_ASSET_CACHE NODE_STAGE= PATH="$T/fakebin:$PATH" "$@" \
     perl -e 'setpgrp(0, 0); $SIG{INT} = "DEFAULT"; exec @ARGV' \
-    bash -c 'source ./install.sh; OS=linux; ARCH=x64; PIN_AGY_LINUX_X64_SHA512="$1"; run_stage() { if [ "$1" = antigravity ]; then stage_antigravity; fi; echo "$1"; }; main' _ "$sha" 2>"$T/log" | tr '\n' ' ')
+    bash -c 'source ./install.sh; OS=linux; ARCH=x64; PIN_AGY_LINUX_X64_SHA512="$1"; run_stage() { if [ "$1" = antigravity ]; then stage_antigravity; elif [ "$1$NODE_STAGE" = node1 ]; then mkdir -p "$PA_NODE_DIR/bin"; ln -s "$(command -v node)" "$PA_NODE_DIR/bin/node"; fi; echo "$1"; }; main' _ "$sha" 2>"$T/log" | tr '\n' ' ')
 }
 new_home() { export PI_AGENT_HOME="$T/$1" PI_AGENT_ANTIGRAVITY="$2"; mkdir -p "$PI_AGENT_HOME/logs"; }
 with_node() { mkdir -p "$PI_AGENT_HOME/node/bin"; ln -s "$(command -v node)" "$PI_AGENT_HOME/node/bin/node"; }
 base='preflight node fetch piweb clis shared paseo omnigent wire'
-# Nobody asked for agy on a fresh install, so Google being out of reach costs agy and nothing else. The next run tries again.
+# Nobody asked for agy on a fresh install, so Google being out of reach costs agy and nothing else. The next run tries
+# again, although the home is not a fresh one any more by then: the first run leaves a note. Its node stage makes Node.
 new_home offline auto; : > "$T/curl.log"
-touch "$PI_AGENT_HOME/.antigravity-default-pending"; with_node
-[ "$(default_install)" = "$base service " ] || fail 'a failed optional download stopped the installation'
+[ "$(default_install NODE_STAGE=1)" = "$base service " ] || fail 'a failed optional download stopped the installation'
 grep -q 'WARN.*Antigravity was not installed' "$T/log"; grep -q 'PI_AGENT_ANTIGRAVITY=skip' "$T/log"
 grep -q 'cli_linux_x64.tar.gz in a directory and set PI_AGENT_ASSET_CACHE' "$T/log"
 for flag in '--retry-all-errors' '--retry-max-time' '--connect-timeout' '--speed-time'; do grep -q -- "$flag" "$T/curl.log"; done

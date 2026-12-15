@@ -553,6 +553,10 @@ stage_antigravity() (
   }
   trap cleanup_agy_stage EXIT
   trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+  # A run that was killed outright cleaned nothing up. Older than a day (two with GNU find), so that this never
+  # takes the staging of a run that is still at work.
+  find "$PA_TMP_DIR" -maxdepth 1 -name 'agy.*' -mtime +1 -exec rm -rf {} + || true
+  find "$releases" "$PA_BIN_DIR" -maxdepth 1 \( -name '.install.*' -o -name '.agy.*' \) -mtime +1 -exec rm -rf {} + || true
   # Never replace a command that is not this installer's, and say so before downloading anything. A file equal to
   # the one about to be installed is ours whatever its receipt says: a run interrupted between the two leaves that.
   [ ! -e "$releases/current" ] || [ -L "$releases/current" ] || die "Antigravity current is not a symlink"
@@ -610,9 +614,10 @@ stage_antigravity() (
     # Retain a drifted version for inspection and install a fresh verified copy next to it.
     if [ -e "$releases/$version" ] && ! agy_release_intact "$version"; then version="$version-repair-${newdir##*.install.}"; fi
     if [ ! -e "$releases/$version" ]; then
-      # rename(2) itself: where another run was faster, mv would put this directory inside that one.
-      PA_NODE -e 'require("fs").renameSync(process.argv[1], process.argv[2])' "$newdir" "$releases/$version"
-      newdir=""
+      # rename(2) itself: where another run was faster, mv would put this directory inside that one. Then that
+      # one's is used and this one's goes.
+      if PA_NODE -e 'try { require("fs").renameSync(process.argv[1], process.argv[2]) } catch (e) { console.error(e.message); process.exit(1) }' "$newdir" "$releases/$version" 2>"$stage/rename.log"; then newdir=""
+      elif ! agy_release_intact "$version"; then die "cannot put Antigravity in place: $(cat "$stage/rename.log")"; fi
     fi
   fi
   # agy replaces its own binary, at launch and on `agy update`, when it can write this directory; the wrapper
@@ -910,12 +915,18 @@ RestartSec=30
 [Install]
 WantedBy=pi-web.service
 EOF
+        local running=""
+        if systemctl --user is-active --quiet pi-web.service; then running=1; fi
         systemctl --user daemon-reload
         systemctl --user enable woow-native-connection.service
         systemctl --user enable --now pi-web.service
         systemctl --user start --no-block woow-native-connection.service
         command -v loginctl >/dev/null 2>&1 && loginctl enable-linger "$USER" >/dev/null 2>&1 || true
-        log "systemd --user service enabled + started"
+        if [ -z "$running" ]; then log "systemd --user service enabled + started"
+        else
+          # Not from here: the installer may have been started from a conversation that runs inside pi-web.
+          warn "pi-web was running already and still runs the version from before. Restart it from a terminal on this machine, not from a conversation in Pi Web or Omnigent, which the restart ends: systemctl --user restart pi-web.service"
+        fi
       else
         warn "no systemd --user; start manually with: PI_AGENT_HOME=$PI_AGENT_HOME $PA_BIN_DIR/pi-agent start"
       fi ;;

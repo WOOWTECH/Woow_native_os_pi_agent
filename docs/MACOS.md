@@ -14,7 +14,7 @@ Status as of 2026-11-01, verified on an **M2 MacBook Air, macOS 26.4.1, 8 GB RAM
 | CJK path patch | ✅ applied |
 | Skill / MCP sharing (`pi-agent-share-state.mjs`) | pure Node, no platform assumptions |
 | launchd user agent | installer writes `~/Library/LaunchAgents/io.woowtech.pi-agent.plist` |
-| Omnigent / Paseo **plugin** runtime | ⛔ blocked — see [Phase B](#phase-b-the-plugin-darwin-port) |
+| Omnigent / Paseo **plugin** runtime | ✅ installs and runs; what it took: [What the plugins actually needed](#what-the-plugins-actually-needed-measured-not-predicted) and [Connecting to Omnigent on macOS](#connecting-to-omnigent-on-macos) |
 
 ## Host requirements
 

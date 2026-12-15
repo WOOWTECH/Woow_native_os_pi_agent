@@ -63,6 +63,11 @@ for U in 022 077; do
   name="$(installer -pkginfo -pkg "$W/out/$U"/WoowPiAgent-*.pkg 2>/dev/null | head -1)"
   if [ "$name" = "Woow Pi Agent" ]; then ok "installer shows the pkg's name (umask $U)"; else no "installer shows the pkg's name (umask $U)" "it prints '$name'"; fi
   P="$(payload_of "$U")"
+  # What is downloaded from somebody else is said before it happens, not only afterwards.
+  if [ "$(/usr/bin/xmllint --xpath 'string(//welcome/@file)' "$W/x-$U/Distribution" 2>/dev/null)" = welcome.html ] &&
+     grep -q 'PI_AGENT_ANTIGRAVITY=skip' "$W/x-$U/Resources/welcome.html" && [ -f "$P/docs/ANTIGRAVITY.md" ]; then
+    ok "the first page names the Antigravity download and the way without it (umask $U)"
+  else no "the first page names the Antigravity download and the way without it (umask $U)" "$(ls "$W/x-$U" "$W/x-$U/Resources" 2>&1 | tr '\n' ' ')"; fi
   if [ -z "$P" ] || [ ! -d "$P" ]; then no "the pkg has the payload directory" "not found under $W/x-$U"; continue; fi
   if [ -f "$W/out/$U/WoowPiAgent-$TEST_VERSION-macos-$ARCH.pkg" ] && [ "$(cat "$P/VERSION")" = "$TEST_VERSION" ]; then
     ok "version override reaches filename and payload (umask $U)"

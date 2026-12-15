@@ -806,6 +806,14 @@ set where it runs, which is also why one host can be signed in by file and anoth
 `SSH_CONNECTION` and `SSH_CLIENT` set and no D-Bus session in the environment: agy wrote
 `antigravity-oauth-token`, the login in the keyring stayed, and Agent Connect went on using it.
 
+On a host without a keyring agy 1.5.25 turns to the file by itself. Seen on 2026-12-15 with
+`agy models` in an empty HOME, without any `SSH_*` variable, on a private message bus that has no
+keyring service: the log says `Failed to load stored token from keyring, falling back to file: The
+name org.freedesktop.secrets was not provided by any .service files`, and an unusable file placed
+there was read (`failed to unmarshal token`). With `SSH_CONNECTION` set it says `Using file-based
+token storage because SSH session detected`. Not tried: a whole sign-in on such a host, WSL2, and a
+host without any message bus.
+
 ## 25. An Omnigent Antigravity conversation stays "running" and never shows agy's answer
 
 **Symptom.** Past the first-run wizard (section 24) the conversation no longer fails, yet it never
@@ -865,7 +873,8 @@ antigravity` and exits 1. It is easy to mistake for a lost Google login, because
 **Cause.** agy 1.5.25 updates itself. At launch it looks for a newer version in the background and,
 when it can write the directory that holds its file, renames that file to `agy.<timestamp>.old` and
 puts the newer one in its place. `agy update` does the same on request. The wrapper's SHA-256 check
-then refuses the new file at every later launch. The launch that triggers the update still works, so
+then refuses the new file at every later launch (a new file is always checked; only the file that
+passed the last check is not read again). The launch that triggers the update still works, so
 whoever tests at that moment sees a healthy host.
 
 **Measured 2026-12-15.** On a Mac (arm64) the file had been replaced on 2026-12-08 and nobody had
@@ -894,7 +903,9 @@ it is stopped and started once.
 
 **Check.** `stat -c %a ~/.local/share/pi-agent/clis/antigravity/current/` (Linux) or
 `stat -f %Lp ~/.local/share/pi-agent/clis/antigravity/current/` (macOS) prints `555`, and
-`~/.local/share/pi-agent/bin/agy --version` prints the pinned version.
+`~/.local/share/pi-agent/bin/agy --version` prints the pinned version. To make the wrapper read the
+whole file again although nothing seems to have changed, delete
+`~/.local/share/pi-agent/clis/antigravity/verified` first.
 
 **Side effect.** Deleting an old version directory, or the whole install, first needs
 `chmod -R u+w ~/.local/share/pi-agent/clis/antigravity`.

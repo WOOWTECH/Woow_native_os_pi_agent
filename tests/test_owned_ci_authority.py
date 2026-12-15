@@ -340,11 +340,21 @@ class AuthorityTests(unittest.TestCase):
         for name in ['scripts/build-piweb-artifact.sh', 'VERSION',
                      'rootfs/bin/omnigent-plugin-session-home-patch.mjs']:
             with self.subTest(path=name):
-                original = (fixture.root / name).read_bytes()
-                fixture.write(name, original + b'\n')
-                with self.assertRaisesRegex(controller.Hold, 'IMMUTABLE_SOURCE_DRIFT'):
-                    controller.verify_authority(fixture.root)
-                fixture.write(name, original, (ROOT / name).stat().st_mode & 0o777)
+                original, mode = (fixture.root / name).read_bytes(), (ROOT / name).stat().st_mode & 0o777
+                # Longer; as long as before; only another mode.
+                for raw, changed in ((original + b'\n', mode), (bytes([original[0] ^ 1]) + original[1:], mode), (original, mode ^ 0o111)):
+                    fixture.write(name, raw, changed)
+                    with self.assertRaisesRegex(controller.Hold, 'IMMUTABLE_SOURCE_DRIFT'):
+                        controller.verify_authority(fixture.root)
+                fixture.write(name, original, mode)
+                controller.verify_authority(fixture.root)
+        # The list of those inputs and their hashes, with one digit of one hash changed.
+        name = 'tests/owned-native-acceptance.lock.json'
+        listed = (fixture.root / name).read_bytes()
+        pin = json.loads(listed)['files'][0]['sha256'].encode()
+        fixture.write(name, listed.replace(pin, pin[:-1] + (b'0' if pin[-1:] != b'0' else b'1'), 1))
+        with self.assertRaisesRegex(controller.Hold, 'INSTALLER_LOCK_DRIFT'):
+            controller.verify_authority(fixture.root)
 
     def test_duplicate_json_key_is_not_last_writer_wins(self):
         fixture = self.fixture
@@ -938,8 +948,24 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(checkout, {'uses': 'actions/checkout@v4', 'with': {'persist-credentials': False}})
         self.assertEqual(set(guard), {'name', 'env', 'run'})
         self.assertEqual(guard['env'], {'REQUESTED_VERSION': '${{ inputs.version }}'})
-        self.assertIn('scripts/owned-ubuntu-acceptance-ci.py release "$GITHUB_SHA"', guard['run'])
+        self.assertIn('/usr/bin/python3 -I -S -B scripts/owned-ubuntu-acceptance-ci.py release "$GITHUB_SHA" || [ "$GITHUB_REF_TYPE" != tag ]',
+                      guard['run'].splitlines())
+        # The tree that was just packaged is started and asked once more, and nothing softens the answer.
+        steps = jobs['artifact']['steps']
+        live = [step.get('name') for step in steps].index('Package artifact') + 1
+        self.assertEqual(steps[live], {'name': 'The packaged tree refuses its own published preview id', 'run':
+            'mkdir "$RUNNER_TEMP/piweb-live"\n'
+            'tar xzf dist/piweb-*.tar.gz -C "$RUNNER_TEMP/piweb-live"\n'
+            'PIWEB_TREE="$RUNNER_TEMP/piweb-live" "${PI_AGENT_HOME:-$HOME/.local/share/pi-agent}/node/bin/node" tests/pi-web-preview-live.mjs\n'})
         self.assertEqual([name for name, job in jobs.items() for step in job['steps'] if 'gh-release' in step.get('uses', '')], ['release'])
+
+    def test_the_launch_and_installer_suites_run_on_both_systems(self):
+        import yaml
+        for name in ('deployment-ci', 'macos-installer'):
+            jobs = yaml.safe_load((ROOT / f'.github/workflows/{name}.yml').read_text())['jobs']
+            lines = [line.strip() for job in jobs.values() for step in job['steps'] for line in step.get('run', '').splitlines()]
+            for suite in ('node --test tests/agy-session-helper.test.mjs', 'tests/antigravity-installer.sh', 'tests/node-sha256.sh'):
+                self.assertTrue([line for line in lines if line.endswith(suite)], (name, suite))
 
     def test_fixture_node_is_the_provisioned_node22(self):
         search = os.environ.get('PATH')

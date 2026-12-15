@@ -16,8 +16,9 @@ Changes from 0.2.17:
     answer 401 (password set) and 403 (untrusted Host), and the id the server holds must answer 200. A new Pi
     Web or Next version can move these files. By hand, on a tree this host can run:
     `PIWEB_TREE=<unpacked piweb-<version>-<platform>.tar.gz> node tests/pi-web-preview-live.mjs`
-  - **Upgrade note.** Restart pi-web once after upgrading (`pi-web.service` on Linux; the macOS installer
-    reloads it): a running server keeps the id it read when it started.
+  - **Upgrade note.** Restart pi-web once after upgrading: a running server keeps the id it read when it started. On
+    Linux that is `systemctl --user restart pi-web.service`, from a terminal on that machine; the installer says so
+    when it finds the service running. The macOS installer reloads it.
 - **Google's Antigravity CLI (`agy`) as an engine.** The managed `agy` 1.5.25 (pinned by SHA-512), Agent
   Connect's Antigravity provider, the Omnigent pairing, shared skills and MCP for agy, the Omnigent first-run
   patch (`rootfs/bin/omnigent-agy-onboarding-patch.py`) and a wrapper that keeps its own path as agy's argv[0].
@@ -53,8 +54,13 @@ Changes from 0.2.17:
     host that keeps running across the Pi Web restart starts new conversations more slowly from then on, until it
     is restarted too (`docs/OPERATIONS-GOTCHAS.md` section 24). Pi Web's PATH now has the install's own `bin`
     before the scoped `~/.local/bin`, so this install's `claude`, `codex` and `agy` win over copies there.
-  - **A launch writes to `~/.gemini`** of the HOME it runs in: one MCP entry and the links to the shared skills
-    (`docs/ANTIGRAVITY.md`, "What a launch writes", also for how to undo it).
+  - **A launch that starts a conversation writes to `~/.gemini`** of the HOME it runs in: one MCP entry and the links
+    to the shared skills (`docs/ANTIGRAVITY.md`, "What a launch writes", also for how to undo it). agy does not wait
+    for that work, except for at most 3 seconds the first time and in an Omnigent conversation.
+  - **The login.** Omnigent copies agy's login files into a private folder for every conversation. Removing Antigravity
+    does not remove the login (`docs/ANTIGRAVITY.md`).
+  - **Checking the pinned file** takes one to a few seconds at the first launch after an install, and is then
+    remembered. On a slow board start agy once in a terminal, because Agent Connect waits only 5 seconds for it.
 - **agy can no longer replace its own pinned file.** agy updates itself at launch and on `agy update`; the
   wrapper then refused the new file and Antigravity stopped until a reinstall. The installer now leaves the
   release directory without write permission and the wrapper turns the launch-time updater off
@@ -79,8 +85,9 @@ Changes from 0.2.17:
 - **Upgrade.** Use this tag's own Pi Web artifact; an older one is refused before anything is replaced. Restart
   pi-web once, then stop and start Agent Connect once, in this order: until the first restart the running Pi Web
   still has the old plugin loaded.
-- **Not covered.** No signed macOS `.pkg`. No Windows or WSL2 host was tested with this release; the Windows
-  preview channel is separate.
+- **Not covered.** No signed macOS `.pkg`; that package installs agy on a Mac that has none and cannot leave it out,
+  which its first page says. No Windows or WSL2 host was tested with this release; the Windows preview channel is
+  separate.
 
 ## 0.2.17
 

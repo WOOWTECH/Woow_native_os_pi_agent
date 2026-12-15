@@ -26,6 +26,12 @@ controller before it builds a tag (`release COMMIT`), and stops unless the recor
 operational ones, every bound file still has its recorded content and the checkout is exactly that commit. Changing a
 frozen file after the review needs a review of that change and a new freeze.
 
+The controller binds 85 files, not the whole tree (see "Known limits"), so the rule for a tag is stricter than what it
+can check: the tagged commit may differ from the last reviewed one only in the five files that record the review, which
+are this page, `tests/owned-acceptance-component-source.json`, `tests/owned-acceptance-component-source.tar.gz`,
+`tests/owned-acceptance-component-handoff.json` and `scripts/owned-ubuntu-acceptance-ci.lock.json`. Check it with
+`git diff --name-only REVIEWED TAGGED`.
+
 Neither label is production, WSL2, reboot, provider or real-account approval.
 
 ## Review record
@@ -39,8 +45,9 @@ Not complete at this commit: the recorded classification is still `DRAFT_SOURCE_
 - **agy.** `stage_antigravity` in `install.sh` downloads a pinned archive, checks its SHA-512, installs an
   immutable version directory, closes it (mode 0555) and switches one symlink. It reuses a release whose file still
   has its hash and whose receipt names the pinned archive. `rootfs/bin/agy` checks the
-  file's SHA-256 at every launch, runs the sharing helper, turns agy's launch-time updater off and runs the
-  pinned file under the wrapper's own path (`exec -a`).
+  file's SHA-256 unless the file system shows the very file it checked last (device, inode, size, change time), runs
+  the sharing helper, turns agy's launch-time updater off and runs the pinned file under the wrapper's own path
+  (`exec -a`).
 - **Omnigent first-run patch.** `rootfs/bin/omnigent-agy-onboarding-patch.py` changes one condition in
   Omnigent's `_seed_isolated_agy_onboarding_marker` (`real_onboarding.is_file()` becomes a check that the JSON
   object has `onboardingComplete` set to `true`). It is gated to Omnigent 0.16.0 and 0.24.0, edits only an
@@ -53,9 +60,10 @@ Not complete at this commit: the recorded classification is still `DRAFT_SOURCE_
   atomic no-replace rename (`lib/node-rename-noreplace.sh`, `docs/NODE-INSTALL-RECOVERY.md`). It never replaces a
   folder that holds anything else: it keeps a pinned-version Node that has no receipt, with a warning, and stops in
   every other case.
-- **Sharing.** `rootfs/bin/pi-agent-agy-session.mjs` runs before every launch and writes only the links to the shared
-  skills and the single `pi_shared_runtime` MCP entry into the caller's Gemini configuration, plus `{}` into an MCP
-  file that agy left empty.
+- **Sharing.** `rootfs/bin/pi-agent-agy-session.mjs` runs before a launch that starts a conversation and writes only
+  the links to the shared skills and the single `pi_shared_runtime` MCP entry into the caller's Gemini configuration,
+  plus `{}` into an MCP file that is missing or that agy left empty. Except for an Omnigent conversation, a second,
+  detached process does this work while agy already runs; it ends after 120 seconds at the latest.
 - **An optional stage that may fail.** `main()` in `install.sh` goes on when the Antigravity stage of a fresh default
   install fails, but not when it was asked for by name or interrupted.
 - **Bundled components.** The three archives in `candidate-packages/manifest.json` (next section).
@@ -86,15 +94,31 @@ three has a tag or a release of its own.
   ships has `dompurify` 3.5.1. When somebody installs Agent Connect on its own with `--ignore-scripts`, the Pi SDK
   can still bring older dependencies of its own.
 - **agy's MCP file.** A `~/.gemini/config/mcp_config.json` that is not plain JSON (comments, trailing commas, a byte
-  order mark) is left alone; the launch says so in one line and agy starts without the shared skills and MCP. A
-  plain launch that finds the sharing lock busy does not wait, because Agent Connect gives `agy acp` 10 s in all; an
-  Omnigent conversation waits up to 10 s.
+  order mark) is left alone; the launch says so in one line and agy starts without the shared skills and MCP. An
+  Omnigent conversation waits up to 10 s for other launches that are writing; if that is not enough it starts without
+  the shared skills and MCP, and says so.
 - **Login and first screens are per HOME**, and Omnigent does not see a login in the Linux desktop keyring (HTTP
-  412). Both are explained, not solved (`docs/ANTIGRAVITY.md`, "Sign in").
+  412). Both are explained, not solved (`docs/ANTIGRAVITY.md`, "Sign in"). A whole sign-in on a Linux host without a
+  keyring (a server, WSL2) was not tried; only that agy reads its login file there was.
+- **Copies of the login.** Omnigent copies agy's login files into a private folder for every conversation and removes it
+  later; removing Antigravity leaves the login where it is (`docs/ANTIGRAVITY.md`).
 - **Full access is Paseo's default for Antigravity.** Every app paired with the install, and anything that starts a
   conversation without naming a mode, gets it (`docs/ANTIGRAVITY.md`, "Permissions in Agent Connect").
-- **Hash check at every launch.** The wrapper reads all 304 MiB of agy each time: about 1 s on a 2021 laptop, not
-  measured on a small ARM board. Agent Connect gives agy 5 s for its version and 10 s to start.
+- **What the hash check is for.** It catches damage and agy's own updater. It does not protect against a program that
+  runs as the same user: that could change the wrapper, the recorded hash or the note of the last check just as well.
+- **Slow machines.** The first check after an install reads 304 MiB, and Agent Connect gives agy 5 s to print its
+  version. A slow board can miss that until agy has been started once in a terminal (`docs/ANTIGRAVITY.md`, "Start-up
+  time"). No ARM board and no Mac was measured.
+- **Mac without an Antigravity login.** A connected Omnigent host starts `agy models` about five times a minute to look
+  for one. The wrapper's part of that is small now; agy's own is as it is.
+- **What the tag check does not bind.** Besides most documents and most of the suites that CI runs, these files take
+  part in a release and are not among the 85: `scripts/stage-frozen-packages.py`, `scripts/build-macos-tmux.sh`,
+  `scripts/sign-macos-piweb-artifact.sh`, `scripts/verify-macos-pkg.sh`, `scripts/macos/*`,
+  `tests/test_release_packages.py`, `tests/pi-web-preview-live.mjs`, `tests/shared-distribution.test.mjs` and
+  `tests/shared-session.test.mjs`. The review covers them; a later change to them would not stop a tag, which is why
+  the rule above compares whole commits.
+- **The macOS package** installs agy when the Mac has none and cannot leave it out; its first page says so. No signed
+  package is published with 0.2.18.
 - **A Node that is kept.** On an upgrade from 0.2.17 or earlier with extra tools in the scoped Node folder, that Node
   stays in use without having been checked against the published SHA-256; the installer says so
   (`docs/NODE-INSTALL-RECOVERY.md`).
