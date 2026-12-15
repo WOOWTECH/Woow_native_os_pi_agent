@@ -531,6 +531,12 @@ class ScenarioTests(unittest.TestCase):
                     run.ws.write_new(dest + '/' + member.name.removeprefix('package/'),
                                      archive.extractfile(member).read(), member.mode)
         run.ws.write_new('install/node/bin/node', fixture_node_wrapper(FIXTURE_NODE), 0o755)
+        # The link to the packages of Pi Web is made by the very lines of install.sh that make it in an installation.
+        lines = re.search(r'\n  local pw="\$PA_PIWEB_DIR/.*?\n    done\n', (HERE.parent / 'install.sh').read_text(), re.S).group()
+        (run.ws.root / 'install/piweb/lib/node_modules/@agegr/pi-web/node_modules').mkdir(parents=True)
+        subprocess.run(['/bin/bash', '-uc', 'wire() {' + lines + '  fi\n}\nwire'], cwd=run.ws.root,
+                       env={'PATH': '/usr/bin:/bin', 'PA_PIWEB_DIR': str(run.ws.root / 'install/piweb'),
+                            'PA_PLUGINS_DIR': str(run.ws.root / 'install/plugins')})
 
     def test_symlink_graph_shared_hop_component_and_deadline_bounds(self):
         with tempfile.TemporaryDirectory() as parent:
@@ -680,6 +686,28 @@ class ScenarioTests(unittest.TestCase):
                                 target.rmdir()
                             else:
                                 target.unlink()
+                # The one link that belongs there has to be there, at the top, and lead to the packages of Pi Web.
+                link = root / 'node_modules'; packages = os.readlink(link); link.unlink()
+                for name, create, code in [
+                        ('missing', lambda: None, 'INSTALLED_PLUGIN_MISSING_MEMBER'),
+                        ('elsewhere', lambda: link.symlink_to(outside.parent), 'INSTALLED_PLUGIN_LINK'),
+                        ('same place, other words', lambda: link.symlink_to(packages + '/'), 'INSTALLED_PLUGIN_LINK'),
+                        ('a directory', link.mkdir, 'INSTALLED_PLUGIN_LINK'),
+                        ('a file', lambda: link.write_text(packages), 'INSTALLED_PLUGIN_LINK'),
+                        ('deeper', lambda: (root / 'src/node_modules').symlink_to(packages), 'INSTALLED_PLUGIN_ITEM_TYPE')]:
+                    with self.subTest(link=name):
+                        create()
+                        try:
+                            with self.assertRaisesRegex(mod.Hold, code):
+                                mod.archive_bindings(run, HERE.parent)
+                        finally:
+                            for made in (link, root / 'src/node_modules'):
+                                if made.is_symlink() or made.is_file():
+                                    made.unlink()
+                                elif made.is_dir():
+                                    made.rmdir()
+                link.symlink_to(packages)
+                mod.archive_bindings(run, HERE.parent)
                 overlay = root / 'src/installer.mjs.orig'
                 saved = Path(parent) / 'saved-overlay'
                 overlay.rename(saved)

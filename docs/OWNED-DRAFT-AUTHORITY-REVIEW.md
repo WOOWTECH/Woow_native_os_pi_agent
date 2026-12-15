@@ -204,11 +204,12 @@ WSL2, reboot, provider or real-account approval.
 
 The last commit before a release changes the five files of the record and nothing else:
 
-1. The review record gets the line ``Last reviewed commit: `COMMIT` `` with the full hash, and a line that starts with
-   `Accepted by the repository owner on YYYY-MM-DD`. Each begins its line and occurs once. The controller reads the first;
-   `tests/test_owned_ci_authority.py` checks both.
+1. The review record gets one line that is only ``Last reviewed commit: `COMMIT` ``, with the full hash, and one line that
+   starts with `Accepted by the repository owner on YYYY-MM-DD`. The controller reads the first and wants it once on the
+   whole page; `tests/test_owned_ci_authority.py` checks both.
 2. This page is frozen too. So after the last edit the freeze, the source archive, the handoff and the consumer lock are
-   made again, in this order, with the classification that the record supports.
-3. Before the tag, in a clean and complete clone, the controller has to answer with the classification and the commit:
-   `/usr/bin/python3 -I -S -B scripts/owned-ubuntu-acceptance-ci.py release "$(git rev-parse HEAD)"`.
-   A manual run of `release.yml` on the branch prints the same answer on all three platforms and publishes nothing.
+   made again, in this order, with the classification that the record supports. No script in this repository does it.
+3. Before the tag, in a complete clone made under `umask 022`, the controller has to answer with the classification and
+   the commit: `/usr/bin/python3 -I -S -B scripts/owned-ubuntu-acceptance-ci.py release "$(git rev-parse HEAD)"`.
+   A manual run of `release.yml` on the branch, with the content of `VERSION` as its `version`, prints the same answer on
+   all three platforms and publishes nothing.

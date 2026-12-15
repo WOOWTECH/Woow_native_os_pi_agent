@@ -103,6 +103,8 @@ artifact platform/source/adapter/package-manifest checks remain authoritative.
   helper reads. After the fixed install stages, the driver applies the locked
   host-name, model-options and session-home overlays through bounded owned
   commands, then checks every expected package member before starting Pi Web.
+  The installed plugin has to hold exactly those members and one link,
+  `node_modules`, which `install.sh` points at the packages of Pi Web.
 - HOME, install/data, XDG roots, temporary files and caches are private. An
   explicit child environment drops ambient keys, proxy settings, login state,
   adopted HOME, SSH agents, Python/Node hooks and controller configuration.
@@ -438,6 +440,11 @@ link expansions, with at most 64 nested links per resolution. Internal Node
 Cleanup pre-scans at most 250000
 entries/64 levels and removes only descriptor-bound owned items within 30
 seconds. Exceeding a bound produces HOLD.
+
+The bounds suit a small and idle machine such as the CI runner. A busy laptop
+(16 CPU threads, 870 TCP connections, 2026-12-16) went over three of them
+without a defect: 3 seconds for the first page, 128 identities because Node
+starts more threads there, and 4 MiB of `/proc` reads in one check.
 
 The receipt is exclusively created beside the private run directory, mode
 0600. Raw command output stays bounded in memory and is not written to the

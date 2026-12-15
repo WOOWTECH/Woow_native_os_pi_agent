@@ -841,6 +841,10 @@ class OwnedRun:
         return self.receipt
 
 
+# The one link in an installed plugin: `stage_wire` of install.sh points it at the packages of Pi Web.
+PLUGIN_LINK, PLUGIN_LINK_TARGET = 'node_modules', 'install/piweb/lib/node_modules/@agegr/pi-web/node_modules'
+
+
 def verify_installed_plugin_inventory(ws, destination, expected):
     """Compare all installed members to the lock using bounded no-follow FDs."""
     require(isinstance(expected, dict) and 0 < len(expected) <= MAX_PLUGIN_ENTRIES,
@@ -855,14 +859,14 @@ def verify_installed_plugin_inventory(ws, destination, expected):
     require(not directories.intersection(expected), 'INSTALLED_PLUGIN_PATH')
     deadline = time.monotonic() + PLUGIN_SCAN_SECONDS
     seen_files, seen_dirs = set(), set()
-    count = 0
+    count, linked = 0, False
 
     def fingerprint(s):
         return (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_size,
                 s.st_mtime_ns, s.st_ctime_ns, s.st_nlink)
 
     def scan(fd, prefix='', depth=0):
-        nonlocal count
+        nonlocal count, linked
         require(depth <= MAX_PLUGIN_DEPTH and time.monotonic() < deadline, 'INSTALLED_PLUGIN_INVENTORY_BOUND')
         before = os.fstat(fd)
         require(stat.S_ISDIR(before.st_mode) and before.st_uid == os.getuid(), 'INSTALLED_PLUGIN_ITEM_TYPE')
@@ -875,7 +879,12 @@ def verify_installed_plugin_inventory(ws, destination, expected):
                 require(len(relative) <= 1024, 'INSTALLED_PLUGIN_PATH')
                 info = entry.stat(follow_symlinks=False)
                 require(info.st_uid == os.getuid(), 'INSTALLED_PLUGIN_ITEM_TYPE')
-                if stat.S_ISDIR(info.st_mode):
+                if relative == PLUGIN_LINK:
+                    require(stat.S_ISLNK(info.st_mode) and os.readlink(entry.name, dir_fd=fd) == str(ws.root / PLUGIN_LINK_TARGET)
+                            and fingerprint(os.stat(entry.name, dir_fd=fd, follow_symlinks=False)) == fingerprint(info),
+                            'INSTALLED_PLUGIN_LINK')
+                    linked = True
+                elif stat.S_ISDIR(info.st_mode):
                     require(relative in directories, 'INSTALLED_PLUGIN_EXTRA_MEMBER')
                     child = os.open(entry.name, os.O_RDONLY | os.O_DIRECTORY | NOFOLLOW, dir_fd=fd)
                     try:
@@ -916,7 +925,7 @@ def verify_installed_plugin_inventory(ws, destination, expected):
         ws.guard()
     except OSError as error:
         raise Hold('INSTALLED_PLUGIN_PATH_UNSAFE') from error
-    require(seen_files == set(expected) and seen_dirs == directories, 'INSTALLED_PLUGIN_MISSING_MEMBER')
+    require(seen_files == set(expected) and seen_dirs == directories and linked, 'INSTALLED_PLUGIN_MISSING_MEMBER')
 
 
 def archive_bindings(run, source):
