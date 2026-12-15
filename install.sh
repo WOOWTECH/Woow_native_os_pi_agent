@@ -145,7 +145,7 @@ stage_preflight() {
 node_rename_noreplace() { /bin/bash "$HERE/lib/node-rename-noreplace.sh" "$1" "$2"; }
 stage_node() (
   log "stage node — scoped Node v$PIN_NODE_VERSION"
-  local nos narch target sha_var expected url stage lock backup old_stage node_sha receipt receipt_version receipt_target receipt_archive receipt_node receipt_extra had_node=0
+  local nos narch target sha_var expected url old_stage node_sha receipt receipt_version receipt_target receipt_archive receipt_node receipt_extra had_node=0
   case "$OS" in macos) nos=darwin ;; linux|wsl) nos=linux ;; *) die "unsupported Node OS: $OS" ;; esac
   case "$ARCH" in x64|arm64) narch="$ARCH" ;; *) die "unsupported Node arch: $ARCH" ;; esac
   target="${nos}_${narch}"; sha_var="PIN_NODE_SHA256_${target}"; expected="${!sha_var:-}"
@@ -155,8 +155,10 @@ stage_node() (
   mkdir -p "$PI_AGENT_HOME"
   lock="$PI_AGENT_HOME/.node-install.lock"
   mkdir -m 700 "$lock" 2>/dev/null || die "another Node install is running or needs attention: $lock (when none is running, docs/NODE-INSTALL-RECOVERY.md says what to check)"
-  stage=""; backup="$PI_AGENT_HOME/.node-previous"; receipt="$PA_NODE_DIR/.pi-agent-node-receipt"
-  local moved=0 committed=0 keep_lock=0 backup_reserved=0
+  receipt="$PA_NODE_DIR/.pi-agent-node-receipt"
+  # What the clean-up below reads is not `local`: macOS's bash 3.2 can drop a function's locals before it runs an
+  # EXIT trap. Nothing leaks out, because this whole function is a subshell. The same goes for `lock`.
+  stage=""; backup="$PI_AGENT_HOME/.node-previous"; moved=0; committed=0; keep_lock=0; backup_reserved=0
   cleanup_node_stage() {
     if [ "$moved" = 1 ] && [ "$committed" = 0 ]; then
       if [ ! -e "$backup/node" ] && [ ! -L "$backup/node" ] &&
@@ -531,7 +533,7 @@ stage_clis() {
 # Optional: main() adds this stage to a fresh install unless PI_AGENT_ANTIGRAVITY=skip, an existing install
 # gets it only on request. No shell setup, Google installer, sudo, or login.
 stage_antigravity() (
-  local asset sha archive got version="" item receipt stage="" newdir="" wrapper="" releases="$PA_CLIS_DIR/antigravity"
+  local asset sha archive got version="" item receipt releases="$PA_CLIS_DIR/antigravity"
   case "$OS:$ARCH" in
     macos:x64) asset=darwin-x64/cli_mac_x64.tar.gz; sha=$PIN_AGY_MACOS_X64_SHA512 ;;
     macos:arm64) asset=darwin-arm/cli_mac_arm64.tar.gz; sha=$PIN_AGY_MACOS_ARM64_SHA512 ;;
@@ -543,6 +545,8 @@ stage_antigravity() (
   mkdir -p "$releases" "$PA_BIN_DIR" "$PA_TMP_DIR"
   # However this ends, what it staged goes: the archive and the unpacked binary are 430 MB. An interruption keeps
   # its own exit status, because main() goes on without Antigravity after a failure but not after Ctrl-C.
+  # Not `local`, for the reason given in stage_node.
+  stage=""; newdir=""; wrapper=""
   cleanup_agy_stage() {
     local leftover
     for leftover in "$stage" "$newdir" "$wrapper"; do [ -z "$leftover" ] || rm -rf "$leftover"; done

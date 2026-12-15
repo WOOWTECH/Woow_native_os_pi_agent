@@ -46,10 +46,10 @@
     },
     {
       "path": "install.sh",
-      "bytes": 59735,
+      "bytes": 59988,
       "mode": 493,
-      "sha256": "515f28bfc2e7f72a58601a9d5f397295662b49adb4f571a00e9430b951540d79",
-      "gitBlob": "c7d2b346a178179ced408c2b1fe923afa4b2498b"
+      "sha256": "830c50f75d7d5b4f06eb69c1fcaa3c8174f38d4875d409e5b5f5b72c2ccef1b8",
+      "gitBlob": "813a4a544ace3c70e99bd3a1899708426736cfb7"
     },
     {
       "path": "lib/artifact-manifest.mjs",
