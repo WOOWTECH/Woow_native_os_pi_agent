@@ -484,6 +484,54 @@ else
   skip "a host while the three host_loaded patches are written: the fake host did not start"
 fi
 
+# The Omnigent that a 0.2.18 host still runs at the first start after the upgrade: 0.16.0, before the plugin replaces it. The new start
+# script runs the same step over it. It must apply what 0.16.0 has (the Pi picker and the first-run patch, which are not host_loaded),
+# say SKIPPING and write nothing for the three patches that were read against 0.23.0 only, and exit 0 -- also while the old host runs.
+mktree016() {  # mktree016 <tool dir>: a 0.16.0 site-packages with the two files whose patches know 0.16.0 (the committed 0.16.0 fixtures)
+  local sp="$1/lib/python3.12/site-packages"
+  mkdir -p "$sp/omnigent-0.16.0.dist-info" "$sp/omnigent/harnesses/pi_native" "$sp/omnigent/$ANT"
+  printf 'Metadata-Version: 2.1\nName: omnigent\nVersion: 0.16.0\n' > "$sp/omnigent-0.16.0.dist-info/METADATA"
+  cp "$FIX/../omnigent-0.16.0-pi_native-credentials.py" "$sp/omnigent/harnesses/pi_native/credentials.py"
+  cp "$FIX/../agy-bridge-0.16.0-excerpt.py" "$sp/omnigent/$ANT/bridge.py"
+}
+d3="$WORK/d3"; pah="$d3/pah"; tool="$pah/data/omnigent-plugin/uv/tools/omnigent"; mktree016 "$tool"; sp="$tool/lib/python3.12/site-packages"
+CRED016="$(sha256_file "$FIX/../omnigent-0.16.0-pi_native-credentials.py")"; BRIDGE016="$(sha256_file "$FIX/../agy-bridge-0.16.0-excerpt.py")"
+out="$(dstep --tool-dir "$tool" --check)"; rc=$?
+case "$out" in *"omnigent-agy-onboarding-patch] "*"needs the patch"*) n=ok;; *) n="";; esac
+bad=""; for p in omnigent-agy-model-switch-patch omnigent-agy-rpc-port-patch omnigent-agy-instructions-patch; do
+  printf '%s\n' "$out" | grep "^\[$p\] " | grep -q 'SKIPPING' || bad="$bad $p"; done
+[ "$rc" = 0 ] && [ -n "$n" ] && [ -z "$bad" ] && [ "$(sha256_file "$sp/omnigent/harnesses/pi_native/credentials.py")" = "$CRED016" ] \
+  && ok "0.16.0, --check: the first-run patch needs the patch, the three patches of 0.23.0 say SKIPPING, nothing is written, exit 0" || no "--check on 0.16.0" "rc=$rc not SKIPPING:$bad $out"
+out="$(dstep --tool-dir "$tool")"; rc=$?
+printf '%s\n' "$out" | grep "^\[omnigent-model-options-patch\] " | grep -v 'already patched' | grep -q 'patched' && m1=ok || m1=""
+printf '%s\n' "$out" | grep "^\[omnigent-agy-onboarding-patch\] " | grep -v 'already patched' | grep -q 'patched' && m2=ok || m2=""
+bad=""; for p in omnigent-agy-model-switch-patch omnigent-agy-rpc-port-patch omnigent-agy-instructions-patch; do
+  printf '%s\n' "$out" | grep "^\[$p\] " | grep -q 'SKIPPING' || bad="$bad $p"; done
+[ "$rc" = 0 ] && [ -n "$m1" ] && [ -n "$m2" ] && [ -z "$bad" ] && ok "0.16.0, the real run: the Pi picker and the first-run patch are applied, the other three say SKIPPING, exit 0" || no "the real run on 0.16.0" "rc=$rc model-options=$m1 onboarding=$m2 not SKIPPING:$bad $out"
+[ "$(sha256_file "$sp/omnigent/harnesses/pi_native/credentials.py.orig")" = "$CRED016" ] && [ "$(sha256_file "$sp/omnigent/$ANT/bridge.py.orig")" = "$BRIDGE016" ] \
+  && [ "$(sha256_file "$sp/omnigent/harnesses/pi_native/credentials.py")" != "$CRED016" ] && [ "$(sha256_file "$sp/omnigent/$ANT/bridge.py")" != "$BRIDGE016" ] \
+  && [ -z "$(find "$sp" -type f ! -name credentials.py ! -name 'credentials.py.orig' ! -name bridge.py ! -name 'bridge.py.orig' ! -path '*dist-info*' | head -1)" ] \
+  && ok "... both files changed with a pristine .orig each, and nothing else was created (no models.py, no file of the 0.23.0 patches)" || no "the files after the real run on 0.16.0" "$(find "$sp" -type f | sort | tr '\n' ' ')"
+snapshot="$(snap "$sp")"; out="$(dstep --tool-dir "$tool")"; rc=$?
+bad=""; for p in omnigent-model-options-patch omnigent-agy-onboarding-patch; do printf '%s\n' "$out" | grep -q "^\[$p\] .*already patched" || bad="$bad $p"; done
+for p in omnigent-agy-model-switch-patch omnigent-agy-rpc-port-patch omnigent-agy-instructions-patch; do printf '%s\n' "$out" | grep "^\[$p\] " | grep -q 'SKIPPING' || bad="$bad $p"; done
+[ "$rc" = 0 ] && [ -z "$bad" ] && [ "$(snap "$sp")" = "$snapshot" ] && ok "a second run on 0.16.0: 'already patched' twice, SKIPPING three times, nothing changes, exit 0" || no "the second run on 0.16.0" "rc=$rc $bad $out"
+# the old host runs (a Mac, or a host the service did not take down): the same, and not a word about deferring
+d4="$WORK/d4"; pah="$d4/pah"; tool="$pah/data/omnigent-plugin/uv/tools/omnigent"; mktree016 "$tool"; sp="$tool/lib/python3.12/site-packages"
+if start_host "$tool"; then
+  host="$LASTHOST"
+  out="$(dstep --tool-dir "$tool")"; rc=$?
+  printf '%s\n' "$out" | grep "^\[omnigent-model-options-patch\] " | grep -v 'already patched' | grep -q 'patched' && m1=ok || m1=""
+  printf '%s\n' "$out" | grep "^\[omnigent-agy-onboarding-patch\] " | grep -v 'already patched' | grep -q 'patched' && m2=ok || m2=""
+  bad=""; for p in omnigent-agy-model-switch-patch omnigent-agy-rpc-port-patch omnigent-agy-instructions-patch; do
+    printf '%s\n' "$out" | grep "^\[$p\] " | grep -q 'SKIPPING' || bad="$bad $p"; done
+  case "$out" in *"NOT applied now"*) bad="$bad deferred";; esac
+  [ "$rc" = 0 ] && [ -n "$m1" ] && [ -n "$m2" ] && [ -z "$bad" ] && ok "0.16.0 under a running host: the two patches that are not host_loaded are applied as in 0.2.18, the three others say SKIPPING and nothing is reported as deferred" || no "0.16.0 under a running host" "rc=$rc model-options=$m1 onboarding=$m2 $bad $out"
+  stop_host "$host"
+else
+  skip "0.16.0 under a running host: the fake host did not start"
+fi
+
 echo "E. the wiring"
 bash -n "$START" && ok "pi-web-start.sh parses" || no "pi-web-start.sh syntax error"
 bash -n "$INSTALL" && ok "install.sh parses" || no "install.sh syntax error"
