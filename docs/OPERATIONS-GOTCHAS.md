@@ -1162,6 +1162,19 @@ otherwise it leaves the old one in place and reports `OMNIGENT_UPGRADE_PENDING`,
   `pi-omnigent repair --update`. The plugin's notes say that its search for a process that runs from the old Omnigent
   and its stop of the host on a Mac have only been exercised with test doubles, never on a real Mac.
 
+When the plugin has not done it, the installation says so at its end. After a run that included `fetch`, `wire` or
+`service`, `install.sh` asks `pi-omnigent status` and, when the plugin reports `OMNIGENT_UPGRADE_PENDING`, prints three
+warnings: which Omnigent is still installed and which one this kit expects; the reason the plugin recorded, in its own
+words (for example that less than 1 GiB is free, or that a process still runs from the old one), or that it has not
+tried yet and does at the next start of Pi Web; and the command that does it by hand, `pi-omnigent repair --update`.
+Until 0.2.19 the only trace was a line in `pi-omnigent status` and a warning in `pi-agent doctor`, after an
+installation that had said "done". The report only reads, cleans what it prints of control characters, stays silent
+when nothing is pending, there is no plugin, no node, or no answer within 45 seconds, and cannot make an installation
+fail. `tests/omnigent-upgrade-report.sh` (in CI) checks it against answers written by hand and against the pinned
+plugin's own `status` over a stand-in Omnigent 0.16.0; if the plugin changes the fields it answers with
+(`upgrade.code`, `upgrade.from`, `upgrade.to`, `issue.code`, `issue.message`), that test fails instead of the report
+going quiet.
+
 **The resume service must not cut that boot short.** On Linux `woow-native-connection.service` runs `pi-omnigent boot`
 (`pi-agent-resume.py`) next to Pi Web's own boot worker, and both start within a second of each other. The plugin
 replaces its Omnigent inside that boot, under the lock that serialises installs, and either of the two can take the
@@ -1175,6 +1188,20 @@ folder and from the `omnigent==` line of `omnigent/requirements.lock`; nothing i
 otherwise, so a boot that hangs is still cut. This comes from reading the plugin's source and is covered by unit
 tests of the limit (`tests/test_local_resume.py`); which of the two boots takes the lock first was not observed on a
 live host. If both fail anyway, `pi-omnigent repair` and, for a half-built folder, section 27 lead out.
+
+**What the service does with a boot that failed.** The plugin puts the reason in more than one place: the
+resumption's error, the initialization's `phase`, `error` and `issues` (a code in parentheses inside one of its
+sentences counts, as in "(reason: wrong-core-distribution-version-or-path)"), and the top-level `error`. 0.2.18 looked
+at the resumption's reason and error code and the top-level error code only, so a boot that was busy or whose
+installation failed ended as "needs attention" after the first try on a remote server. Now the service reads every
+place. Against a remote server it retries every 60 seconds, as long as its 780 seconds last, what clears up by itself:
+a server that is not reachable, `OPERATION_BUSY` and `LOCK_UNAVAILABLE`, an installation that did not finish
+(`DEPENDENCIES_MISSING`, `OMNIGENT_UPGRADE_PENDING`, a failed download) and an initialization that failed and names no
+reason. It stops at once for what a later boot does not change, printing `Omnigent recovery: needs-attention`
+(`MAINTENANCE_PRESERVATION_REQUIRED`, `HOST_NAME_COLLISION`, `DATA_DIR_UNSAFE`) or `authorization-needs-setup` (a login
+is needed). The cases in `tests/test_local_resume.py` are the plugin's answers as its code produces them (captured in a
+scratch folder from its `boot()` on 2026-12-18); no live host and no server were involved, and the 780 seconds are
+checked as a number, not by waiting for them.
 
 **`pi-agent doctor`** is the check that it worked. It only reads, and it never opens `tool_relay.json`, which holds a
 bearer token (it looks at the file's kind, mode, size and time, and from `mcp_startup.json` it takes the status of
@@ -1205,13 +1232,45 @@ plugin together, which `tests/omnigent-pin-consistency.sh` guards. Every patch o
 was read against and reports and skips any other one, so on a release that was not read, a feature of the kit is
 missing and nothing else fails.
 
-**Disk.** A new installation needs about 6 GB free and an update about 2 GB; `install.sh` checks first, before it
-changes anything, and says how much is missing (`PI_AGENT_MIN_FREE_MB` asks for another amount, 0 skips the check;
-the sizes are in `lib/common.sh`). It used to find out half way: on a full disk 0.2.18 left the plugin's own install
-of Omnigent failing with "Omnigent dependency installation failed. Check container network access, uv, and registry
-access". The plugin's message now goes on, when less than 2 GiB is free where it installs, with "The disk may be
-full: N MiB are free where the plugin keeps its Omnigent, and installing it takes about 1.2 GB" (an edit of the
-kit's `omnigent-plugin-model-options-hook-patch.mjs`).
+**Disk.** A new installation needs about 6 GB free (5769 MiB with Antigravity, 5136 MiB without) and an update over
+0.2.18 about 2.8 GiB (2868 MiB with Pi Web built from source, 2768 MiB with a prebuilt one); `install.sh` checks
+first, before it changes anything, and says how much is missing (`PI_AGENT_MIN_FREE_MB` asks for another amount, 0
+skips the check; the sizes are in `lib/common.sh`, estimated from sizes measured on Linux x86-64). It used to find out
+half way: on a full disk 0.2.18 left the plugin's own install of Omnigent failing with "Omnigent dependency
+installation failed. Check container network access, uv, and registry access". The plugin's message now goes on, when
+less than 2 GiB is free where it installs, with "The disk may be full: N MiB are free where the plugin keeps its
+Omnigent, and installing it takes about 1.2 GB" (an edit of the kit's `omnigent-plugin-model-options-hook-patch.mjs`).
+
+An update asks for more than its steps write, because of the plugin. The plugin replaces its Omnigent only when at
+least 1 GiB is free at the moment it starts (`UPGRADE_MIN_FREE_BYTES` in its `src/upgrade.mjs`), and that is after
+every step of the installation has written what stays. The check adds up the steps, then the plugin's 1 GiB as a row
+of its own, then the replacement (a new environment of about 580 MiB while the old one of 565 MiB is still there, and
+the 325 MiB of wheels that a 0.16.0 host lacks) and a margin of 256 MiB. Until this was counted, a disk with 2059 to
+2321 MiB free passed, the installation said "done", and Omnigent stayed on 0.16.0 with the replacement deferred
+(`OMNIGENT_UPGRADE_PENDING`, low disk). The plan keeps the old environment on disk while the new one is written,
+which is the safe order for a replacement; if the plugin replaces in another order the figure is higher than needed,
+not lower. The sizes are the constants `PA_PLUGIN_*` and `PA_WHEELS_MIB` in `lib/common.sh`, with the measurements
+next to them (a 0.16.0 environment of a live host: 565 MiB; environments built in a scratch folder by the plugin:
+526 MiB for 0.16.0 and 537 MiB for 0.23.0 without the lock, 579 MiB for a 0.23.0 test bed; 32 of the lock's pins, 324 MiB
+unpacked and about 132 MB to download, were missing from the plugin's environment of that host). `tests/disk-preflight.sh`
+section J checks the band (2059 and 2321 MiB are refused, the exact need passes).
+
+*The wheel cache.* The omnigent stage used to keep its own uv cache, `tmp/uv-cache` (446 MiB, never emptied, with its
+venv's files as second names of the cache's), next to the plugin's `data/omnigent-plugin/uv-cache`, which holds the same
+wheels. It now installs from the plugin's cache, so a wheel is fetched once (about 160 MB for the whole lock, 16 MB for
+the four pins that 0.2.19 changed) and kept once, and it removes `tmp/uv-cache` after a stage that worked (a link is left
+alone). It installs with `UV_LINK_MODE=copy` (`clone` on a Mac) so that no file of its venv is a second name of a file
+in a cache that the plugin installs from: a patch of such a file would rewrite the cache's copy, and the plugin's guard
+refuses a file with a second name (`unsafe-source-file`, sections 22 and 27). Measured on 2026-12-18 with the pinned uv and the real PyPI, in a scratch
+folder: the stage took 11 seconds, left a venv of 455 MiB, a cache of 475 MiB and 104 MiB of Python (the plan says
+1050 MiB for the three), no file with a second name, and a second run wrote nothing. Two uv processes on one cold cache
+at the same time (the stage and a plugin install), tried with a local index and the pinned uv, each fetched every wheel
+once and both installs were complete. Pruning was not an answer: `uv cache prune` reports nothing unused, and
+`uv cache prune --ci` removes every unpacked wheel, which is deleting the cache. What the plugin's replacement still
+needs from the network is one resolution of metadata (small files, no wheels): the stage's `uv pip sync` does not
+leave the metadata that `uv tool install --offline` wants, so an offline replacement from the stage's downloads alone fails
+(tried with the pinned uv and a local index). On a host that runs tight, `data/omnigent-plugin/uv-cache` (about 0.5 GB) can
+be removed when nothing installs; the next replacement or repair fetches again.
 
 **Dependencies.** The plugin's Omnigent is installed against the kit's hash lock on every platform now (on an Intel
 Mac only before): `pi-agent-env.sh` sets `PI_OMNIGENT_UV_CONSTRAINTS` to `$PI_AGENT_HOME/omnigent/requirements.lock`
@@ -1220,9 +1279,99 @@ when that file exists, and the plugin's installer is patched at fetch and wire t
 from 0.16.0 to 0.23.0 by four pins: `omnigent`, `omnigent-client`, `omnigent-ui-sdk` and `certifi`. To install
 without it, start Pi Web with `PI_OMNIGENT_UV_CONSTRAINTS=` set to nothing.
 
-**Folders of idle conversations.** 0.23.0 removes the folders of Codex, Pi and Antigravity conversations that have
-been idle for 7 days, with what Codex needs to continue them. The plugin of this release keeps every such folder that
-holds anything, as the plugin of 0.2.18 did for 0.16.0 (plugin side: `docs/maintenance-preservation.md` in its repository).
+**Folders of conversations: what removes them.** The folders that a host keeps for Codex, Pi and Antigravity
+conversations (what Codex needs to continue them, Pi's session file, Antigravity's conversation database, the token and
+tool-relay file of the bridge) and the caches of the files that were attached are removed by two things in Omnigent,
+and the plugin of this release stops only the first:
+
+- *The idle sweep of a 0.23.0 host* (`prune_orphaned_dirs`) removes the folders of conversations that have been idle for
+  7 days. The plugin keeps every such folder that holds anything, as the plugin of 0.2.18 did for 0.16.0 (plugin side:
+  `docs/maintenance-preservation.md` in its repository).
+- *The runner's teardown of a conversation* (`_delete_native_bridge_dirs`, in `omnigent/runner/native/orchestration.py`)
+  is not covered by the plugin. It removes the bridge folders of all eleven native engines for that conversation and the
+  upload caches, with no check that the process that owns the folder is gone and none that the folder holds anything.
+  A 0.23.0 server asks the runner for it when a conversation is archived (after the 8 seconds in which Undo works), when an
+  agent closes a conversation with `sys_session_close` (which archives it), when a side chat or sub-agent that runs on its
+  parent's runner is stopped, when a fork that could not be created is released, and when a conversation is deleted. Nothing
+  calls the runner's `DELETE .../resources` by itself (searched in the server's code). The request reaches the runner only
+  while the runner is connected to the server.
+
+So under a 0.23.0 server, archiving a Codex, Pi or Antigravity conversation removes what its host needs to continue it:
+the server keeps the transcript, the host's folder is gone. Whether a conversation that was unarchived can be continued
+was not tried. Pi can rebuild its session file from the items that the server keeps (`harnesses/pi_native/resume.py`),
+Codex partly (read in its code, not tried), and nothing in Omnigent restores the conversation database of Antigravity.
+This is not new in 0.2.19. The runner of 0.16.0 has the same function, and the server of omnigent.woowtech.io is 0.23.0
+already, so a host that has not been upgraded is asked to do it too; a 0.16.0 server did not ask on archive, only when
+a conversation was deleted. The plugin's `docs/maintenance-preservation.md` says "the protection is maintenance-only",
+which is right and is the whole of what it protects. If you may want to continue a conversation, do not archive it.
+
+*Disk growth, for hosts that run tight.* Because the plugin keeps every folder that holds anything, the idle sweep never
+reclaims the folders of conversations that were abandoned without being archived, and nothing else does: they grow
+without bound, and so does the secret material in them (the bridge token, `tool_relay.json`), which Omnigent's own sweep
+would have deleted. The runner's teardown above is the only thing that reclaims them. One long-running host (0.16.0,
+Linux), measured on 2026-12-18 with `du`: 62 Codex folders of 6.4 GB in all (median 23 MiB, 90th percentile 220 MiB, the
+largest 983 MiB, of which 683 MiB Codex's `sessions`), 236 MiB of attachments and 691 MiB of logs. The installer's disk
+check does not count this growth. To see where the space is, `du -sm "$PI_AGENT_HOME"/home/.omnigent/*-native/* | sort
+-rn | head` only reads. Archive or delete in the web page the conversations you are finished with, so that the runner
+removes their folders. Do not remove a folder by hand while a process runs from it (`owner.pid` names the runner's
+process), and remember that removing it has the same effect as the archive above.
+
+**The way back to 0.2.18.** Nothing in 0.2.19 undoes the move to Omnigent 0.23.0, and installing 0.2.18 over it does not.
+The plugin of 0.2.18 (0.3.44) has no logic for a managed Omnigent of another release: it installs one only when it
+finds none, and its maintenance guard accepts 0.16.0 only. Over the 0.23.0 that 0.2.19 left, it answers
+`MAINTENANCE_PRESERVATION_REQUIRED` with "Omnigent maintenance preservation could not be verified (reason:
+wrong-core-distribution-version-or-path)", the host does not start, and nothing repairs it by itself. These steps are for
+Linux, one host at a time, and every conversation that is running on the host ends at the first stop:
+
+1. `pi-agent stop`, in a terminal on that machine. Pi Web and the host stop together.
+2. Install 0.2.18 as you installed this release. Its omnigent stage rebuilds the venv with 0.16.0 from the lock of
+   0.2.18 (`uv venv --clear`, then `uv pip sync`); 0.2.19 removed the stage's old wheel cache, so that is a download of
+   about 160 MB and about 480 MiB on disk. Its service step starts Pi Web again, and the plugin then refuses the 0.23.0
+   folder: expected.
+3. `pi-agent stop` again.
+4. Put the Omnigent of 0.16.0 back with the plugin's own command, `pi-omnigent install-dependencies --update`. It runs
+   `uv tool install --force omnigent==0.16.0` over the managed folder and then the guard. A good answer has `"ok": true`
+   and `"changed": true`, and `"coreVersion": "0.16.0"` under `maintenancePreservation`. Plugin 0.3.44 applies the
+   lock only on an Intel Mac, so on Linux uv chooses the newest dependencies of that day, as a new 0.2.18 installation
+   did. Run it by hand and wait for it, and do not leave an installation to the plugin's boot (it would also install
+   when the folder is missing, see below): 0.2.18's resume service gives a boot 180 seconds, and a boot cut off in the
+   middle is the failure of section 27.
+5. `pi-agent start`, then `pi-omnigent status`.
+
+An alternative to step 4 is to take `data/omnigent-plugin/uv/tools/omnigent` **and its two links
+`data/omnigent-plugin/bin/omnigent` and `.../omni`** out of the way (rename them, outside `uv/tools`) and run
+`pi-omnigent install-dependencies`, which then installs 0.16.0 fresh. Moving the folder alone does not work: the two
+links dangle, uv stops with "Executable already exists: omni", and the plugin reports "Omnigent dependency installation
+failed. Check container network access, uv, and registry access", which is not what happened. Keep the renamed copy
+until Omnigent works again, and delete it afterwards: it is about 540 MiB, and it is a virtual environment that only
+works at the path it was made at, so restoring a copy that you kept before the upgrade means moving it back to
+exactly that path (that was not tried).
+
+What was run, on 2026-12-18, in a scratch folder with the pinned uv 0.12.10 and the real PyPI, and no kit installer, no
+Pi Web, no server: plugin 0.3.45 installed Omnigent 0.23.0 (18 seconds, guard `applied`); plugin 0.3.44 refused it
+(`MAINTENANCE_PRESERVATION_REQUIRED`, `wrong-core-distribution-version-or-path`, nothing changed); step 4 replaced it
+with 0.16.0 (9 seconds, 72 MiB more in the cache, guard `applied`); the alternative with the folder moved but the links
+left failed as described; with the links moved too it installed 0.16.0 in 4 seconds and a second run changed nothing.
+The times and sizes come from a fast connection and a cache that already held most wheels, and are not a prediction.
+Not run: the installer of 0.2.18 over an installation of 0.2.19, a host that is connected to a server, Pi Web, a Mac
+(there the host outlives Pi Web, section 21, plugin 0.3.44 has no command that stops it, and nothing was worked out),
+and restoring a kept copy.
+
+What a 0.16.0 host does with what a 0.23.0 host wrote could not be tested: no server was run. Read in the two packages
+(and the plugins): the folders of the three engines have the same root and names. 0.16.0 builds them under
+`~/.omnigent`, which in this kit is `$PI_AGENT_HOME/home/.omnigent`, and 0.23.0 builds them under `OMNIGENT_DATA_DIR`,
+which both plugin versions set to that same folder. 0.23.0 adds files that 0.16.0 never reads (`routing_key`,
+`session-env/`, `mcp-auth-status.json`, some for OpenCode) and writes `mcp_servers.omnigent.env.OMNIGENT_DATA_DIR` and a
+tool timeout into the Codex configuration of a conversation. The token store has the same three fields per server
+(`token`, `user_id`, `expires_at`), and `config.yaml` is read by 0.16.0 as a plain mapping. Neither release writes a
+version marker into these files, so nothing refuses and nothing migrates. There is no database of Omnigent's own within
+three levels of the folder of the live host (the SQLite files deeper down are Codex's); the host package of both
+releases mentions SQLite only in its local-server mode, and what the plugin's host does with it was not checked. Plugin
+0.3.44 reads its `state.json` as a free-form object, so keys that 0.3.45 wrote do no harm. Not established: the fields of
+the per-conversation files (`bridge.json`, `state.json`, `owner.pid`, `tool_relay.json`) and of `config.yaml` entries
+that 0.23.0 wrote were not compared one by one, and whether a 0.16.0 host continues a conversation whose folder a 0.23.0
+host wrote was not run. What does not change is the server: omnigent.woowtech.io is on 0.23.0 already, and every host
+that has not been upgraded is a 0.16.0 host on it.
 
 **Written and checked by AI.** The changes of 0.2.19 were written by AI agents and checked by AI agents; no person has
 read them. What was run is in `docs/TESTING.md`.

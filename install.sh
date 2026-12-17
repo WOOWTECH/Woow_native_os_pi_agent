@@ -704,7 +704,30 @@ stage_omnigent() {
   # python3.12 into ~/.local/bin and every uv call caches under ~/.cache/uv --
   # both in the user's real home, and the link dangles once this install is
   # removed. --no-bin and a scoped cache prevent that.
-  local uv_cache="$PA_TMP_DIR/uv-cache"
+  #
+  # The scoped cache is the plugin's own, data/omnigent-plugin/uv-cache, not one of this stage's. The plugin installs
+  # the Omnigent it runs (`uv tool install omnigent==<pin>`, constrained by the same lock) when Pi Web starts, and
+  # it uses that cache: wheels that this stage has fetched into it are not fetched a second time, and are not kept
+  # twice on disk. Until 0.2.19 the stage had a cache of its own, tmp/uv-cache (about 450 MB, never emptied, the
+  # same wheels as the plugin's); it is removed below once the stage has worked. Written where PI_AGENT_HOME says,
+  # as every other stage: the plugin looks at PI_AGENT_DATA_DIR when that is set, and then does not find them (it
+  # downloads as it did before, nothing else changes). The folder is made private as the plugin makes it.
+  #
+  # uv's own folder locks make this safe next to the plugin using the same cache at the same moment: two uv
+  # processes on one cold cache fetched each wheel once, and both installs were complete (docs/OPERATIONS-GOTCHAS.md
+  # section 28, "Disk"). Pruning instead would not do: `uv cache prune` removes nothing of a cache whose old
+  # releases it still lists, and `--ci` removes every unpacked wheel, which is the same as no cache.
+  local uv_cache="$PA_DATA_DIR/omnigent-plugin/uv-cache"
+  mkdir -p "$PA_DATA_DIR"
+  ( umask 077; mkdir -p "$PA_DATA_DIR/omnigent-plugin" )
+  # Linux's default link mode is hardlink: every file of the venv would be a second name of a file of that cache.
+  # The plugin installs from it in copy mode on purpose, and refuses files with more than one name in its own
+  # environment (docs/OPERATIONS-GOTCHAS.md sections 22 and 27): a venv linked into the cache would give each
+  # cache file a second name, and a write through the venv would change what the plugin installs from. copy
+  # keeps them apart for the price of a copy of the venv (about 470 MiB, which is in the disk plan). macOS's
+  # default, clone, is a copy-on-write copy: what is written to one is not in the other, so that stays.
+  local link_mode=copy
+  [ "$OS" != macos ] || link_mode=clone
   # Right after it unpacks CPython, uv renames libpython with `install_name_tool`, found through PATH. Without
   # the Command Line Tools that is one more /usr/bin stub: it opens the "install the developer tools?" dialog in
   # the middle of an install that needs no tools, then fails, and uv carries on with a warning. It is the only
@@ -729,7 +752,7 @@ stage_omnigent() {
   # `uv pip sync` below rebuilds it.
   UV_CACHE_DIR="$uv_cache" UV_PYTHON_INSTALL_DIR="$PA_OMNIGENT_DIR/python" \
     "$uv" venv --clear --python "$PIN_PYTHON_VERSION" "$PA_OMNIGENT_DIR/venv"
-  UV_CACHE_DIR="$uv_cache" "$uv" pip sync --python "$PA_OMNIGENT_DIR/venv/bin/python" --require-hashes "$reqs"
+  UV_CACHE_DIR="$uv_cache" UV_LINK_MODE="$link_mode" "$uv" pip sync --python "$PA_OMNIGENT_DIR/venv/bin/python" --require-hashes "$reqs"
   "$PA_OMNIGENT_DIR/venv/bin/python" -c 'import importlib.metadata,sys; assert importlib.metadata.version("omnigent")==sys.argv[1]' "$PIN_OMNIGENT_VERSION"
   # Keep the requirements this venv was just proven against. On every platform the plugin's own
   # `uv tool install omnigent` resolves against them (pi-agent-env.sh points PI_OMNIGENT_UV_CONSTRAINTS
@@ -739,6 +762,13 @@ stage_omnigent() {
   # constraints together with the pinned Omnigent.
   install -m 0644 "$reqs" "$PA_OMNIGENT_DIR/requirements.lock"
   hand_over_omnigent "$PA_OMNIGENT_DIR/venv/bin"
+  # The cache of earlier releases of this stage. The venv above is rebuilt from the plugin's cache, so nothing in
+  # it is a link into this one any more.
+  local legacy="$PA_TMP_DIR/uv-cache"
+  if [ -d "$legacy" ] && [ ! -L "$legacy" ]; then
+    if rm -rf "$legacy"; then log "removed $legacy, the wheel cache that this stage kept before 0.2.19 (it uses the plugin's now)"
+    else warn "could not remove $legacy, the wheel cache that this stage kept before 0.2.19; it is not used any more and can be deleted"; fi
+  fi
   log "omnigent OK"
 }
 
@@ -1002,6 +1032,36 @@ pa_antigravity_fresh() (
   return 0
 )
 
+# What the Omnigent plugin says about the Omnigent it manages, at the very end of an install, when it is not the release
+# that this one pins (docs/OPERATIONS-GOTCHAS.md section 28). It replaces its Omnigent itself, the next time Pi Web
+# starts, and defers that when the disk is short or a process still runs from the old one, and then it is only a
+# line in `pi-omnigent status` and a warning in `pi-agent doctor`: nobody reads those after an install that said
+# "done". So the install says it, with the reason the plugin recorded (its own sentence, cleaned of anything a
+# terminal would act on) and the command that does it by hand. Best effort: it never fails an install, and it says
+# nothing when there is nothing to say, no plugin yet, or no answer within 45 seconds.
+report_omnigent_upgrade() {
+  local bin="$PA_BIN_DIR/pi-omnigent" out line
+  [ -x "$bin" ] && [ -x "$PA_NODE_DIR/bin/node" ] || return 0
+  out="$(PA_NODE -e '
+    const { spawnSync } = require("node:child_process");
+    const bin = process.argv[1];
+    const run = spawnSync(bin, ["status"], { encoding: "utf8", timeout: 45000, maxBuffer: 16 * 1024 * 1024 });
+    let status; try { status = JSON.parse(run.stdout); } catch { process.exit(0); }
+    const up = status && status.upgrade;
+    if (!up || up.code !== "OMNIGENT_UPGRADE_PENDING") process.exit(0);
+    const plain = (text, max) => String(text).replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+    const release = text => /^[0-9A-Za-z.+-]{1,40}$/.test(String(text)) ? String(text) : "?";
+    const why = status.issue && status.issue.code === "OMNIGENT_UPGRADE_PENDING" && typeof status.issue.message === "string" ? plain(status.issue.message, 400) : "";
+    console.log("Omnigent " + release(up.from) + " is still installed here, and this release expects " + release(up.to) + " (OMNIGENT_UPGRADE_PENDING).");
+    console.log(why ? "The plugin said why it has not replaced it: " + why
+      : "The plugin has not tried yet. It replaces Omnigent the next time Pi Web starts (conversations that are running then end), and says why in this status when it cannot.");
+    console.log("To do it by hand, when running conversations may end: " + bin + " repair --update");
+  ' "$bin" 2>/dev/null)" || return 0
+  [ -n "$out" ] || return 0
+  while IFS= read -r line; do warn "$line"; done <<< "$out"
+  return 0
+}
+
 ALL_STAGES=(preflight node fetch piweb clis shared paseo omnigent wire service)
 run_stage() { "stage_$1"; }
 
@@ -1050,5 +1110,6 @@ main() {
     if [ "$s" = antigravity ] && [ -z "$missing" ]; then rm -f "$pending"; fi
   done
   log "done: ${stages[*]}${missing:+ (without Antigravity)}"
+  case " ${stages[*]} " in *" fetch "*|*" wire "*|*" service "*) report_omnigent_upgrade || true ;; esac
 }
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi

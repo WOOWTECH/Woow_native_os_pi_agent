@@ -153,8 +153,9 @@ three has a tag or a release of its own.
   412). Both are explained, not solved (`docs/ANTIGRAVITY.md`, "Sign in"). A whole sign-in on a Linux host without a
   keyring (a server, WSL2) was not tried; only that agy reads its login file there was.
 - **Copies of the login.** Omnigent copies agy's login files into a private folder for every conversation, and the
-  bundled plugin keeps that folder until the conversation is deleted in Omnigent; removing Antigravity leaves the login
-  where it is (`docs/ANTIGRAVITY.md`).
+  bundled plugin keeps that folder from Omnigent's idle sweep, and the host's own teardown removes it when the conversation
+  is deleted or, under a 0.23.0 server, archived or closed (`docs/OPERATIONS-GOTCHAS.md` section 28); removing
+  Antigravity leaves the login where it is (`docs/ANTIGRAVITY.md`).
 - **Full access is Paseo's default for Antigravity.** Every app paired with the install, and anything that starts a
   conversation without naming a mode, gets it (`docs/ANTIGRAVITY.md`, "Permissions in Agent Connect").
 - **What the hash check is for.** It catches damage and agy's own updater. It does not protect against a program that

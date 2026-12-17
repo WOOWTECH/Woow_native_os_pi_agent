@@ -1,11 +1,17 @@
 #!/bin/bash
 # The disk space check that install.sh makes before it changes anything (lib/common.sh pa_check_disk).
 #
-# Why this exists. A fresh install writes about 6 GB: the ten steps are about 4.3 GB, the Omnigent that the plugin
-# installs for itself when Pi Web starts is another 1.2 GB, and the downloads they leave in npm's and uv's caches
-# come on top. A disk that is too small used to show up in the middle of it: the stages replace the plugin and the
-# Pi Web tree one after the other, so the machine was left half updated, and the plugin's own install failed with
-# a uv error that never said the disk was full. The check asks first and refuses with the numbers.
+# Why this exists. A fresh install writes about 5.8 GB: the ten steps with the wheels that the Omnigent stage
+# fetches are about 5 GB, the Omnigent that the plugin installs for itself when Pi Web starts is another 0.7 GB,
+# and the downloads they leave in npm's cache come on top. A disk that is too small used to show up in the middle
+# of it: the stages replace the plugin and the Pi Web tree one after the other, so the machine was left half
+# updated, and the plugin's own install failed with a uv error that never said the disk was full. The check asks
+# first and refuses with the numbers.
+#
+# It also asks for what the plugin needs when it replaces an Omnigent that is there (0.2.19 moves it from 0.16.0 to
+# 0.23.0): the plugin does not start unless 1 GiB is free at that moment, after the stages have written what stays
+# (src/upgrade.mjs UPGRADE_MIN_FREE_BYTES). Without that a disk with 2.1 to 2.3 GB free passed this check, and the
+# Omnigent stayed on 0.16.0 with the replacement deferred (OMNIGENT_UPGRADE_PENDING, low-disk) -- section J.
 #
 #   tests/disk-preflight.sh
 #
@@ -52,6 +58,8 @@ needed() {
   check 1 "$@"
   printf '%s' "$OUT" | sed -n 's/^  needed: \([0-9][0-9]*\) MiB.*/\1/p' | head -1
 }
+# need VAR STAGE... : like needed, but VAR is set in this shell, so that OUT keeps the refusal and its table for row_of.
+need() { local var="$1"; shift; needed "$@" > "$WORK/need.out"; read -r "$var" < "$WORK/need.out"; }
 # stays_sum : the sum of the "stays" column of the table in the last refusal.
 stays_sum() { printf '%s\n' "$OUT" | awk '/^    / && NF >= 3 && $(NF-1) ~ /^[0-9]+$/ && $NF ~ /^[0-9]+$/ { s += $(NF-1) } END { print s + 0 }'; }
 has() { printf '%s' "$OUT" | grep -q -- "$1"; }
@@ -77,19 +85,19 @@ got="$(env -i PATH="$SAFE_PATH" HOME="$FAKE_HOME" PI_AGENT_HOME="$PA" FAKE_DF_KI
 echo "== B. a first install (nothing there yet)"
 FRESH_AGY="$(needed "${DEFAULT[@]}" antigravity service)"
 FRESH="$(needed "${DEFAULT[@]}" service)"
-[ "$FRESH_AGY" -ge 5800 ] && [ "$FRESH_AGY" -le 6700 ] && ok "all ten steps with Antigravity: $FRESH_AGY MiB, the 'about 6 GB' of the docs" \
+[ "$FRESH_AGY" -ge 5400 ] && [ "$FRESH_AGY" -le 6200 ] && ok "all ten steps with Antigravity: $FRESH_AGY MiB, the 'about 6 GB' of the docs" \
   || no "a fresh install with Antigravity needs about 6 GB" "asked for $FRESH_AGY MiB"
 needed "${DEFAULT[@]}" antigravity service > /dev/null; sum="$(stays_sum)"
 [ "$((sum + 256))" -eq "$FRESH_AGY" ] && ok "nothing is released along the way, so the need is what stays on disk ($sum) plus 256 MiB to spare" \
   || no "the need of a fresh install is the sum of what stays, plus the margin" "stays $sum, needed $FRESH_AGY"
-[ "$FRESH" -ge 5200 ] && [ "$FRESH" -le 5900 ] && [ "$FRESH" -lt "$FRESH_AGY" ] && ok "without Antigravity (a user's own agy): $FRESH MiB, less" \
+[ "$FRESH" -ge 4700 ] && [ "$FRESH" -le 5500 ] && [ "$FRESH" -lt "$FRESH_AGY" ] && ok "without Antigravity (a user's own agy): $FRESH MiB, less" \
   || no "a fresh install without Antigravity needs less" "$FRESH vs $FRESH_AGY"
-for what in "Node.js" "Pi Web" "Claude Code and Codex" "the shared runtime" "the Paseo runtime" "the Omnigent venv" "Omnigent, installed by the plugin"; do
+for what in "Node.js" "Pi Web" "Claude Code and Codex" "the shared runtime" "the Paseo runtime" "the Omnigent venv, Python and the wheel cache" "Omnigent, installed by the plugin"; do
   needed "${DEFAULT[@]}" service > /dev/null
   has "$what" && ok "the table names: $what" || no "the table names: $what" "$OUT"
 done
 n="$(needed preflight service)"
-[ "$n" -ge 1200 ] && [ "$n" -le 1700 ] && ok "just the service step: the plugin's own Omnigent is what it needs ($n MiB)" || no "the service step alone" "$n"
+[ "$n" -ge 1200 ] && [ "$n" -le 1700 ] && ok "just the service step: the plugin's own Omnigent is what it needs, with its wheels, as no stage of this run fetches them ($n MiB)" || no "the service step alone" "$n"
 n="$(needed preflight wire)"
 [ "$n" -ge 300 ] && [ "$n" -le 400 ] && ok "just the wire step: $n MiB" || no "the wire step alone" "$n"
 check 1 preflight
@@ -118,23 +126,52 @@ has "^    Antigravity" && ok "...and it counts when it is not installed" || no "
 ln -s v1 "$PA/clis/antigravity/current"
 
 echo "== D. the Omnigent that the plugin installs for itself"
-SAME="$(needed wire service)"
-rm -rf "$PA/data"; mkdir -p "$PA/data/omnigent-plugin/uv/tools/omnigent/lib/python3.12/site-packages/omnigent-0.16.0.dist-info"
-OLD="$(needed wire service)"
-rm -rf "$PA/data"
-NONE="$(needed wire service)"
-NOSVC="$(needed wire)"
-[ "$((OLD - SAME))" -ge 100 ] && [ "$((OLD - SAME))" -le 400 ] && ok "another release there: only what uv adds to its cache ($((OLD - SAME)) MiB; uv removes the old tool venv first)" \
-  || no "a replaced Omnigent adds only a little" "same $SAME old $OLD"
-[ "$((NONE - SAME))" -ge 1000 ] && [ "$((NONE - SAME))" -le 1400 ] && ok "none there: its tool venv and cache, $((NONE - SAME)) MiB" || no "no Omnigent yet adds about 1.2 GB" "same $SAME none $NONE"
-[ "$NOSVC" -le "$SAME" ] && ok "no service step in the list: no allowance for it" || no "no allowance without the service step" "$NOSVC vs $SAME"
+# The rows of the table in the last refusal. row_of FRAGMENT prints "stays extra" of the first row whose label has it;
+# line_of FRAGMENT prints the line it is on. The numbers are those of lib/common.sh (PA_PLUGIN_*, measured 2026-12-18):
+# the new environment 580, the old one 565, 325 of wheels that the cache of such a host does not have yet.
+row_of()  { printf '%s\n' "$OUT" | awk -v want="$1" '/^    / && index($0, want) { print $(NF-1), $NF; exit }'; }
+line_of() { printf '%s\n' "$OUT" | awk -v want="$1" '/^    / && index($0, want) { print NR; exit }'; }
+plugin_dir() { rm -rf "$PA/data"; [ -z "${1:-}" ] || mkdir -p "$PA/data/omnigent-plugin/uv/tools/omnigent/lib/python3.12/site-packages/omnigent-$1.dist-info"; }
+
+plugin_dir "$PIN_OMNIGENT_VERSION"
+need SAME wire service
+[ -z "$(row_of 'plugin')" ] && ok "the pinned release there: the table has no row for the plugin" || no "the pinned release there needs nothing" "$(row_of 'plugin')"
+
+plugin_dir 0.16.0
+need OLD wire service
+[ "$(row_of 'keeps free')" = "0 1024" ] && ok "another release there: the plugin does not start under 1 GiB free, a row of its own (nothing stays, 1024 extra)" || no "the floor row" "$(row_of 'keeps free')"
+[ "$(row_of 'replaced by the plugin')" = "340 565" ] \
+  && ok "...and the replacement row has the measured numbers: 340 stay (580 - 565 for the environment, 325 for the wheels that the cache lacks), 565 extra (the old environment, until the new one is checked)" \
+  || no "the replacement row" "$(row_of 'replaced by the plugin')"
+[ "$(line_of 'keeps free')" -lt "$(line_of 'replaced by the plugin')" ] && ok "...the floor first: the plugin asks for it before it writes anything" || no "the floor comes first" "$OUT"
+[ "$OLD" = "$((5 + 1024 + 256))" ] && ok "...so the need is what the steps before it leave (wire, 5), the 1 GiB, and 256 to spare: $OLD MiB" \
+  || no "the need with another release there" "5 + 1024 + 256 = $((5 + 1024 + 256)), asked for $OLD"
+[ "$((OLD - SAME))" -ge 1000 ] && ok "...$((OLD - SAME)) MiB more than with the pinned release there: the 1 GiB that used to be missing, so that a disk passed and the plugin then deferred the replacement" || no "the plugin's floor is in the need" "pinned $SAME, other release $OLD"
+
+need OLD_WARM wire omnigent service
+[ "$(row_of 'replaced by the plugin')" = "15 565" ] && ok "with an omnigent stage in the run the wheels are in the plugin's cache before it starts: the replacement leaves 15" || no "the replacement row with the cache filled first" "$(row_of 'replaced by the plugin')"
+[ "$OLD_WARM" = "$((5 + $(row_of 'the Omnigent venv' | cut -d' ' -f1) + 1024 + 256))" ] && ok "...the need is still the steps before it, the 1 GiB and the margin: $OLD_WARM MiB" || no "the need with the cache filled first" "$OLD_WARM, omnigent row '$(row_of 'the Omnigent venv')'"
+
+plugin_dir
+need NONE wire service
+[ "$(row_of 'installed by the plugin')" = "1200 0" ] && ok "none there: its tool venv and the wheels (1200), as no stage of this run fetches them" || no "none there, no stage fills the cache" "$(row_of 'installed by the plugin')"
+[ "$(row_of 'keeps free')" = "" ] && ok "...and no floor: the plugin asks for it only before it replaces an Omnigent, not before it installs one" || no "no floor for a first install" "$(row_of 'keeps free')"
+need _ wire omnigent service
+[ "$(row_of 'installed by the plugin')" = "700 0" ] && ok "...700 when an omnigent stage of the run fills the cache first" || no "none there, the cache filled first" "$(row_of 'installed by the plugin')"
+need NOSVC wire
+[ "$((NONE - NOSVC))" -ge 1000 ] && [ "$NOSVC" -le "$SAME" ] && ok "no service step in the list: no allowance for the plugin at all" || no "no allowance without the service step" "$NOSVC vs $SAME"
+
+# PI_AGENT_DATA_DIR is where the plugin looks, PI_AGENT_HOME/data is where the stage writes
 mkdir -p "$PA/elsewhere/omnigent-plugin/uv/tools/omnigent/lib/python3.12/site-packages/omnigent-$PIN_OMNIGENT_VERSION.dist-info"
 ENVX=(PI_AGENT_DATA_DIR="$PA/elsewhere")
 [ "$(needed wire service)" = "$SAME" ] && ok "PI_AGENT_DATA_DIR moves the place it looks (the pinned release found there: no allowance)" || no "PI_AGENT_DATA_DIR is followed" "$(needed wire service) vs $SAME"
+rm -rf "$PA/elsewhere"; mkdir -p "$PA/elsewhere/omnigent-plugin/uv/tools/omnigent/lib/python3.12/site-packages/omnigent-0.16.0.dist-info"
+needed wire omnigent service > /dev/null
+[ "$(row_of 'replaced by the plugin')" = "340 565" ] && ok "...and then the wheels that the stage fetches are not where the plugin looks: its row keeps its own 340" || no "a data directory elsewhere is not filled by the stage" "$(row_of 'replaced by the plugin')"
 ENVX=(); rm -rf "$PA/elsewhere"
 
 echo "== E. the boundary, and what a refusal says"
-mkdir -p "$DATA/omnigent-$PIN_OMNIGENT_VERSION.dist-info"      # the plugin's Omnigent is current again, as in C
+plugin_dir "$PIN_OMNIGENT_VERSION"      # the plugin's Omnigent is current again, as in C
 N="$(needed "${DEFAULT[@]}" service)"
 check "$N" "${DEFAULT[@]}" service
 [ "$RC" -eq 0 ] && ok "exactly what is needed ($N MiB free) passes" || no "exactly enough passes" "rc=$RC $OUT"
@@ -213,6 +250,37 @@ pos_loop="$(grep -n 'for s in "\${stages\[@\]}"; do' "$HERE/install.sh" | head -
 [ "$pos_check" -lt "$pos_mark" ] && [ "$pos_mark" -lt "$pos_unmark" ] && [ "$pos_unmark" -lt "$pos_loop" ] \
   && ok "the check comes before the Antigravity marker is written or removed, and all three before the first stage" \
   || no "order: check, marker, stages" "lines $pos_check $pos_mark $pos_unmark $pos_loop"
+
+echo "== J. an update over 0.2.18: the plugin's 1 GiB comes after what the steps before it leave"
+# What 0.2.18 leaves: the steps there, the venv of the omnigent stage and the plugin's own Omnigent both at 0.16.0.
+# The review of 0.2.19 measured the band: with 2059 to 2321 MiB free the check passed, the steps left about 1298 MiB
+# on the disk, and the plugin then found less than 1 GiB free and deferred the replacement (OMNIGENT_UPGRADE_PENDING, low-disk).
+rm -rf "$PA"
+mkdir -p "$PA/node/bin" "$PA/plugins/pi-omnigent-plugin" "$PA/piweb/lib/node_modules/@agegr/pi-web" "$PA/clis/claude/node_modules/.bin" \
+  "$PA/shared-runtime" "$PA/paseo-runtime" "$PA/omnigent/venv/bin" "$PA/bin" "$PA/clis/antigravity"
+for f in node/bin/node clis/claude/node_modules/.bin/claude omnigent/venv/bin/python bin/pi-agent; do : > "$PA/$f"; chmod 755 "$PA/$f"; done
+ln -s v1 "$PA/clis/antigravity/current"
+venv_release() { rm -rf "$PA/omnigent/venv/lib"; mkdir -p "$PA/omnigent/venv/lib/python3.12/site-packages/omnigent-$1.dist-info"; }
+venv_release 0.16.0; plugin_dir 0.16.0
+need U "${DEFAULT[@]}" service
+before=$(( $(stays_sum) - $(row_of 'replaced by the plugin' | cut -d' ' -f1) ))
+[ "$U" = "$((before + 1024 + 256))" ] && ok "the need is what the steps before the plugin leave ($before), the 1 GiB it keeps free and 256 to spare: $U MiB" \
+  || no "the need of an update is the steps before the plugin, 1 GiB and the margin" "$before + 1024 + 256 = $((before + 1024 + 256)), asked for $U"
+has "the most these steps need at one time (the 1 GiB the plugin keeps free" && ok "...and the refusal names that as the busiest moment" || no "the refusal names the plugin's floor" "$OUT"
+[ "$(row_of 'the Omnigent venv and the wheel cache (another release)')" = "340 0" ] && ok "the omnigent stage over a venv of another release leaves the wheels that the cache lacks (325) and the venv's growth (15): 340, not the 50 of a re-run" \
+  || no "the omnigent row of another release" "$(row_of 'the Omnigent venv')"
+for free in 2059 2321 "$((U - 1))"; do
+  check "$free" "${DEFAULT[@]}" service
+  [ "$RC" -ne 0 ] && ok "$free MiB free is refused (2059 was enough before the plugin's floor was counted; the plugin would have deferred the replacement)" || no "$free MiB free is refused" "rc=$RC $OUT"
+done
+check "$U" "${DEFAULT[@]}" service
+[ "$RC" -eq 0 ] && ok "$U MiB free passes: after the steps $((U - before - 256 + 0)) MiB or more are free, which is what the plugin asks for" || no "exactly enough passes" "rc=$RC $OUT"
+[ "$((U - 256 - before))" -ge 1024 ] && ok "...at that boundary the free space left for the plugin (free minus what the steps leave, without the margin) is $((U - 256 - before)) MiB, not under its 1024" || no "the plugin's floor is met at the boundary" "$((U - 256 - before))"
+ENVX=(PI_AGENT_PIWEB_ARTIFACT=/x/pi-web-linux-x64.tar.gz); need UART "${DEFAULT[@]}" service; ENVX=()
+[ "$UART" -lt "$U" ] && [ "$UART" -ge 2300 ] && ok "with a prebuilt Pi Web the steps leave less ($UART MiB): the same floor, on less" || no "a prebuilt Pi Web is a smaller update" "$UART vs $U"
+venv_release "$PIN_OMNIGENT_VERSION"; plugin_dir "$PIN_OMNIGENT_VERSION"
+need UCUR "${DEFAULT[@]}" service
+[ -z "$(row_of 'keeps free')" ] && [ "$UCUR" -lt "$U" ] && ok "every Omnigent already at the pinned release: no floor row, and the busiest moment is Pi Web's again ($UCUR MiB)" || no "no floor when nothing is replaced" "$UCUR vs $U, $(row_of 'keeps free')"
 
 printf '\ndisk-preflight: %s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

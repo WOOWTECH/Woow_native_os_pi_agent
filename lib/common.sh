@@ -156,12 +156,18 @@ pa_arch() {
 # the other, so a run that stops there leaves the machine half updated, and the plugin's own Omnigent (a second
 # 1.2 GB, installed by the plugin when Pi Web starts) fails with a uv error that never says "disk full".
 #
-# Sizes are MiB, what the stages wrote on a Linux x86-64 install on 2026-12-17 (macOS and arm64 differ by tens of
+# Sizes are MiB, what the stages wrote on a Linux x86-64 install on 2026-12-17/18 (macOS and arm64 differ by tens of
 # MiB, not by an order). Each stage that is going to run has a line "stays extra label": what it leaves on disk
 # ("stays") and what it needs beyond that while it runs ("extra"), for a first install (its own directory is not
 # there yet) and for a run over an existing one, which builds the new tree next to the old and only then removes
 # the old. The stages run one after the other, so what is needed is the highest total at any one moment, not the
 # sum of everything.
+#
+# The last step is not one of the stages: it is what the Omnigent plugin does when Pi Web starts after the
+# `service` stage (pa_disk_plugin_omnigent). It runs on what the stages left free, so it is counted last, and over
+# an Omnigent that it has to replace it also wants 1 GiB free before it starts (UPGRADE_MIN_FREE_BYTES in the
+# plugin's src/upgrade.mjs): without that row a disk could pass this check and still end with the replacement
+# deferred (OMNIGENT_UPGRADE_PENDING, reason low-disk).
 
 # MiB free on the file system that holds $1 (default $PI_AGENT_HOME) or, when that is not there yet, its nearest
 # parent that is. `df -Pk` is POSIX -- one line per file system, 1024-byte blocks -- on Linux and on macOS alike.
@@ -176,6 +182,30 @@ pa_free_mib() {
 
 # MiB as GiB with one decimal.
 pa_gib() { awk -v m="$1" 'BEGIN { printf "%.1f", m / 1024 }'; }
+
+# What the plugin's Omnigent costs, measured on 2026-12-18 (du -sm, Linux x86-64, Python 3.12):
+#   PA_PLUGIN_ENV_MIB      its tool environment of this release, uv tool install in copy mode: 579 (rounded up)
+#   PA_PLUGIN_OLD_ENV_MIB  the one it replaces, the 0.16.0 that earlier releases installed: 565
+#   PA_WHEELS_MIB          the wheels that the cache of such a host lacks for this release's lock, unpacked: 324, from the
+#                          32 pins that the 0.16.0 environment does not have at the lock's version (about 132 MB on the
+#                          wire; the pins that the lock itself changed since 0.2.18 are 4, 56 MiB)
+#   PA_PLUGIN_FLOOR_MIB    the free space below which the plugin does not replace an Omnigent (1 GiB, src/upgrade.mjs)
+# The plugin replaces the environment by building the new one while the old is kept (until the new one is checked):
+# the old environment is moved aside, which costs no space, so what the disk has to hold at the busiest moment is the
+# new environment on top of the old, and what is left afterwards is only their difference.
+PA_PLUGIN_ENV_MIB=580
+PA_PLUGIN_OLD_ENV_MIB=565
+PA_WHEELS_MIB=325
+PA_PLUGIN_FLOOR_MIB=1024
+
+# Is the venv of the omnigent stage the pinned release already? (its dist-info names it)
+pa_omnigent_venv_is_pinned() {
+  local d
+  for d in "$PA_OMNIGENT_DIR"/venv/lib/python*/site-packages/omnigent-"${PIN_OMNIGENT_VERSION:-}".dist-info; do
+    [ -d "$d" ] && return 0
+  done
+  return 1
+}
 
 # What one stage is going to write, as "stays extra label"; nothing for a stage that writes next to nothing.
 # npm's download cache (~/.npm) is counted with the stage that fills it.
@@ -215,9 +245,13 @@ pa_disk_stage() {
     # One release is a full install (720 now); an update that changes the lock adds one and keeps the one before.
     paseo:new:*)             echo "920 0 the Paseo runtime" ;;
     paseo:again:*)           echo "820 0 the Paseo runtime" ;;
-    # Python 112 + the venv 472 + uv's cache 446; again: uv clears the old venv first, the cache grows.
-    omnigent:new:*)          echo "1030 0 the Omnigent venv and Python" ;;
-    omnigent:again:*)        echo "50 0 the Omnigent venv and Python" ;;
+    # Python 112 + the venv 472 + the wheels in uv's cache (446, and 20 of index pages). The cache is the plugin's own
+    # ($PA_DATA_DIR/omnigent-plugin/uv-cache: install.sh stage_omnigent), the venv is a copy of it and not a link into
+    # it, so the two add up. Over an install uv clears the old venv first; the same release adds next to nothing, a
+    # release that changes the lock adds the wheels that the cache does not have yet (PA_WHEELS_MIB) and keeps the old.
+    omnigent:new:*)          echo "1050 0 the Omnigent venv, Python and the wheel cache" ;;
+    omnigent:again:*)        if pa_omnigent_venv_is_pinned; then echo "50 0 the Omnigent venv, Python and the wheel cache"
+                             else echo "$((PA_WHEELS_MIB + 15)) 0 the Omnigent venv and the wheel cache (another release)"; fi ;;
     wire:new:*)              echo "60 0 scripts and links" ;;
     wire:again:*)            echo "5 10 scripts and links" ;;
     # One release is 633; the 110 MB download is next to it until it is unpacked. An Antigravity that is there is
@@ -228,22 +262,39 @@ pa_disk_stage() {
 }
 
 # The Omnigent that the plugin installs for itself ($PI_AGENT_DATA_DIR/omnigent-plugin) when Pi Web starts, which
-# is what the service stage does: tool venv 580 + uv cache 550. uv removes the old tool venv before it makes the
-# new one (checked with uv 0.12.10), so a different release only adds to the cache.
+# is what the service stage does. Called with the stages that are going to run, because the omnigent stage fills the
+# plugin's wheel cache (it installs from the cache that the plugin installs from), and then the plugin finds the
+# wheels there and downloads nothing. That holds only where both look at the same folder: the stage writes to
+# $PA_DATA_DIR, the plugin reads PI_AGENT_DATA_DIR when that is set.
+#   none there      the tool environment (580) and Python, and the wheels when no omnigent stage fills the cache:
+#                   about 1200 with the cache (580 + 550 + slack), 700 without
+#   the pinned one  nothing
+#   another one     two rows, in this order. The floor: the plugin does not start unless 1 GiB is free, which
+#                   it asks for before it writes anything. The replacement: the new environment is built next
+#                   to the old one, which stays until the new one is checked (so extra is the old one), and
+#                   what is left is the difference, and the wheels when the cache was not filled before.
 pa_disk_plugin_omnigent() {
-  local tool="${PI_AGENT_DATA_DIR:-$PA_DATA_DIR}/omnigent-plugin/uv/tools/omnigent" d
-  if [ ! -d "$tool" ]; then echo "1200 0 Omnigent, installed by the plugin when Pi Web starts"; return 0; fi
+  local data="${PI_AGENT_DATA_DIR:-$PA_DATA_DIR}" tool d warm=""
+  tool="$data/omnigent-plugin/uv/tools/omnigent"
+  case " $* " in *" omnigent "*) [ "$data" != "$PA_DATA_DIR" ] || warm=1 ;; esac
+  if [ ! -d "$tool" ]; then
+    if [ -n "$warm" ]; then echo "$((PA_PLUGIN_ENV_MIB + 120)) 0 Omnigent, installed by the plugin when Pi Web starts"
+    else echo "1200 0 Omnigent, installed by the plugin when Pi Web starts"; fi
+    return 0
+  fi
   for d in "$tool"/lib/python*/site-packages/omnigent-"${PIN_OMNIGENT_VERSION:-}".dist-info; do
     [ -d "$d" ] && return 0
   done
-  echo "150 0 Omnigent, replaced by the plugin when Pi Web starts"
+  echo "0 $PA_PLUGIN_FLOOR_MIB the 1 GiB the plugin keeps free to replace Omnigent"
+  if [ -n "$warm" ]; then echo "$((PA_PLUGIN_ENV_MIB - PA_PLUGIN_OLD_ENV_MIB)) $PA_PLUGIN_OLD_ENV_MIB Omnigent, replaced by the plugin when Pi Web starts"
+  else echo "$((PA_PLUGIN_ENV_MIB - PA_PLUGIN_OLD_ENV_MIB + PA_WHEELS_MIB)) $PA_PLUGIN_OLD_ENV_MIB Omnigent, replaced by the plugin (and its wheels)"; fi
 }
 
 # "stays extra label" lines for these stages, in the order they run.
 pa_disk_plan() {
   local s
   for s in "$@"; do pa_disk_stage "$s"; done
-  case " $* " in *" service "*) pa_disk_plugin_omnigent ;; esac
+  case " $* " in *" service "*) pa_disk_plugin_omnigent "$@" ;; esac
 }
 
 PA_DISK_MARGIN_MIB=256
