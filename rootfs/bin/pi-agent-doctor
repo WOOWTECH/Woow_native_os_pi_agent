@@ -1,0 +1,19 @@
+#!/bin/bash
+# `pi-agent-doctor` (also: `pi-agent doctor`) -- is this install's Omnigent host able to give its Codex, Pi and
+# Antigravity conversations their tools? Read-only. What it checks, what it reads and why it never opens
+# tool_relay.json is in pi-agent-doctor.mjs; what to do about a failure is docs/OPERATIONS-GOTCHAS.md section 28.
+#
+# Only PI_AGENT_HOME is needed, and it is deliberately NOT pi-agent-env.sh that supplies it: that script would also
+# export the LiteLLM credentials and scope HOME, neither of which this command uses -- and it must not be able to
+# print any of it. It looks at folders below $PI_AGENT_HOME and at three variables of the host process.
+set -euo pipefail
+
+SELF="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"
+: "${PI_AGENT_HOME:=$(dirname "$SELF")}"
+export PI_AGENT_HOME
+
+NODE="${PI_AGENT_HOME}/node/bin/node"
+[ -x "$NODE" ] || NODE="$(command -v node || true)"
+[ -n "$NODE" ] || { echo "pi-agent-doctor: no node found (looked in ${PI_AGENT_HOME}/node/bin and on PATH)" >&2; exit 127; }
+
+exec "$NODE" "${SELF}/pi-agent-doctor.mjs" "$@"

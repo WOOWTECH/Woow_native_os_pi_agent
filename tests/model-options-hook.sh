@@ -312,6 +312,8 @@ H="$WORK/d-wire"; mkhome "$H"
 env -i PATH="$PATH" HOME="$HOME" PI_AGENT_HOME="$H" PI_AGENT_HOSTNAME=testbox.local bash "$HERE/install.sh" wire > "$WORK/d-wire.log" 2>&1; rc=$?
 if [ "$rc" = 0 ] && [ -x "$H/bin/omnigent-plugin-model-options-hook-patch.mjs" ] && grep -qF "$MARK" "$(installer_of "$H/plugins/pi-omnigent-plugin")" && grep -qF "$MARK_UV" "$(installer_of "$H/plugins/pi-omnigent-plugin")"; then ok "wire installs the patch script (executable) and patches the plugin tree (hook, rebuild and constraints, on Linux too)"
 else no "wire installs the patch script and patches the plugin tree" "rc=$rc $(tail -4 "$WORK/d-wire.log" | tr '\n' ' ' | cut -c1-260)"; fi
+if [ -x "$H/bin/pi-agent-doctor" ] && [ -x "$H/bin/pi-agent-doctor.mjs" ]; then ok "wire installs pi-agent doctor (the command and its script, executable)"
+else no "wire installs pi-agent doctor" "$(ls -l "$H/bin" | grep -c doctor) files named doctor"; fi
 before="$(sha256_file "$(installer_of "$H/plugins/pi-omnigent-plugin")")"
 env -i PATH="$PATH" HOME="$HOME" PI_AGENT_HOME="$H" PI_AGENT_HOSTNAME=testbox.local bash "$HERE/install.sh" wire > "$WORK/d-wire2.log" 2>&1
 if [ "$(sha256_file "$(installer_of "$H/plugins/pi-omnigent-plugin")")" = "$before" ] && grep -q "model-options-hook-patch\] installer.mjs: already patched" "$WORK/d-wire2.log"; then ok "wire twice: the second run changes nothing"

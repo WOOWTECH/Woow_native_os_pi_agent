@@ -39,5 +39,8 @@ case "${1:-}" in
     else tail -f "$PI_AGENT_HOME/logs/pi-web.log"; fi ;;
   open) (xdg-open "http://127.0.0.1:$PORT" || open "http://127.0.0.1:$PORT") 2>/dev/null || echo "open http://127.0.0.1:$PORT" ;;
   url)  echo "http://127.0.0.1:$PORT" ;;
-  *) echo "usage: pi-agent {start|stop|restart|status|logs|open|url}"; exit 1 ;;
+  # Read-only check that the Omnigent host builds its conversation folders in a real directory and that the newest
+  # Codex, Pi and Antigravity conversation has its tool relay (pi-agent-doctor.mjs; docs/OPERATIONS-GOTCHAS.md section 28).
+  doctor) shift; exec "$SELF/pi-agent-doctor" "$@" ;;
+  *) echo "usage: pi-agent {start|stop|restart|status|logs|open|url|doctor}"; exit 1 ;;
 esac
