@@ -10,13 +10,17 @@ Changes from 0.2.18:
   build made for 0.23.0, and it is: `0.3.45-antigravity.0` (`PIN_OMNIGENT_PLUGIN_*` in `lib/pins.sh`,
   `candidate-packages/`, its manifest; sha256 `d372920e...23ca`, source commit `0aac1050...` of the branch
   `wip/omnigent-0.23.0` of the plugin's repository, which is local, not pushed, not merged and not read by a person).
-  It pins Omnigent 0.23.0. It replaces the Omnigent it manages when that is another release and nothing runs from it
-  (`uv tool install --force` in copy mode, at least 1 GiB free); otherwise the old one keeps serving and the plugin
-  reports `OMNIGENT_UPGRADE_PENDING`, which is a notice. `pi-omnigent repair --update` stops the plugin's own host
-  first (SIGTERM, up to 60 s). Its maintenance guard accepts 0.23.0 and, as already guarded, 0.16.0, and it gives
-  the host a real `OMNIGENT_DATA_DIR` (`DATA_DIR_UNSAFE` when it cannot). `tests/omnigent-pin-consistency.sh` passes
-  all its checks again. A plugin pinned to another release cannot be installed against this lock: uv answers "no
-  solution", on every platform.
+  It pins Omnigent 0.23.0. It replaces the Omnigent it manages when that is another release, nothing runs from it and
+  the room is there (the old copy, a new copy and 1 GiB free): it first downloads the new release against the lock,
+  with its hashes, into a scratch folder of its own state directory, sets the old copy aside, installs the new one
+  from that download without the network (`uv tool install --force` in copy mode), and deletes the old copy only when
+  its maintenance guard accepts the new one; every failure puts the old copy back, and a replacement that was killed
+  half way is finished or undone at the next start. Otherwise the old one keeps serving and the plugin reports
+  `OMNIGENT_UPGRADE_PENDING` with the reason, which is a notice. `pi-omnigent repair --update` checks the disk first,
+  then stops the plugin's own host (SIGTERM, up to 60 s), and starts it again when it cannot replace Omnigent. Its
+  maintenance guard accepts 0.23.0 and, as already guarded, 0.16.0, and it gives the host a real `OMNIGENT_DATA_DIR`
+  (`DATA_DIR_UNSAFE` when it cannot). `tests/omnigent-pin-consistency.sh` passes all its checks again. A plugin
+  pinned to another release cannot be installed against this lock: uv answers "no solution", on every platform.
   - **The lock.** `vendor/omnigent-requirements.lock` is recomputed for 0.23.0. It still has 94 packages (96 pins:
     cryptography and argon2-cffi-bindings are pinned twice, for Intel Macs and for the rest). Four pins change:
     `omnigent`, `omnigent-client` and `omnigent-ui-sdk` to 0.23.0, and `certifi` to 2026.11.20, which uv then
@@ -26,7 +30,13 @@ Changes from 0.2.18:
     dependency releases that nobody has run together with this Omnigent. `pi-agent-env.sh` sets
     `PI_OMNIGENT_UV_CONSTRAINTS` whenever the omnigent stage has kept its lock; an empty value turns it off. The
     plugin has no such option, so the model-options hook patch makes the same one-line edit that the darwin patch
-    makes (byte for byte; whichever runs first writes it).
+    makes (byte for byte; whichever runs first writes it). **Which installs check hashes:** the omnigent stage's
+    own environment (`uv pip sync --require-hashes`) and the plugin's download before it replaces an Omnigent that it
+    already manages (`uv pip install --require-hashes`, then an offline install from that download) do; the plugin's
+    first installation on a machine without an Omnigent pins the versions and checks no hash, because `uv tool
+    install` cannot. **The size of the change** for a host that had resolved freshly until 0.2.18 (Linux, Apple
+    silicon): measured read only against a live 0.16.0 install of 94 packages, 64 stay, 26 go back to older releases
+    and 4 move up (`docs/OPERATIONS-GOTCHAS.md` section 28, "Dependencies", lists them).
   - **Upgrade note: one restart per host.** A running host keeps the Omnigent it started with. Restart each one once,
     one host at a time, because the restart ends the conversations that are running on it: on Linux `pi-agent restart`
     in a terminal on that machine, on a Mac `pi-omnigent repair --update`; then `pi-agent doctor`
@@ -39,12 +49,14 @@ Changes from 0.2.18:
   (`rootfs/bin/pi-agent-doctor`, `pi-agent-doctor.mjs`; the wire stage installs both). It is the check for the
   limit of 0.2.18 that Codex, Pi and Antigravity conversations did not get Omnigent's own tools with session-home.
 - **The installer asks for the disk space before it changes anything.** A new installation needs about 6 GB (5.6 GiB
-  with Antigravity, 5.0 GiB without), an update over 0.2.18 about 2.8 GiB (2.7 GiB with a prebuilt Pi Web); it refuses
-  with the numbers when they are not there (`PI_AGENT_MIN_FREE_MB`; `docs/OPERATIONS-GOTCHAS.md` section 28). The
-  update figure includes what the plugin needs after the installation: it replaces its Omnigent only when 1 GiB is
-  free at that moment, so the plan has that 1 GiB and the replacement as rows of their own (`PA_PLUGIN_*` in
-  `lib/common.sh`; they model the plugin's gate of `0.3.45-antigravity.0` and must be read again when the plugin
-  changes how it replaces). Before, 2059 to 2321 MiB passed, the installation said "done" and Omnigent stayed on 0.16.0.
+  with Antigravity, 5.0 GiB without), an update over 0.2.18 about 3.9 GiB (4033 MiB; 3.8 GiB with a prebuilt Pi Web);
+  it refuses with the numbers when they are not there (`PI_AGENT_MIN_FREE_MB`; `docs/OPERATIONS-GOTCHAS.md` section
+  28). The update figure includes what the plugin needs after the installation: it replaces its Omnigent only when
+  the old copy, a new copy and 1 GiB are free at that moment (565 + 600 + 1024 = 2189 MiB), so the plan has that as a
+  row of its own (`PA_PLUGIN_*` in `lib/common.sh`; they model the plugin's gate of `0.3.45-antigravity.0` and must be
+  read again when the plugin changes how it replaces). Before, 2059 to 2321 MiB passed, the installation said "done"
+  and Omnigent stayed on 0.16.0; a first correction that counted only the 1 GiB (2868 MiB) still let up to 3776 MiB
+  through, which the plugin would have deferred as well.
   A full disk also used to show up half way through, and the plugin's message blamed the network. The plugin's failure
   message now says that the disk may be full when less than 2 GiB is free where it installs. The README states the
   requirement.
@@ -77,8 +89,11 @@ Changes from 0.2.18:
   rule of 0.2.18; this release is not yet recorded under it).
 - **Not covered.** No macOS host and no Windows or WSL2 host was tried with these changes; `tests/macos-installer.mjs`
   and the macOS workflow were not run. The doctor was run on stand-in processes and folders only, never on a
-  running host. No host was restarted onto 0.23.0 for this change: what the plugin does at that restart (replacing its
-  Omnigent, or reporting the upgrade as pending) is taken from the plugin's source and release notes, not seen.
+  running host. No host was restarted onto 0.23.0 for this change. What the plugin does at that restart was run as its
+  own `pi-omnigent install-dependencies` command, with the real uv and the real network, in a scratch folder and with
+  no Omnigent server (`tests/upgrade-rehearsal.sh`, and the by-hand runs in `docs/TESTING.md`): the replacement of a
+  0.16.0 that the 0.3.44 plugin installed, a download that fails, a command killed half way. Not seen: a Pi Web or
+  host that starts the plugin, the maintenance of a running host, a Mac.
 - **The kit's patches to Omnigent are applied by one step** (`rootfs/bin/omnigent-apply-patches.py`,
   `docs/OMNIGENT-PATCHES.md`). The step holds the list and the order. `pi-web-start.sh` (every service start) and the
   plugin hook (right after the plugin's own install of Omnigent, before a host can start from it, with
@@ -111,7 +126,8 @@ Changes from 0.2.18:
   of the service's budget; otherwise it keeps 180 s (`rootfs/bin/pi-agent-resume.py`, `tests/test_local_resume.py`).
   Reasoned from the plugin's source; which of the two boots takes the plugin's lock first was not seen on a host.
 - **Not done.** Nothing here was run on a host: every patch was run on the wheels' own files, the plugin on
-  stand-ins, and no host went from 0.16.0 to 0.23.0. The release tag is not made, and the AI reviews of this release
+  stand-ins and, for the replacement of Omnigent, in a scratch folder with the real uv, and no host went from 0.16.0
+  to 0.23.0. The release tag is not made, and the AI reviews of this release
   that the release route needs are not recorded.
 
 ## 0.2.18
