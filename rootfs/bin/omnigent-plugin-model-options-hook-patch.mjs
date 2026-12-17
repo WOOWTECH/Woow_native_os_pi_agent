@@ -86,9 +86,24 @@ import path from 'node:path';
 // 0.3.43 changes only the same files, pairing the adapter with Agent Connect 0.1.28.
 // 0.3.44-antigravity.0 changes no plugin source either: the same files and both Pi Web
 // adapter patches, pairing them with Agent Connect 0.1.29-antigravity.0.
+// 0.3.45-antigravity.0 does change plugin source: it pins Omnigent 0.23.0, replaces a managed
+// Omnigent of another version (a drift block in installDependencies: `uv tool install --force`,
+// only while nothing runs from the managed tool), adds the stop_host action and the
+// data-directory checks, and lets the guard accept 0.23.0 plus the already guarded 0.16.0. The
+// two lines this patch anchors on did not move: each was re-checked to occur exactly once in
+// 0.3.45-antigravity.0, and tests/plugin-patch-coverage.mjs fails when lib/pins.sh pins a plugin
+// that is missing from the two lists below, instead of letting the patch skip.
+// Two consequences of that drift block are NOT edits of this file. The hook below runs in the
+// success branch of every `uv tool install`, so a replacement of a drifted Omnigent is patched
+// exactly like a fresh install (action 'update', so the interrupted-install edit stays out of
+// it: uv --force already builds anew). And the plugin's guard runs right after the hook, so what
+// the two Python patches change must leave alone what the guard pins: omnigent/__init__.py,
+// omnigent/cli.py, the dist-info METADATA and entry_points.txt and the console script (their
+// bytes must match the RECORD), and omnigent/native/native_bridge_common.py (it must be the file
+// as shipped or the one the guard's own reviewed overlay writes). The guard refuses otherwise.
 // The exact candidate archive is locked in lib/pins.sh.
-const EXPECTED_VERSIONS = ['0.3.31', '0.3.32', '0.3.33', '0.3.34', '0.3.35', '0.3.36', '0.3.37', '0.3.38', '0.3.39', '0.3.40', '0.3.41', '0.3.42-rc.1', '0.3.42-rc.2', '0.3.42-rc.3', '0.3.42-rc.5', '0.3.42-rc.6', '0.3.42', '0.3.43', '0.3.44-antigravity.0'];
-const MAINTENANCE_AWARE_VERSIONS = ['0.3.35', '0.3.36', '0.3.37', '0.3.38', '0.3.39', '0.3.40', '0.3.41', '0.3.42-rc.1', '0.3.42-rc.2', '0.3.42-rc.3', '0.3.42-rc.5', '0.3.42-rc.6', '0.3.42', '0.3.43', '0.3.44-antigravity.0'];
+const EXPECTED_VERSIONS = ['0.3.31', '0.3.32', '0.3.33', '0.3.34', '0.3.35', '0.3.36', '0.3.37', '0.3.38', '0.3.39', '0.3.40', '0.3.41', '0.3.42-rc.1', '0.3.42-rc.2', '0.3.42-rc.3', '0.3.42-rc.5', '0.3.42-rc.6', '0.3.42', '0.3.43', '0.3.44-antigravity.0', '0.3.45-antigravity.0'];
+const MAINTENANCE_AWARE_VERSIONS = ['0.3.35', '0.3.36', '0.3.37', '0.3.38', '0.3.39', '0.3.40', '0.3.41', '0.3.42-rc.1', '0.3.42-rc.2', '0.3.42-rc.3', '0.3.42-rc.5', '0.3.42-rc.6', '0.3.42', '0.3.43', '0.3.44-antigravity.0', '0.3.45-antigravity.0'];
 
 // src/installer.mjs: the re-discovery right after the plugin's own `uv tool install omnigent`.
 const HOOK_MARKER = 'model-options-hook (Woow native installer)';

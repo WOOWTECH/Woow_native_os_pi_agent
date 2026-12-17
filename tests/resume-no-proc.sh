@@ -5,6 +5,8 @@
 # every pi-web restart put a Mac in phase `error`, HOST_PROCESS_MISSING, while the host stayed connected under the
 # same pid (measured on two Intel Macs) until `pi-omnigent repair` was run by hand. The darwin patch makes the check
 # apply only where /proc exists (docs/OPERATIONS-GOTCHAS.md section 6).
+#   0  the four plugin patch scripts list the pinned plugin version and apply to it (tests/plugin-patch-coverage.mjs):
+#      a version missing from a list is a FAIL here, not a script that prints SKIPPING and leaves the plugin as it was
 #   A  the patch: applies to the pinned plugin, idempotent, valid Python, composes with the other plugin patches
 #   B  tests/resume_no_proc_test.py: the REAL src/omnigent.py through resume(), against a stub server
 #
@@ -58,6 +60,11 @@ GUARD="$HERE/rootfs/bin/omnigent-plugin-host-name-guard-patch.mjs"
 SESSION="$HERE/rootfs/bin/omnigent-plugin-session-home-patch.mjs"
 MARK="no-proc-no-verdict (Woow native installer)"
 syntax() { "$PY" -I -B -c 'import ast,sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' "$1" 2>&1; }
+
+echo "== 0. every plugin patch covers the pinned plugin $PIN_OMNIGENT_PLUGIN_VERSION (a version missing from a list fails here, it is not skipped)"
+# shellcheck source=plugin-patch-coverage.sh
+. "$HERE/tests/plugin-patch-coverage.sh"
+plugin_patch_coverage "$NODE" "$HERE" "$TGZ" "$WORK"
 
 echo "== A. the patch: applies, once, and composes with the other patches to src/omnigent.py"
 P="$WORK/a"; cp -R "$PRISTINE" "$P"

@@ -7,6 +7,8 @@
 # headers), and the Omnigent tab stays in DEPENDENCIES_MISSING -- found on the first two Intel Macs installed.
 # Once that install works, a second Intel-only failure follows it: the first run of the new omnigent takes
 # 4-6 s there, and the plugin probes it with a 5 s limit. This suite checks each piece and then the real thing:
+#   0  the four plugin patch scripts list the pinned plugin version and apply to it (tests/plugin-patch-coverage.mjs):
+#      a version missing from a list is a FAIL here, not a script that prints SKIPPING and leaves the plugin as it was
 #   A  vendor/omnigent-requirements.lock pins both twice: once for Intel Macs, once for everything else
 #   B  the darwin patch makes the plugin pass --constraints "$PI_OMNIGENT_UV_CONSTRAINTS" to that install,
 #      while reviewed 0.3.35+ keeps its longer upstream probe and final maintenance guard
@@ -84,6 +86,11 @@ fi
 PRISTINE="$WORK/pristine"; mkdir -p "$PRISTINE"
 tar xzf "$TGZ" --strip-components=1 -C "$PRISTINE" || die "cannot unpack the plugin"
 
+echo "== 0. every plugin patch covers the pinned plugin $PIN_OMNIGENT_PLUGIN_VERSION (a version missing from a list fails here, it is not skipped)"
+# shellcheck source=plugin-patch-coverage.sh
+. "$HERE/tests/plugin-patch-coverage.sh"
+plugin_patch_coverage "$NODE" "$HERE" "$TGZ" "$WORK"
+
 echo "== A. the lock: two complementary pins for each package without an x86_64 macOS wheel, nothing else marked"
 # Through a file, not a pipe: the counters must be updated in this shell (bash 3.2 has no lastpipe).
 cat > "$WORK/lock-check.cjs" <<'JS'
@@ -130,7 +137,8 @@ else
 fi
 before="$(sha256_file "$P/src/installer.mjs")"
 "$NODE" "$PATCH" "$P" > "$WORK/patch2.log" 2>&1
-if [ "$(sha256_file "$P/src/installer.mjs")" = "$before" ] && ! grep -q '\] patched ' "$WORK/patch2.log"; then
+if [ "$(sha256_file "$P/src/installer.mjs")" = "$before" ] && ! grep -q '\] patched ' "$WORK/patch2.log" \
+   && grep -q "uv-constraints (Woow native installer)" "$P/src/installer.mjs" && ! grep -qE 'SKIPPING|WARN:' "$WORK/patch2.log"; then
   ok "a second run changes nothing (every edit reports already patched)"
 else
   no "a second run changes nothing (every edit reports already patched)" "$(tr '\n' ' ' < "$WORK/patch2.log" | cut -c1-300)"
@@ -166,7 +174,9 @@ const run = async (command, args, options = {}) => {
   return { code: 0, stdout: '', stderr: '' };
 };
 const env = { PATH: '/usr/bin:/bin', HOME: stateDir, UV_LINK_MODE: 'hardlink', ...(constraints ? { PI_OMNIGENT_UV_CONSTRAINTS: constraints } : {}) };
-const result = await installDependencies({ env, home: stateDir, stateDir, run, discover, maintenance, platform, arch, update: mode === 'update' });
+// inUse/diskLow: the seams of plugins that replace a drifted Omnigent (older plugins ignore them); no /proc scan or statfs here.
+const result = await installDependencies({ env, home: stateDir, stateDir, run, discover, maintenance, platform, arch, update: mode === 'update',
+  inUse: async () => ({ inUse: false, known: true }), diskLow: () => false });
 const at = calls.findIndex(c => c.args[0] === 'tool' && c.args[1] === 'install');
 if (at < 0 || calls[at].linkMode !== 'copy' || env.UV_LINK_MODE !== 'hardlink') throw Error('copy-mode/caller-env regression');
 console.log(JSON.stringify({ argv: at >= 0 ? calls[at].args : null,

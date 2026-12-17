@@ -38,7 +38,10 @@ const run = async (command,args,options) => {
 const env={PATH:'/fixture/bin',HOME:stateDir,PI_AGENT_HOME:stateDir,PI_OMNIGENT_UV_CONSTRAINTS:'/fixture/reviewed-constraints',
   ...(ambient === 'unset' ? {} : {UV_LINK_MODE:ambient})};
 const originalEnv = {...env};
-const result=await installDependencies({home:stateDir,stateDir,env,run,discover,platform:'darwin',arch:'x64',update:mode==='force'});
+// inUse/diskLow are the seams of plugins that replace a drifted Omnigent (older plugins ignore them): nothing runs from the
+// fixture's tool and its disk is not low, so no real /proc scan or statfs decides this test.
+const result=await installDependencies({home:stateDir,stateDir,env,run,discover,platform:'darwin',arch:'x64',update:mode==='force',
+  inUse:async()=>({inUse:false,known:true}),diskLow:()=>false});
 // Assert outside the installer's catch blocks so a copy regression cannot hide
 // behind the expected failure of a separate guard/model fixture.
 assert.deepEqual(installLinkModes,['copy']);

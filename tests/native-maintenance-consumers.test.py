@@ -1,4 +1,8 @@
-"""Verified frozen v4 npm package + owned transport fixtures; no SDK/host."""
+"""Verified frozen v4 npm package + owned transport fixtures; no SDK/host.
+
+The package is the plugin lib/pins.sh pins (candidate-packages/<that version>), not a version written in this file:
+a plugin bump that leaves one of the four patch scripts behind fails here instead of testing an older archive.
+"""
 import ast
 import hashlib
 import json
@@ -57,6 +61,24 @@ class Consumers(unittest.TestCase):
         r = subprocess.run([NODE, str(ROOT / "rootfs/bin" / ("omnigent-plugin-" + patch + "-patch.mjs")), str(p)], capture_output=True, text=True, timeout=10)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return r.stdout
+
+    def test_pinned_plugin_is_vendored_and_listed_by_every_patch(self):
+        # tests/plugin-patch-coverage.mjs: every script lists the pinned plugin and every vendored one, applies to each
+        # without skipping or warning, and a second run changes nothing. A version missing from a list fails here.
+        self.assertTrue(ARCHIVE.is_file(), f"lib/pins.sh pins plugin {PLUGIN_VERSION}: vendor {ARCHIVE.name}")
+        r = subprocess.run([NODE, str(ROOT / "tests/plugin-patch-coverage.mjs"), "--root", str(ROOT)], capture_output=True, text=True, timeout=300)
+        failed = [line for line in r.stdout.splitlines() if line.startswith("no ")]
+        self.assertEqual((r.returncode, failed), (0, []), r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"SUMMARY passed=[1-9][0-9]* failed=0 skipped=0")
+
+    def test_pinned_plugin_is_patched_not_skipped(self):
+        p = self.fixture()
+        for which in PATCHES:
+            out = self.apply(p, which)
+            self.assertNotRegex(out, r"SKIPPING|WARN:", f"{which} did not apply to the pinned plugin {PLUGIN_VERSION}: {out}")
+            self.assertIn("patched", out, f"{which} printed nothing about patching the pinned plugin {PLUGIN_VERSION}: {out}")
+        for which in PATCHES:
+            self.assertRegex(self.apply(p, which), r"already patched", f"{which}: a second run must report 'already patched'")
 
     def test_new_shape_composes_in_both_orders_and_is_idempotent(self):
         for index, order in enumerate((PATCHES, tuple(reversed(PATCHES)))):
