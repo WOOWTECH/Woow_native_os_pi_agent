@@ -13,6 +13,10 @@ import types
 from unittest.mock import patch
 
 root, scenario = Path(sys.argv[1]), sys.argv[2]
+# The Omnigent the plugin under test audits (0.16.0 for 0.3.44 and older, 0.23.0 for 0.3.45), from its own source lock:
+# the synthetic guard receipt below is that plugin's, so the adapter's check of it is the one that plugin ships.
+lock = json.loads((root / 'src/native-maintenance/source-lock.json').read_text())
+core_version, overlay_sha256 = lock['capturedCoreVersion'], lock['files'][0]['afterSha256']
 tree = ast.parse((root / 'src/omnigent.py').read_text())
 original = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'Plugin')
 methods = [n for n in original.body if isinstance(n, ast.FunctionDef) and n.name in
@@ -33,8 +37,8 @@ with tempfile.TemporaryDirectory(prefix='native-adapter-owned-') as d:
         assert argv[3] == str(root / 'src/maintenance_preservation.py')
         events.append('guard')
         proof = dict(schema='plugin-native-maintenance-preservation/v2', ok=True, state='verified',
-                     sourceSha256='68f4c2a3c0a3aa75436a15828e325bd279995435d83931d93b12516cca303962',
-                     sdkImported=False, distribution='omnigent', coreVersion='0.16.0',
+                     sourceSha256=overlay_sha256,
+                     sdkImported=False, distribution='omnigent', coreVersion=core_version,
                      consoleEntryPoint='omnigent.cli:main', consoleScriptValidated=True,
                      pythonExecutable=sys.executable, consoleScript=str(binary), consoleScriptSha256='a'*64)
         if scenario == 'identity-refusal':proof['consoleScript'] = '/foreign/omnigent'

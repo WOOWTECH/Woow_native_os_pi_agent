@@ -7,6 +7,8 @@
 # headers), and the Omnigent tab stays in DEPENDENCIES_MISSING -- found on the first two Intel Macs installed.
 # Once that install works, a second Intel-only failure follows it: the first run of the new omnigent takes
 # 4-6 s there, and the plugin probes it with a 5 s limit. This suite checks each piece and then the real thing:
+#   0  the four plugin patch scripts list the pinned plugin version and apply to it (tests/plugin-patch-coverage.mjs):
+#      a version missing from a list is a FAIL here, not a script that prints SKIPPING and leaves the plugin as it was
 #   A  vendor/omnigent-requirements.lock pins both twice: once for Intel Macs, once for everything else
 #   B  the darwin patch makes the plugin pass --constraints "$PI_OMNIGENT_UV_CONSTRAINTS" to that install,
 #      while reviewed 0.3.35+ keeps its longer upstream probe and final maintenance guard
@@ -83,6 +85,11 @@ fi
 PRISTINE="$WORK/pristine"; mkdir -p "$PRISTINE"
 tar xzf "$TGZ" --strip-components=1 -C "$PRISTINE" || die "cannot unpack the plugin"
 
+echo "== 0. every plugin patch covers the pinned plugin $PIN_OMNIGENT_PLUGIN_VERSION (a version missing from a list fails here, it is not skipped)"
+# shellcheck source=plugin-patch-coverage.sh
+. "$HERE/tests/plugin-patch-coverage.sh"
+plugin_patch_coverage "$NODE" "$HERE" "$TGZ" "$WORK"
+
 echo "== A. the lock: two complementary pins for each package without an x86_64 macOS wheel, nothing else marked"
 # Through a file, not a pipe: the counters must be updated in this shell (bash 3.2 has no lastpipe).
 cat > "$WORK/lock-check.cjs" <<'JS'
@@ -129,7 +136,8 @@ else
 fi
 before="$(sha256_file "$P/src/installer.mjs")"
 "$NODE" "$PATCH" "$P" > "$WORK/patch2.log" 2>&1
-if [ "$(sha256_file "$P/src/installer.mjs")" = "$before" ] && ! grep -q '\] patched ' "$WORK/patch2.log"; then
+if [ "$(sha256_file "$P/src/installer.mjs")" = "$before" ] && ! grep -q '\] patched ' "$WORK/patch2.log" \
+   && grep -q "uv-constraints (Woow native installer)" "$P/src/installer.mjs" && ! grep -qE 'SKIPPING|WARN:' "$WORK/patch2.log"; then
   ok "a second run changes nothing (every edit reports already patched)"
 else
   no "a second run changes nothing (every edit reports already patched)" "$(tr '\n' ' ' < "$WORK/patch2.log" | cut -c1-300)"
@@ -147,7 +155,7 @@ let installed = mode === 'update';
 const discover = async () => ({
   uv: { available: true, path: '/stand-in/uv', version: '0.12.10' },
   python: { available: true, path: '/stand-in/python3', version: '3.12.12' },
-  omnigent: installed ? { available: true, path: managed, version: '0.16.0' } : { available: false, path: null },
+  omnigent: installed ? { available: true, path: managed, version: process.env.PA_TEST_OMNIGENT_VERSION } : { available: false, path: null },
 });
 const calls = [];
 let maintenanceCalls = 0;
@@ -164,7 +172,9 @@ const run = async (command, args, options = {}) => {
   return { code: 0, stdout: '', stderr: '' };
 };
 const env = { PATH: '/usr/bin:/bin', HOME: stateDir, UV_LINK_MODE: 'hardlink', ...(constraints ? { PI_OMNIGENT_UV_CONSTRAINTS: constraints } : {}) };
-const result = await installDependencies({ env, home: stateDir, stateDir, run, discover, maintenance, platform, arch, update: mode === 'update' });
+// inUse/diskLow: the seams of plugins that replace a drifted Omnigent (older plugins ignore them); no /proc scan or statfs here.
+const result = await installDependencies({ env, home: stateDir, stateDir, run, discover, maintenance, platform, arch, update: mode === 'update',
+  inUse: async () => ({ inUse: false, known: true }), diskLow: () => false });
 const at = calls.findIndex(c => c.args[0] === 'tool' && c.args[1] === 'install');
 if (at < 0 || calls[at].linkMode !== 'copy' || env.UV_LINK_MODE !== 'hardlink') throw Error('copy-mode/caller-env regression');
 console.log(JSON.stringify({ argv: at >= 0 ? calls[at].args : null,
@@ -173,7 +183,7 @@ console.log(JSON.stringify({ argv: at >= 0 ? calls[at].args : null,
 JS
 drive() {  # drive <installer.mjs> <platform> <arch> <constraints or ""> <install|update>
   local state; state="$(mktemp -d "$WORK/state.XXXXXX")"
-  PA_TEST_STATE="$state" "$NODE" "$WORK/drive.mjs" "$@" 2>&1
+  PA_TEST_STATE="$state" PA_TEST_OMNIGENT_VERSION="$PIN_OMNIGENT_VERSION" "$NODE" "$WORK/drive.mjs" "$@" 2>&1
 }
 expect() {  # expect <name> <json> <node condition on o.argv / o.firstRun>
   if printf '%s' "$2" | "$NODE" -e "const o=JSON.parse(require('fs').readFileSync(0,'utf8')); process.exit(o.argv && ($3) ? 0 : 1)" 2>/dev/null; then ok "$1"

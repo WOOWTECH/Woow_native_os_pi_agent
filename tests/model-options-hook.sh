@@ -9,6 +9,8 @@
 # not restart the host): Pi showed `ready: false`, no models, in Omnigent, while `pi --list-models` listed them all
 # (docs/OPERATIONS-GOTCHAS.md section 21). The Antigravity patch (section 24) had the same gap: it arrived at the
 # second start. The fix has two halves, and this suite checks both and then the wiring:
+#   0  the four plugin patch scripts list the pinned plugin version and apply to it (tests/plugin-patch-coverage.mjs):
+#      a version missing from a list is a FAIL here, not a script that prints SKIPPING and leaves the plugin as it was
 #   A  omnigent-plugin-model-options-hook-patch.mjs: applies, is idempotent, gated, anchored, leaves no half-patch
 #   B  it composes with the darwin patch, in either order
 #   C  the REAL installDependencies() of the patched plugin, with stand-ins for uv and the tool's python: both
@@ -16,7 +18,9 @@
 #      not otherwise, neither fails the install nor keeps the other from running. Where uv goes on in what an
 #      interrupted installation has left, and fails or writes a command that the plugin's guard would refuse, the
 #      omnigent is built anew first -- and only then (docs/OPERATIONS-GOTCHAS.md section 27; with the real uv and
-#      the real guard in tests/macos-installer.mjs)
+#      the real guard in tests/macos-installer.mjs). A plugin that replaces a managed omnigent of another version
+#      (0.3.45 and later: uv --force, only while nothing runs from it and the disk is not nearly full) goes through
+#      the same branch, so the replacement is patched like a fresh install and a postponed one is not touched
 #   D  install.sh: `wire` installs the file and patches the plugin tree; `fetch` (from file:// copies of the
 #      pinned tarballs) patches a fresh tree again after the tree is replaced
 #   E  pi-web-start.sh applies it at every start, so a re-extracted plugin tree is covered at once
@@ -81,6 +85,11 @@ MARK_REBUILD="interrupted-install (Woow native installer)"
 copy_plugin() { rm -rf "$1"; cp -R "$PRISTINE" "$1"; }
 installer_of() { printf '%s/src/installer.mjs' "$1"; }
 
+echo "== 0. every plugin patch covers the pinned plugin $PIN_OMNIGENT_PLUGIN_VERSION (a version missing from a list fails here, it is not skipped)"
+# shellcheck source=plugin-patch-coverage.sh
+. "$HERE/tests/plugin-patch-coverage.sh"
+plugin_patch_coverage "$NODE" "$HERE" "$OMNI_TGZ" "$WORK"
+
 echo "== A. the patch: applies, once, anchored, version-gated"
 P="$WORK/a"; copy_plugin "$P"
 "$NODE" "$HOOK" "$P" > "$WORK/a1.log" 2>&1; rc=$?
@@ -142,7 +151,7 @@ const [installer, platform, arch, mode, scenario] = process.argv.slice(2);
 const { installDependencies } = await import(pathToFileURL(installer).href);
 const stateDir = process.env.PA_TEST_STATE, paHome = process.env.PA_TEST_HOME || '';
 const tool = path.join(stateDir, 'uv', 'tools', 'omnigent'), managed = path.join(stateDir, 'bin', 'omnigent');
-let installed = mode === 'update' || mode === 'present', discovers = 0;
+let installed = mode === 'update' || mode === 'present' || mode === 'drift', discovers = 0, replaced = false;
 const events = [], patchCalls = [];
 let maintenanceCalls = 0;
 const maintenance = async entry => { maintenanceCalls++; events.push("maintenance"); if (!entry.available) throw Error("fixture SDK unavailable"); return {ok:true,state:"verified"}; };
@@ -151,7 +160,7 @@ const discover = async () => {
   return {
     uv: { available: true, path: '/stand-in/uv', version: '0.12.10' },
     python: { available: true, path: '/stand-in/python3', version: '3.12.12' },
-    omnigent: installed ? { available: true, path: managed, version: '0.16.0' } : { available: false, path: null },
+    omnigent: installed ? { available: true, path: managed, version: mode === 'drift' && !replaced ? process.env.PA_TEST_DRIFT_FROM : process.env.PA_TEST_OMNIGENT_VERSION } : { available: false, path: null },
   };
 };
 const installLinkModes = [], uvCalls = [];
@@ -162,7 +171,7 @@ const run = async (command, args, options = {}) => {
     if (scenario === 'uv-fails') return { code: 1, stdout: '', stderr: 'boom' };
     if (scenario === 'left-broken' && !args.includes('--force')) return { code: 2, stdout: '', stderr: 'No executables are provided' };
     if (scenario === 'left-then-throws' && args.includes('--force')) throw new Error('spawn failed');
-    installed = true;
+    installed = true; replaced = true;
     // The first line of the command, as uv writes it: .../bin/python in a new environment, .../bin/python3 where it
     // goes on in one that an interrupted installation has left, a shell script where the path is too long or has a space.
     const anew = args.includes('--force') || !scenario.startsWith('left');
@@ -182,9 +191,11 @@ const run = async (command, args, options = {}) => {
 };
 const env = { PATH: '/usr/bin:/bin', HOME: stateDir, UV_LINK_MODE: 'hardlink', ...(paHome ? { PI_AGENT_HOME: paHome } : {}),
   ...(platform === 'darwin' ? { PI_OMNIGENT_UV_CONSTRAINTS: '/stand-in/constraints' } : {}) };
-const result = await installDependencies({ env, home: stateDir, stateDir, run, discover, platform, arch, update: mode === 'update', maintenance });
+// inUse/diskLow are the seams of plugins that replace a drifted Omnigent: no real /proc scan or statfs in a unit test.
+const result = await installDependencies({ env, home: stateDir, stateDir, run, discover, platform, arch, update: mode === 'update', maintenance,
+  inUse: async () => ({ inUse: scenario === 'in-use', known: true }), diskLow: () => scenario === 'low-disk' });
 if (installLinkModes.some(mode => mode !== 'copy') || env.UV_LINK_MODE !== 'hardlink') throw Error('copy-mode/caller-env regression');
-console.log(JSON.stringify({ events, patchCalls, maintenanceCalls, installLinkModes, uvCalls, ok: result.ok, issues: result.issues, installed: result.installed, tool, paHome }));
+console.log(JSON.stringify({ events, patchCalls, maintenanceCalls, installLinkModes, uvCalls, ok: result.ok, issues: result.issues, installed: result.installed, upgrade: result.upgrade ?? null, tool, paHome }));
 JS
 PAH="$WORK/pa-home"; mkdir -p "$PAH/bin"
 for name in model-options agy-onboarding; do
@@ -195,9 +206,10 @@ PAH_NOFILE="$WORK/pa-home-nofile"; mkdir -p "$PAH_NOFILE/bin"
 PAH_ONE="$WORK/pa-home-one"; mkdir -p "$PAH_ONE/bin"; cp "$PAH/bin/omnigent-agy-onboarding-patch.py" "$PAH_ONE/bin/"
 LINUXP="$WORK/c-linux"; copy_plugin "$LINUXP"; "$NODE" "$HOOK" "$LINUXP" >/dev/null 2>&1
 DARWINP="$WORK/c-darwin"; copy_plugin "$DARWINP"; "$NODE" "$DARWIN" "$DARWINP" >/dev/null 2>&1; "$NODE" "$HOOK" "$DARWINP" >/dev/null 2>&1
-drive() {  # drive <plugin dir> <platform> <arch> <install|update|present> <scenario> <PI_AGENT_HOME or "">
+DRIFT_FROM=0.0.1   # the managed omnigent of a "drift" run: another version than the pin, whichever pin that is
+drive() {  # drive <plugin dir> <platform> <arch> <install|update|present|drift> <scenario> <PI_AGENT_HOME or "">
   local state; state="$(mktemp -d "$WORK/state.XXXXXX")"
-  PA_TEST_STATE="$state" PA_TEST_HOME="$6" "$NODE" "$WORK/drive.mjs" "$(installer_of "$1")" "$2" "$3" "$4" "$5" 2>&1
+  PA_TEST_STATE="$state" PA_TEST_HOME="$6" PA_TEST_OMNIGENT_VERSION="$PIN_OMNIGENT_VERSION" PA_TEST_DRIFT_FROM="$DRIFT_FROM" "$NODE" "$WORK/drive.mjs" "$(installer_of "$1")" "$2" "$3" "$4" "$5" 2>&1
 }
 expect() {  # expect <name> <json> <js condition on o>
   if printf '%s' "$2" | "$NODE" -e "const o=JSON.parse(require('fs').readFileSync(0,'utf8')); process.exit(($3) ? 0 : 1)" 2>/dev/null; then ok "$1"
@@ -227,6 +239,28 @@ done
 out="$(drive "$LINUXP" linux arm64 update ok "$PAH")"
 expect "update: one call, with the plugin's own --force" "$out" "o.uvCalls.join('|') === '$UV_ANEW'"
 expect "update (--force builds a new venv, so the patches went with the old one): patched again, in the same place" "$out" "o.events.join(',') === 'discover,uv-install,models,agy,rediscover,maintenance' && $WANT_ARGS"
+# A managed omnigent of ANOTHER version than the pin. A plugin that replaces it (0.3.45 and later: uv --force in copy mode,
+# only while nothing runs from it) goes through the same install branch, so the patches must run on the replacement
+# exactly as on a fresh install -- before the guard. A plugin without that handling leaves it alone. Both outcomes are
+# asserted, so the scenario is never skipped.
+if [ -f "$LINUXP/src/upgrade.mjs" ]; then DRIFT=1; else DRIFT=0; fi
+out="$(drive "$LINUXP" linux x64 drift ok "$PAH")"
+if [ "$DRIFT" = 1 ]; then
+  expect "drift (managed omnigent $DRIFT_FROM, pin $PIN_OMNIGENT_VERSION), nothing running from it: replaced once with --force in copy mode, then both patches, then the guard" "$out" \
+    "o.uvCalls.join('|') === '$UV_ANEW' && o.events.join(',') === 'discover,uv-install,models,agy,rediscover,maintenance' && o.installLinkModes.join() === 'copy' && o.ok === true && o.upgrade && o.upgrade.state === 'applied' && o.upgrade.from === '$DRIFT_FROM' && $WANT_ARGS"
+  out="$(drive "$LINUXP" linux x64 drift in-use "$PAH")"
+  expect "...a process still runs from it: nothing is replaced or patched, the upgrade stays pending, the install is still ok" "$out" \
+    "o.uvCalls.length === 0 && o.patchCalls.length === 0 && o.events.join(',') === 'discover,maintenance' && o.ok === true && o.upgrade && o.upgrade.state === 'pending' && o.upgrade.reason === 'in-use'"
+  out="$(drive "$LINUXP" linux x64 drift low-disk "$PAH")"
+  expect "...the disk is nearly full: the same, with the reason low-disk" "$out" \
+    "o.uvCalls.length === 0 && o.patchCalls.length === 0 && o.ok === true && o.upgrade && o.upgrade.state === 'pending' && o.upgrade.reason === 'low-disk'"
+  out="$(drive "$DARWINP" darwin x64 drift ok "$PAH")"
+  expect "...Intel Mac: the replacing uv call carries --constraints, there is no obsolete warm-up, and both patches still run" "$out" \
+    "o.uvCalls.join('|') === 'tool install --python 3.12 --force --constraints /stand-in/constraints omnigent==$PIN_OMNIGENT_VERSION' && o.events.join(',') === 'discover,uv-install,models,agy,rediscover,maintenance' && o.ok === true"
+else
+  expect "drift (this plugin has no version drift handling): the managed omnigent is left as it is, nothing is installed or patched" "$out" \
+    "o.uvCalls.length === 0 && o.patchCalls.length === 0 && o.upgrade === null"
+fi
 out="$(drive "$DARWINP" darwin x64 install ok "$PAH")"
 expect "Intel Mac $PIN_OMNIGENT_PLUGIN_VERSION: no obsolete warm-up; both patches, then preservation" "$out" "o.events.join(',') === 'discover,uv-install,models,agy,rediscover,maintenance' && o.ok === true"
 out="$(drive "$DARWINP" darwin x64 install left-over "$PAH")"

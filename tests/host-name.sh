@@ -4,7 +4,9 @@
 #
 #   tests/host-name.sh
 #
-# Three suites, one verdict:
+# Four suites, one verdict:
+#   tests/plugin-patch-coverage.mjs the four plugin patch scripts list the pinned plugin version and apply to it
+#                                   (a version missing from a list is a FAIL here, not a silent SKIPPING)
 #   tests/host-name.test.mjs        pi-agent-host-name (seed/check/set), the plugin patch,
 #                                   `install.sh wire`, env propagation through the plugin
 #   tests/host_name_guard_test.py   the REAL patched src/omnigent.py through ensure_host(),
@@ -104,6 +106,15 @@ tally() {   # tally <output file>
   total_fail=$((total_fail + $(sed -n 's/.*failed=\([0-9]*\).*/\1/p' <<<"$line")))
   total_skip=$((total_skip + $(sed -n 's/.*skipped=\([0-9]*\).*/\1/p' <<<"$line")))
 }
+
+# The version lists of the four plugin patch scripts against the pinned plugin: a version missing from one of them
+# makes that script print SKIPPING and exit 0, so without this the suites below would only notice by the side effects
+# (and the ones that cannot would pass). Same SUMMARY format as the suites, so it is tallied like them.
+echo; echo "######## plugin-patch-coverage.mjs (the four plugin patches cover the pinned plugin $PIN_OMNIGENT_PLUGIN_VERSION)"
+"$NODE" "$HERE/tests/plugin-patch-coverage.mjs" --root "$HERE" --pinned-only --tgz "$TGZ" 2>&1 \
+  | sed -e 's/^ok /  PASS  /' -e 's/^no /  FAIL  /' | tee "$WORK/cover.out"
+[ "${PIPESTATUS[0]}" = 0 ] || rc=1
+tally "$WORK/cover.out"
 
 echo; echo "######## host-name.test.mjs"
 "$NODE" "$HERE/tests/host-name.test.mjs" 2>&1 | tee "$WORK/node.out"

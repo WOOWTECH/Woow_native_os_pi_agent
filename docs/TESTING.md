@@ -539,6 +539,25 @@ agy replaces its own pinned file when it can write the directory that holds it, 
 The suite fails on the previous source, with only the wrapper changed, and with only the installer changed. The cases that depend on directory permissions are skipped for root, which ignores them. On macOS the full installer job (`tests/macos-installer.mjs`) runs `agy update` on the real pinned binary and requires it to fail with the file unchanged.
 
 
+## Plugin patches follow the plugin pin — 0.2.19
+
+The four install-time plugin patches (`rootfs/bin/omnigent-plugin-darwin-patch.mjs`, `-host-name-guard-`, `-model-options-hook-` and `-session-home-patch.mjs`) each carry the plugin versions they were validated against. For any other version they print `SKIPPING` and exit 0, so that a plugin the kit has not seen never breaks an installation. For a build that is the wrong default: pin a new plugin in `lib/pins.sh`, forget one of the four lists, and the plugin ships without that patch (the macOS `flock` and constraints edits, the host-name guard, the session HOME, the model-options hook) while most of the suites still pass. A second run "changes nothing" just as well when the first run did nothing, and `native-maintenance-consumers.test.py` named its own archive and never looked at the pin.
+
+`tests/plugin-patch-coverage.mjs` closes that. It reads the two lists from the scripts' own source and checks, for the pinned plugin and for every `candidate-packages/woowtech-pi-omnigent-plugin-*.tgz`:
+
+- the pinned archive is vendored, has the sha256 that `lib/pins.sh` pins and says the pinned version in its `package.json`, and the plugin installs the Omnigent that `PIN_OMNIGENT_VERSION` pins
+- each script lists the version in `EXPECTED_VERSIONS` (the pinned one also in `MAINTENANCE_AWARE_VERSIONS`), and the four lists agree with each other
+- each script, run alone on a fresh copy of the pinned plugin, exits 0 without `SKIPPING` or `WARN:`, writes the markers it owns, leaves valid JavaScript, and a second run changes nothing. Without `--pinned-only` the four scripts do the same, twice, on every older vendored archive: adding a plugin must not break the older ones.
+
+It prints `ok` / `no` lines and `SUMMARY passed=N failed=M skipped=0`, and exits 1 on any `no`. `model-options-hook.sh`, `resume-no-proc.sh` and `intel-mac.sh` run it as their section 0 (through `tests/plugin-patch-coverage.sh`), `host-name.sh` runs it as a suite of its own, and `native-maintenance-consumers.test.py` runs it in full and takes its archive, sha256 and version from `lib/pins.sh` instead of naming one. So a pin bump that leaves one list behind fails all five, each time with the name of the script and the version. `tests/macos-installer.mjs` (macOS only, not part of this change) checks the darwin patch's markers in the installed plugin, and that the model-options hook has patched the Omnigent that the plugin installs.
+
+Also changed for a plugin that installs Omnigent 0.23.0, such as 0.3.45: the stand-in Omnigent of `model-options-hook.sh`, `intel-mac.sh` and the consumers fixtures reports the pinned version (a fixed `0.16.0` is a drifted Omnigent to that plugin), and the fixtures pass the plugin's `inUse` and `diskLow` options, which older plugins ignore, so that no real `/proc` scan or `statfs` decides a result. The guard receipt of the consumers fixtures takes its core version and audited sha256 from the plugin's own `src/native-maintenance/source-lock.json`. `model-options-hook.sh` has new cases for a managed Omnigent of another version: replaced once with `--force` in copy mode, then both Python patches, then the guard (also for darwin on x64, with `--constraints`, against the stand-in uv); left pending, with nothing replaced or patched, while a process runs from it or the disk is nearly full. For a plugin without `src/upgrade.mjs` the same case asserts that nothing is touched.
+
+```sh
+node tests/plugin-patch-coverage.mjs                 # everything, including the older vendored archives
+node tests/plugin-patch-coverage.mjs --pinned-only   # what the shell suites run
+```
+
 ## Omnigent on a new installation — 2026-12-16 (Linux x86_64, bash 5.2.21 and 3.2.0)
 
 Up to 0.2.17 the Omnigent plugin never installed its own Omnigent on a machine that got Pi Agent for the first time, and Omnigent could not be connected there ([OPERATIONS-GOTCHAS.md](OPERATIONS-GOTCHAS.md) section 27).
