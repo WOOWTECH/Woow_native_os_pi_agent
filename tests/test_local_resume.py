@@ -196,10 +196,14 @@ class RecoveryTests(ResumeFixture):
 
 
 # What `pi-omnigent boot` answers, as the plugin's own code writes it. These four were captured on 2026-12-18 by
-# running the real boot() of the plugin (src/web.mjs, commit beda9dd of 0.3.45-antigravity.0) with its real
-# runtime.prepare() in a scratch home: the install step was replaced by one that fails, one that throws, and one
+# running the real boot() of the plugin (src/web.mjs, commit beda9dd of 0.3.45-antigravity.0, the first candidate) with its
+# real runtime.prepare() in a scratch home: the install step was replaced by one that fails, one that throws, and one
 # that reports the maintenance guard's refusal, and for the busy answer another process held initialize.lock.flock.
 # `startup` is the status() that boot() reads after the failed prepare(); it never carries a reason.
+# The plugin that is vendored now (commit 0aac105) did not touch src/web.mjs, and the answers of its prepare() and boot() have
+# the same shape (read from the diff of the two commits; they were not captured again). The reasons that its replacement adds
+# (low-disk, in-use, download-failed, ...) are in the `upgrade` of its status and, as a sentence ending in
+# (OMNIGENT_UPGRADE_PENDING), in the issues that labels() reads; the resume script judges by that code.
 BUSY = {'initialization': {'ok': False, 'busy': True, 'phase': 'busy',
                            'error': {'code': 'OPERATION_BUSY', 'message': '另一個 Omnigent 操作正在執行，請稍後重試。'}},
         'startup': {'status': 'settings-required'}}

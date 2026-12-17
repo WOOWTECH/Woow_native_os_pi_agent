@@ -8,7 +8,7 @@ Changes from 0.2.18:
   hosts follow the server from now on: one pin, one hash lock and the plugin's own pin move together, and
   `tests/omnigent-pin-consistency.sh` (in CI) names the pair that is wrong. The bundled Omnigent plugin must be a
   build made for 0.23.0, and it is: `0.3.45-antigravity.0` (`PIN_OMNIGENT_PLUGIN_*` in `lib/pins.sh`,
-  `candidate-packages/`, its manifest; sha256 `916b3f2c...b561`, source commit `beda9dda...` of the branch
+  `candidate-packages/`, its manifest; sha256 `d372920e...23ca`, source commit `0aac1050...` of the branch
   `wip/omnigent-0.23.0` of the plugin's repository, which is local, not pushed, not merged and not read by a person).
   It pins Omnigent 0.23.0. It replaces the Omnigent it manages when that is another release and nothing runs from it
   (`uv tool install --force` in copy mode, at least 1 GiB free); otherwise the old one keeps serving and the plugin
