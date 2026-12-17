@@ -38,11 +38,22 @@ Changes from 0.2.18:
   never opens `tool_relay.json` and never prints an environment or a command line
   (`rootfs/bin/pi-agent-doctor`, `pi-agent-doctor.mjs`; the wire stage installs both). It is the check for the
   limit of 0.2.18 that Codex, Pi and Antigravity conversations did not get Omnigent's own tools with session-home.
-- **The installer asks for the disk space before it changes anything.** A new installation needs about 6 GB (6.1 GiB
-  with Antigravity), an update about 2 GB; it refuses with the numbers when they are not there
-  (`PI_AGENT_MIN_FREE_MB`; `docs/OPERATIONS-GOTCHAS.md` section 28). Before, a full disk showed up half way through,
-  and the plugin's message blamed the network. The plugin's failure message now says that the disk may be full when
-  less than 2 GiB is free where it installs. The README states the requirement.
+- **The installer asks for the disk space before it changes anything.** A new installation needs about 6 GB (5.6 GiB
+  with Antigravity, 5.0 GiB without), an update over 0.2.18 about 2.8 GiB (2.7 GiB with a prebuilt Pi Web); it refuses
+  with the numbers when they are not there (`PI_AGENT_MIN_FREE_MB`; `docs/OPERATIONS-GOTCHAS.md` section 28). The
+  update figure includes what the plugin needs after the installation: it replaces its Omnigent only when 1 GiB is
+  free at that moment, so the plan has that 1 GiB and the replacement as rows of their own (`PA_PLUGIN_*` in
+  `lib/common.sh`; they model the plugin's gate of `0.3.45-antigravity.0` and must be read again when the plugin
+  changes how it replaces). Before, 2059 to 2321 MiB passed, the installation said "done" and Omnigent stayed on 0.16.0.
+  A full disk also used to show up half way through, and the plugin's message blamed the network. The plugin's failure
+  message now says that the disk may be full when less than 2 GiB is free where it installs. The README states the
+  requirement.
+- **The omnigent stage installs from the plugin's wheel cache and the installation reports a deferred replacement.**
+  The stage's own `tmp/uv-cache` (446 MiB, the same wheels again) is gone: it installs from
+  `data/omnigent-plugin/uv-cache` with `UV_LINK_MODE=copy` (`clone` on a Mac), and removes the old folder after a stage
+  that worked. `install.sh` ends by saying so when the plugin reports `OMNIGENT_UPGRADE_PENDING`
+  (`tests/omnigent-upgrade-report.sh`). The resume service reads a boot's failure reason from every place the plugin
+  puts it and retries a busy or unfinished installation (`tests/test_local_resume.py`).
 - **Tests no longer name a release themselves** where they only need "the pinned one": the fixtures that built a guard
   receipt, the maintenance installer driver and adapter fixture, the consumer and fresh-install suites read the
   release from `lib/pins.sh` or from the plugin they unpack, and `tests/test_owned_native_acceptance.py` reads the
