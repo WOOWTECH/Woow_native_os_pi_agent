@@ -123,3 +123,44 @@ jobs:
           bash tests/agy-wrapper-argv0.sh
           node --test tests/agy-session-helper.test.mjs
           bash tests/pi-wrapper-session-home.sh
+
+  # The replacement of the plugin's own Omnigent, 0.16.0 -> 0.23.0, with the real uv and no Omnigent server (review upgrade-path M3:
+  # until now it was only ever run with fakes). tests/upgrade-rehearsal.sh builds what a host of v0.2.18 has (that release's plugin
+  # 0.3.44 installs its Omnigent 0.16.0 with the pinned uv), then runs this checkout's kit and plugin over it with
+  # `pi-omnigent install-dependencies --update`. Its own job: it needs the whole history (the 0.2.18 commit), about 2.5 GB of disk and
+  # some minutes, and it can be run by hand on a Linux machine the same way (see docs/TESTING.md).
+  # Scenario A (the clean replacement) is expected to pass. Scenario B (the download of the new Omnigent fails after uv has resolved
+  # it) is EXPECTED TO FAIL against the plugin pinned today, 0.3.45-antigravity.0: it replaces with `uv tool install --force`, which
+  # removes the working environment before it downloads (review upgrade-path F1). It passes with a plugin that downloads first,
+  # installs offline and puts the old environment back when that fails; the run says when a failure of B is that known gap.
+  upgrade-rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: "Upgrade rehearsal A: the clean replacement of Omnigent 0.16.0 by 0.23.0 (must pass)"
+        timeout-minutes: 15
+        env:
+          UPGRADE_SCENARIOS: A
+        run: bash tests/upgrade-rehearsal.sh "$RUNNER_TEMP/upgrade-rehearsal-a"
+      - name: "Upgrade rehearsal B: the download fails after the resolution (red with plugin 0.3.45 by design, until a plugin that restores is vendored)"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        env:
+          UPGRADE_SCENARIOS: B
+        run: bash tests/upgrade-rehearsal.sh "$RUNNER_TEMP/upgrade-rehearsal-b"
+      - name: Logs of the upgrade rehearsal
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-rehearsal-logs
+          path: ${{ runner.temp }}/upgrade-rehearsal-*/logs
+          retention-days: 7
