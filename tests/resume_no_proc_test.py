@@ -153,7 +153,7 @@ def resume(mod, statuses, timeout=8):
 
     result = code = None
     try:
-        with _fixture.guard_receipt_fixture(mod, binary) as maintenance_calls, patch.object(mod.subprocess, "Popen", exited_launcher):
+        with _fixture.guard_receipt_fixture(mod, binary, PRISTINE) as maintenance_calls, patch.object(mod.subprocess, "Popen", exited_launcher):
             result = plugin.resume()
     except mod.PluginError as caught:
         code = caught.code

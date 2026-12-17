@@ -13,8 +13,16 @@ import tarfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-ARCHIVE = ROOT / "candidate-packages/woowtech-pi-omnigent-plugin-0.3.44-antigravity.0.tgz"
-ARCHIVE_SHA = "24e4d03b6451283dd4fdadae8adda69acaf7c8d52424af914ede5b07a7690e83"
+
+def pin(name):
+    """One value of lib/pins.sh, the single place that names the plugin build (so a new plugin is one edit there)."""
+    found = re.findall(r"^" + name + r"=([^\s\"']+)$", (ROOT / "lib/pins.sh").read_text(), re.M)
+    assert len(found) == 1, (name, found)
+    return found[0]
+
+PLUGIN_VERSION = pin("PIN_OMNIGENT_PLUGIN_VERSION")
+ARCHIVE = ROOT / ("candidate-packages/woowtech-pi-omnigent-plugin-" + PLUGIN_VERSION + ".tgz")
+ARCHIVE_SHA = pin("PIN_OMNIGENT_PLUGIN_SHA256")
 NODE = shutil.which("node")
 PATCHES = ("darwin", "session-home", "host-name-guard", "model-options-hook")
 
@@ -24,7 +32,7 @@ class Consumers(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.base = Path(self.temp.name)
 
-    def fixture(self, name="plugin", version="0.3.44-antigravity.0"):
+    def fixture(self, name="plugin", version=PLUGIN_VERSION):
         p = self.base / name
         archive = ARCHIVE if version != "0.3.34" else ROOT / "candidate-packages/woowtech-pi-omnigent-plugin-0.3.34.tgz"
         expected = ARCHIVE_SHA if version != "0.3.34" else "e9e80783881f8a036cbf922d2f50fad860dac3bd23e170dda768ab3c56107945"

@@ -54,15 +54,20 @@ unpack() {   # unpack URL SHA256 DIRECTORY
 }
 unpack "$PIN_OMNIGENT_PLUGIN_TGZ" "$PIN_OMNIGENT_PLUGIN_SHA256" "$PA/plugins/pi-omnigent-plugin"
 unpack "$PIN_PASEO_PLUGIN_TGZ" "$PIN_PASEO_PLUGIN_SHA256" "$PA/plugins/pi-paseo-plugin"
+# The Omnigent release that the plugin under test installs for itself. That this is PIN_OMNIGENT_VERSION (the release
+# that the stage installs in its own venv) is what tests/omnigent-pin-consistency.sh checks; this test is about what the
+# plugin does with the release it pins, so its stand-in answers to that one.
+PLUGIN_PIN="$(sed -n "s/^  omnigent: '\([^']*\)',\$/\1/p" "$PA/plugins/pi-omnigent-plugin/src/installer.mjs" | head -1)"
+[ -n "$PLUGIN_PIN" ] || die "cannot read the Omnigent pin from the plugin's src/installer.mjs"
 
 # The stand-in writes what the real uv writes where it matters here: two working commands with the interpreter
 # beside them, in the venv of the stage and, for `uv tool install`, in the folders that the plugin asks for.
 cat > "$PA/bin/uv" <<EOF
 #!/bin/bash
-commands() {   # commands DIRECTORY WHOSE
+commands() {   # commands DIRECTORY WHOSE VERSION
   mkdir -p "\$1"
   for name in omnigent omni; do
-    printf '#!/bin/sh\n[ "\$1" = --version ] && { echo "omnigent, version $PIN_OMNIGENT_VERSION"; exit 0; }\necho "%s:"; printf "<%%s>" "\$@"; exit 7\n' "\$2 \$name" > "\$1/\$name"
+    printf '#!/bin/sh\n[ "\$1" = --version ] && { echo "omnigent, version %s"; exit 0; }\necho "%s:"; printf "<%%s>" "\$@"; exit 7\n' "\$3" "\$2 \$name" > "\$1/\$name"
   done
   printf '#!/bin/sh\necho "Python $PIN_PYTHON_VERSION"\n' > "\$1/python"
   chmod 755 "\$1/omnigent" "\$1/omni" "\$1/python"
@@ -74,10 +79,10 @@ case "\${1:-} \${2:-}" in
     for target; do :; done
     rm -rf "\$target"; mkdir -p "\$target/bin"; printf '#!/bin/sh\nexit 0\n' > "\$target/bin/python"; chmod 755 "\$target/bin/python" ;;
   "pip sync")       # uv pip sync --python <python of the venv> --require-hashes <lock>
-    commands "\$(dirname "\$4")" "the installer's" ;;
+    commands "\$(dirname "\$4")" "the installer's" "$PIN_OMNIGENT_VERSION" ;;
   "tool install")   # uv tool install --python 3.12 omnigent==<version>
     echo "\$*" >> "$W/tool-installs"
-    commands "\$UV_TOOL_DIR/omnigent/bin" "the plugin's"; mkdir -p "\$UV_TOOL_BIN_DIR"
+    commands "\$UV_TOOL_DIR/omnigent/bin" "the plugin's" "$PLUGIN_PIN"; mkdir -p "\$UV_TOOL_BIN_DIR"
     for name in omnigent omni; do ln -sf "\$UV_TOOL_DIR/omnigent/bin/\$name" "\$UV_TOOL_BIN_DIR/\$name"; done ;;
   *) echo "stand-in uv: unexpected call: \$*" >&2; exit 4 ;;
 esac
@@ -135,7 +140,7 @@ expect() {   # expect NAME JSON CONDITION-ON-o   (own, venv: the two commands)
 out="$(drive)"
 expect "it does not take the installer's command for an Omnigent" "$out" "o.before.path === venv && o.before.available === false"
 expect "...and installs its own, which is the one it has checked" "$out" "o.installed.join() === 'omnigent' && o.after.available === true && o.after.path === own && o.checked.join() === own"
-[ "$(cat "$W/tool-installs")" = "tool install --python 3.12 omnigent==$PIN_OMNIGENT_VERSION" ] && ok "...with one call of uv, for the pinned version" || no "...with one call of uv, for the pinned version" "$(tr '\n' '|' < "$W/tool-installs")"
+[ "$(cat "$W/tool-installs")" = "tool install --python 3.12 omnigent==$PLUGIN_PIN" ] && ok "...with one call of uv, for the version that the plugin pins" || no "...with one call of uv, for the version that the plugin pins" "$(tr '\n' '|' < "$W/tool-installs")"
 out="$(drive)"
 expect "asked again, it finds its own copy and installs nothing" "$out" "o.before.path === own && o.before.available === true && o.installed.length === 0 && o.checked.join() === own"
 rm -rf "$PA/data/omnigent-plugin"; "$PA/bin/uv" pip sync --python "$VENV/python"

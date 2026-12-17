@@ -2,13 +2,19 @@
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 const [root, stateDir, mode, scenario, ambient = 'hardlink'] = process.argv.slice(2);
+// What the plugin's guard accepts is what the plugin under test says it was captured from: the Omnigent release
+// and the hash of the overlaid source (src/native-maintenance/source-lock.json), not a release named here.
+const sourceLock = JSON.parse(readFileSync(path.join(root, 'src/native-maintenance/source-lock.json'), 'utf8'));
+const coreVersion = sourceLock.capturedCoreVersion, sourceSha256 = sourceLock.files[0].afterSha256;
+assert.ok(coreVersion && /^[0-9a-f]{64}$/.test(sourceSha256), 'unreadable source-lock.json');
 const { installDependencies } = await import(pathToFileURL(path.join(root, 'src/installer.mjs')));
 const tool = path.join(stateDir, 'uv/tools/omnigent'), python = path.join(tool, 'bin/python');
 let present = mode !== 'fresh';
 const events = [], installs = [], installLinkModes = [];
 const discover = async () => { events.push('discover'); return {
-  omnigent: present ? {available:true,path:path.join(stateDir,'bin/omnigent'),python,version:'0.16.0'} : {available:false},
+  omnigent: present ? {available:true,path:path.join(stateDir,'bin/omnigent'),python,version:coreVersion} : {available:false},
   uv:{available:true,path:'/fixture/uv'}, python:{available:true,path:'/fixture/python',version:'3.12.14'}
 }; };
 const run = async (command,args,options) => {
@@ -24,8 +30,8 @@ const run = async (command,args,options) => {
     if(scenario==='guard-throws')throw Error('fixture guard failure');
     if(scenario==='guard-fails')return {code:1,stdout:'fixture refusal'};
     return {code:0,stdout:JSON.stringify({schema:'plugin-native-maintenance-preservation/v2',ok:true,state:'verified',
-      sourceSha256:'68f4c2a3c0a3aa75436a15828e325bd279995435d83931d93b12516cca303962',sdkImported:false,
-      purelib:path.join(tool,'lib/python3.12/site-packages'),distribution:'omnigent',coreVersion:'0.16.0',
+      sourceSha256,sdkImported:false,
+      purelib:path.join(tool,'lib/python3.12/site-packages'),distribution:'omnigent',coreVersion,
       consoleEntryPoint:'omnigent.cli:main',consoleScriptValidated:true,pythonExecutable:python,
       consoleScript:path.join(tool,'bin/omnigent'),consoleScriptSha256:'a'.repeat(64)})};
   }
