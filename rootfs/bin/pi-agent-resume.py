@@ -9,6 +9,7 @@ password copying, host replacement, or model conversation is performed.
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
 import time
@@ -25,6 +26,15 @@ REMOTE_RETRY_REASONS = {'SERVER_UNREACHABLE', 'HOST_CONNECT_TIMEOUT', 'host_conn
                         'LOCK_UNAVAILABLE', 'OPERATION_BUSY', 'ETIMEDOUT', 'TIMEOUT', 'HTTP_408', 'HTTP_425',
                         'HTTP_429', 'HTTP_500', 'HTTP_502', 'HTTP_503', 'HTTP_504'}
 REMOTE_BACKOFF = 60
+# One `pi-omnigent boot` is normally over in seconds. It takes minutes when the plugin has to replace the Omnigent it
+# manages in that very boot (0.2.19: the plugin installs the release this kit pins when the one it holds differs and
+# nothing runs from it; uv fetches what changed and copies about 565 MB). A boot that is killed in the middle of that
+# leaves uv running on its own and the lock free, and the next boot starts a second install on the same folder: the
+# two take the environment away from each other and both fail (docs/OPERATIONS-GOTCHAS.md section 27). So while a
+# replacement is due, the boot may use the whole budget of the service; otherwise the old limit stands.
+BOOT_TIMEOUT = 180
+BOOT_TIMEOUT_REPLACING = 780
+TOOL_DIR = ('data', 'omnigent-plugin', 'uv', 'tools', 'omnigent')
 
 
 def local_health_url(proof):
@@ -65,9 +75,38 @@ def reachable(address):
         return True
 
 
+def pinned_omnigent(root):
+    """The release this install pins: the `omnigent==` line of the hash-locked requirements the omnigent stage of
+    install.sh keeps (the plugin installs its own copy constrained by them), or None."""
+    try:
+        text = (root / 'omnigent/requirements.lock').read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return None
+    found = re.search(r'^omnigent==([0-9][0-9A-Za-z.+-]*)', text, re.MULTILINE)
+    return found.group(1) if found else None
+
+
+def managed_omnigent(root):
+    """The release of the Omnigent the plugin manages (data/omnigent-plugin/uv/tools/omnigent), or None when there is
+    none. Read from the name of its dist-info folder; nothing is opened."""
+    found = sorted(path.name for path in root.joinpath(*TOOL_DIR).glob('lib/python3*/site-packages/omnigent-*.dist-info'))
+    if len(found) != 1:
+        return None
+    return found[0][len('omnigent-'):-len('.dist-info')] or None
+
+
+def boot_timeout(root):
+    """How long one boot may run: the whole budget while the plugin has to install or replace its Omnigent, else the
+    old limit. Unknown pin: the old limit."""
+    pinned = pinned_omnigent(root)
+    if pinned is None or managed_omnigent(root) == pinned:
+        return BOOT_TIMEOUT
+    return BOOT_TIMEOUT_REPLACING
+
+
 def boot(root):
     result = subprocess.run([root / 'bin/pi-omnigent', 'boot'], capture_output=True,
-                            text=True, timeout=180)
+                            text=True, timeout=boot_timeout(root))
     # The CLI can return useful structured failures with a nonzero exit code.
     return json.loads(result.stdout) if result.stdout.strip() else {}
 

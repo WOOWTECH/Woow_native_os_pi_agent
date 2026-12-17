@@ -1,6 +1,9 @@
 import importlib.util
 import json
 from pathlib import Path
+import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -182,6 +185,95 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             self.run_resume(ready=lambda _: False)
         self.assertEqual(self.now, 30)
+
+
+class BootTimeoutTests(unittest.TestCase):
+    """One `pi-omnigent boot` may run long only while the plugin has to install or replace its Omnigent in it: a boot
+    that is killed in the middle of the install leaves uv running and the lock free (see BOOT_TIMEOUT_REPLACING)."""
+    HERE = Path(__file__).resolve().parents[1]
+    LOCK = 'omnigent-client==0.99.0 \\\n    --hash=sha256:' + '0' * 64 + '\nomnigent==0.23.0 \\\n    --hash=sha256:' + '1' * 64 + '\n'
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+
+    def lock(self, text=None):
+        path = self.root / 'omnigent/requirements.lock'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(self.LOCK if text is None else text)
+
+    def installed(self, version, name='omnigent'):
+        self.root.joinpath(*module.TOOL_DIR, 'lib/python3.12/site-packages', f'{name}-{version}.dist-info').mkdir(parents=True)
+
+    def test_a_boot_that_replaces_the_omnigent_may_use_the_whole_budget(self):
+        self.lock()
+        self.installed('0.16.0')
+        self.assertEqual(module.pinned_omnigent(self.root), '0.23.0')
+        self.assertEqual(module.managed_omnigent(self.root), '0.16.0')
+        self.assertEqual(module.boot_timeout(self.root), module.BOOT_TIMEOUT_REPLACING)
+
+    def test_a_current_install_keeps_the_old_limit(self):
+        self.lock()
+        self.installed('0.23.0')
+        self.assertEqual(module.boot_timeout(self.root), module.BOOT_TIMEOUT)
+
+    def test_no_install_yet_is_an_install_inside_the_boot(self):
+        self.lock()
+        self.assertIsNone(module.managed_omnigent(self.root))
+        self.assertEqual(module.boot_timeout(self.root), module.BOOT_TIMEOUT_REPLACING)
+
+    def test_the_cores_own_dist_info_decides_and_not_the_other_distributions(self):
+        self.lock()
+        self.installed('0.23.0')
+        self.installed('0.16.0', name='omnigent_client')
+        self.installed('0.16.0', name='omnigent_ui_sdk')
+        self.assertEqual(module.managed_omnigent(self.root), '0.23.0')
+        self.assertEqual(module.boot_timeout(self.root), module.BOOT_TIMEOUT)
+
+    def test_an_unreadable_pin_keeps_the_old_limit(self):
+        self.installed('0.16.0')
+        self.assertIsNone(module.pinned_omnigent(self.root))
+        self.assertEqual(module.boot_timeout(self.root), module.BOOT_TIMEOUT)
+        for text in ('', 'certifi==2026.1.1 \\\n', '# omnigent==0.23.0\n', 'omnigent-client==0.23.0\n'):
+            self.lock(text)
+            self.assertIsNone(module.pinned_omnigent(self.root), text)
+            self.assertEqual(module.boot_timeout(self.root), module.BOOT_TIMEOUT, text)
+
+    def test_the_pin_is_read_from_the_lock_the_kit_ships(self):
+        pins = (self.HERE / 'lib/pins.sh').read_text()
+        wanted = re.search(r'^PIN_OMNIGENT_VERSION=([0-9][0-9A-Za-z.+-]*)', pins, re.MULTILINE).group(1)
+        self.lock((self.HERE / 'vendor/omnigent-requirements.lock').read_text())
+        self.assertEqual(module.pinned_omnigent(self.root), wanted)
+
+    def test_boot_hands_the_limit_to_the_plugin_command_and_reads_its_answer(self):
+        self.lock()
+        calls = []
+        def run(command, **kwargs):
+            calls.append((command, kwargs))
+            return subprocess.CompletedProcess(command, 0, stdout='{"resumption": {"resumed": true}}\n', stderr='')
+        original = module.subprocess.run
+        module.subprocess.run = run
+        try:
+            self.installed('0.16.0')
+            self.assertEqual(module.boot(self.root), {'resumption': {'resumed': True}})
+            shutil.rmtree(self.root / 'data')
+            self.installed('0.23.0')
+            module.boot(self.root)
+        finally:
+            module.subprocess.run = original
+        self.assertEqual([call[0] for call in calls], [[self.root / 'bin/pi-omnigent', 'boot']] * 2)
+        self.assertEqual([call[1]['timeout'] for call in calls], [module.BOOT_TIMEOUT_REPLACING, module.BOOT_TIMEOUT])
+        self.assertTrue(all(call[1]['capture_output'] and call[1]['text'] for call in calls))
+
+    def test_the_longest_boot_fits_in_the_services_start_timeout(self):
+        # woow-native-connection.service: TimeoutStartSec=900 (install.sh). A boot allowed longer than the loop's own
+        # budget would be cut by systemd in the middle of the install, which is the case this limit is here to avoid.
+        text = (self.HERE / 'install.sh').read_text()
+        started = int(re.search(r'^TimeoutStartSec=(\d+)', text, re.MULTILINE).group(1))
+        budget = module.resume.__kwdefaults__['budget']
+        self.assertLessEqual(module.BOOT_TIMEOUT_REPLACING, budget)
+        self.assertLess(budget, started)
 
 
 if __name__ == '__main__':
