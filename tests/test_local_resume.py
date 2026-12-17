@@ -12,7 +12,8 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 
-class RecoveryTests(unittest.TestCase):
+class ResumeFixture(unittest.TestCase):
+    """A fake clock, a recorded connection and the way to run resume() against them."""
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -23,15 +24,25 @@ class RecoveryTests(unittest.TestCase):
         self.write()
         self.now = 0
         self.calls = 0
+        self.pauses = []
 
     def write(self):
         self.receipt.write_text(json.dumps(self.proof))
 
     def sleep(self, duration):
+        self.pauses.append(duration)
         self.now += duration
 
     def run_resume(self, **kwargs):
-        return module.resume(self.root, clock=lambda: self.now, sleep=self.sleep, budget=30, **kwargs)
+        kwargs.setdefault('budget', 30)
+        return module.resume(self.root, clock=lambda: self.now, sleep=self.sleep, **kwargs)
+
+    def remote(self):
+        self.proof['server'] = 'https://omnigent.example.invalid'
+        self.write()
+
+
+class RecoveryTests(ResumeFixture):
 
     def test_cold_start_retries_then_preserves_identity(self):
         before = self.receipt.read_bytes()
@@ -105,18 +116,15 @@ class RecoveryTests(unittest.TestCase):
             self.assertIn(self.run_resume(ready=lambda _: self.fail('probe'), launch=lambda _: self.fail('boot')),
                           ('unsupported-server', 'identity-needs-setup'))
 
-    def remote(self):
-        self.proof['server'] = 'https://omnigent.example.invalid'
-        self.write()
-
     def test_remote_persistent_failures_stop_after_one_boot(self):
         # Host-name collisions, a refused SDK, a disabled plugin or the CLI's
         # string error must not become a signed-in retry every few seconds.
+        # (An initialization that failed without saying why is not in this list since 0.2.19: it is an install that
+        # did not finish, and PluginAnswerTests retries it.)
         self.remote()
         for data in ({'resumption': {'ok': False, 'error': {'code': 'HOST_NAME_COLLISION'}}},
                      {'resumption': {'ok': False, 'error': {'code': 'MAINTENANCE_PRESERVATION_REQUIRED'}}},
                      {'initialization': {'phase': 'disabled'}, 'startup': {'status': 'disabled'}},
-                     {'initialization': {'ok': False, 'phase': 'error'}, 'startup': {'status': 'settings-required'}},
                      {'phase': 'error', 'error': 'Operation failed (ENOSPC).'}, {}, []):
             calls = []
             self.assertEqual(self.run_resume(ready=lambda _: True, launch=lambda _: calls.append(1) or data),
@@ -185,6 +193,186 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             self.run_resume(ready=lambda _: False)
         self.assertEqual(self.now, 30)
+
+
+# What `pi-omnigent boot` answers, as the plugin's own code writes it. These four were captured on 2026-12-18 by
+# running the real boot() of the plugin (src/web.mjs, commit beda9dd of 0.3.45-antigravity.0) with its real
+# runtime.prepare() in a scratch home: the install step was replaced by one that fails, one that throws, and one
+# that reports the maintenance guard's refusal, and for the busy answer another process held initialize.lock.flock.
+# `startup` is the status() that boot() reads after the failed prepare(); it never carries a reason.
+BUSY = {'initialization': {'ok': False, 'busy': True, 'phase': 'busy',
+                           'error': {'code': 'OPERATION_BUSY', 'message': '另一個 Omnigent 操作正在執行，請稍後重試。'}},
+        'startup': {'status': 'settings-required'}}
+INSTALL_FAILED = {'initialization': {'ok': False, 'phase': 'error', 'issues': [
+    'Omnigent dependency installation failed. Check container network access, uv, and registry access, then retry.']},
+    'startup': {'status': 'settings-required'}}
+PREPARE_THREW = {'initialization': {'phase': 'error', 'reason': 'Omnigent initialization needs attention in Settings.'},
+                 'startup': {'status': 'settings-required'}}
+MAINTENANCE_REFUSED = {'initialization': {'ok': False, 'phase': 'error', 'issues': [
+    'Omnigent maintenance preservation could not be verified (reason: wrong-core-distribution-version-or-path). '
+    'Use the reviewed SDK source and retry.']}, 'startup': {'status': 'settings-required'}}
+RESUMED = {'initialization': {'ok': True, 'phase': 'needs-verification'},
+           'resumption': {'ok': True, 'resumed': True, 'host': {'id': 'fixture-host'}}, 'startup': {'status': 'ready'}}
+
+
+class PluginAnswerTests(ResumeFixture):
+    """The reason a boot failed is in one of three places, and for a failed or busy initialization it is not in the
+    one that 0.2.18 looked at (resumption). Every test here feeds resume() the plugin's answer as the plugin writes it."""
+
+    def boots(self, *answers, **kwargs):
+        """resume() against answers in turn (the last one repeats); returns (result, number of boots)."""
+        queue = list(answers)
+        def launch(root):
+            self.calls += 1
+            return queue.pop(0) if len(queue) > 1 else queue[0]
+        result = self.run_resume(ready=lambda _: True, launch=launch, **kwargs)
+        return result, self.calls
+
+    def test_a_busy_boot_is_retried_with_the_remote_backoff_and_then_resumes(self):
+        # The service lost initialize.lock to Pi Web's boot, which is replacing Omnigent. 0.2.18 gave up at once.
+        self.remote()
+        self.assertEqual(self.boots(BUSY, BUSY, RESUMED, budget=600), ('resumed', 3))
+        self.assertEqual(self.pauses, [module.REMOTE_BACKOFF] * 2)
+
+    def test_a_remote_server_that_stays_busy_ends_cleanly_when_the_budget_does(self):
+        self.remote()
+        result, calls = self.boots(BUSY, budget=300)
+        self.assertEqual(result, 'remote-not-resumed')       # exit 0: Restart=on-failure must not loop on it
+        self.assertEqual((calls, self.now), (5, 300))
+
+    def test_an_install_or_replacement_that_did_not_finish_is_retried(self):
+        self.remote()
+        self.assertEqual(self.boots(INSTALL_FAILED, RESUMED, budget=600), ('resumed', 2))
+        self.assertEqual(self.pauses, [module.REMOTE_BACKOFF])
+
+    def test_a_prepare_that_threw_is_retried(self):
+        # prepare() threw (a lock helper that is not there, an unreadable state folder): boot() writes only a phase.
+        self.remote()
+        self.assertEqual(self.boots(PREPARE_THREW, RESUMED, budget=600), ('resumed', 2))
+
+    def test_a_failed_install_never_reaches_the_server(self):
+        # Why a retry is safe on a shared server: nothing is signed in to it while the initialization fails.
+        for answer in (BUSY, INSTALL_FAILED, PREPARE_THREW):
+            self.assertNotIn('resumption', answer)
+
+    def test_the_replacement_seen_from_the_resumption_is_retried_too(self):
+        # While the other boot replaces Omnigent, the folder the adapter runs from is not there for a moment.
+        self.remote()
+        for code in ('DEPENDENCIES_MISSING', 'OMNIGENT_UPGRADE_PENDING', 'OPERATION_BUSY', 'LOCK_UNAVAILABLE'):
+            self.calls, self.now, self.pauses[:] = 0, 0, []
+            answer = {'initialization': {'ok': True, 'phase': 'needs-verification'},
+                      'resumption': {'ok': False, 'resumed': False, 'error': {'code': code}}, 'startup': {'status': 'settings-required'}}
+            self.assertEqual(self.boots(answer, RESUMED, budget=600), ('resumed', 2), code)
+
+    def test_the_clis_own_failure_names_its_code_in_the_sentence(self):
+        # bin/cli.mjs prints {phase: 'error', error: 'Operation failed (CODE).'} when boot() itself throws.
+        self.remote()
+        for code, expected in (('LOCK_UNAVAILABLE', ('resumed', 2)), ('OPERATION_BUSY', ('resumed', 2)),
+                               ('ENOSPC', ('needs-attention', 1)), ('EACCES', ('needs-attention', 1))):
+            self.calls, self.now, self.pauses[:] = 0, 0, []
+            failure = {'phase': 'error', 'error': f'Operation failed ({code}).'}
+            self.assertEqual(self.boots(failure, RESUMED, budget=600), expected, code)
+
+    def test_the_real_terminal_cases_stay_terminal(self):
+        self.remote()
+        for answer, expected in (
+                (MAINTENANCE_REFUSED, 'needs-attention'),     # the guard refused the Omnigent it found: asking again changes nothing
+                ({'initialization': {'phase': 'disabled'}, 'startup': {'status': 'disabled'}}, 'needs-attention'),
+                ({'initialization': {'ok': False, 'phase': 'disabled'}}, 'needs-attention'),
+                ({'phase': 'disabled'}, 'needs-attention'),           # `pi-omnigent disable`: the CLI's own answer
+                ({'initialization': {'ok': False, 'phase': 'needs-setup'}}, 'needs-attention'),
+                ({'initialization': {'ok': False, 'phase': 'error', 'error': {'code': 'HOST_NAME_COLLISION'}}}, 'needs-attention'),
+                ({'initialization': {'ok': False, 'phase': 'needs-login',
+                                     'error': {'code': 'FRESH_LOGIN_REQUIRED', 'message': 'x'}}}, 'authorization-needs-setup'),
+                ({'initialization': {'ok': True, 'phase': 'needs-login'},
+                  'resumption': {'ok': True, 'resumed': False, 'reason': 'fresh-login-required'}}, 'authorization-needs-setup'),
+                ({'initialization': {'phase': 'inactive'}, 'startup': {'status': 'inactive', 'reason': 'native-plugin-disabled'}},
+                 'authorization-needs-setup'),
+                ({'initialization': {'phase': 'superseded'}, 'startup': {'status': 'superseded', 'reason': 'loaded-copy-too-old'}},
+                 'authorization-needs-setup')):
+            self.calls, self.now, self.pauses[:] = 0, 0, []
+            self.assertEqual(self.boots(answer, RESUMED, budget=600), (expected, 1), answer)
+            self.assertEqual((self.now, self.pauses), (0, []), answer)
+
+    def test_the_resumption_decides_when_the_initialization_went_well(self):
+        # initialization.ok is true here, so what is wrong is in resumption, and a refusal there is not an unfinished install.
+        self.remote()
+        answer = {'initialization': {'ok': True, 'phase': 'needs-verification'},
+                  'resumption': {'ok': False, 'resumed': False, 'error': {'code': 'HOST_NAME_COLLISION'}},
+                  'startup': {'status': 'settings-required'}}
+        self.assertEqual(self.boots(answer, RESUMED, budget=600), ('needs-attention', 1))
+
+    def test_a_local_server_retries_every_failure_as_it_always_did(self):
+        # The cold-start loop of a local server asks again after 10 s whatever the answer was (except a sign-in that is needed).
+        for answer in (BUSY, INSTALL_FAILED, PREPARE_THREW, MAINTENANCE_REFUSED):
+            self.calls, self.now, self.pauses[:] = 0, 0, []
+            self.assertEqual(self.boots(answer, RESUMED, budget=60), ('resumed', 2), answer)
+            self.assertEqual(self.pauses, [10], answer)
+        for answer in ({'initialization': {'phase': 'disabled'}}, {}):
+            self.calls, self.now, self.pauses[:] = 0, 0, []
+            with self.assertRaises(TimeoutError):
+                self.boots(answer, budget=60)
+
+    def test_every_place_a_reason_can_be_in_is_read(self):
+        self.remote()
+        retried = [
+            {'resumption': {'reason': 'host_connect_timeout'}},
+            {'resumption': {'ok': False, 'error': {'code': 'SERVER_UNREACHABLE'}}},
+            {'initialization': {'ok': False, 'phase': 'busy'}},
+            {'initialization': {'busy': True}},
+            {'initialization': {'ok': False, 'phase': 'error', 'error': {'code': 'OMNIGENT_UPGRADE_PENDING'}}},
+            {'initialization': {'ok': False, 'phase': 'error', 'issues': [{'code': 'DEPENDENCIES_MISSING', 'message': 'x'}]}},
+            {'initialization': {'ok': False, 'phase': 'error', 'issues': [
+                'Omnigent 0.16.0 was not replaced because the disk has less than 1 GiB free (OMNIGENT_UPGRADE_PENDING). Free some space, then retry.']}},
+            {'error': {'code': 'ETIMEDOUT'}},
+        ]
+        for answer in retried:
+            self.calls, self.now, self.pauses[:] = 0, 0, []
+            self.assertEqual(self.boots(answer, RESUMED, budget=600), ('resumed', 2), answer)
+
+    def test_the_boot_never_runs_past_what_is_left_of_the_budget(self):
+        # One boot may take 780 s while the plugin replaces Omnigent, and the budget of the service is 780 s inside
+        # TimeoutStartSec=900. A retry that starts late must not take the whole 780 s again: systemd would end the
+        # unit in the middle of it, and the restart would start a second boot on the same folder.
+        self.remote()
+        lock = self.root / 'omnigent/requirements.lock'
+        lock.parent.mkdir(parents=True)
+        lock.write_text('omnigent==0.23.0 \\\n    --hash=sha256:' + '1' * 64 + '\n')
+        self.root.joinpath(*module.TOOL_DIR, 'lib/python3.12/site-packages/omnigent-0.16.0.dist-info').mkdir(parents=True)
+        timeouts = []
+        def run(command, **kwargs):
+            timeouts.append(kwargs['timeout'])
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps(BUSY), stderr='')
+        original = module.subprocess.run
+        module.subprocess.run = run
+        try:
+            result = module.resume(self.root, ready=lambda _: True, clock=lambda: self.now, sleep=self.sleep, budget=780)
+        finally:
+            module.subprocess.run = original
+        self.assertEqual(result, 'remote-not-resumed')
+        self.assertEqual(timeouts[0], module.BOOT_TIMEOUT_REPLACING)
+        self.assertEqual(timeouts, [min(module.BOOT_TIMEOUT_REPLACING, 780 - module.REMOTE_BACKOFF * n) for n in range(len(timeouts))])
+        self.assertLessEqual(self.now, 780)
+        for started, timeout in zip(range(0, 780, module.REMOTE_BACKOFF), timeouts):
+            self.assertLessEqual(started + timeout, 780, 'a boot started at %d s may not run past the budget' % started)
+
+    def test_boot_keeps_its_limit_between_one_second_and_its_own_timeout(self):
+        calls = []
+        def run(command, **kwargs):
+            calls.append(kwargs['timeout'])
+            return subprocess.CompletedProcess(command, 0, stdout='{}', stderr='')
+        original = module.subprocess.run
+        module.subprocess.run = run
+        try:
+            module.boot(self.root)
+            module.boot(self.root, limit=None)
+            module.boot(self.root, limit=1000)
+            module.boot(self.root, limit=45.5)
+            module.boot(self.root, limit=0)
+            module.boot(self.root, limit=-3)
+        finally:
+            module.subprocess.run = original
+        self.assertEqual(calls, [module.BOOT_TIMEOUT] * 3 + [45.5, 1, 1])
 
 
 class BootTimeoutTests(unittest.TestCase):
@@ -274,6 +462,21 @@ class BootTimeoutTests(unittest.TestCase):
         budget = module.resume.__kwdefaults__['budget']
         self.assertLessEqual(module.BOOT_TIMEOUT_REPLACING, budget)
         self.assertLess(budget, started)
+
+    def test_the_replacing_limit_is_long_and_not_only_short_enough(self):
+        # The two tests around this one bound the limit from above (inside the budget, inside the unit's timeout).
+        # Nothing bounded it from below: with the constant set back to 180 or to 1, every other test still passed, and
+        # the service again cut the plugin's install off in the middle (uv keeps running, the lock is free, the next
+        # boot starts a second install on the same folder: docs/OPERATIONS-GOTCHAS.md section 27).
+        #   - longer than the ordinary limit, or there would be no reason to have a second one;
+        #   - at least 600 s: the plugin gives its own `uv tool install` that long (runCommand timeoutMs in
+        #     src/installer.mjs), so a boot that is cut earlier can be cut while uv still has time left;
+        #   - not more than the budget of the loop, and the budget under the unit's TimeoutStartSec (the previous test).
+        budget = module.resume.__kwdefaults__['budget']
+        self.assertGreater(module.BOOT_TIMEOUT_REPLACING, module.BOOT_TIMEOUT)
+        self.assertGreaterEqual(module.BOOT_TIMEOUT_REPLACING, 600)
+        self.assertLessEqual(module.BOOT_TIMEOUT_REPLACING, budget)
+        self.assertEqual(module.BOOT_TIMEOUT, 180, 'the ordinary limit is the one 0.2.18 had')
 
 
 if __name__ == '__main__':
