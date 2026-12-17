@@ -445,10 +445,36 @@ can be pre-granted from a script: the TCC database is protected by TCC itself (`
 
 ## 21. Pi shows no models in Omnigent: the host started before the patch was on disk
 
-`omnigent-model-options-patch.py` makes Omnigent's Pi picker ask `pi --list-models`, so the
-models a gateway declares in `models.json` (LiteLLM, Ollama, vLLM) appear. It has to be on
-disk **before the host starts**: the host loads the module once and keeps it for its whole
-life, and **restarting pi-web does not restart the host** (the same pid before and after a
+`omnigent-model-options-patch.py` makes Omnigent's Pi picker list the models of the gateways Pi was
+given in `models.json` (LiteLLM, Ollama, vLLM). What it does depends on the omnigent release. It knows
+two; each has the SHA-256 of the file it applies to and of the file it must produce, and any other file
+or release is left alone with the reason in the log (`SKIPPING`, or both hashes):
+
+- **0.16.0.** Upstream reads only `auth.json` INTERSECT `models-store.json`, so a gateway declared in
+  `models.json` is invisible (`MODELS_UNAVAILABLE`; `pi: ready=false, 0 models` in `pi-omnigent catalog`).
+  The patch sends the empty case to `pi --list-models`. This is the build the fleet has run since 0.2.x, byte for byte; it stays because
+  hosts that have not moved to 0.23.0 still run it. A file an earlier edition of the script patched is
+  converged to the same result.
+- **0.23.0.** Upstream lists the logged-in providers and every `models.json` provider that has an
+  `apiKey` (the LiteLLM block `pi-agent-litellm` writes has one) by itself, and applies `enabledModels`.
+  The 0.16.0 replacement is **not** applied (it would also fail: 0.23.0 renamed `_global_pi_agent_dir`).
+  What upstream still skips is a provider declared with no `apiKey` and no login. For exactly those the
+  patch asks `pi --list-models` and adds the models the provider declares that Pi reports; nothing else
+  changes, and nothing is started when no such provider is declared. **Pi decides what is available**:
+  Pi 1.4.0 lists nothing of a provider it cannot authenticate, and cannot start it either (`No API key
+  found for <provider>`; checked offline, 2026-12-17). So for a local gateway declared without an
+  `apiKey` the patch adds nothing, on purpose, and the picker does not offer a model that cannot start:
+  give it the dummy key Pi's own documentation uses for Ollama (`"apiKey": "ollama"`) and upstream lists
+  it. Rows do appear when Pi serves the provider another way, e.g. a built-in provider whose `baseUrl`
+  `models.json` overrides and whose key is in the environment. A built-in provider authenticated only by
+  an environment variable and **not** declared in `models.json` is not listed on 0.23.0; the 0.16.0
+  fallback did list it. A model the picker adds is not known to `pi_own_login_serves_reference()`, which
+  is upstream's and only matters next to an omnigent-managed default provider.
+- Any other release (0.24.0, 0.26.0, ...) is skipped until it is read, run and added to the table in the
+  script, with its fixture and tests (`tests/test_omnigent_model_options_patch.py`).
+
+It has to be on disk **before the host starts**: the host loads the module once and keeps it for its
+whole life, and **restarting pi-web does not restart the host** (the same pid before and after a
 `launchctl kickstart -k` of the service, measured on an Intel Mac).
 
 `pi-web-start.sh` applies it at every service start, to the omnigent the plugin installed
@@ -489,7 +515,15 @@ must list models.
 
 **Check, with nothing running:** `grep -c list-models
 data/omnigent-plugin/uv/tools/omnigent/lib/python3.*/site-packages/omnigent/harnesses/pi_native/credentials.py`
-is 0 for an unpatched omnigent and 4 for a patched one.
+is 0 for an unpatched omnigent and 4 for a patched one (both releases). To see what the script would do
+without writing anything: `data/omnigent-plugin/uv/tools/omnigent/bin/python bin/omnigent-model-options-patch.py
+--tool-dir data/omnigent-plugin/uv/tools/omnigent --check`.
+
+**A file that is neither the pristine nor the patched one** (a hand edit, or a release whose file differs)
+is not touched: the log names the SHA-256 it has and the two it expected. To refresh it, check that
+`credentials.py.orig` has the pristine hash, copy it over `credentials.py`, and run the script again. An
+`.orig` left by another release (an in-place upgrade does not remove it) is replaced by the pristine file
+of the release that is installed.
 
 ## 22. A Linux host stays offline after the upgrade to plugin 0.3.35: the managed omnigent is hard-linked
 
