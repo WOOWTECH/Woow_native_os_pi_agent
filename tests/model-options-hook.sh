@@ -24,6 +24,10 @@
 #   D  install.sh: `wire` installs the file and patches the plugin tree; `fetch` (from file:// copies of the
 #      pinned tarballs) patches a fresh tree again after the tree is replaced
 #   E  pi-web-start.sh applies it at every start, so a re-extracted plugin tree is covered at once
+#   F  the REAL omnigent-model-options-patch.py, started by the real pi-web-start.sh the way it runs on a host, on the
+#      committed omnigent fixtures (tests/fixtures/omnigent-<version>-pi_native-credentials.py: the unmodified file of
+#      the 0.16.0 and the 0.23.0 wheel, no download): patched to the recorded result, once, with the pristine file kept.
+#      The patch's own behaviour is tests/test_omnigent_model_options_patch.py
 #
 #   tests/model-options-hook.sh
 #
@@ -345,6 +349,43 @@ start "$WORK/e2.log"
 grep -qF "$MARK" "$(installer_of "$S/plugins/pi-omnigent-plugin")" && grep -qF "$MARK_UV" "$(installer_of "$S/plugins/pi-omnigent-plugin")" && ok "a plugin tree re-extracted outside install.sh is covered again at the next start" || no "a plugin tree re-extracted outside install.sh is covered again at the next start" "$(tail -3 "$WORK/e2.log" | tr '\n' ' ' | cut -c1-240)"
 before="$(sha256_file "$(installer_of "$S/plugins/pi-omnigent-plugin")")"; start "$WORK/e3.log"
 [ "$(sha256_file "$(installer_of "$S/plugins/pi-omnigent-plugin")")" = "$before" ] && ok "...and a start over a patched tree changes nothing" || no "a start over a patched tree changes nothing" "differs"
+
+echo "== F. the real patch, started by the real start script, on the committed omnigent fixtures"
+PYBIN="$(command -v python3 || true)"
+if [ -z "$PYBIN" ]; then skip "no python3 on PATH: the real patch was not run"
+else
+  PATCH_PY="$HERE/rootfs/bin/omnigent-model-options-patch.py"
+  recorded() {  # recorded <version>: the SHA-256 the script says its result has
+    "$PYBIN" -B -c 'import importlib.util as u, sys
+s = u.spec_from_file_location("p", sys.argv[1]); m = u.module_from_spec(s); s.loader.exec_module(m); print(m.RECIPES[sys.argv[2]].patched)' "$PATCH_PY" "$1"
+  }
+  start_in() { env -i PATH="$PATH" PI_AGENT_HOME="$1" HOME="$WORK" bash "$1/bin/pi-web-start.sh" > "$2" 2>&1; }
+  for ver in 0.16.0 0.23.0; do
+    FX="$HERE/tests/fixtures/omnigent-$ver-pi_native-credentials.py"
+    if [ ! -f "$FX" ]; then no "the committed $ver fixture is there" "missing $FX"; continue; fi
+    FS="$WORK/f-start-$ver"; rm -rf "$FS"; cp -R "$S" "$FS"; cp "$PATCH_PY" "$FS/bin/"
+    TOOL="$FS/data/omnigent-plugin/uv/tools/omnigent"; SITE="$TOOL/lib/python3.12/site-packages"
+    mkdir -p "$TOOL/bin" "$SITE/omnigent/harnesses/pi_native" "$SITE/omnigent-$ver.dist-info" "$SITE/omnigent_client-$ver.dist-info"
+    ln -s "$PYBIN" "$TOOL/bin/python"; cp "$FX" "$SITE/omnigent/harnesses/pi_native/credentials.py"
+    MOD="$SITE/omnigent/harnesses/pi_native/credentials.py"; WANT="$(recorded "$ver")"
+    start_in "$FS" "$WORK/f1-$ver.log"
+    if [ "$(sha256_file "$MOD")" = "$WANT" ] && cmp -s "$MOD.orig" "$FX" && grep -q "omnigent-model-options-patch\] patched" "$WORK/f1-$ver.log"; then ok "omnigent $ver: a start patches the tool's module to the recorded result and keeps the pristine file as .orig"
+    else no "omnigent $ver: a start patches the tool's module to the recorded result" "$(grep -i "model-options-patch" "$WORK/f1-$ver.log" | head -2 | tr '\n' ' ' | cut -c1-260)"; fi
+    "$PYBIN" -B -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$MOD" 2>/dev/null && ok "...and the result parses" || no "the patched $ver module parses" "syntax error"
+    before="$(sha256_file "$MOD")"; mtime="$(stat -c %Y "$MOD" 2>/dev/null || stat -f %m "$MOD")"
+    start_in "$FS" "$WORK/f2-$ver.log"
+    if [ "$(sha256_file "$MOD")" = "$before" ] && [ "$(stat -c %Y "$MOD" 2>/dev/null || stat -f %m "$MOD")" = "$mtime" ] && grep -q "already patched" "$WORK/f2-$ver.log"; then ok "...and the next start changes nothing (already patched)"
+    else no "...and the next start changes nothing" "$(grep -i "model-options-patch" "$WORK/f2-$ver.log" | head -2 | tr '\n' ' ' | cut -c1-260)"; fi
+  done
+  # a release it was not validated against is left alone, loudly, and the start still goes on
+  FS="$WORK/f-start-other"; rm -rf "$FS"; cp -R "$S" "$FS"; cp "$PATCH_PY" "$FS/bin/"
+  TOOL="$FS/data/omnigent-plugin/uv/tools/omnigent"; SITE="$TOOL/lib/python3.12/site-packages"
+  mkdir -p "$TOOL/bin" "$SITE/omnigent/harnesses/pi_native" "$SITE/omnigent-9.9.9.dist-info"
+  ln -s "$PYBIN" "$TOOL/bin/python"; cp "$HERE/tests/fixtures/omnigent-0.23.0-pi_native-credentials.py" "$SITE/omnigent/harnesses/pi_native/credentials.py"
+  start_in "$FS" "$WORK/f-other.log"; rc=$?
+  if [ "$rc" = 0 ] && cmp -s "$SITE/omnigent/harnesses/pi_native/credentials.py" "$HERE/tests/fixtures/omnigent-0.23.0-pi_native-credentials.py" && grep -q "SKIPPING" "$WORK/f-other.log"; then ok "an omnigent release it was not validated against is left alone, loudly (SKIPPING), and the start still succeeds"
+  else no "an omnigent release it was not validated against is left alone" "rc=$rc $(grep -i "model-options-patch" "$WORK/f-other.log" | head -2 | tr '\n' ' ' | cut -c1-260)"; fi
+fi
 
 echo
 printf 'model-options hook: %s passed, %s failed\n' "$pass" "$fail"

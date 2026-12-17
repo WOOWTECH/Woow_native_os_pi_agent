@@ -1,0 +1,2 @@
+provider  model    context  max-out  thinking  images
+keyed     m-keyed  128K     16.4K    no        no    
