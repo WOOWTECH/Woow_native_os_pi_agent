@@ -1279,9 +1279,42 @@ when that file exists, and the plugin's installer is patched at fetch and wire t
 from 0.16.0 to 0.23.0 by four pins: `omnigent`, `omnigent-client`, `omnigent-ui-sdk` and `certifi`. To install
 without it, start Pi Web with `PI_OMNIGENT_UV_CONSTRAINTS=` set to nothing.
 
-**Folders of idle conversations.** 0.23.0 removes the folders of Codex, Pi and Antigravity conversations that have
-been idle for 7 days, with what Codex needs to continue them. The plugin of this release keeps every such folder that
-holds anything, as the plugin of 0.2.18 did for 0.16.0 (plugin side: `docs/maintenance-preservation.md` in its repository).
+**Folders of conversations: what removes them.** The folders that a host keeps for Codex, Pi and Antigravity
+conversations (what Codex needs to continue them, Pi's session file, Antigravity's conversation database, the token and
+tool-relay file of the bridge) and the caches of the files that were attached are removed by two things in Omnigent,
+and the plugin of this release stops only the first:
+
+- *The idle sweep of a 0.23.0 host* (`prune_orphaned_dirs`) removes the folders of conversations that have been idle for
+  7 days. The plugin keeps every such folder that holds anything, as the plugin of 0.2.18 did for 0.16.0 (plugin side:
+  `docs/maintenance-preservation.md` in its repository).
+- *The runner's teardown of a conversation* (`_delete_native_bridge_dirs`, in `omnigent/runner/native/orchestration.py`)
+  is not covered by the plugin. It removes the bridge folders of all eleven native engines for that conversation and the
+  upload caches, with no check that the process that owns the folder is gone and none that the folder holds anything.
+  A 0.23.0 server asks the runner for it when a conversation is archived (after the 8 seconds in which Undo works), when an
+  agent closes a conversation with `sys_session_close` (which archives it), when a side chat or sub-agent that runs on its
+  parent's runner is stopped, when a fork that could not be created is released, and when a conversation is deleted. Nothing
+  calls the runner's `DELETE .../resources` by itself (searched in the server's code). The request reaches the runner only
+  while the runner is connected to the server.
+
+So under a 0.23.0 server, archiving a Codex, Pi or Antigravity conversation removes what its host needs to continue it:
+the server keeps the transcript, the host's folder is gone. Whether a conversation that was unarchived can be continued
+was not tried. Pi can rebuild its session file from the items that the server keeps (`harnesses/pi_native/resume.py`),
+Codex partly (read in its code, not tried), and nothing in Omnigent restores the conversation database of Antigravity.
+This is not new in 0.2.19. The runner of 0.16.0 has the same function, and the server of omnigent.woowtech.io is 0.23.0
+already, so a host that has not been upgraded is asked to do it too; a 0.16.0 server did not ask on archive, only when
+a conversation was deleted. The plugin's `docs/maintenance-preservation.md` says "the protection is maintenance-only",
+which is right and is the whole of what it protects. If you may want to continue a conversation, do not archive it.
+
+*Disk growth, for hosts that run tight.* Because the plugin keeps every folder that holds anything, the idle sweep never
+reclaims the folders of conversations that were abandoned without being archived, and nothing else does: they grow
+without bound, and so does the secret material in them (the bridge token, `tool_relay.json`), which Omnigent's own sweep
+would have deleted. The runner's teardown above is the only thing that reclaims them. One long-running host (0.16.0,
+Linux), measured on 2026-12-18 with `du`: 62 Codex folders of 6.4 GB in all (median 23 MiB, 90th percentile 220 MiB, the
+largest 983 MiB, of which 683 MiB Codex's `sessions`), 236 MiB of attachments and 691 MiB of logs. The installer's disk
+check does not count this growth. To see where the space is, `du -sm "$PI_AGENT_HOME"/home/.omnigent/*-native/* | sort
+-rn | head` only reads. Archive or delete in the web page the conversations you are finished with, so that the runner
+removes their folders. Do not remove a folder by hand while a process runs from it (`owner.pid` names the runner's
+process), and remember that removing it has the same effect as the archive above.
 
 **The way back to 0.2.18.** Nothing in 0.2.19 undoes the move to Omnigent 0.23.0, and installing 0.2.18 over it does not.
 The plugin of 0.2.18 (0.3.44) has no logic for a managed Omnigent of another release: it installs one only when it

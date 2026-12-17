@@ -104,7 +104,9 @@ files of that HOME's `~/.gemini` into it (`antigravity-oauth-token`, `oauth_cred
 `google_accounts.json`; mode 0600). Omnigent would remove the folder at one of its later
 clean-ups, after the process that ran the conversation has ended, but the bundled plugin keeps
 every such folder that holds anything (`docs/OPERATIONS-GOTCHAS.md` section 28), so the copy stays
-until the conversation is deleted in Omnigent (read in the code). The copying is Omnigent's own
+until the conversation is deleted in Omnigent or, under a 0.23.0 server, archived, closed by an agent or stopped
+as a side chat: then the host's own teardown removes the folder, which the plugin does not stop (read in the
+code). The copying is Omnigent's own
 behaviour; the installer and the wrapper copy no login.
 
 ### What Omnigent does when the first screens are unanswered

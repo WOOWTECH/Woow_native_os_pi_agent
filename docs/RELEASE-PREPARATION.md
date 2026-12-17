@@ -59,6 +59,11 @@ Changes from 0.2.18:
   install-dependencies --update` puts 0.16.0 back, and moving only the tool folder away fails because its two links
   stay. Not run: the 0.2.18 installer over 0.2.19, a Mac, and whether a 0.16.0 host continues a conversation that a
   0.23.0 host wrote.
+- **What removes the folders of Codex, Pi and Antigravity conversations is stated correctly.** Besides Omnigent's idle
+  sweep, which the plugin stops, a 0.23.0 server makes the host delete the folder and the attachment caches when a
+  conversation is archived, closed, or deleted (section 28, "Folders of conversations"). The same section says how
+  those folders grow on a host that runs tight. The plugin's own text that says the protection is "maintenance-only" is
+  correct and was not changed here.
 - **Tests no longer name a release themselves** where they only need "the pinned one": the fixtures that built a guard
   receipt, the maintenance installer driver and adapter fixture, the consumer and fresh-install suites read the
   release from `lib/pins.sh` or from the plugin they unpack, and `tests/test_owned_native_acceptance.py` reads the
