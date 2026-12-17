@@ -972,9 +972,17 @@ that the interrupted installation has left:
 
 So the overlay of section 21 lets the plugin install as before, and where that fails or leaves a
 refused command, it has uv build a new environment, with `--force`. Not every time: when two processes
-install at the same moment, a forced build takes the environment away from the other one, and both
-fail. `pi-omnigent install-dependencies` can run beside the installation that Pi Web is doing;
-`pi-omnigent repair` does the same work, and answers `OPERATION_BUSY` in that case.
+install at the same moment, a forced build takes the environment away from the other one.
+
+`pi-omnigent repair` does the same work as `pi-omnigent install-dependencies`, but it waits for an
+installation that Pi Web is doing: until that has finished it answers `OPERATION_BUSY`.
+`install-dependencies` does not wait. Beside an ordinary first installation both end with a copy that
+the guard accepts. After an interrupted installation both take the forced path, and then one of them
+can report success while the environment is left half removed (`omnigent --version` fails with
+`ModuleNotFoundError`); Pi Web can show `DEPENDENCIES_MISSING` at the same time. This was measured in
+the seventh AI review with a stand-in for Omnigent, not with the real one. `pi-omnigent repair --update`
+builds the environment anew. So type `repair`, not `install-dependencies`, while Pi Web may be
+installing.
 
 **What it costs.** The plugin's copy takes about 1.1 GB under `data/omnigent-plugin`, half of it uv's
 cache. An installation in which Omnigent works already has it.
@@ -996,5 +1004,10 @@ interrupted installation leaves.
 - An install root with a space in its path, or with more than 74 characters. uv then puts a shell
   script in front of its Python commands (measured with uv 0.12.10), and the guard refuses that with
   `unsupported-python-console-script`. The default location is short enough.
+- An install root reached through a symbolic link, for example `~/.local/share/pi-agent` linked to
+  another disk. uv writes the path as it is spelled, the plugin finds its Python through the resolved
+  path, and the guard refuses the command for the same reason, after the whole download. Install to
+  the real path instead. Seen in the seventh AI review with real uv, the real plugin and guard and a
+  stand-in for Omnigent; not with the real Omnigent.
 - An Omnigent of your own in `/usr/local/bin`. The plugin looks there before it looks for its own copy
   (read in the source, not tried), and the guard refuses it. One in `~/.local/bin` is not in the way.

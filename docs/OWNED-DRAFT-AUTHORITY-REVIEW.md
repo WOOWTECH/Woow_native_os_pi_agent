@@ -157,8 +157,14 @@ three has a tag or a release of its own.
   `rootfs/bin/pi-web-rotate-preview.mjs`. The payload takes the whole of `rootfs`, and `install.sh` stops without the
   helper, so no failure path is known.
 - **Root.** An install run as root is protected from agy's update at launch only; root ignores directory permissions.
-- **Install roots that Omnigent does not accept.** With a space in the path of the install root, or with more than 74
-  characters, the plugin's guard refuses the Omnigent that it has installed (`docs/OPERATIONS-GOTCHAS.md` section 27).
+- **Install roots that Omnigent does not accept.** With a space in the path of the install root, with more than 74
+  characters, or with a symbolic link anywhere in its path, the plugin's guard refuses the Omnigent that it has
+  installed (`docs/OPERATIONS-GOTCHAS.md` section 27). The link case was found in the seventh AI review. Before
+  this change such a root failed as well, earlier and with `unsafe-source-file`.
+- **Two installations at once after an interruption.** `pi-omnigent install-dependencies` does not wait for an
+  installation that Pi Web is doing. After an interrupted installation both take the forced path, and one can report
+  success over an environment that the other has half removed. `pi-omnigent repair` waits, and
+  `pi-omnigent repair --update` builds the environment anew (`docs/OPERATIONS-GOTCHAS.md` section 27).
 - **Hosts patched by hand before this release** may carry the first version of the patch's helper in `bridge.py`,
   whose comment ends with a superseded sentence (`docs/OPERATIONS-GOTCHAS.md` section 24). It behaves the same.
 
