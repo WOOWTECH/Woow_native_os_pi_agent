@@ -165,9 +165,10 @@ pa_arch() {
 #
 # The last step is not one of the stages: it is what the Omnigent plugin does when Pi Web starts after the
 # `service` stage (pa_disk_plugin_omnigent). It runs on what the stages left free, so it is counted last, and over
-# an Omnigent that it has to replace it also wants 1 GiB free before it starts (UPGRADE_MIN_FREE_BYTES in the
-# plugin's src/upgrade.mjs): without that row a disk could pass this check and still end with the replacement
-# deferred (OMNIGENT_UPGRADE_PENDING, reason low-disk).
+# an Omnigent that it has to replace it also wants room before it starts: the old copy, a new one and 1 GiB beside
+# them (replacementDisk in the plugin's src/upgrade.mjs, from UPGRADE_MIN_FREE_BYTES and ENV_ESTIMATE_BYTES): without
+# that row a disk could pass this check and still end with the replacement deferred (OMNIGENT_UPGRADE_PENDING,
+# reason low-disk).
 
 # MiB free on the file system that holds $1 (default $PI_AGENT_HOME) or, when that is not there yet, its nearest
 # parent that is. `df -Pk` is POSIX -- one line per file system, 1024-byte blocks -- on Linux and on macOS alike.
@@ -189,14 +190,20 @@ pa_gib() { awk -v m="$1" 'BEGIN { printf "%.1f", m / 1024 }'; }
 #   PA_WHEELS_MIB          the wheels that the cache of such a host lacks for this release's lock, unpacked: 324, from the
 #                          32 pins that the 0.16.0 environment does not have at the lock's version (about 132 MB on the
 #                          wire; the pins that the lock itself changed since 0.2.18 are 4, 56 MiB)
-#   PA_PLUGIN_FLOOR_MIB    the free space below which the plugin does not replace an Omnigent (1 GiB, src/upgrade.mjs)
+#   PA_PLUGIN_FLOOR_MIB    the free space that must stay beside the old copy and the new one (1 GiB, UPGRADE_MIN_FREE_BYTES in
+#                          the plugin's src/upgrade.mjs)
+#   PA_PLUGIN_NEW_ENV_MIB  the least that the plugin takes a new copy to need (600, ENV_ESTIMATE_BYTES): it assumes the new copy
+#                          is as large as the old one, and at least this
 # The plugin replaces the environment by building the new one while the old is kept (until the new one is checked):
 # the old environment is moved aside, which costs no space, so what the disk has to hold at the busiest moment is the
-# new environment on top of the old, and what is left afterwards is only their difference.
+# new environment on top of the old, and what is left afterwards is only their difference. The plugin's own rule is
+# stricter than that and is what decides whether it starts: it wants the old copy, a new one and the floor free
+# before it begins (its replacementDisk: 565 + 600 + 1024 = 2189 MiB for the 0.16.0 that earlier releases installed).
 PA_PLUGIN_ENV_MIB=580
 PA_PLUGIN_OLD_ENV_MIB=565
 PA_WHEELS_MIB=325
 PA_PLUGIN_FLOOR_MIB=1024
+PA_PLUGIN_NEW_ENV_MIB=600
 
 # Is the venv of the omnigent stage the pinned release already? (its dist-info names it)
 pa_omnigent_venv_is_pinned() {
@@ -269,10 +276,11 @@ pa_disk_stage() {
 #   none there      the tool environment (580) and Python, and the wheels when no omnigent stage fills the cache:
 #                   about 1200 with the cache (580 + 550 + slack), 700 without
 #   the pinned one  nothing
-#   another one     two rows, in this order. The floor: the plugin does not start unless 1 GiB is free, which
-#                   it asks for before it writes anything. The replacement: the new environment is built next
-#                   to the old one, which stays until the new one is checked (so extra is the old one), and
-#                   what is left is the difference, and the wheels when the cache was not filled before.
+#   another one     two rows, in this order. The room: the plugin does not start unless the old copy, a new one
+#                   and 1 GiB are free (565 + 600 + 1024 MiB), which it asks for before it writes anything. The
+#                   replacement: the new environment is built next to the old one, which stays until the new one
+#                   is checked (so extra is the old one), and what is left is the difference, and the wheels when
+#                   the cache was not filled before.
 pa_disk_plugin_omnigent() {
   local data="${PI_AGENT_DATA_DIR:-$PA_DATA_DIR}" tool d warm=""
   tool="$data/omnigent-plugin/uv/tools/omnigent"
@@ -285,7 +293,9 @@ pa_disk_plugin_omnigent() {
   for d in "$tool"/lib/python*/site-packages/omnigent-"${PIN_OMNIGENT_VERSION:-}".dist-info; do
     [ -d "$d" ] && return 0
   done
-  echo "0 $PA_PLUGIN_FLOOR_MIB the 1 GiB the plugin keeps free to replace Omnigent"
+  local new_env="$PA_PLUGIN_OLD_ENV_MIB"
+  [ "$new_env" -ge "$PA_PLUGIN_NEW_ENV_MIB" ] || new_env="$PA_PLUGIN_NEW_ENV_MIB"
+  echo "0 $((PA_PLUGIN_OLD_ENV_MIB + new_env + PA_PLUGIN_FLOOR_MIB)) the room the plugin wants: old copy, new copy, 1 GiB free"
   if [ -n "$warm" ]; then echo "$((PA_PLUGIN_ENV_MIB - PA_PLUGIN_OLD_ENV_MIB)) $PA_PLUGIN_OLD_ENV_MIB Omnigent, replaced by the plugin when Pi Web starts"
   else echo "$((PA_PLUGIN_ENV_MIB - PA_PLUGIN_OLD_ENV_MIB + PA_WHEELS_MIB)) $PA_PLUGIN_OLD_ENV_MIB Omnigent, replaced by the plugin (and its wheels)"; fi
 }
