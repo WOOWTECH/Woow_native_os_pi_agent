@@ -1,6 +1,6 @@
 # Owned Ubuntu CI source authority
 
-The v2 consumer lock binds the custody runtime, controller and the native v0.2.18 installer inputs. The pull-request job builds Pi Web and exercises installation and teardown on a disposable Ubuntu runner; it runs only when the composition's recorded classification is an operational one (below). Source composition alone is not a successful test result; only receipts from the exact candidate commit describe a run. This source lock is not a Pi Web build receipt or host acceptance.
+The v2 consumer lock binds the custody runtime, controller and the native installer inputs of the release named in `VERSION`. The pull-request job builds Pi Web and exercises installation and teardown on a disposable Ubuntu runner; it runs only when the composition's recorded classification is an operational one (below). Source composition alone is not a successful test result; only receipts from the exact candidate commit describe a run. This source lock is not a Pi Web build receipt or host acceptance.
 
 The baseline checkout is69963675d7c763ae5ef6e64090baae6aa4fcbd60. Its actual Linux and Mac successes and Ubuntu failed/HOLD attempt describe only that old source. V4 source authority remains historical and cannot authorize a replacement driver.
 

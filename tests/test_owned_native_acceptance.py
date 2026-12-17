@@ -483,7 +483,9 @@ class ScenarioTests(unittest.TestCase):
 
         def finalize(run, source):
             mod.finalize_installed_sources(run, source)
-            events.append('all40-bound')
+            # 43 is len(lock['installedLinuxPluginMembers']): the installed overlay inventory that
+            # docs/OWNED-DRAFT-AUTHORITY-REVIEW.md counts. The label only marks the order of the steps here.
+            events.append('all43-bound')
 
         def owned_web_fixture(run, port):
             case.assertIn('fixture-own-omnigent', events)
@@ -515,7 +517,7 @@ class ScenarioTests(unittest.TestCase):
             try:
                 namespace['acceptance_pipeline'](run, HERE.parent, path, mod.digest(path.read_bytes()))
                 self.assertEqual(events[:9], ['root-checked', *('fixture-install-' + s for s in mod.INSTALL_STAGES)])
-                self.assertEqual(events[9:14], ['static-overlay'] * 3 + ['all40-bound', 'fixture-own-omnigent'])
+                self.assertEqual(events[9:14], ['static-overlay'] * 3 + ['all43-bound', 'fixture-own-omnigent'])
                 self.assertEqual(events.count('owned-loopback-web-fixture'), 2)
                 self.assertEqual(run.ws.read('source/VERSION')[0].strip(), RELEASE.encode())
             except BaseException as error:

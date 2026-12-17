@@ -83,7 +83,8 @@ test('every frozen candidate binds the source commit it was packed from', () => 
     assert.equal(row.sourceFreezeSha256, undefined, row.file);
     assert.equal(row.releaseHandoffSha256, undefined, row.file);
   }
-  // Reviewed paired candidate source; git archive + npm pack reproduces the archive.
+  // Candidate source, not yet reviewed (docs/OWNED-DRAFT-AUTHORITY-REVIEW.md records no review of this commit): the
+  // archive was reproduced from it by hand with git archive and npm pack, and this test does not repeat that.
   assert.equal(expected().packages.find(x => x.file.includes('omnigent-plugin-0.3.45-antigravity.0')).sourceCommit,
     'beda9dda0149884f7984bbd086885b899b577b76');
 });

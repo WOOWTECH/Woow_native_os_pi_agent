@@ -30,10 +30,19 @@ PIN_SHARED_RUNTIME_VERSION=0.1.7-antigravity.0
 PIN_SHARED_RUNTIME_SHA256=7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e
 PIN_SHARED_RUNTIME_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-agent-shared-runtime-${PIN_SHARED_RUNTIME_VERSION}.tgz"
 
-# Three places must name this one release: this line, the omnigent== pin of
-# vendor/omnigent-requirements.lock, and DEPENDENCY_VERSIONS.omnigent in the plugin's
-# src/installer.mjs (the plugin installs its own copy, constrained by that lock on every
-# platform). tests/omnigent-pin-consistency.sh fails when they differ.
+# Every one of these places must name this one release (the plugin installs its own copy of
+# Omnigent, constrained by the lock on every platform, and its guard accepts only one core):
+#   1. this line;
+#   2. vendor/omnigent-requirements.lock: the omnigent==, omnigent-client== and omnigent-ui-sdk==
+#      pins (the three are released together) and the "Omnigent X runtime" words of its first line;
+#   3. DEPENDENCY_VERSIONS.omnigent in the plugin's src/installer.mjs;
+#   4. the plugin's maintenance guard: MAINTENANCE_CORE_VERSION in src/maintenance.mjs and
+#      capturedCoreVersion in src/native-maintenance/source-lock.json. The host does not start for
+#      any other core (MAINTENANCE_PRESERVATION_REQUIRED).
+# tests/omnigent-pin-consistency.sh fails, and says which pair differs, when any of them does.
+# Not on that list, because they follow the release by other rules: tests/fixtures/omnigent-0.23.0 (the
+# release's own files, compared with the wheel by the patch suites) and the EXPECTED_VERSIONS of the
+# rootfs/bin/omnigent-agy-*-patch.py files (each patch refuses a release it was not validated against).
 PIN_OMNIGENT_VERSION=0.23.0
 PIN_UV_VERSION=0.12.10                        # must match the omnigent plugin's own pin (src/installer.mjs)
 PIN_PYTHON_VERSION=3.12.12
