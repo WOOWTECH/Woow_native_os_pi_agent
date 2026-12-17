@@ -24,7 +24,8 @@
 #      CONTROL that shows these tests would catch its two bugs; models.py against a fake `agy models` (tabs, escape codes,
 #      duplicates, errors, the 60 s cache)
 #   I  with PA_TEST_OMNIGENT_PYTHON (a python that has Omnigent 0.23.0 and its dependencies): the patched copy of the real
-#      package imports, and H runs again on the real module. Skipped without it (CI has no such environment)
+#      package imports, and H runs again on the real module. Skipped on a machine without it; a FAILURE where CI is set or
+#      PA_TEST_REQUIRE_REAL=1 (the CI job builds that environment: tests/ci-real-environment.sh)
 #
 #   tests/omnigent-agy-model-switch-patch.sh
 #
@@ -34,6 +35,8 @@
 # Environment (all optional):
 #   PA_TEST_PYTHON           python to use (default: python3)
 #   PA_TEST_OMNIGENT_PYTHON  section I: a python with omnigent 0.23.0 and its dependencies (about 30 MB are copied)
+#   PA_TEST_REQUIRE_REAL     1: a layer that needs a real library (here: section I) FAILS instead of being skipped; 0: skip on
+#                            purpose; unset: required where CI is true (tests/ci-real-environment.sh builds the environment)
 #   PA_TEST_RACE_ROUNDS      rounds of four concurrent runs in section E (default 8)
 #   PA_TEST_KEEP=1           keep the work directory for inspection
 set -uo pipefail
@@ -46,6 +49,15 @@ pass=0; fail=0
 ok()   { printf '  PASS  %s\n' "$1"; pass=$((pass + 1)); }
 no()   { printf '  FAIL  %s\n        %s\n' "$1" "${2:-}"; fail=$((fail + 1)); }
 skip() { printf '  SKIP  %s\n' "$1"; }
+# A layer that needs a real library (Omnigent 0.23.0, psutil, the pinned uv): a SKIP on a machine without it, a FAIL where
+# it must run. Required when PA_TEST_REQUIRE_REAL=1, or when that is empty and CI is true (CI sets it); PA_TEST_REQUIRE_REAL=0
+# skips on purpose. tests/ci-real-environment.sh builds what these layers read (docs/TESTING.md, "Counts per environment").
+skip_real() {
+  case "${PA_TEST_REQUIRE_REAL:-${CI:-}}" in
+    1|true) no "$1" "required here (PA_TEST_REQUIRE_REAL=1 or CI=true), so it is not skipped: build the environment with tests/ci-real-environment.sh, or set PA_TEST_REQUIRE_REAL=0 to skip these layers on purpose" ;;
+    *) skip "$1" ;;
+  esac
+}
 die()  { printf 'omnigent-agy-model-switch-patch tests: %s\n' "$*" >&2; exit 2; }
 sha256_file() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
@@ -642,12 +654,12 @@ out="$("$PY" -I -B "$WORK/behave_models.py" "$sp/omnigent/$ANT/models.py" "$WORK
 
 echo "I. the real package, when there is a python that has it"
 if [ -z "${PA_TEST_OMNIGENT_PYTHON:-}" ]; then
-  skip "PA_TEST_OMNIGENT_PYTHON is not set (a python with omnigent 0.23.0 and its dependencies): the patched package is not imported for real"
+  skip_real "PA_TEST_OMNIGENT_PYTHON is not set (a python with omnigent 0.23.0 and its dependencies): the patched package is not imported for real"
 else
   RPY="$PA_TEST_OMNIGENT_PYTHON"
   ver="$("$RPY" -I -c 'import importlib.metadata as m; print(m.version("omnigent"))' 2>&1)"
   pkg="$("$RPY" -I -c 'import importlib.util, os; print(os.path.dirname(importlib.util.find_spec("omnigent").origin))' 2>&1)"
-  if [ "$ver" != 0.23.0 ] || [ ! -d "$pkg" ]; then skip "PA_TEST_OMNIGENT_PYTHON has omnigent '$ver', not 0.23.0"
+  if [ "$ver" != 0.23.0 ] || [ ! -d "$pkg" ]; then skip_real "PA_TEST_OMNIGENT_PYTHON has omnigent '$ver', not 0.23.0"
   else
     # a full copy of the package, the five files back to the release's own bytes, the new file removed: the patch starts from stock
     r="$WORK/i/sp"; mkdir -p "$r/omnigent-0.23.0.dist-info"; cp -R "$pkg" "$r/omnigent"

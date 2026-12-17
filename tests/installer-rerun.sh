@@ -22,6 +22,16 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
 ok() { printf '  PASS  %s\n' "$1"; pass=$((pass + 1)); }
 no() { printf '  FAIL  %s\n        %s\n' "$1" "${2:-}"; fail=$((fail + 1)); }
+skip() { printf '  SKIP  %s\n' "$1"; }
+# The check against the REAL pinned uv is a layer that needs a real program: a SKIP on a machine without it, a FAIL where it
+# must run (PA_TEST_REQUIRE_REAL=1, or empty and CI is true; PA_TEST_REQUIRE_REAL=0 skips on purpose). PI_TEST_UV names the
+# uv; tests/ci-real-environment.sh installs the pinned one and exports it.
+skip_real() {
+  case "${PA_TEST_REQUIRE_REAL:-${CI:-}}" in
+    1|true) no "$1" "required here (PA_TEST_REQUIRE_REAL=1 or CI=true), so it is not skipped: build the environment with tests/ci-real-environment.sh, or set PA_TEST_REQUIRE_REAL=0 to skip these layers on purpose" ;;
+    *) skip "$1" ;;
+  esac
+}
 # shellcheck source=../lib/pins.sh
 . "$HERE/lib/pins.sh"
 
@@ -134,7 +144,7 @@ for c in "${PI_TEST_UV:-}" "${PI_AGENT_HOME:-$HOME/.local/share/pi-agent}/bin/uv
 done
 RPY="$(command -v python3 || true)"
 if [ -z "$REALUV" ] || [ -z "$RPY" ] || ! "$RPY" -c 'import sys' 2>/dev/null; then
-  echo "  SKIP  no uv $PIN_UV_VERSION (set PI_TEST_UV) or no python3 here"
+  skip_real "no uv $PIN_UV_VERSION (set PI_TEST_UV) or no python3 here"
 else
   export UV_CACHE_DIR="$W/uvcache" UV_PYTHON_PREFERENCE=only-system
   "$REALUV" venv --python "$RPY" "$W/real" >/dev/null 2>&1
