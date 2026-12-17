@@ -1,2 +1,6 @@
 # Byte-exact test inputs: no line-ending conversion, no textual diffs (their digests are pinned by SHA256SUMS).
 tests/fixtures/omnigent-0.23.0/omnigent/** -text -diff
+# The flat set of the same release (rpc-port and instructions tests) and the diffs derived from it: byte-exact as well.
+tests/fixtures/omnigent-0.23.0/*.py -text -diff
+tests/fixtures/omnigent-0.23.0/*.diff -text
+tests/fixtures/omnigent-0.23.0/SHA256SUMS* -text

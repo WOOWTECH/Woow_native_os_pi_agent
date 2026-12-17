@@ -86,6 +86,8 @@ jobs:
           bash tests/cli-wrappers.sh
           bash tests/omnigent-agy-onboarding-patch.sh
           bash tests/omnigent-agy-model-switch-patch.sh
+          bash tests/omnigent-agy-rpc-port-patch.sh
+          bash tests/omnigent-agy-instructions-patch.sh
           bash tests/omnigent-apply-patches.sh
           bash tests/agy-wrapper-argv0.sh
           node --test tests/agy-session-helper.test.mjs

@@ -31,3 +31,8 @@ The LICENSE and NOTICE of the wheel (its dist-info/licenses/) are next to this f
 Do not edit these files and do not let a tool rewrite them (.gitattributes marks them as binary, so
 line endings stay as they are). A changed byte makes the tests fail on purpose: the patches are
 written for exactly these bytes. For a later Omnigent release, add a new directory next to this one.
+
+The same release has a second, flat set of the wheel's files next to the omnigent/ tree (README.txt, SHA256SUMS.flat):
+rpc.py, harness_plugins.py, orchestration.py and resource_routes.py, which only the rpc-port and instructions tests
+read, and copies of bridge.py and app.py. The two copies of those are the same bytes
+(tests/omnigent-patch-composition.sh checks it).
