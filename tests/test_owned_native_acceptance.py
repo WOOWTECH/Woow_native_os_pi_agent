@@ -17,6 +17,8 @@ import re
 import stat
 from unittest import mock
 
+import owned_suite_reaper
+
 HERE = Path(__file__).resolve().parent
 # What the staged copy of the source must say about itself is this checkout's own VERSION: a literal here had to be
 # edited at every release, and says nothing about the code that is under test.
@@ -50,8 +52,13 @@ def resolve_fixture_node(search_path=None, *, seconds=3):
 
 
 def setUpModule():
+    owned_suite_reaper.install()
     global FIXTURE_NODE
     FIXTURE_NODE = resolve_fixture_node()
+
+
+def tearDownModule():
+    owned_suite_reaper.finish()
 
 
 def fixture_node_wrapper(node):

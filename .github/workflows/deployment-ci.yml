@@ -64,6 +64,12 @@ jobs:
           python3 -B -m unittest discover -s tests -p 'test_owned_process_custody.py' -v
           python3 -B -m unittest discover -s tests -p 'test_owned_custody_*.py' -v
           python3 -B -m unittest discover -s tests -p 'test_owned_proc_lifecycle.py' -v
+      # The owned suites start fixtures that live in sessions of their own. A run that is cut short (this job's own time limit, a
+      # cancelled run) used to leave them running. This ends throwaway suites of the same shape every way a run can end and looks
+      # for what is left (tests/owned_suite_reaper.py, installed by the six owned suites).
+      - name: Owned suites leave no process behind when a run is interrupted
+        timeout-minutes: 10
+        run: python3 -B tests/test_owned_suite_reaper.py
       - name: Shared runtime archive and migration contracts
         timeout-minutes: 20
         run: |
