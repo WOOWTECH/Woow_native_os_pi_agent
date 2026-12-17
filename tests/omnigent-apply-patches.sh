@@ -14,7 +14,8 @@
 #      the host when it runs under the tool's own interpreter, another omnigent and a process that only names the
 #      directory do not count; the `ps` branch (macOS) and the "cannot tell" answer are driven in-process
 #   D  the real patches through the step on a 0.23.0 tree: --check, applying, the second run, and a host that is running
-#      while the model-switch patch would be written
+#      while the three host_loaded patches (model-switch, rpc-port, instructions) would be written. How the five patches
+#      fit together on the same files is tests/omnigent-patch-composition.sh
 #   E  the wiring: the start script and the plugin hook call the step and name no patch, install.sh installs all of it
 #      before the start script, the start-script block run on its own
 #
@@ -121,14 +122,22 @@ start_host() {  # start_host <tool dir> -> LASTHOST
 }
 stop_host() { kill "$1" 2>/dev/null; { wait "$1"; } 2>/dev/null; return 0; }
 mktree() {  # mktree <tool dir> [version]: the stock 0.23.0 files of the fixtures as a site-packages of an omnigent tool dir
+  # The nested layout holds the five files of the model-switch patch; the rpc-port and instructions patches read four more and
+  # the Pi model-options patch one, which the fixtures keep flat or next to the directory: all of them are put where the wheel has them.
   local sp="$1/lib/python3.12/site-packages" version="${2:-0.23.0}"
   mkdir -p "$sp/omnigent-$version.dist-info"; cp -R "$FIX/omnigent" "$sp/omnigent"
+  mkdir -p "$sp/omnigent/runner/native" "$sp/omnigent/harnesses/pi_native"
+  cp "$FIX/rpc.py" "$sp/omnigent/harnesses/antigravity_native/rpc.py"
+  cp "$FIX/harness_plugins.py" "$sp/omnigent/harness_plugins.py"
+  cp "$FIX/orchestration.py" "$sp/omnigent/runner/native/orchestration.py"
+  cp "$FIX/resource_routes.py" "$sp/omnigent/runner/resource_routes.py"
+  cp "$FIX/../omnigent-0.23.0-pi_native-credentials.py" "$sp/omnigent/harnesses/pi_native/credentials.py"
   printf 'Metadata-Version: 2.1\nName: omnigent\nVersion: %s\n' "$version" > "$sp/omnigent-$version.dist-info/METADATA"
 }
 snap() { (cd "$1" && find . -type f -print | LC_ALL=C sort | while IFS= read -r f; do printf '%s  %s\n' "$(sha256_file "$f")" "$f"; done); }
 
 echo "A. the table, and the contract every row keeps"
-# the format of --list, and the three rows that exist: their order and their flags are decisions, pinned here
+# the format of --list, and the five rows that exist: their order and their flags are decisions, pinned here
 bad=""
 while IFS=$'\t' read -r -u 3 name hl chk purpose; do
   case "$hl" in host_loaded=yes|host_loaded=no) ;; *) bad="$bad $name(host_loaded)";; esac
@@ -140,9 +149,11 @@ EOF
 [ -z "$bad" ] && [ -n "$LIST" ] && ok "--list: name, host_loaded=yes|no, check=yes|no and a purpose on every row" || no "--list format" "$bad"
 want="omnigent-model-options-patch.py	host_loaded=no	check=no
 omnigent-agy-onboarding-patch.py	host_loaded=no	check=yes
-omnigent-agy-model-switch-patch.py	host_loaded=yes	check=yes"
-got="$(printf '%s\n' "$LIST" | cut -f1-3 | grep -E '^omnigent-(model-options|agy-onboarding|agy-model-switch)-patch\.py')"
-[ "$got" = "$want" ] && ok "the three patches that exist are in the documented order, with their flags (only the model-switch patch is host_loaded; only the model-options patch has no --check)" || no "the existing rows changed" "$got"
+omnigent-agy-model-switch-patch.py	host_loaded=yes	check=yes
+omnigent-agy-rpc-port-patch.py	host_loaded=yes	check=yes
+omnigent-agy-instructions-patch.py	host_loaded=yes	check=yes"
+got="$(printf '%s\n' "$LIST" | cut -f1-3 | grep -E '^omnigent-(model-options|agy-onboarding|agy-model-switch|agy-rpc-port|agy-instructions)-patch\.py')"
+[ "$got" = "$want" ] && ok "the five patches that exist are in the documented order, with their flags (the model-switch, rpc-port and instructions patches are host_loaded and come last, the instructions patch after the model-switch patch; only the model-options patch has no --check)" || no "the existing rows changed" "$got"
 dups="$(rows | sort | uniq -d)"
 [ -z "$dups" ] && ok "no patch is listed twice" || no "listed twice" "$dups"
 # every row, the contract. A row that is added later is checked the same way.
@@ -176,7 +187,7 @@ while IFS=$'\t' read -r -u 3 name hl chk purpose; do
 done 3<<EOF
 $LIST
 EOF
-[ "$n" -ge 3 ] || no "fewer than three rows were checked" "$n"
+[ "$n" -ge 5 ] || no "fewer than five rows were checked" "$n"
 "$PY" -I -B - "$STEP" <<'PYEOF' && ok "the step itself is standard library only and parses" || no "the step imports something that is not in the standard library"
 import ast, sys
 tree = ast.parse(open(sys.argv[1], encoding="utf-8").read())
@@ -407,31 +418,70 @@ fi
 echo "D. the real patches through the step on a 0.23.0 tree"
 d="$WORK/d"; pah="$d/pah"; tool="$pah/data/omnigent-plugin/uv/tools/omnigent"; mktree "$tool"; sp="$tool/lib/python3.12/site-packages"
 ANT=harnesses/antigravity_native
-BRIDGE_BOTH=f7d2658274680fb3ee26e9cf10dcc2d673d0d144cb6f469f07cde3f1e67effb9
+# What each of the eleven files the five patches change is after all of them (the same bytes tests/omnigent-patch-composition.sh
+# pins, and the tests of the single patches record for their own files), and bridge.py after the onboarding patch alone.
+FINAL="$ANT/bridge.py:c44afae29979cd0cbb91511082cab21eb81c14c7804da7a713ca363339ca15ad
+$ANT/models.py:b27d0ddbdca6008f5790bb31acb5fb516231e0dcb7f0c55b678fb58c6b9332f2
+$ANT/rpc.py:d709fa95cb01ad1574c6012c7f390d3294fe4e91022cb0e38fe1161317d50797
+harness_plugins.py:162208ab1802c363f94c0e7adbe411536d3589e0f7d32ef1ef215aaf3d239f7b
+host/connect.py:cb6a36cca9f8e65aa25486cfb15945c43dde4c3608b7d1eb02555ec1bb1b6e2c
+runner/app.py:eef84a68a1050fb11a11523736f044166f3d3de6ebc29a9020a1a12a45d89343
+runner/model_option_routes.py:64ae1d5dc49a8c6e18596227ad46a6082d43aea7ed412719338210aab6a9a972
+runner/native_controls.py:a3ec9ffa75637d490596fe30ca40032c16f78dcd305fc45f3ee9e081459dd4b1
+runner/native/orchestration.py:bd73a6d928bd14a27e89121915c01f79f427710c9fe1cf8d9055d9f855171ead
+runner/resource_routes.py:f8def5a1d77c957e3ee2b7fb2e631129ebe1b0026b0ec34323ed410c6cc5d5be
+harnesses/pi_native/credentials.py:b202f315d3535c43f201727134fb4d8c895f3cc02a23ad3cd0d6f89d18b7a9ae"
 BRIDGE_ONBOARDING_ONLY=66ab6d9a1b316828dc0ebc8afa14b341a803d11f69882b123ea6bf17ae1690e0
+is_final() {  # is_final <site-packages>: every one of the eleven files is the pinned final bytes; prints the ones that are not
+  local line f want bad=""
+  while IFS= read -r line; do
+    f="${line%%:*}"; want="${line#*:}"
+    [ "$(sha256_file "$1/omnigent/$f")" = "$want" ] || bad="$bad $f"
+  done <<EOF
+$FINAL
+EOF
+  [ -z "$bad" ] || { printf '%s' "$bad"; return 1; }
+}
 dstep() { PI_AGENT_HOME="$pah" "$PY" -I -B "$STEP" "$@" 2>&1; }
 before="$(snap "$sp")"
 out="$(dstep --tool-dir "$tool" --check)"; rc=$?
-case "$out" in *"omnigent-agy-onboarding-patch] "*"needs the patch"*"omnigent-agy-model-switch-patch] "*"needs the patch (6 files"*) [ "$rc" = 0 ] && [ "$(snap "$sp")" = "$before" ] && ok "--check on the stock tree: both Antigravity patches say they need the patch, nothing is written, exit 0";; *) no "--check on the stock tree" "rc=$rc $out";; esac
+n="$(printf '%s\n' "$out" | grep -c 'needs the patch')"
+case "$out" in *"omnigent-agy-onboarding-patch] "*"needs the patch"*"omnigent-agy-model-switch-patch] "*"needs the patch (6 files"*"omnigent-agy-rpc-port-patch] "*"needs the patch"*"omnigent-agy-instructions-patch] "*"needs the patch (5 of 5 files"*) [ "$rc" = 0 ] && [ "$n" = 4 ] && [ "$(snap "$sp")" = "$before" ] && ok "--check on the stock tree: the four patches that have --check say they need the patch (6 files for the model switch, 5 for the instructions), nothing is written, exit 0";; *) no "--check on the stock tree" "rc=$rc $out";; esac
 case "$out" in *"omnigent-model-options-patch.py has no --check"*) ok "... the model-options patch (no --check) is not run";; *) no "model-options patch in --check mode" "$out";; esac
 out="$(dstep --tool-dir "$tool")"; rc=$?
-case "$out" in *"omnigent-model-options-patch] "*"SKIPPING"*"omnigent-agy-onboarding-patch] "*"patched"*"omnigent-agy-model-switch-patch] patched omnigent 0.23.0 (6 files)"*) ok "the real run, in the table's order: the model-options patch skips 0.23.0, the onboarding and model-switch patches apply";; *) no "the real run" "rc=$rc $out";; esac
-[ "$rc" = 0 ] && [ "$(sha256_file "$sp/omnigent/$ANT/bridge.py")" = "$BRIDGE_BOTH" ] && [ "$(sha256_file "$sp/omnigent/$ANT/models.py")" = b27d0ddbdca6008f5790bb31acb5fb516231e0dcb7f0c55b678fb58c6b9332f2 ] && ok "... bridge.py has both changes (the pinned bytes) and models.py is the tested file" || no "the real run: bytes" "rc=$rc"
-snapshot="$(snap "$sp")"; out="$(dstep --tool-dir "$tool")"; rc=$?
-case "$out" in *"omnigent-agy-onboarding-patch] "*"already patched"*"omnigent-agy-model-switch-patch] omnigent 0.23.0: already patched"*) [ "$rc" = 0 ] && [ "$(snap "$sp")" = "$snapshot" ] && ok "a second run: both say already patched and nothing changes";; *) no "the second run" "rc=$rc $out";; esac
-# a host runs while the model-switch patch has not been written yet
+bad=""; for p in omnigent-model-options-patch omnigent-agy-onboarding-patch omnigent-agy-model-switch-patch omnigent-agy-rpc-port-patch omnigent-agy-instructions-patch; do
+  printf '%s\n' "$out" | grep "^\[$p\] " | grep -v 'already patched' | grep -q 'patched' || bad="$bad $p"; done
+first="$(printf '%s\n' "$out" | grep -n '^\[omnigent-model-options-patch\] ' | head -1 | cut -d: -f1)"; last="$(printf '%s\n' "$out" | grep -n '^\[omnigent-agy-instructions-patch\] ' | tail -1 | cut -d: -f1)"
+[ "$rc" = 0 ] && [ -z "$bad" ] && [ -n "$first" ] && [ "$first" -lt "$last" ] && ok "the real run, in the table's order: all five patch the tree (the model-options patch has a recipe for 0.23.0 too)" || no "the real run" "rc=$rc not patched:$bad
+$out"
+bad="$(is_final "$sp")"; [ -z "$bad" ] && ok "... and every one of the eleven files is the pinned final bytes (bridge.py has the changes of three patches, app.py those of two)" || no "the real run: bytes" "$bad"
+snapshot="$(snap "$sp")"; out="$(dstep --tool-dir "$tool" --strict)"; rc=$?
+bad=""; for p in omnigent-model-options-patch omnigent-agy-onboarding-patch omnigent-agy-model-switch-patch omnigent-agy-rpc-port-patch omnigent-agy-instructions-patch; do
+  printf '%s\n' "$out" | grep -q "^\[$p\] .*already patched" || bad="$bad $p"; done
+[ "$rc" = 0 ] && [ -z "$bad" ] && [ "$(snap "$sp")" = "$snapshot" ] && ok "a second run with --strict: all five say already patched, nothing changes, exit 0 (no patch reports a file it does not know)" || no "the second run" "rc=$rc not 'already patched':$bad $out"
+# a host runs while the three host_loaded patches have not been written yet
 d2="$WORK/d2"; pah="$d2/pah"; tool="$pah/data/omnigent-plugin/uv/tools/omnigent"; mktree "$tool"; sp="$tool/lib/python3.12/site-packages"
 if start_host "$tool"; then
   host="$LASTHOST"
   out="$(dstep --tool-dir "$tool")"; rc=$?
-  case "$out" in *"omnigent-agy-model-switch-patch.py: NOT applied now -- Omnigent is running from this install (pid $host)."*) ok "a host runs: the model-switch patch is NOT written, and the message names the host";; *) no "real deferral" "rc=$rc $out";; esac
-  [ ! -e "$sp/omnigent/$ANT/models.py" ] && [ ! -e "$sp/omnigent/runner/app.py.orig" ] && [ "$(sha256_file "$sp/omnigent/runner/app.py")" = "$(sha256_file "$FIX/omnigent/runner/app.py")" ] && ok "... none of its six files was touched (no models.py, app.py is the release's, no .orig)" || no "files were written under a running host"
-  [ "$(sha256_file "$sp/omnigent/$ANT/bridge.py")" = "$BRIDGE_ONBOARDING_ONLY" ] && ok "... while the onboarding patch, which is not host_loaded, was applied (bridge.py has its change only)" || no "onboarding under a running host" "$(sha256_file "$sp/omnigent/$ANT/bridge.py")"
+  bad=""; for p in omnigent-agy-model-switch-patch omnigent-agy-rpc-port-patch omnigent-agy-instructions-patch; do
+    case "$out" in *"$p.py: NOT applied now -- Omnigent is running from this install (pid $host)."*) ;; *) bad="$bad $p";; esac
+  done
+  [ -z "$bad" ] && ok "a host runs: the model-switch, rpc-port and instructions patches are NOT written, and each message names the host" || no "real deferral" "rc=$rc missing:$bad $out"
+  [ ! -e "$sp/omnigent/$ANT/models.py" ] && [ ! -e "$sp/omnigent/runner/app.py.orig" ] && [ ! -e "$sp/omnigent/$ANT/rpc.py.orig" ] && [ ! -e "$sp/omnigent/runner/native/orchestration.py.orig" ] \
+    && [ ! -e "$sp/omnigent/harness_plugins.py.orig" ] && [ ! -e "$sp/omnigent/runner/resource_routes.py.orig" ] \
+    && [ "$(sha256_file "$sp/omnigent/runner/app.py")" = "$(sha256_file "$FIX/omnigent/runner/app.py")" ] \
+    && [ "$(sha256_file "$sp/omnigent/$ANT/rpc.py")" = "$(sha256_file "$FIX/rpc.py")" ] \
+    && [ "$(sha256_file "$sp/omnigent/harness_plugins.py")" = "$(sha256_file "$FIX/harness_plugins.py")" ] \
+    && ok "... none of their files was touched (no models.py, app.py, rpc.py, orchestration.py, resource_routes.py and harness_plugins.py are the release's, no .orig)" || no "files were written under a running host"
+  [ "$(sha256_file "$sp/omnigent/$ANT/bridge.py")" = "$BRIDGE_ONBOARDING_ONLY" ] && [ "$(sha256_file "$sp/omnigent/harnesses/pi_native/credentials.py")" = b202f315d3535c43f201727134fb4d8c895f3cc02a23ad3cd0d6f89d18b7a9ae ] \
+    && ok "... while the two patches that are not host_loaded were applied (bridge.py has the onboarding change only; the Pi model picker is patched)" || no "the patches that are not host_loaded under a running host" "$(sha256_file "$sp/omnigent/$ANT/bridge.py")"
   stop_host "$host"
-  out="$(dstep --tool-dir "$tool")"
-  case "$out" in *"omnigent-agy-model-switch-patch] patched omnigent 0.23.0 (6 files)"*) [ "$(sha256_file "$sp/omnigent/$ANT/bridge.py")" = "$BRIDGE_BOTH" ] && ok "the host has stopped: the next run applies it, bridge.py gets both changes";; *) no "the run after the host stopped" "$out";; esac
+  out="$(dstep --tool-dir "$tool" --strict)"; rc=$?
+  bad="$(is_final "$sp")"
+  [ "$rc" = 0 ] && [ -z "$bad" ] && ok "the host has stopped: the next run applies the three, and the tree is the final one (--strict, exit 0)" || no "the run after the host stopped" "rc=$rc not final:$bad $out"
 else
-  skip "a host while the model-switch patch is written: the fake host did not start"
+  skip "a host while the three host_loaded patches are written: the fake host did not start"
 fi
 
 echo "E. the wiring"

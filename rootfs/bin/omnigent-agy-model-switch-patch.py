@@ -46,7 +46,9 @@ Guards:
     and the result must have the recorded SHA-256. `bridge.py`, which the onboarding patch
     (omnigent-agy-onboarding-patch.py) changes too, gets the new function at one exact anchor instead,
     every name the function uses must exist in that file, and the result must parse; the two patches
-    give the same bytes in either order;
+    give the same bytes in either order. `runner/app.py`, which omnigent-agy-instructions-patch.py changes
+    too, is also accepted in the state that patch leaves it in (and then gets this patch's change, with the
+    result that either order gives), and the file with both changes counts as already patched (ALSO_GATED);
   * all or nothing: every file is checked before the first one is written, and a file that is neither
     the release's own nor this patch's result stops the whole patch. The files are written in an order
     in which every intermediate state imports: models.py, bridge.py, native_controls.py,
@@ -483,6 +485,54 @@ GATED = (
 )
 
 
+# More states of a file of the table above, for a file that another kit patch changes too:
+# omnigent-agy-instructions-patch.py also changes runner/app.py (it has to know the app.py this patch leaves, and this
+# patch has to know the app.py that one leaves, or it reports the file as unknown at every start after both ran). The
+# columns are those of GATED; a row is tried when the file is not in the state of the GATED row of the same path.
+#   c0cce42f...  what the instructions patch makes of the release's own app.py (this patch has not run yet)
+#   eef84a68...  the same file with this patch's change as well: the result of either order, and "already patched" here
+# The diff is the one of GATED, with the line numbers of the c0cce42f... text
+# (tests/fixtures/omnigent-0.23.0/app.py.model-switch.after-instructions.diff is the same bytes; a test compares them).
+ALSO_GATED = (
+    (os.path.join('omnigent', 'runner', 'app.py'),
+     'c0cce42f5c1af54f787818c6892d63c7c186086ce846507da798cd798bcfadc9',
+     'eef84a68a1050fb11a11523736f044166f3d3de6ebc29a9020a1a12a45d89343',
+     r'''--- a/omnigent/runner/app.py
++++ b/omnigent/runner/app.py
+@@ -8498,6 +8498,7 @@
+         if body_type == "model_change":
+             harness = _session_harness_name(conversation_id)
+             if harness in (
++                "antigravity-native",
+                 "claude-native",
+                 "codex-native",
+                 "cursor-native",
+@@ -8538,6 +8539,11 @@
+                         conversation_id,
+                         model,
+                     )
++                if harness == "antigravity-native":
++                    return await _handle_antigravity_native_model_change(
++                        conversation_id,
++                        model,
++                    )
+                 if harness == "opencode-native":
+                     return await _handle_opencode_native_model_change(
+                         conversation_id,
+@@ -8998,6 +9004,9 @@
+         server_client=server_client,
+     )
+     _codex_native_model_options = _native_controls.codex_native_model_options
++    _handle_antigravity_native_model_change = (
++        _native_controls.handle_antigravity_native_model_change
++    )
+     _handle_claude_native_btw_dismiss = _native_controls.handle_claude_native_btw_dismiss
+     _handle_claude_native_clear = _native_controls.handle_claude_native_clear
+     _handle_claude_native_compact = _native_controls.handle_claude_native_compact
+'''),
+)
+
+
 class Refused(Exception):
     """The patch cannot be applied safely; nothing more is written."""
 
@@ -722,10 +772,13 @@ def plan(site_packages: str) -> list[tuple[str, bytes | None, bytes, int]]:
         target = os.path.join(site_packages, relative)
         raw, info = read(target)
         digest = sha256(raw)
-        if digest == after:
+        states = [(before, after, diff)] + [row[1:] for row in ALSO_GATED if row[0] == relative]
+        if any(digest == done for _, done, _ in states):
             continue
-        if digest != before:
+        state = next((row for row in states if row[0] == digest), None)
+        if state is None:
             raise Refused(f"{relative} is neither the release's own file nor this patch's result")
+        _, after, diff = state
         patched_bytes = apply_diff(raw.decode("utf-8"), diff).encode("utf-8")
         if sha256(patched_bytes) != after:
             raise Refused(f"{relative}: the result does not have the recorded SHA-256")

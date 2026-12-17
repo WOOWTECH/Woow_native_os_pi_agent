@@ -54,6 +54,8 @@ export LOG_LEVEL="${LOG_LEVEL:-info}"
 #   omnigent-agy-onboarding-patch.py    an unfinished agy first run no longer stops every Antigravity conversation
 #                                       at agy's wizard (section 24)
 #   omnigent-agy-model-switch-patch.py  the host lists agy's models and switches an Antigravity conversation's model
+#   omnigent-agy-rpc-port-patch.py      a conversation finds its own agy port (no early or wrong scan of the host)
+#   omnigent-agy-instructions-patch.py  an agent's instructions reach agy as an always-on rule
 # -- are applied by ONE step, omnigent-apply-patches.py. It holds the list and the order; its header has the contract
 # of a patch and how to add one, so adding a patch does not touch this script.
 # They have to be on disk BEFORE the host starts: a host and its runners load the modules once and keep them for their

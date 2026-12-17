@@ -2,7 +2,8 @@
 """Apply the kit's patches to the Omnigent the plugin installed -- one step, a fixed order.
 
 Why one step. The kit changes Omnigent in a few places where the release lacks something (a Pi model list,
-a first-run marker for Antigravity, the Antigravity model menu, ...). Each change is a standalone patch file
+a first-run marker for Antigravity, the Antigravity model menu and port detection, an agent's instructions for
+Antigravity, ...). Each change is a standalone patch file
 (`omnigent-*-patch.py`). They have to be applied in the same way at three moments, so those three call this
 step and nothing else knows the list of patches:
 
@@ -68,16 +69,23 @@ HOW TO ADD THE NEXT PATCH (nothing else has to be edited, not even pi-web-start.
      Such a patch is deferred while a host of this install is running and applied at the next start. A patch
      whose code runs in per-session processes (the onboarding patch) takes effect at once, without a restart:
      it is not deferred, and the zygote cost of writing it under a running host is the one section 24
-     accepts. has_check: False only for a patch that predates --check; the step then does not run it in
+     accepts. The port and instructions patches are host_loaded although their code runs in the runner: they
+     change files of the runner graph that the zygote has loaded (runner/app.py, harness_plugins.py,
+     resource_routes.py, runner/native/orchestration.py; rpc.py is imported by the harness processes the zygote
+     forks), and both say in their own header that they are to be written before the host starts. has_check: False only for a patch that predates --check; the step then does not run it in
      --check mode, because it could not promise to write nothing.
   3. Add the file name to the `for f in ...` list of stage_wire in install.sh, before pi-web-rotate-preview.mjs
      (tests/omnigent-apply-patches.sh fails when a row is not installed or comes after pi-web-start.sh).
   4. Add the test to .github/workflows/deployment-ci.yml and describe the patch in docs/OMNIGENT-PATCHES.md.
 
 THE ORDER. The fixed order is the table's: first the patches that were already there, then newer ones. Patches
-that change the same file (bridge.py: the onboarding patch and the model-switch patch) are written so that they
-give the same bytes in either order, and the test pins that, so the order is not load-bearing. A patch that
-depends on another one must be listed after it.
+that change the same file (bridge.py: the onboarding, model-switch and instructions patches; runner/app.py: the
+model-switch and instructions patches) are written so that they give the same bytes in any order, and
+tests/omnigent-patch-composition.sh pins that on the complete 0.23.0 files, so the order is not load-bearing for
+the result. It still matters for what is said: the instructions patch comes after the model-switch patch because
+it replaces the capability table last and because the model-switch patch is the one that has to know the app.py
+that the instructions patch leaves (it is run on every start, and a file in a state it does not know is
+reported at every start). A patch that depends on another one must be listed after it.
 
 A RUNNING HOST. For a host_loaded patch the step first looks for processes, other than itself, that run
 something from the Omnigent being patched (the interpreter or the script of the process is inside the tool
@@ -114,6 +122,10 @@ PATCHES = (
      "Antigravity: an unfinished agy first run no longer stops every conversation at agy's wizard"),
     ("omnigent-agy-model-switch-patch.py", True, True,
      "Antigravity: the host lists agy's models and switches a conversation's model (the page needs a server change)"),
+    ("omnigent-agy-rpc-port-patch.py", True, True,
+     "Antigravity: a conversation finds its own agy port; no early scan of the host's listeners, no wrong 32 of them"),
+    ("omnigent-agy-instructions-patch.py", True, True,
+     "Antigravity: an agent's instructions reach agy, as an always-on rule in the conversation's own agy home"),
 )
 
 # Where the patches look for an Omnigent when no --tool-dir matches; the same list as theirs, used here only

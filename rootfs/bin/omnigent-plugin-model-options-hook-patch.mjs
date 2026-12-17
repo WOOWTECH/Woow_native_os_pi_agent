@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * Apply the kit's Omnigent patches (Pi model options, the first-run patch for Antigravity, the Antigravity model
- * switch, and whatever is added to omnigent-apply-patches.py later) to the omnigent the plugin installs, at the
- * moment it installs it; and build that omnigent anew where an interrupted installation has spoiled it.
+ * switch, port detection and agent instructions, and whatever is added to omnigent-apply-patches.py later) to the
+ * omnigent the plugin installs, at the moment it installs it; and build that omnigent anew where an interrupted
+ * installation has spoiled it.
  *
  * What goes wrong without it. omnigent-model-options-patch.py teaches Omnigent's Pi model picker to ask
  * `pi --list-models`, so models a gateway (LiteLLM, Ollama, vLLM) declares in models.json show up. It must be
@@ -18,8 +19,9 @@
  * omnigent-agy-onboarding-patch.py (docs/OPERATIONS-GOTCHAS.md section 24) has the same gap: an Antigravity
  * conversation opened before the second start would stop at agy's first-run wizard, and applied under a running
  * host the patch makes that host slower to start conversations. omnigent-agy-model-switch-patch.py (the host
- * side of switching an Antigravity conversation's model, docs/OMNIGENT-PATCHES.md) is for a host that must start
- * from patched files.
+ * side of switching an Antigravity conversation's model), omnigent-agy-rpc-port-patch.py (finding the right agy
+ * port) and omnigent-agy-instructions-patch.py (an agent's instructions for agy; docs/OMNIGENT-PATCHES.md) are for
+ * a host that must start from patched files.
  *
  * The fix is an edit to src/installer.mjs: right after a successful `uv tool install`, before the plugin
  * looks at the result and so before anything can start a host from it, run the kit's patches with the tool's own

@@ -384,11 +384,15 @@ grep -qF "$MARK" "$(installer_of "$S/plugins/pi-omnigent-plugin")" && grep -qF "
 before="$(sha256_file "$(installer_of "$S/plugins/pi-omnigent-plugin")")"; start "$WORK/e3.log"
 [ "$(sha256_file "$(installer_of "$S/plugins/pi-omnigent-plugin")")" = "$before" ] && ok "...and a start over a patched tree changes nothing" || no "a start over a patched tree changes nothing" "differs"
 
-echo "== F. the real patch, started by the real start script, on the committed omnigent fixtures"
+echo "== F. the real patch, started by the real start script (through the step), on the committed omnigent fixtures"
 PYBIN="$(command -v python3 || true)"
 if [ -z "$PYBIN" ]; then skip "no python3 on PATH: the real patch was not run"
 else
   PATCH_PY="$HERE/rootfs/bin/omnigent-model-options-patch.py"
+  # The start script runs ONE step (omnigent-apply-patches.py), which runs every patch of its table: the bin directory of the
+  # throwaway install gets the step and all the patch files, as install.sh's wire stage installs them. The other patches find
+  # no file of theirs in these trees and say so; what is looked at here is the model-options patch's own lines.
+  STEP_PY="$HERE/rootfs/bin/omnigent-apply-patches.py"
   recorded() {  # recorded <version>: the SHA-256 the script says its result has
     "$PYBIN" -B -c 'import importlib.util as u, sys
 s = u.spec_from_file_location("p", sys.argv[1]); m = u.module_from_spec(s); s.loader.exec_module(m); print(m.RECIPES[sys.argv[2]].patched)' "$PATCH_PY" "$1"
@@ -397,7 +401,7 @@ s = u.spec_from_file_location("p", sys.argv[1]); m = u.module_from_spec(s); s.lo
   for ver in 0.16.0 0.23.0; do
     FX="$HERE/tests/fixtures/omnigent-$ver-pi_native-credentials.py"
     if [ ! -f "$FX" ]; then no "the committed $ver fixture is there" "missing $FX"; continue; fi
-    FS="$WORK/f-start-$ver"; rm -rf "$FS"; cp -R "$S" "$FS"; cp "$PATCH_PY" "$FS/bin/"
+    FS="$WORK/f-start-$ver"; rm -rf "$FS"; cp -R "$S" "$FS"; cp "$STEP_PY" "$HERE"/rootfs/bin/omnigent-*-patch.py "$FS/bin/"
     TOOL="$FS/data/omnigent-plugin/uv/tools/omnigent"; SITE="$TOOL/lib/python3.12/site-packages"
     mkdir -p "$TOOL/bin" "$SITE/omnigent/harnesses/pi_native" "$SITE/omnigent-$ver.dist-info" "$SITE/omnigent_client-$ver.dist-info"
     ln -s "$PYBIN" "$TOOL/bin/python"; cp "$FX" "$SITE/omnigent/harnesses/pi_native/credentials.py"
@@ -412,7 +416,7 @@ s = u.spec_from_file_location("p", sys.argv[1]); m = u.module_from_spec(s); s.lo
     else no "...and the next start changes nothing" "$(grep -i "model-options-patch" "$WORK/f2-$ver.log" | head -2 | tr '\n' ' ' | cut -c1-260)"; fi
   done
   # a release it was not validated against is left alone, loudly, and the start still goes on
-  FS="$WORK/f-start-other"; rm -rf "$FS"; cp -R "$S" "$FS"; cp "$PATCH_PY" "$FS/bin/"
+  FS="$WORK/f-start-other"; rm -rf "$FS"; cp -R "$S" "$FS"; cp "$STEP_PY" "$HERE"/rootfs/bin/omnigent-*-patch.py "$FS/bin/"
   TOOL="$FS/data/omnigent-plugin/uv/tools/omnigent"; SITE="$TOOL/lib/python3.12/site-packages"
   mkdir -p "$TOOL/bin" "$SITE/omnigent/harnesses/pi_native" "$SITE/omnigent-9.9.9.dist-info"
   ln -s "$PYBIN" "$TOOL/bin/python"; cp "$HERE/tests/fixtures/omnigent-0.23.0-pi_native-credentials.py" "$SITE/omnigent/harnesses/pi_native/credentials.py"

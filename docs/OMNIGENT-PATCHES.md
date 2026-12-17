@@ -15,12 +15,18 @@ They are applied top to bottom. The list lives in one place, the table `PATCHES`
 
 | patch (`rootfs/bin/`) | Omnigent releases | what it adds | host-loaded | `--check` |
 |---|---|---|---|---|
-| `omnigent-model-options-patch.py` | 0.16.0 | Pi's model picker asks `pi --list-models`, so the models a gateway declares in `models.json` appear ([OPERATIONS-GOTCHAS.md](OPERATIONS-GOTCHAS.md) section 21) | no | no |
+| `omnigent-model-options-patch.py` | 0.16.0, 0.23.0 | Pi's model picker asks `pi --list-models`, so the models a gateway declares in `models.json` appear: on 0.16.0 whenever the picker would be empty, on 0.23.0 only for the providers that upstream still skips ([OPERATIONS-GOTCHAS.md](OPERATIONS-GOTCHAS.md) section 21) | no | no |
 | `omnigent-agy-onboarding-patch.py` | 0.16.0, 0.23.0, 0.24.0 | an unfinished agy first run no longer stops every Antigravity conversation at agy's wizard (section 24) | no | yes |
 | `omnigent-agy-model-switch-patch.py` | 0.23.0 | the host lists agy's models and switches an Antigravity conversation's model (below) | yes | yes |
+| `omnigent-agy-rpc-port-patch.py` | 0.23.0 | an Antigravity conversation finds the port of its own agy: the scan of every loopback listener no longer runs on an ordinary start, probes the likeliest listeners first and stops after 8 s (below) | yes | yes |
+| `omnigent-agy-instructions-patch.py` | 0.23.0 | an agent's instructions reach agy, as an always-on rule file in the conversation's own agy home, which is what 0.24.0 does (below) | yes | yes |
 
 *Host-loaded* says whether a running Omnigent host or runner has the changed files loaded. It matters in one place,
-"A running host" below. *`--check`* says whether the patch can report what it would do without writing; the step does
+"A running host" below. The model-switch patch changes `host/connect.py`, which the host itself has loaded. The rpc-port and
+instructions patches change files that only the runner side imports (`rpc.py`; `runner/app.py`, `harness_plugins.py`,
+`resource_routes.py`, `runner/native/orchestration.py`), but those are the files that the runner zygote preloads and
+fingerprints, and both patches say in their own header that they are to be written before the host starts, so they are marked the
+same way. The onboarding and model-options patches change code that runs in per-session processes and are not. *`--check`* says whether the patch can report what it would do without writing; the step does
 not run a patch without it in `--check` mode.
 
 ## When they are applied
@@ -111,7 +117,9 @@ editing the test.
 1. Put it in `rootfs/bin/` and give it an offline test (`tests/<name>.sh`) on the release's own files.
 2. Add one row to `PATCHES` in `omnigent-apply-patches.py`: file name, host-loaded, has `--check`, what it is for. If two
    patches change the same file, make them give the same bytes in either order and pin that in a test, as
-   `tests/omnigent-agy-model-switch-patch.sh` does for `bridge.py`. A patch that depends on another is listed after it.
+   `tests/omnigent-agy-model-switch-patch.sh` does for `bridge.py`; where either of them gates the file by its SHA-256, each has
+   to know the other's results ("Patches that change the same file" below), and `tests/omnigent-patch-composition.sh` gets the
+   new patch. A patch that depends on another is listed after it.
 3. Add the file name to the `for f in ...` list of `stage_wire` in `install.sh`, before `pi-web-rotate-preview.mjs`.
    `tests/omnigent-apply-patches.sh` fails when a row is missing there or comes after the start script.
 4. Add the test to `.github/workflows/deployment-ci.yml` and describe the patch here.
@@ -171,6 +179,9 @@ native_controls.py, model_option_routes.py, connect.py, app.py.
 | `harnesses/antigravity_native/models.py` | (new file) | `b27d0ddbdca6008f5790bb31acb5fb516231e0dcb7f0c55b678fb58c6b9332f2` |
 | `harnesses/antigravity_native/bridge.py` | `44995e47f0e39b4a83249cf9ab3c99c553d1eaea9add67e381c4aa162c41bd54` | `1bdf3b0116969269386a17366acad63aba6f908036c195680d18a5a716fe5f2e` (this patch alone), `f7d2658274680fb3ee26e9cf10dcc2d673d0d144cb6f469f07cde3f1e67effb9` (with the onboarding patch, in either order) |
 
+`runner/app.py` is also accepted in a second state, the one the instructions patch leaves (`c0cce42f...`, which becomes `eef84a68...`
+with this patch's change as well), and `eef84a68...` counts as already patched ("Patches that change the same file" below).
+
 **Together with the onboarding patch.** Both change `bridge.py`. The onboarding patch adds a helper and changes one
 condition in `_seed_isolated_agy_onboarding_marker`; this patch inserts a function before `send_interaction_keys_via_tui`.
 Neither touches the other's text, the two give identical bytes in either order, and `bridge.py.orig` is the release's own
@@ -193,13 +204,119 @@ adds its own page and routes (the model-options route and `PATCH /v1/sessions/<i
 Releases other than 0.23.0: the patch skips them; a release with different files needs new fixtures, new hashes and a
 new read of the code.
 
+## Finding the right agy port (`omnigent-agy-rpc-port-patch.py`)
+
+**What goes wrong in 0.23.0.** Omnigent finds the connect-RPC port of a conversation's agy by asking the process (its sockets
+through psutil, then lsof, then the private launch log it makes agy write). When none of them can name a port for any agy it
+decides that the host has a restricted `/proc` and scans every loopback listener for one that answers agy's Heartbeat. Three
+things are wrong with that scan: it runs far too early (a cold start asks a fraction of a second after agy was launched, and agy
+needs seconds to bind, so on every ordinary start nobody has a port yet, which looks exactly like a restricted `/proc`; the log
+then says "restricted /proc", and with two conversations starting close together the scan can answer with the other
+conversation's agy); it keeps the wrong listeners (at most 32 are probed and they are the lowest 32, while agy binds random high
+ports, so on a busy host its port is never among them); and its cap bounds the number of probes, not the time (32 silent
+listeners cost 32 x 2 s).
+
+**What the patch changes**, in `harnesses/antigravity_native/rpc.py` only, and only on the scan path. A port that psutil, lsof or
+the launch log can attribute is found exactly as before and stays preferred.
+
+* A cold start falls back to the scan for the pane's own agy only after that agy has run 10 s, no other agy exists (one that is
+  its descendant does not count) and no source has a port for it. Before that it keeps polling. Anything that cannot be
+  inspected counts as "keep polling": a skipped scan costs a timeout, a wrong one cross-binds two conversations.
+* The scan probes the listeners most likely to be a fresh agy first (owned by this user, newest socket first, then the highest
+  port; the order uses the uid and inode columns of `/proc/net/tcp`, and falls back to the highest port first on a `/proc` that
+  reports neither), keeps the first 32 of that order, and stops after 8 s in total (the first listener is always probed).
+* The warning says what was actually established.
+
+**What that means for a user.** A host whose `/proc` really hides agy's sockets, with no usable launch log, waits about 10 s longer
+for the first connection than before (the cold start allows 20 s in all). A host that was only ever hitting the early scan no
+longer logs the misleading warning and no longer risks binding another conversation's agy. Nothing else changes.
+
+**Guards.** Only 0.23.0 (0.24.0 has the same `rpc.py`, byte for byte, but nothing here was read or run against it; `--expected-version
+0.24.0` widens the gate). The file must be the release's own (`7a796a82...`) and the result must be `d709fa95...`; a file that is
+neither is left alone. `rpc.py.orig` is kept, a symlink makes the patch refuse, the file is replaced and never written in place.
+
+**What was checked.** The tests run the real patched logic against the real original, with a fake `/proc/net/tcp` of 233
+listeners (the original loses agy's port, the patched scan finds it within the cap), a fake clock for the time budget, the
+cold-start decision table and the untouched exact attribution. Not done: a host installed by this kit, a real agy, a busy real host.
+
+## Agent instructions for Antigravity (`omnigent-agy-instructions-patch.py`)
+
+**What is missing in 0.23.0.** The `antigravity-native` row of the harness table says "instructions: not delivered": whatever the
+author of an agent wrote as its instructions, the framework guidance for the session and the memory index never reach agy, and
+every launch logs "agent instructions not delivered ... harness=antigravity-native". Omnigent 0.24.0 delivers them as an
+always-on agy "rule" (a markdown file with `trigger: always_on`) in the conversation's isolated Gemini directory. The patch
+backports that to 0.23.0, the release the Omnigent server runs, so that hosts and server stay on one release. From 0.24.0 on it is
+not needed and not applied.
+
+**What it changes** (five files, written in this order so that every intermediate state imports):
+`harnesses/antigravity_native/bridge.py` gets `write_agent_instructions()`; `runner/native/orchestration.py` takes the agent spec,
+composes the startup text and writes the rule before agy starts; `runner/resource_routes.py` (the terminal-ensure route) and
+`runner/app.py` (create-session) resolve the spec too; and `harness_plugins.py` last, where `antigravity-native` becomes
+`AGENT_STARTUP_ADDITIVE`, which silences the warning only once everything above is in place.
+
+**Where the text goes, and who can read it.** One file per conversation, `<bridge dir>/agy-home/.gemini/config/rules/omnigent_instructions.md`,
+mode 0600, in the runner's private per-conversation directory (0700, removed with the conversation). It holds what agy is meant to
+be told: the agent's instructions, the framework guidance and the memory index, and nothing from the user's files. It is not in the
+user's workspace or in their real `~/.gemini`, and it is not on a command line. agy sends it to its model as part of the context,
+which is what delivering instructions means. The write refuses to leave the isolated directory (a `config` or `rules` that is a
+symlink to somewhere else raises before anything is created), replaces a symlink at the rule file instead of following it, and
+writes through a dotted temporary file that is renamed over the old one.
+
+**Where it differs from 0.24.0, on purpose.** It resolves the spec on the ensure route as well as on create-session (that is the
+path that matters after the first start: an idle reap, a runner restart and a turn for a reaped pane all re-create the terminal
+through it); when the lookup fails it keeps an existing rule instead of replacing it with the framework guidance alone; it catches
+any `Exception` from the lookup (0.23.0 has no `AgentSpecFetchError`), never `BaseException`, and logs the type only. The CLI
+wrapper `omnigent antigravity` is not covered; hosts do not use it.
+
+**Guards.** Only 0.23.0. `orchestration.py`, `resource_routes.py` and `harness_plugins.py` only when they are the release's own
+file; `app.py` when it is the release's own file or the one the model-switch patch leaves (each with its recorded result);
+`bridge.py` at one exact anchor, and it must parse and still define what the function uses. Everything is checked before the first
+byte is written, a file in a state the patch does not know stops the whole patch, and if a write fails part way the files written
+so far import and work (the capability table is last, so it never claims a delivery that is not wired) and the next run finishes.
+
+**What was checked, and what was not.** The functions the patch writes were run directly (what is written, where, with which mode,
+symlinks, directories, neighbours, a second launch, a resume, a failed lookup), the guards and the composition with the other
+patches. **Not verified: that agy 1.5.25 really loads `<gemini_dir>/config/rules/*.md` under `--gemini_dir`, and what size it
+accepts.** No agy was run for this patch. Upstream wrote this channel for agy, so it is expected to work; before telling users it
+does, give an agent instructions that contain a random word, start a conversation with it and ask the agent to repeat the word.
+
+## Patches that change the same file
+
+| file | changed by | states it can be in |
+|---|---|---|
+| `harnesses/antigravity_native/bridge.py` | onboarding, model-switch, instructions | the release's own; any subset of the three. The function the model-switch patch adds and the one the instructions patch adds go in at different anchors, the onboarding patch changes a helper and a condition: any order ends in `c44afae2...` |
+| `runner/app.py` | model-switch, instructions | stock `17ee2990...`; model-switch only `93ff11da...`; instructions only `c0cce42f...`; both `eef84a68...` |
+
+Both patches that gate `app.py` by its SHA-256 know all four states: the instructions patch maps `17ee2990 -> c0cce42f` and
+`93ff11da -> eef84a68`, the model-switch patch maps `17ee2990 -> 93ff11da` (`GATED`) and `c0cce42f -> eef84a68` (`ALSO_GATED`,
+with the diff for the line numbers of that text, which is `tests/fixtures/omnigent-0.23.0/app.py.model-switch.after-instructions.diff`),
+and takes `eef84a68` as "already patched". The first draft of the instructions patch knew the model-switch patch's result, but the
+model-switch patch did not know the instructions patch's, and because the step runs the model-switch patch at every start, the
+file the instructions patch had left was refused every time ("neither the release's own file nor this patch's result") and
+`--strict` failed. A patch that changes a file another patch gates by hash has to be known by that patch; adding one to the table
+means adding its states to the others and a case to `tests/omnigent-patch-composition.sh`, which applies all five real patches to the
+complete 0.23.0 files in eight orders, pins the final bytes of the eleven files they change and the "already patched" answer of
+every patch afterwards, and shows with the first draft (`ALSO_GATED` emptied) that it would catch the refusal.
+
 ## The fixtures
 
-`tests/fixtures/omnigent-0.23.0/` holds five files of the Omnigent 0.23.0 wheel, byte for byte (the files the model-switch
-patch checks or changes), so that CI needs no network and no Omnigent install: `omnigent/harnesses/antigravity_native/bridge.py`,
-`omnigent/host/connect.py`, `omnigent/runner/app.py`, `omnigent/runner/model_option_routes.py`,
-`omnigent/runner/native_controls.py`. `SHA256SUMS` lists their hashes and `PROVENANCE.txt` names the wheel (URL, SHA-256,
-the RECORD digests of the five files). Omnigent is Apache-2.0 ("Copyright (2026) Databricks, Inc."); the wheel's `LICENSE`
+`tests/fixtures/omnigent-0.23.0/` holds files of the Omnigent 0.23.0 wheel, byte for byte, so that CI needs no network and no
+Omnigent install, in two layouts that were written separately and are kept side by side:
+
+* **nested**, the wheel's own layout under `omnigent/`: the five files the model-switch patch checks or changes
+  (`harnesses/antigravity_native/bridge.py`, `host/connect.py`, `runner/app.py`, `runner/model_option_routes.py`,
+  `runner/native_controls.py`). `SHA256SUMS` lists their hashes and `PROVENANCE.txt` names the wheel (URL, SHA-256, the RECORD
+  digests of the five files). Read by the model-switch, onboarding and step tests.
+* **flat**, six files of the same wheel in the directory itself (`rpc.py`, `bridge.py`, `harness_plugins.py`, `orchestration.py`,
+  `app.py`, `resource_routes.py`; manifest `SHA256SUMS.flat`; see `README.txt` there). Read by the rpc-port and instructions tests.
+
+`bridge.py` and `app.py` are in both (about 570 KB twice); `tests/omnigent-patch-composition.sh` fails if the two copies ever
+differ. Folding the flat set into the nested layout would remove that and has not been done: it means editing both patches' tests.
+The Pi model-options patch has its own two fixtures, `tests/fixtures/omnigent-0.16.0-pi_native-credentials.py` and
+`omnigent-0.23.0-pi_native-credentials.py`. The tests that need the complete tree (the step's and the composition test)
+assemble it from these.
+
+Omnigent is Apache-2.0 ("Copyright (2026) Databricks, Inc."); the wheel's `LICENSE`
 and `NOTICE` sit next to the files, unchanged. `.gitattributes` marks the directory `-text -diff`, so no line-ending
 conversion can change a byte. Do not edit them: the tests compare them with the recorded hashes and with the wheel's
 RECORD.
@@ -211,4 +328,7 @@ RECORD.
 | `tests/omnigent-agy-model-switch-patch.sh` | the fixtures and the patch's tables · the apply (six files, `.orig`, modes, hard links, `--check`, idempotence) · both application orders with the onboarding patch · every guard (changed files, foreign `models.py`, another `inject_model_command`, anchor, missing helper, other versions) · write failures and planted names · concurrent runs · the scope guard · `inject_model_command` and `models.py` behaviour. With `PA_TEST_OMNIGENT_PYTHON` (a python that has Omnigent 0.23.0): the patched real package imports and the same scenarios run on the real module (skipped in CI) |
 | `tests/omnigent-apply-patches.sh` | the table and the contract of every row · the step with fake patches (order, arguments, failures, hangs, timeouts, `--strict`) · a running host (deferral, `--running-host ignore`, the step is not mistaken for a host, the `ps` branch) · the real patches through the step · the wiring (start script, hook, `install.sh`) |
 | `tests/omnigent-agy-onboarding-patch.sh` | the onboarding patch, now also on 0.23.0 (its function text is the same as 0.16.0's) |
+| `tests/omnigent-agy-rpc-port-patch.sh`, `tests/omnigent_agy_rpc_port_behaviour_test.py` | the rpc-port patch: apply, idempotence, every guard, concurrent runs, and the patched logic against the original on a fake `/proc/net/tcp` and a fake clock |
+| `tests/omnigent-agy-instructions-patch.sh`, `tests/omnigent_agy_instructions_behaviour_test.py` | the instructions patch: apply, idempotence, every guard (a write that fails after each possible number of files, no space, symlinks), the functions it writes run directly, composition with the onboarding and model-switch patches |
+| `tests/omnigent-patch-composition.sh` | the five patches together on the complete 0.23.0 files: the fixtures and the patches' beliefs about `app.py` agree, all five through the step (pinned bytes, `.orig`, "already patched" with `--strict`), eight orders, the control that fails without the model-switch patch's second `app.py` state, and the CI workflow and this page name every patch of the table |
 | `tests/model-options-hook.sh`, `tests/native-maintenance-consumers.test.py` | the plugin hook runs the one step, and a step that fails or is missing does not stop the install |
