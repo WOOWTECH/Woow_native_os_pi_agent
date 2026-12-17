@@ -878,7 +878,9 @@ class D_PatchedPicker(Case):
 
 # ---------------------------------------------------------------------------------------------------------------
 class E_Wiring(Case):
-    """The callers are not changed by this edition; these pin what they rely on."""
+    """How the script is reached. Since 0.2.19 the callers are not this script but the one step that applies all of the
+    kit's Omnigent patches (rootfs/bin/omnigent-apply-patches.py); these pin that the step reaches it, first, the way
+    it was reached before: by the tool's own Python, with a tool dir, and without an option it does not take."""
 
     def read(self, relative):
         return (ROOT / relative).read_text(encoding='utf-8')
@@ -886,15 +888,20 @@ class E_Wiring(Case):
     def test_install_sh_wire_copies_the_script(self):
         self.assertRegex(self.read('install.sh'), r'for f in [^\n]*\bomnigent-model-options-patch\.py\b')
 
-    def test_the_start_script_runs_it_with_the_tools_own_python_and_only_a_tool_dir(self):
+    def test_the_start_script_runs_the_step_with_the_tools_own_python_and_only_a_tool_dir(self):
         text = self.read('rootfs/bin/pi-web-start.sh')
-        self.assertRegex(text, r'"\$PY" "\$\{PI_AGENT_HOME\}/bin/omnigent-model-options-patch\.py" \\\n\s+--tool-dir '
+        self.assertRegex(text, r'"\$PY" "\$\{PI_AGENT_HOME\}/bin/omnigent-apply-patches\.py" \\\n\s+--tool-dir '
                                r'"\$\{PI_AGENT_HOME\}/data/omnigent-plugin/uv/tools/omnigent"')
 
-    def test_the_plugin_hook_runs_it_with_a_tool_dir_and_a_limit(self):
+    def test_the_plugin_hook_runs_the_step_with_a_tool_dir_and_a_limit(self):
         text = self.read('rootfs/bin/omnigent-plugin-model-options-hook-patch.mjs')
-        self.assertIn("'omnigent-model-options-patch.py'", text)
+        self.assertIn("'omnigent-apply-patches.py'", text)
         self.assertIn("'--tool-dir'", text)
+        self.assertIn('timeoutMs: 120_000', text)
+
+    def test_the_step_runs_this_script_first_and_does_not_hand_it_check(self):
+        step = self.read('rootfs/bin/omnigent-apply-patches.py')
+        self.assertRegex(step, r'PATCHES = \(\s*\("omnigent-model-options-patch\.py", False, False,')
 
     def test_the_callers_arguments_are_all_this_script_takes(self):
         code, out = self.run_cli('--help')
