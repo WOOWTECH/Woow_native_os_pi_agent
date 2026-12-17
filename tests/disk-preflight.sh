@@ -11,6 +11,11 @@
 #
 # Hermetic: a stand-in `df` says how much is free, PI_AGENT_HOME is a directory under a temporary one, and no
 # stage is ever run (a refusal happens before the first, and the pass cases end in an unknown stage name).
+# Section H runs the real install.sh, and that is safe only while the check under test does refuse. So every
+# program that a stage would use (curl, wget, git, npm, npx, uv, node, tar, sudo, apt-get, dnf, brew) is a
+# stand-in there, first on the PATH, that logs its call and fails: a check that stopped working ends the run with
+# a FAIL that names the call, instead of downloading Node, building Pi Web or, on a machine that lacks a
+# prerequisite, running sudo apt-get.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../lib/pins.sh
@@ -37,6 +42,20 @@ chmod 755 "$BIN/df"
 PA="$WORK/under/pi-agent"            # does not exist: the check must look at its nearest parent that does
 SAFE_PATH="$BIN:/usr/bin:/bin"
 FAKE_HOME="$WORK/home"; mkdir -p "$FAKE_HOME"
+
+# Stand-ins that fail, for section H: what a stage would run. Each logs "called: NAME ARGS" to GUARD_LOG and exits 1.
+GUARD="$WORK/guard"; GUARD_LOG="$WORK/guard.log"; GUARD_TOOLS="curl wget git npm npx uv node tar sudo apt-get dnf brew"
+mkdir -p "$GUARD"; : > "$GUARD_LOG"
+for tool in $GUARD_TOOLS; do
+  {
+    printf '#!/bin/sh\n'
+    printf 'printf '"'"'called: %s %%s\\n'"'"' "$*" >> "%s"\n' "$tool" "$GUARD_LOG"
+    printf 'echo "disk-preflight test: %s was started, so the disk check did not stop install.sh before its first stage" >&2\n' "$tool"
+    printf 'exit 1\n'
+  } > "$GUARD/$tool"
+  chmod 755 "$GUARD/$tool"
+done
+GUARDED_PATH="$GUARD:$SAFE_PATH"
 
 # check MIB STAGE... : pa_check_disk for these stages with MIB free. Sets OUT and RC. Extra variables for the
 # environment come before, in the array ENVX.
@@ -172,13 +191,29 @@ ENVX=(FAKE_DF_JUNK=lots); check 1 "${DEFAULT[@]}" service
 ENVX=()
 
 echo "== H. in install.sh"
+RUNS=0; STARTED=0
 run_install() {   # run_install MIB [ENV=VAL ...] -- ARG...
   local mib="$1"; shift; local envx=()
   while [ "$#" -gt 0 ] && [ "$1" != -- ]; do envx+=("$1"); shift; done; shift
-  OUT="$(env -i PATH="$SAFE_PATH" HOME="$FAKE_HOME" PI_AGENT_HOME="$PA" FAKE_DF_KIB="$((mib * 1024))" ${envx[@]+"${envx[@]}"} \
+  : > "$GUARD_LOG"
+  OUT="$(env -i PATH="$GUARDED_PATH" HOME="$FAKE_HOME" PI_AGENT_HOME="$PA" FAKE_DF_KIB="$((mib * 1024))" ${envx[@]+"${envx[@]}"} \
     bash "$HERE/install.sh" "$@" 2>&1)"
   RC=$?
+  RUNS=$((RUNS + 1))
+  if [ -s "$GUARD_LOG" ]; then
+    STARTED=$((STARTED + 1))
+    no "install.sh run $RUNS: no program of a stage was started" "a stage began although the check should have stopped the run first: $(head -3 "$GUARD_LOG" | tr '\n' ';')"
+  fi
 }
+# The stand-ins are worth something only if the installer finds them first and they fail.
+: > "$GUARD_LOG"
+for tool in $GUARD_TOOLS; do
+  env -i PATH="$GUARDED_PATH" HOME="$FAKE_HOME" "$tool" --probe > /dev/null 2>&1; rc=$?
+  { [ "$rc" = 1 ] && grep -qx "called: $tool --probe" "$GUARD_LOG"; } || no "the stand-in for $tool is found first on the PATH, logs its call and fails" "rc=$rc log: $(tr '\n' ';' < "$GUARD_LOG")"
+done
+[ "$(wc -l < "$GUARD_LOG" | tr -d ' ')" = "$(printf '%s\n' $GUARD_TOOLS | wc -l | tr -d ' ')" ] \
+  && ok "each program that a stage would start ($GUARD_TOOLS) is a stand-in that logs its call and fails, first on the PATH of this section" \
+  || no "all stand-ins answer" "$(cat "$GUARD_LOG")"
 rm -rf "$PA"
 run_install 100 --
 [ "$RC" -ne 0 ] && has "not enough free disk space" && ok "install.sh with no arguments and 100 MiB free refuses" || no "install.sh refuses a full disk" "rc=$RC $OUT"
@@ -199,6 +234,7 @@ run_install 100 PI_AGENT_MIN_FREE_MB=50 -- bogus-stage
 [ ! -e "$PA" ] && ok "...and that created nothing either" || no "nothing created" "$(ls -la "$PA" 2>&1)"
 run_install 100 -- bogus-stage
 [ "$RC" -ne 0 ] && has "unknown stage: bogus-stage" && ! has "not enough free" && ok "a list with nothing to count is not stopped by the check" || no "an uncounted list is not stopped" "rc=$RC $OUT"
+[ "$STARTED" = 0 ] && ok "in none of the $RUNS runs of install.sh above did a stage start a program (no stand-in was ever called)" || no "no stage started in any run" "$STARTED of $RUNS runs called a stand-in"
 
 echo "== I. what it is written in"
 section="$(sed -n '/^# -* disk space ---/,$p' "$HERE/lib/common.sh")"
