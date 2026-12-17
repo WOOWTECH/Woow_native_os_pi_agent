@@ -131,9 +131,10 @@ jobs:
   # `pi-omnigent install-dependencies --update`. Its own job: it needs the whole history (the 0.2.18 commit), about 2.5 GB of disk and
   # some minutes, and it can be run by hand on a Linux machine the same way (see docs/TESTING.md).
   # Scenario A (the clean replacement) is expected to pass. Scenario B (the download of the new Omnigent fails after uv has resolved
-  # it) is EXPECTED TO FAIL against the plugin pinned today, 0.3.45-antigravity.0: it replaces with `uv tool install --force`, which
-  # removes the working environment before it downloads (review upgrade-path F1). It passes with a plugin that downloads first,
-  # installs offline and puts the old environment back when that fails; the run says when a failure of B is that known gap.
+  # it) is expected to pass with the plugin pinned now, 0.3.45-antigravity.0 as built from source commit 0aac105: it downloads first,
+  # installs offline and puts the old environment back when that fails. It fails against a plugin that replaces with
+  # `uv tool install --force`, which removes the working environment before it downloads (review upgrade-path F1): the plugin 0.3.44,
+  # and the first candidate of 0.3.45 (source commit beda9dd); the run labels a failure with 0.3.44 as that known gap.
   upgrade-rehearsal:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -152,7 +153,7 @@ jobs:
         env:
           UPGRADE_SCENARIOS: A
         run: bash tests/upgrade-rehearsal.sh "$RUNNER_TEMP/upgrade-rehearsal-a"
-      - name: "Upgrade rehearsal B: the download fails after the resolution (red with plugin 0.3.45 by design, until a plugin that restores is vendored)"
+      - name: "Upgrade rehearsal B: the download fails after the resolution (the old Omnigent must stay, and the failure must say why)"
         if: ${{ !cancelled() }}
         timeout-minutes: 15
         env:

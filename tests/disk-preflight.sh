@@ -309,9 +309,11 @@ before=$(( $(stays_sum) - $(row_of 'replaced by the plugin' | cut -d' ' -f1) ))
 has "the most these steps need at one time (the room the plugin wants: old copy, new copy, 1 GiB free)" && ok "...and the refusal names that as the busiest moment" || no "the refusal names the plugin's room" "$OUT"
 [ "$(row_of 'the Omnigent venv and the wheel cache (another release)')" = "340 0" ] && ok "the omnigent stage over a venv of another release leaves the wheels that the cache lacks (325) and the venv's growth (15): 340, not the 50 of a re-run" \
   || no "the omnigent row of another release" "$(row_of 'the Omnigent venv')"
-for free in 2059 2321 "$((U - 1))"; do
+# 2059 to 2321 passed before the plugin's gate was counted at all, 2868 under the plan that counted only its 1 GiB floor, and
+# from 2868 up to 3776 (= 1588 + 2189 - 1) the plugin would have found less than the room it wants and deferred the replacement.
+for free in 2059 2321 2868 3776 "$((U - 1))"; do
   check "$free" "${DEFAULT[@]}" service
-  [ "$RC" -ne 0 ] && ok "$free MiB free is refused (2059 was enough before the plugin's room was counted; the plugin would have deferred the replacement)" || no "$free MiB free is refused" "rc=$RC $OUT"
+  [ "$RC" -ne 0 ] && ok "$free MiB free is refused (an earlier plan let it pass, and the plugin would have deferred the replacement)" || no "$free MiB free is refused" "rc=$RC $OUT"
 done
 check "$U" "${DEFAULT[@]}" service
 [ "$RC" -eq 0 ] && ok "$U MiB free passes: after the steps $((U - before - 256 + 0)) MiB or more are free, which is what the plugin asks for" || no "exactly enough passes" "rc=$RC $OUT"

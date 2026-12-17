@@ -30,7 +30,7 @@
 #      lock and psutil, httpx and PyYAML; the plugin's maintenance guard passes, also when run again on its own; the kit's patches are
 #      in place; no omnigent 0.16.0 is left outside uv's cache; nothing is left beside the environment (no aside copy); a second
 #      `install-dependencies` finds nothing to do.
-#      Run against plugin 0.3.45-antigravity.0 this is expected to PASS.
+#      Run against plugin 0.3.45-antigravity.0 (the final build, source commit 0aac105) this is expected to PASS.
 #
 #   B  the download fails after the resolution. The index (tests/upgrade_rehearsal_index.py) serves every page and every file's
 #      metadata, so uv resolves, and then refuses the wheel of omnigent 0.23.0 after UPGRADE_STALL_SECONDS (default 20): the shape of a
@@ -38,13 +38,17 @@
 #      environment still works (Omnigent 0.16.0, the same files, byte for byte, the same commands); the command fails, with ok false;
 #      its output says why (the download failed: UPGRADE_REASON_PATTERN) and that the old Omnigent was kept (UPGRADE_KEPT_PATTERN);
 #      nothing is left behind; and a retry with a healthy index ends with 0.23.0.
-#      EXPECTED TO FAIL against plugin 0.3.45-antigravity.0 and 0.3.44, which replace with `uv tool install --force`: uv removes the
-#      working environment before it downloads anything, so every failure, kill or timeout of the download leaves a host with no
-#      Omnigent (review upgrade-path F1; measured with uv 0.12.10). It is written for the plugin that replaces it: that downloads
-#      first (the cache is warmed), installs offline, keeps the old environment aside and puts it back when anything fails. Which
-#      plugin versions are known to lack that is UPGRADE_PLUGINS_WITHOUT_RESTORE; the summary says when a failure of B is the known
-#      gap and when it is not. B carries assumptions about that mechanism: the old environment is untouched while the download
-#      runs, and a failed run reports the cause and that the old Omnigent stays. Where a wording differs, set the two patterns.
+#      EXPECTED TO PASS against plugin 0.3.45-antigravity.0 as vendored since its final build (source commit 0aac105): it downloads
+#      first (the cache is warmed with `uv pip install --target`, hash-checked when the lock is hash-locked), sets the old
+#      environment aside, installs offline, and puts the old environment back when anything fails. It FAILS against 0.3.44 and
+#      against the first candidate of 0.3.45 (source commit beda9dd, sha256 916b3f2c...), which replaced with
+#      `uv tool install --force`: uv removes the working environment before it downloads anything, so every failure, kill or
+#      timeout of the download left a host with no Omnigent (review upgrade-path F1; measured with uv 0.12.10). Which plugin
+#      versions are known to lack the restore is UPGRADE_PLUGINS_WITHOUT_RESTORE (0.3.44; a failure of B is then labelled as the
+#      known gap and not as a regression); the first candidate of 0.3.45 shared its version string with the final build, so it
+#      is only ever rehearsed with UPGRADE_NEW_PLUGIN_TGZ, which is never labelled. B carries assumptions about that mechanism:
+#      the old environment is untouched while the download runs, and a failed run reports the cause and that the old Omnigent
+#      stays. Where a wording differs, set the two patterns.
 #
 # NOT COVERED: SIGTERM of the command in the middle of the download or of the install, a cold cache with the network cut off
 # (review upgrade-path M3 asks for both), `pi-omnigent repair --update` and the whole thing on a Mac, a running host or a process that
@@ -72,7 +76,7 @@ TIMEOUT_SECONDS="${UPGRADE_TIMEOUT_SECONDS:-900}"
 MIN_FREE_MB="${UPGRADE_MIN_FREE_MB:-3000}"
 REASON_PATTERN="${UPGRADE_REASON_PATTERN:-download|404|not found|HTTP}"
 KEPT_PATTERN="${UPGRADE_KEPT_PATTERN:-kept|keeps|restored|unchanged|still|previous|intact|in place|remains|stays|rolled back}"
-WITHOUT_RESTORE="${UPGRADE_PLUGINS_WITHOUT_RESTORE:-0.3.44-antigravity.0 0.3.45-antigravity.0}"
+WITHOUT_RESTORE="${UPGRADE_PLUGINS_WITHOUT_RESTORE:-0.3.44-antigravity.0}"
 KEEP="${UPGRADE_KEEP:-0}"
 
 say() { printf '%s\n' "$*"; }
