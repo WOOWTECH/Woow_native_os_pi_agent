@@ -1,0 +1,24 @@
+omnigent-0.16.0-pi_native-credentials.py and omnigent-0.23.0-pi_native-credentials.py
+
+Unmodified copies of omnigent/harnesses/pi_native/credentials.py from the omnigent 0.16.0 and 0.23.0
+wheels (PyPI, pure Python, py3-none-any). Copyright (2026) Databricks, Inc. The omnigent wheels are
+licensed under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0); the
+LICENSE and NOTICE files shipped in each wheel's dist-info apply to these copies.
+
+They are test data for rootfs/bin/omnigent-model-options-patch.py, which anchors on the SHA-256 of the
+whole file, so they must stay byte for byte what the wheels contain: no header, no edits.
+tests/test_omnigent_model_options_patch.py checks each against the SHA-256 and the RECORD hash of the
+wheel. Nothing imports them as part of Pi Agent, and they are not installed.
+
+pi-1.4.0-list-models-*.txt
+
+Output of `pi --list-models` from @earendil-works/pi-coding-agent 1.4.0 (the Pi that pi-web 0.10.0
+bundles), run offline (PI_OFFLINE=1, PI_TELEMETRY=0) in a throwaway agent dir on 2026-12-17:
+  keyed-only        models.json with one provider that has an apiKey, one whose apiKey is an unset
+                    ${ENV} reference, and one declared without an apiKey: Pi lists only the first
+  openai-override   a built-in provider (openai) whose baseUrl and models are overridden in models.json
+                    with OPENAI_API_KEY set in the environment, plus one provider declared without an
+                    apiKey: Pi lists openai's catalog and the declared model, and not the keyless one
+  none              nothing configured: a notice on stdout, exit code 0, no table
+                    (the install path in the notice is shortened to /opt/pi)
+No credential of any kind is in them.

@@ -82,6 +82,7 @@ jobs:
           bash tests/macos-ci-isolation.sh
           bash tests/cli-wrappers.sh
           bash tests/omnigent-agy-onboarding-patch.sh
+          python3 -B tests/test_omnigent_model_options_patch.py
           bash tests/agy-wrapper-argv0.sh
           node --test tests/agy-session-helper.test.mjs
           bash tests/pi-wrapper-session-home.sh
