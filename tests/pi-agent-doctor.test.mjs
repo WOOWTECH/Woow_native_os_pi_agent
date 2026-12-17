@@ -466,6 +466,147 @@ describe('the host process (Linux: /proc)', { skip: !isLinux }, () => {
   });
 });
 
+// PI_AGENT_DOCTOR_PROC_ROOT (test only) replaces /proc. With it, what a Mac does -- there is no /proc -- and what the
+// command does with a host can be checked on any platform, and the macOS job runs this same file.
+const PROC_ROOT = 'PI_AGENT_DOCTOR_PROC_ROOT';
+const FAKE_PID = 9_000_001;                 // above any pid_max (4194304 at most), so it cannot be the pid of the command itself
+// A /proc as the command reads it: <root>/stat with btime, and per process <pid>/cmdline, environ and stat. Each host
+// is { pid, env, ticks, argv }; "ticks" is the start time in clock ticks after boot (field 22 of <pid>/stat).
+function fakeProc(hosts = [], { btime = 1_700_000_000, extra = [] } = {}) {
+  const root = path.join(TMP, `proc${++counter}`);
+  fs.mkdirSync(root);
+  if (btime !== null) fs.writeFileSync(path.join(root, 'stat'), `cpu  1 2 3 4 5 6 7 8\nbtime ${btime}\nprocesses 99\n`);
+  for (const { pid, env, ticks = 0, argv = ['python3', '-m', 'omnigent.host.service_entry', '--probe', ARGV_SECRET], comm = 'python3' } of [...hosts, ...extra]) {
+    const dir = path.join(root, String(pid));
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'cmdline'), `${argv.join('\0')}\0`);
+    fs.writeFileSync(path.join(dir, 'environ'), `${Object.entries({ LITELLM_API_KEY: ENV_SECRET, ...env }).map(([k, v]) => `${k}=${v}`).join('\0')}\0`);
+    fs.writeFileSync(path.join(dir, 'stat'), `${pid} (${comm}) S ${Array(18).fill('0').join(' ')} ${ticks} 0 0 0\n`);   // field 3 is the state, 22 the start
+  }
+  fs.mkdirSync(path.join(root, 'self'));    // /proc has entries that are not numbers
+  return root;
+}
+
+describe('the host process without /proc, and with a planted one (PI_AGENT_DOCTOR_PROC_ROOT; every platform)', () => {
+  it('no /proc at all, as on a Mac (a folder that is not there, or a file): a NOTE, the install\'s own folder is checked, exit 0, no host', () => {
+    const { pa, data } = install();
+    const notAFolder = path.join(TMP, `proc-is-a-file-${counter}`);
+    fs.writeFileSync(notAFolder, 'not a directory');
+    for (const root of [path.join(TMP, `no-such-proc-${counter}`), notAFolder]) {
+      const r = doctor(pa, [], { [PROC_ROOT]: root });
+      assert.equal(r.status, 0, r.stdout);
+      assert.ok(has(r, 'NOTE', /^this system has no \/proc, so the host process cannot be inspected; the install's own folder is checked instead$/), r.stdout);
+      assert.ok(has(r, 'NOTE', new RegExp(`^${PROC_ROOT} is set: the host is looked for below ${root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, not in /proc\\. .*for tests only`)), r.stdout);
+      assert.ok(!has(r, 'WARN', /no Omnigent host/), 'no /proc is not the same as "no host is running"');
+      assert.ok(!levels(r).some(l => l.level === 'FAIL'), r.stdout);
+      assert.match(r.stdout, new RegExp(`data directory: ${data.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(the install's own folder\\)`));
+      const j = JSON.parse(doctor(pa, ['--json'], { [PROC_ROOT]: root }).stdout);
+      assert.equal(j.host, null);
+      assert.equal(j.ok, true);
+      assert.equal(j.dataDir.from, 'the install\'s own folder');
+      assert.deepEqual(j.checks.filter(c => c.id === 'host').map(c => c.level), ['note']);
+    }
+  });
+  it('the install\'s own folder is what it then judges: a conversation there without its relay is a FAIL even with no /proc', () => {
+    const { pa, data } = install();
+    conversation(data, 'pi', 'p1p1p1p1-0003', { owner: process.pid, relay: 'ok' });
+    conversation(data, 'antigravity', 'a9a9a9a9-0004', { owner: process.pid, ageMs: 5 * 60_000 });      // open, five minutes old, no relay
+    const r = doctor(pa, [], { [PROC_ROOT]: path.join(TMP, `no-such-proc-${counter}`) });
+    assert.equal(r.status, 1, r.stdout);
+    assert.ok(has(r, 'PASS', /Pi conversation p1p1p1p1\.\.\. /), r.stdout);
+    assert.match(failText(r), /Antigravity conversation a9a9a9a9\.\.\./);
+  });
+  it('a /proc with no process of an Omnigent host in it (empty, or others only): that is a WARN that no host runs, not the Mac NOTE', () => {
+    const { pa } = install();
+    const other = install();
+    const rootEmpty = fakeProc([], { btime: null });
+    const rootOthers = fakeProc([{ pid: FAKE_PID, env: { HOME: '/x' }, argv: ['sleep', '60'] },                                  // not a host
+      { pid: FAKE_PID + 1, env: { OMNIGENT_CONFIG_HOME: path.join(other.pa, 'home', '.omnigent'), OMNIGENT_DATA_DIR: other.data } }]);   // another install's
+    for (const root of [rootEmpty, rootOthers]) {
+      const r = doctor(pa, [], { [PROC_ROOT]: root });
+      assert.equal(r.status, 0, r.stdout);
+      assert.ok(has(r, 'WARN', /no Omnigent host of this install is running/), r.stdout);
+      assert.ok(!has(r, 'NOTE', /this system has no \/proc/), r.stdout);
+      assert.ok(!r.stdout.includes(other.pa), 'nothing of the other install is printed');
+      assert.equal(JSON.parse(doctor(pa, ['--json'], { [PROC_ROOT]: root }).stdout).host, null);
+    }
+  });
+  it('a planted host of this install is found: its OMNIGENT_DATA_DIR counts, its start time is btime plus its ticks, the newest host leads', () => {
+    const { pa, data } = install();
+    const hostData = path.join(TMP, `planted-host-data-${counter}`);
+    fs.mkdirSync(hostData, { mode: 0o700 });
+    const config = path.join(pa, 'home', '.omnigent');
+    const btime = Math.floor(Date.now() / 1000) - 3 * 86_400;              // booted three days ago
+    const older = { pid: FAKE_PID, ticks: 0, env: { HOME: path.join(pa, 'home'), OMNIGENT_CONFIG_HOME: config, OMNIGENT_DATA_DIR: data } };
+    const newer = { pid: FAKE_PID + 1, ticks: 1000, env: { HOME: path.join(pa, 'home'), OMNIGENT_CONFIG_HOME: config, OMNIGENT_DATA_DIR: hostData } };   // 1000 ticks after boot: 10 s at 100 ticks/s, 1 s at 1000
+    const root = fakeProc([older, newer], { btime });
+    conversation(hostData, 'pi', 'p1p1p1p1-0005', { owner: process.pid, relay: 'ok', ageMs: 100 });
+    const r = doctor(pa, [], { [PROC_ROOT]: root });
+    assert.equal(r.status, 0, r.stdout);
+    assert.ok(has(r, 'PASS', new RegExp(`the host of this install is running \\(pid ${FAKE_PID + 1}, started `)), r.stdout);
+    assert.ok(has(r, 'PASS', /the host has OMNIGENT_DATA_DIR set, to an absolute path/), r.stdout);
+    assert.ok(has(r, 'PASS', /Pi conversation p1p1p1p1\.\.\. /), r.stdout);
+    assert.ok(has(r, 'NOTE', /PI_AGENT_DOCTOR_PROC_ROOT is set/), r.stdout);
+    assert.ok(!has(r, 'NOTE', /this system has no \/proc/), r.stdout);
+    const j = JSON.parse(doctor(pa, ['--json'], { [PROC_ROOT]: root }).stdout);
+    assert.equal(j.host.pid, FAKE_PID + 1);
+    assert.equal(j.host.count, 2);
+    assert.equal(j.dataDir.path, hostData);
+    assert.ok(Date.parse(j.host.startedAt) >= (btime + 1) * 1000 && Date.parse(j.host.startedAt) <= (btime + 10) * 1000, `startedAt ${j.host.startedAt}`);
+    // only the older host: its start is exactly btime (0 ticks), whatever the clock rate of this machine is
+    const solo = JSON.parse(doctor(pa, ['--json'], { [PROC_ROOT]: fakeProc([older], { btime }) }).stdout);
+    assert.equal(solo.host.pid, FAKE_PID);
+    assert.equal(solo.host.startedAt, new Date(btime * 1000).toISOString());
+  });
+  it('a planted host with no OMNIGENT_DATA_DIR, on the owner\'s HOME where .omnigent is a link: FAIL, as on a real host; and nothing of its environment is printed', () => {
+    const { pa, data } = install();
+    const realHome = path.join(TMP, `planted-real-home-${counter}`);
+    fs.mkdirSync(realHome);
+    fs.symlinkSync(data, path.join(realHome, '.omnigent'));
+    const root = fakeProc([{ pid: FAKE_PID, env: { HOME: realHome } }]);    // no OMNIGENT_CONFIG_HOME: the host is found through HOME/.omnigent, which is the install's
+    for (const args of [[], ['--json']]) {
+      const r = doctor(pa, args, { [PROC_ROOT]: root });
+      assert.equal(r.status, 1, r.stdout);
+    }
+    const r = doctor(pa, [], { [PROC_ROOT]: root });
+    assert.match(failText(r), /the host has no OMNIGENT_DATA_DIR: .*refuses a link/);
+    assert.match(failText(r), /is a link to .*refusing to use/);
+  });
+  it('without the override the command does not look below any folder but /proc (the NOTE about the setting is absent)', () => {
+    const { pa } = install();
+    const r = doctor(pa, ['--no-host']);
+    assert.ok(!has(r, 'NOTE', /PI_AGENT_DOCTOR_PROC_ROOT/), r.stdout);
+    const hostLookup = doctor(pa, []);       // the real /proc of this machine: Linux finds no host of this temporary install
+    assert.ok(!has(hostLookup, 'NOTE', /PI_AGENT_DOCTOR_PROC_ROOT/), hostLookup.stdout);
+  });
+  it('an empty PI_AGENT_DOCTOR_PROC_ROOT is the same as none; with --no-host or --data-dir the setting is not used, so it is not mentioned', () => {
+    const { pa, data } = install();
+    const empty = doctor(pa, [], { [PROC_ROOT]: '' });
+    assert.ok(!has(empty, 'NOTE', /PI_AGENT_DOCTOR_PROC_ROOT/), empty.stdout);
+    for (const args of [['--no-host'], ['--data-dir', data]]) {
+      const r = doctor(pa, args, { [PROC_ROOT]: path.join(TMP, 'never-read') });
+      assert.equal(r.status, 0, r.stdout);
+      assert.ok(!has(r, 'NOTE', /PI_AGENT_DOCTOR_PROC_ROOT|\/proc/), r.stdout);
+    }
+  });
+});
+
+// The real thing, on the one platform that has no /proc: no override, no --no-host. Skipped on Linux, where the tests above
+// stand in for it; the macOS job runs it.
+describe('macOS itself: no /proc', { skip: process.platform !== 'darwin' }, () => {
+  it('the host lookup says there is no /proc, checks the install\'s own folder, and exits 0', () => {
+    const { pa, data } = install();
+    const r = doctor(pa, [], {});
+    assert.equal(r.status, 0, r.stdout);
+    assert.ok(has(r, 'NOTE', /^this system has no \/proc, so the host process cannot be inspected; the install's own folder is checked instead$/), r.stdout);
+    assert.ok(!has(r, 'NOTE', /PI_AGENT_DOCTOR_PROC_ROOT/), r.stdout);
+    const j = JSON.parse(doctor(pa, ['--json'], {}).stdout);
+    assert.equal(j.host, null);
+    assert.equal(j.dataDir.path, data);
+    assert.equal(j.dataDir.from, 'the install\'s own folder');
+  });
+});
+
 test('the documentation of this command is where it says it is', () => {
   const doc = fs.readFileSync(path.join(HERE, '..', 'docs', 'OPERATIONS-GOTCHAS.md'), 'utf8');
   assert.match(doc, /^## 28\. /m, 'section 28 exists');

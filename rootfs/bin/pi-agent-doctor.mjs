@@ -21,6 +21,11 @@
 //     OMNIGENT_DATA_DIR, OMNIGENT_CONFIG_HOME and HOME are picked out of it, nothing else is kept or printed.
 //     The host is the process whose OMNIGENT_CONFIG_HOME is this install's. macOS has no /proc: there the
 //     install's own folder is checked instead, and the output says so.
+//     TEST-ONLY OVERRIDE: PI_AGENT_DOCTOR_PROC_ROOT=DIR makes it look for the host in DIR instead of /proc, with the
+//     same layout (DIR/<pid>/cmdline|environ|stat and DIR/stat). It exists so that tests/pi-agent-doctor.test.mjs can
+//     exercise on Linux what a Mac does (no /proc: a DIR that does not exist) and what it does with a host (a planted
+//     tree), and so that macOS CI can run the same file. Nothing in an installation sets it; when it is set, the
+//     output says so in a NOTE, so that a value left in somebody's environment cannot pass for a real check.
 //   - metadata of folders and files (lstat: kind, owner, permissions, size, time).
 //   - owner.pid of a bridge folder: the pid of the runner that owns it, to tell a conversation that is open from
 //     one that has ended (a number; the runner is alive or it is not).
@@ -50,6 +55,8 @@ const MCP_WORDS = new Set(['starting', 'ready', 'failed', 'cancelled']);
 const HOST_PATTERN = /omnigent( host |\.host\.service_entry)/;   // the same match as pi-agent-session-home's host_pids
 const STARTUP_GRACE_MS = 60_000;       // the runner writes the relay, Codex reports its MCP servers, a moment after the start
 const USAGE = 'usage: pi-agent doctor [--json] [--recent MINUTES] [--data-dir DIR] [--no-host]';
+const DEFAULT_PROC_ROOT = '/proc';
+const PROC_ROOT_ENV = 'PI_AGENT_DOCTOR_PROC_ROOT';   // TEST ONLY: where the host is looked for instead of /proc (see the header)
 
 export function parseArgs(argv) {
   const opts = { json: false, recentMin: 15, dataDir: '', noHost: false, help: false };
@@ -93,9 +100,9 @@ function clockTicks() {
 }
 
 // Only these three are ever picked out of a process's environment; everything else is dropped as it is read.
-function pickEnv(pid) {
+function pickEnv(procRoot, pid) {
   const wanted = { OMNIGENT_DATA_DIR: undefined, OMNIGENT_CONFIG_HOME: undefined, HOME: undefined };
-  const raw = fs.readFileSync(`/proc/${pid}/environ`);
+  const raw = fs.readFileSync(path.join(procRoot, String(pid), 'environ'));
   let start = 0;
   for (let i = 0; i <= raw.length; i++) {
     if (i === raw.length || raw[i] === 0) {
@@ -112,8 +119,8 @@ function pickEnv(pid) {
   return wanted;
 }
 
-function startMsOf(pid, btime, hz) {
-  const stat = fs.readFileSync(`/proc/${pid}/stat`, 'latin1');
+function startMsOf(procRoot, pid, btime, hz) {
+  const stat = fs.readFileSync(path.join(procRoot, String(pid), 'stat'), 'latin1');
   const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');   // fields[0] is field 3 (state); starttime is field 22
   const ticks = Number(fields[19]);
   return Number.isFinite(ticks) ? Math.round((btime + ticks / hz) * 1000) : null;
@@ -123,24 +130,24 @@ const same = (a, b) => { try { return fs.realpathSync(a) === fs.realpathSync(b);
 
 // This install's host: the process "omnigent host" / "omnigent.host.service_entry" whose OMNIGENT_CONFIG_HOME is the
 // install's own Omnigent folder. Returns { supported, hosts: [{ pid, startMs, dataDir, home }] }, the newest first.
-export function findHosts(piHome) {
+export function findHosts(piHome, procRoot = DEFAULT_PROC_ROOT) {
   let names;
-  try { names = fs.readdirSync('/proc').filter(n => /^\d+$/.test(n)); }
+  try { names = fs.readdirSync(procRoot).filter(n => /^\d+$/.test(n)); }
   catch { return { supported: false, hosts: [] }; }
   let btime = 0;
-  try { btime = Number(/^btime (\d+)$/m.exec(fs.readFileSync('/proc/stat', 'utf8'))?.[1]); } catch {}
+  try { btime = Number(/^btime (\d+)$/m.exec(fs.readFileSync(path.join(procRoot, 'stat'), 'utf8'))?.[1]); } catch {}
   const hz = clockTicks();
   const ours = path.join(piHome, 'home', '.omnigent');
   const hosts = [];
   for (const pid of names) {
     if (Number(pid) === process.pid) continue;
     try {
-      const cmd = fs.readFileSync(`/proc/${pid}/cmdline`).toString('utf8').replace(/\0/g, ' ');
+      const cmd = fs.readFileSync(path.join(procRoot, pid, 'cmdline')).toString('utf8').replace(/\0/g, ' ');
       if (!HOST_PATTERN.test(cmd)) continue;
-      const env = pickEnv(pid);
+      const env = pickEnv(procRoot, pid);
       const cfg = env.OMNIGENT_CONFIG_HOME || (env.HOME ? path.join(env.HOME, '.omnigent') : '');
       if (!cfg || !same(cfg, ours)) continue;
-      hosts.push({ pid: Number(pid), startMs: btime ? startMsOf(pid, btime, hz) : null, dataDir: env.OMNIGENT_DATA_DIR, home: env.HOME });
+      hosts.push({ pid: Number(pid), startMs: btime ? startMsOf(procRoot, pid, btime, hz) : null, dataDir: env.OMNIGENT_DATA_DIR, home: env.HOME });
     } catch { /* gone, or not ours to read */ }
   }
   hosts.sort((a, b) => (b.startMs ?? 0) - (a.startMs ?? 0));
@@ -176,7 +183,7 @@ function ownerOf(dir) {
 }
 
 // ---------------------------------------------------------------- the checks -----------------------------------
-export function diagnose({ piHome, dataRoot, opts, now = Date.now() }) {
+export function diagnose({ piHome, dataRoot, opts, now = Date.now(), procRoot = DEFAULT_PROC_ROOT }) {
   const checks = [];
   const add = (level, id, text) => checks.push({ level, id, text });
   const uid = typeof process.getuid === 'function' ? process.getuid() : null;
@@ -190,7 +197,8 @@ export function diagnose({ piHome, dataRoot, opts, now = Date.now() }) {
   if (opts.dataDir) { dataDir = path.resolve(opts.dataDir); dataDirFrom = '--data-dir'; }
   else if (opts.noHost) dataDir = conventional;
   else {
-    const found = findHosts(piHome);
+    const found = findHosts(piHome, procRoot);
+    if (procRoot !== DEFAULT_PROC_ROOT) add('note', 'proc-root', `${PROC_ROOT_ENV} is set: the host is looked for below ${procRoot}, not in /proc. That setting is for tests only; unset it for a real check.`);
     if (!found.supported) {
       dataDir = conventional;
       add('note', 'host', 'this system has no /proc, so the host process cannot be inspected; the install\'s own folder is checked instead');
@@ -377,7 +385,8 @@ export function main(argv = process.argv.slice(2), env = process.env, out = proc
   if (!env.PI_AGENT_HOME || !fs.existsSync(env.PI_AGENT_HOME)) { err.write('pi-agent-doctor: PI_AGENT_HOME is not set or does not exist (run it as `pi-agent doctor`)\n'); return 2; }
   const piHome = env.PI_AGENT_HOME;
   const dataRoot = env.PI_AGENT_DATA_DIR || path.join(piHome, 'data');
-  const report = diagnose({ piHome, dataRoot, opts });
+  const procRoot = env[PROC_ROOT_ENV] ? path.resolve(env[PROC_ROOT_ENV]) : DEFAULT_PROC_ROOT;
+  const report = diagnose({ piHome, dataRoot, opts, procRoot });
   out.write(opts.json ? JSON.stringify(report, null, 2) + '\n' : render(report));
   return report.ok ? 0 : 1;
 }

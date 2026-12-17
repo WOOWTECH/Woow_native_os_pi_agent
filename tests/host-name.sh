@@ -27,6 +27,8 @@
 #   PA_TEST_PLUGIN_TGZ    a local copy of the pinned tarball, for offline runs (still verified)
 #   PA_TEST_CACHE         where the downloaded tarball is kept (default $TMPDIR/pi-agent-test-cache)
 #   PA_TEST_OMNIGENT_PYTHON   python with the omnigent package, for suite K
+#   PA_TEST_REQUIRE_REAL  1: a layer that needs a real library FAILS instead of being skipped; 0: skip on purpose; unset:
+#                         required where CI is true. tests/ci-real-environment.sh builds the environment for them
 #   PA_TEST_KEEP=1        keep the work directory for inspection
 set -uo pipefail
 
@@ -138,8 +140,14 @@ for c in "${PA_TEST_OMNIGENT_PYTHON:-}" "$INSTALL_HOME/data/omnigent-plugin/uv/t
   [ -n "$c" ] && [ -x "$c" ] && "$c" -I -B -c 'import omnigent.host.identity' >/dev/null 2>&1 && { OPY="$c"; break; }
 done
 if [ -z "$OPY" ]; then
-  echo "  SKIP  K* -- no python with the omnigent package (set PA_TEST_OMNIGENT_PYTHON)" | tee -a "$WORK/k.out"
-  printf 'SUMMARY passed=0 failed=0 skipped=1\n' >> "$WORK/k.out"
+  case "${PA_TEST_REQUIRE_REAL:-${CI:-}}" in
+    1|true)   # required here: a skipped suite K would let omnigent change what it writes into host.json unseen
+      echo "  FAIL  K* -- no python with the omnigent package (set PA_TEST_OMNIGENT_PYTHON); required where PA_TEST_REQUIRE_REAL=1 or CI=true, build it with tests/ci-real-environment.sh, or set PA_TEST_REQUIRE_REAL=0 to skip on purpose" | tee -a "$WORK/k.out"
+      printf 'SUMMARY passed=0 failed=1 skipped=0\n' >> "$WORK/k.out" ;;
+    *)
+      echo "  SKIP  K* -- no python with the omnigent package (set PA_TEST_OMNIGENT_PYTHON)" | tee -a "$WORK/k.out"
+      printf 'SUMMARY passed=0 failed=0 skipped=1\n' >> "$WORK/k.out" ;;
+  esac
 else
   k=0
   for NAME in "box.local (pi-agent)" "小明的 MacBook (pi-agent)" 'quote"and\back (pi-agent)'; do

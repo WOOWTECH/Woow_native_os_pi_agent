@@ -17,6 +17,8 @@ import re
 import stat
 from unittest import mock
 
+import owned_suite_reaper
+
 HERE = Path(__file__).resolve().parent
 # What the staged copy of the source must say about itself is this checkout's own VERSION: a literal here had to be
 # edited at every release, and says nothing about the code that is under test.
@@ -50,8 +52,13 @@ def resolve_fixture_node(search_path=None, *, seconds=3):
 
 
 def setUpModule():
+    owned_suite_reaper.install()
     global FIXTURE_NODE
     FIXTURE_NODE = resolve_fixture_node()
+
+
+def tearDownModule():
+    owned_suite_reaper.finish()
 
 
 def fixture_node_wrapper(node):
@@ -483,7 +490,9 @@ class ScenarioTests(unittest.TestCase):
 
         def finalize(run, source):
             mod.finalize_installed_sources(run, source)
-            events.append('all40-bound')
+            # 43 is len(lock['installedLinuxPluginMembers']): the installed overlay inventory that
+            # docs/OWNED-DRAFT-AUTHORITY-REVIEW.md counts. The label only marks the order of the steps here.
+            events.append('all43-bound')
 
         def owned_web_fixture(run, port):
             case.assertIn('fixture-own-omnigent', events)
@@ -515,7 +524,7 @@ class ScenarioTests(unittest.TestCase):
             try:
                 namespace['acceptance_pipeline'](run, HERE.parent, path, mod.digest(path.read_bytes()))
                 self.assertEqual(events[:9], ['root-checked', *('fixture-install-' + s for s in mod.INSTALL_STAGES)])
-                self.assertEqual(events[9:14], ['static-overlay'] * 3 + ['all40-bound', 'fixture-own-omnigent'])
+                self.assertEqual(events[9:14], ['static-overlay'] * 3 + ['all43-bound', 'fixture-own-omnigent'])
                 self.assertEqual(events.count('owned-loopback-web-fixture'), 2)
                 self.assertEqual(run.ws.read('source/VERSION')[0].strip(), RELEASE.encode())
             except BaseException as error:

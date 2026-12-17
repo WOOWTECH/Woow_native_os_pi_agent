@@ -20,6 +20,7 @@ import time
 import unittest
 
 import owned_native_acceptance as owned
+import owned_suite_reaper
 from test_owned_native_acceptance import resolve_fixture_node, fixture_node_wrapper
 
 HERE = Path(__file__).resolve().parent
@@ -27,8 +28,13 @@ NODE = None
 
 
 def setUpModule():
+    owned_suite_reaper.install()
     global NODE
     NODE = resolve_fixture_node()
+
+
+def tearDownModule():
+    owned_suite_reaper.finish()
 
 
 class DetachedCustodyTests(unittest.TestCase):

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Source-only controller contracts; synthetic metadata, no SDK or installer."""
+import contextlib
 import importlib.util
 import io
 import hashlib
@@ -187,6 +188,14 @@ class AuthorityTests(unittest.TestCase):
                 self.assertEqual(len(re.findall('^Last reviewed commit: `[a-f0-9]{40}`$', text, re.M)), 1)
             self.assertEqual(len(re.findall('^Accepted by the repository owner on 20[0-9]{2}-[0-9]{2}-[0-9]{2}', record, re.M)), 1)
 
+    def test_the_review_page_is_about_the_release_that_version_names(self):
+        """What `release` asks of the real page on the day of the tag. It fails while the page describes an earlier release."""
+        version = (ROOT / 'VERSION').read_text().strip()
+        problems = controller.review_page_problems((ROOT / controller.REVIEW).read_text(encoding='utf-8'), version)
+        self.assertEqual(problems, [], '%s is not about %s, the release that VERSION names: %s. It was written for another release. Rewrite its '
+                         'title and its "Accepted by the repository owner" sentence for %s; `release` refuses the tag until it does.'
+                         % (controller.REVIEW, version, '; '.join(problems), version))
+
     def test_current_composition_binds_the_release_source(self):
         proof = controller.verify_authority(ROOT)
         self.assertEqual(proof['custodyMode'], 'owned-subreaper')
@@ -238,8 +247,19 @@ class AuthorityTests(unittest.TestCase):
         self.git('commit', '-q', '--allow-empty', '-m', 'fixture')
         return self.git('rev-parse', 'HEAD')
 
-    def record(self, *commits, line='Last reviewed commit: `%s`\n'):
-        self.fixture.write(controller.REVIEW, ('# Who reviewed it\n\n' + ''.join(line % name for name in commits)).encode())
+    def record(self, *commits, line='Last reviewed commit: `%s`\n', title=None, accepted=None):
+        """The synthetic review page: a title and the owner's acceptance that name the version in VERSION, then the commits."""
+        version = (self.fixture.root / 'VERSION').read_text().strip()
+        title = '# Source authority of %s: who reviewed it\n\n' % version if title is None else title
+        accepted = ('Accepted by the repository owner on 2026-01-02: to merge this change and publish it as\n'
+                    '%s if every check passes.\n' % version) if accepted is None else accepted
+        self.fixture.write(controller.REVIEW, (title + ''.join(line % name for name in commits) + '\n' + accepted).encode())
+
+    def release_answer(self):
+        """`release` as release.yml runs it, on the synthetic checkout as it is now (committed first): exit code and output."""
+        result = subprocess.run(['/usr/bin/python3', '-I', '-S', '-B', 'scripts/owned-ubuntu-acceptance-ci.py', 'release', self.commit()],
+                                cwd=self.fixture.root, capture_output=True, text=True)
+        return result.returncode, result.stdout + result.stderr
 
     def test_release_tag_is_built_only_with_the_controllers_own_consent(self):
         """The real first step of release.yml, with the real controller, in a checkout of synthetic documents."""
@@ -329,6 +349,88 @@ class AuthorityTests(unittest.TestCase):
             answer(says)
         self.record(reviewed)
         answer(controller.OPERATIONAL[1])
+
+    def test_release_wants_the_review_page_to_name_the_version_of_the_release(self):
+        """A page left over from the release before must not open a tag: its title and the owner's acceptance name VERSION."""
+        version = (self.fixture.root / 'VERSION').read_text().strip()
+        self.classify(controller.OPERATIONAL[1])
+        reviewed = self.commit()
+        self.record(reviewed)
+        self.assertEqual(self.release_answer()[0], 0, 'a page of this release')
+        older = '0.0.1' if version != '0.0.1' else '0.0.2'
+        old_title = '# Source authority of %s: who reviewed it\n\n' % older
+        old_accepted = 'Accepted by the repository owner on 2026-12-15: to merge this change and publish it as\n%s if every check passes.\n' % older
+        title_says = 'its title "Source authority of %s: who reviewed it" does not name %s' % (older, version)
+        sentence_says = 'its "Accepted by the repository owner on 2026-12-15" sentence does not name %s' % version
+        for what, kwargs, says in (('the title only', dict(title=old_title), (title_says,)),
+                                   ('the sentence only', dict(accepted=old_accepted), (sentence_says,)),
+                                   ('both', dict(title=old_title, accepted=old_accepted), (title_says, sentence_says))):
+            self.record(reviewed, **kwargs)
+            code, output = self.release_answer()
+            self.assertEqual(code, 1, what)
+            # The message is plain: what is wrong, in which file, against which version, and what to do.
+            for text in ('HOLD: release: REVIEW_PAGE_NOT_FOR_THIS_VERSION', controller.REVIEW + ' is not about ' + version + ', the release that VERSION names',
+                         'It was written for another release. Rewrite its title and its "Accepted by the repository owner" sentence for ' + version, *says):
+                self.assertIn(text, output, what)
+            if len(says) == 1:
+                self.assertNotIn(title_says if says == (sentence_says,) else sentence_says, output, what)
+        # The version in the next release's page is not enough either when it is only part of a longer one.
+        for other in (version + '0', version + '.1', version + '-rc.1', '1' + version):
+            self.record(reviewed, title='# Source authority of %s\n\n' % other)
+            code, output = self.release_answer()
+            self.assertEqual((code, 'does not name ' + version in output), (1, True), other)
+        self.record(reviewed, title='# Source authority of v%s: who reviewed it\n\n' % version)
+        self.assertEqual(self.release_answer()[0], 0, 'the tag name is a name too')
+        # The other refusals are still there, and a right page does not stand in for them.
+        self.record(reviewed)
+        self.assertEqual(self.release_answer()[0], 0)
+        self.record()
+        code, output = self.release_answer()
+        self.assertEqual((code, 'REVIEWED_COMMIT_NOT_NAMED' in output), (1, True))
+
+    def test_what_makes_a_review_page_the_page_of_a_release(self):
+        right = ('# Source authority of 0.2.19: who reviewed it\n\nSome words.\n\nAccepted by the repository owner on 2026-01-02: to merge this\n'
+                 'change and publish it as\n0.2.19 if every check passes.\n\nMore words about 0.2.18.\n')
+        self.assertEqual(controller.review_page_problems(right, '0.2.19'), [])
+        self.assertEqual(controller.review_page_problems(right.replace('0.2.19:', '0.2.18:'), '0.2.19'),
+                         ['its title "Source authority of 0.2.18: who reviewed it" does not name 0.2.19'])
+        # Anywhere in the title will do, and anywhere in the sentence, on either of its lines.
+        self.assertEqual(controller.review_page_problems(right.replace('Source authority of 0.2.19: who reviewed it', 'Reviews: the source of 0.2.19'), '0.2.19'), [])
+        self.assertEqual(controller.review_page_problems(right.replace('\n0.2.19 if every', '\nif every').replace('publish it as', 'publish 0.2.19 as'), '0.2.19'), [])
+        for name, text, says in (
+                ('no title', right.replace('# Source', 'Source'), 'it does not start with a title line'),
+                ('a second-level heading first', right.replace('# Source', '## Source'), 'it does not start with a title line'),
+                ('nothing at all', '', 'it does not start with a title line'),
+                ('no acceptance', right.replace('Accepted by', 'Taken by'), 'it has no sentence that starts "Accepted by the repository owner on DATE"'),
+                ('no date', right.replace('on 2026-01-02', 'on a Friday'), 'it has no sentence that starts "Accepted by the repository owner on DATE"'),
+                ('an indented acceptance', right.replace('\nAccepted', '\n Accepted'), 'it has no sentence that starts'),
+                ('two acceptances', right + '\nAccepted by the repository owner on 2026-01-03: again 0.2.19.\n',
+                 'it has 2 sentences that start "Accepted by the repository owner on DATE", and needs exactly one'),
+                ('the version after the sentence, in the next paragraph', right.replace('\n0.2.19 if every', '\nif every').replace('passes.\n\nMore words about 0.2.18.',
+                                                                                                'passes.\n\nMore words about 0.2.19.'),
+                 'its "Accepted by the repository owner on 2026-01-02" sentence does not name 0.2.19'),
+                ('the version in the title only, the sentence for the release before', right.replace('\n0.2.19 if every', '\n0.2.18 if every'),
+                 'its "Accepted by the repository owner on 2026-01-02" sentence does not name 0.2.19')):
+            with self.subTest(name):
+                problems = controller.review_page_problems(text, '0.2.19')
+                self.assertTrue(any(says in problem for problem in problems), problems)
+        # A sentence at the end of the page, without a blank line after it, and one that runs on the next line.
+        self.assertEqual(controller.review_page_problems('# For 0.2.19\nAccepted by the repository owner on 2026-01-02: yes,\n0.2.19', '0.2.19'), [])
+        # Whole words only: a release that merely starts or ends like this one is another release.
+        for text in ('0.2.19', '# Source authority of 0.2.19: who', 'v0.2.19', '(0.2.19)', 'as 0.2.19.', 'as\n0.2.19 if', '0.2.19, then 0.2.20', '0.2.19-'):
+            self.assertTrue(controller.names_version(text, '0.2.19'), text)
+        for text in ('10.2.19', '0.2.190', '0.2.19.1', '0.2.19-rc.1', '0.2.1', 'x0.2.19', '0.2.19x', '1.0.2.19', '0.2.19_1', '0x2y19', 'vv0.2.19'):
+            self.assertFalse(controller.names_version(text, '0.2.19'), text)
+
+    def test_release_refuses_a_version_file_that_is_not_a_version(self):
+        """VERSION is bound by the installer lock, so this is reached with a doctored lock only; the check does not trust it."""
+        for text in ('latest\n', '', '0.2\n', '0.2.19\n0.2.20\n', '../0.2.19\n', '0.2.19 \n# x\n'):
+            files = {controller.REVIEW: b'# 0.2.19\n', 'VERSION': text.encode()}
+            with mock.patch.object(controller, 'source_identity', return_value={'sourceAuthority': {'classification': controller.OPERATIONAL[0]}}), \
+                 mock.patch.object(controller, 'read', side_effect=lambda path, maximum=65536: files[Path(path).relative_to(controller.SOURCE).as_posix()]), \
+                 contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(controller.release('a' * 40), 1, repr(text))
+            self.assertIn('HOLD: release: VERSION_NOT_A_VERSION', err.getvalue(), repr(text))
 
     def test_checked_in_source_archive_matches_freeze_and_handoff(self):
         freeze = json.loads((ROOT / controller.FREEZE).read_text())

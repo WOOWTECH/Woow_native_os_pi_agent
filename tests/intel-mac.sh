@@ -31,6 +31,8 @@
 #   PA_TEST_CACHE         where downloads are kept (default $TMPDIR/pi-agent-test-cache)
 #   PA_TEST_KEEP=1        keep the work directory for inspection
 #   PA_TEST_OFFLINE=1     run only owned A-C fixtures; no uv discovery/network probe/D-E
+#   PA_TEST_REQUIRE_REAL  1: a layer that needs a real library FAILS instead of being skipped; 0: skip on purpose; unset:
+#                         required where CI is true. tests/ci-real-environment.sh builds the environment for them
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../lib/pins.sh
@@ -39,6 +41,15 @@ pass=0; fail=0
 ok()   { printf '  PASS  %s\n' "$1"; pass=$((pass + 1)); }
 no()   { printf '  FAIL  %s\n        %s\n' "$1" "${2:-}"; fail=$((fail + 1)); }
 skip() { printf '  SKIP  %s\n' "$1"; }
+# A layer that needs a real library (Omnigent 0.23.0, psutil, the pinned uv): a SKIP on a machine without it, a FAIL where
+# it must run. Required when PA_TEST_REQUIRE_REAL=1, or when that is empty and CI is true (CI sets it); PA_TEST_REQUIRE_REAL=0
+# skips on purpose. tests/ci-real-environment.sh builds what these layers read (docs/TESTING.md, "Counts per environment").
+skip_real() {
+  case "${PA_TEST_REQUIRE_REAL:-${CI:-}}" in
+    1|true) no "$1" "required here (PA_TEST_REQUIRE_REAL=1 or CI=true), so it is not skipped: build the environment with tests/ci-real-environment.sh, or set PA_TEST_REQUIRE_REAL=0 to skip these layers on purpose" ;;
+    *) skip "$1" ;;
+  esac
+}
 die()  { printf 'intel-mac tests: %s\n' "$*" >&2; exit 2; }
 sha256_file() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
@@ -256,7 +267,8 @@ pin_of() {  # pin_of <package> <marker or ""> -> its version in the lock
 
 echo "== D. with the pinned uv: what the lock installs here, and where the Intel pins come from"
 if [ -z "$UV" ] || [ "$NET" = 0 ]; then
-  skip "needs uv $PIN_UV_VERSION (set PA_TEST_UV) and access to pypi.org"
+  if [ "${PA_TEST_OFFLINE:-}" = 1 ]; then skip "needs uv $PIN_UV_VERSION (set PA_TEST_UV) and access to pypi.org (PA_TEST_OFFLINE=1: not looked for)"
+  else skip_real "needs uv $PIN_UV_VERSION (set PA_TEST_UV) and access to pypi.org"; fi
 else
   export UV_CACHE_DIR="$CACHE/uv-cache" UV_PYTHON_INSTALL_DIR="$CACHE/python"
   "$UV" venv -q --python "$PIN_PYTHON_VERSION" "$WORK/venv" > "$WORK/venv.log" 2>&1 || no "a $PIN_PYTHON_VERSION venv to install into" "$(tail -2 "$WORK/venv.log")"

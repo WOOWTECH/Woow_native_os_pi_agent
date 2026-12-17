@@ -29,6 +29,8 @@
 #   PA_TEST_REAL_PYTHON   a python with psutil and httpx, for section D (default: the install's omnigent tool python)
 #   PA_TEST_INSTALL_HOME  the Pi Agent install whose omnigent sections D and E read (default: ~/.local/share/pi-agent)
 #   PA_TEST_RACE_ROUNDS   rounds of four concurrent runs in section C (default 12)
+#   PA_TEST_REQUIRE_REAL  1: a layer that needs a real library FAILS instead of being skipped; 0: skip on purpose; unset:
+#                         required where CI is true. tests/ci-real-environment.sh builds the environment for them
 #   PA_TEST_KEEP=1        keep the work directory for inspection
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -40,6 +42,15 @@ pass=0; fail=0
 ok()   { printf '  PASS  %s\n' "$1"; pass=$((pass + 1)); }
 no()   { printf '  FAIL  %s\n        %s\n' "$1" "${2:-}"; fail=$((fail + 1)); }
 skip() { printf '  SKIP  %s\n' "$1"; }
+# A layer that needs a real library (Omnigent 0.23.0, psutil, the pinned uv): a SKIP on a machine without it, a FAIL where
+# it must run. Required when PA_TEST_REQUIRE_REAL=1, or when that is empty and CI is true (CI sets it); PA_TEST_REQUIRE_REAL=0
+# skips on purpose. tests/ci-real-environment.sh builds what these layers read (docs/TESTING.md, "Counts per environment").
+skip_real() {
+  case "${PA_TEST_REQUIRE_REAL:-${CI:-}}" in
+    1|true) no "$1" "required here (PA_TEST_REQUIRE_REAL=1 or CI=true), so it is not skipped: build the environment with tests/ci-real-environment.sh, or set PA_TEST_REQUIRE_REAL=0 to skip these layers on purpose" ;;
+    *) skip "$1" ;;
+  esac
+}
 die()  { printf 'omnigent-agy-rpc-port-patch tests: %s\n' "$*" >&2; exit 2; }
 sha256_file() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
@@ -321,7 +332,7 @@ done
 if [ -n "$REALPY" ]; then
   behave "real psutil/httpx" "$REALPY" --real "$FIX" "$WORK/a/lib/python3.12/site-packages/$MODULE_REL"
 else
-  skip "no python with psutil and httpx (set PA_TEST_REAL_PYTHON)"
+  skip_real "no python with psutil and httpx (set PA_TEST_REAL_PYTHON)"
 fi
 
 echo "E. the installed omnigent"
@@ -336,12 +347,12 @@ if [ -n "$real_sp" ] && [ -f "$real_sp/$MODULE_REL" ]; then
   case "$state" in
     *"needs the patch"*) ok "omnigent $ver: $what is the 0.23.0 original (a copy needs the patch)";;
     *"already patched"*) ok "omnigent $ver: the installed rpc.py is already patched";;
-    *SKIPPING*) skip "omnigent $ver is not a release this patch was validated against";;
+    *SKIPPING*) skip_real "omnigent $ver is not a release this patch was validated against";;
     *"leaving it alone"*) no "omnigent $ver is listed as supported but its rpc.py is not the file this patch pins" "$state";;
     *) no "installed omnigent" "$state";;
   esac
 else
-  skip "no installed omnigent under $tool"
+  skip_real "no installed omnigent under $tool (PA_TEST_INSTALL_HOME names the install to read)"
 fi
 
 echo

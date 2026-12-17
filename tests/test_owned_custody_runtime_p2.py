@@ -10,6 +10,15 @@ import unittest
 from unittest import mock
 
 import owned_process_custody as custody
+import owned_suite_reaper
+
+
+def setUpModule():
+    owned_suite_reaper.install()
+
+
+def tearDownModule():
+    owned_suite_reaper.finish()
 
 
 def empty_ledger():

@@ -25,6 +25,9 @@ jobs:
           - { os: macos-15-intel, label: macos-x64    }
           - { os: ubuntu-latest,  label: linux-x64    }
     runs-on: ${{ matrix.os }}
+    # Job level only: a hung build or test used to hold a runner for the default six hours. The steps of this job are pinned
+    # in full by tests/test_owned_ci_authority.py, so the limit sits on the job and not on them.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -110,6 +113,7 @@ jobs:
   review-candidate:
     needs: artifact
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -144,6 +148,7 @@ jobs:
     needs: review-candidate
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:

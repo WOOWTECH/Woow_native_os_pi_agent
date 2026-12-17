@@ -1222,7 +1222,10 @@ Exit status 0 is ok, with warnings or with nothing to judge yet, 1 is a failure,
 gives the same as one document (`pi-agent-doctor/v1`), `--recent MINUTES` (default 15) sets how recent a
 conversation without `owner.pid` must be, `--data-dir DIR` names the folder to look in, `--no-host` skips the
 process lookup. `tests/pi-agent-doctor.test.mjs` plants a token, an error text, an environment variable and a
-command-line argument and fails when any of them reaches the output.
+command-line argument and fails when any of them reaches the output. `PI_AGENT_DOCTOR_PROC_ROOT=DIR` is for those
+tests only: the host is then looked for below `DIR` instead of `/proc` (a `DIR` that does not exist is a Mac), which
+is how the Mac branch is tested on Linux, and the output says in a NOTE that the setting is on. Nothing sets it in an
+installation.
 
 **What still differs from the server.** Hosts that have been restarted run the release that the server runs. Two
 things are not the server's: the Antigravity model menu of omnigent.woowtech.io is an overlay laid over its

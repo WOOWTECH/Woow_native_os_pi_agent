@@ -8,6 +8,12 @@ permissions:
 jobs:
   recovery-and-plugin:
     runs-on: ubuntu-24.04
+    # A hung stage used to burn the default six hours. The steps below take minutes; every one has its own, smaller limit too.
+    timeout-minutes: 60
+    env:
+      # A layer that needs a real library (Omnigent 0.23.0, psutil, uv 0.12.10) must run in this job: with this set, a suite whose
+      # prerequisite is missing FAILS instead of printing SKIP and exiting 0. The step after the Python dependencies builds them.
+      PA_TEST_REQUIRE_REAL: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,18 +26,31 @@ jobs:
         with:
           python-version: '3.12'
       - name: Python adapter fixture dependencies
+        timeout-minutes: 5
         run: python -m pip install httpx==0.28.1 PyYAML==6.0.3
+      # The same pins the installer uses, built the way it builds them: uv 0.12.10 by ensure_uv (sha256 from lib/pins.sh), CPython
+      # 3.12.12, and the venv of `uv pip sync --require-hashes vendor/omnigent-requirements.lock` where the suites look for "the
+      # installed omnigent". The script appends PA_TEST_OMNIGENT_PYTHON, PA_TEST_OMNIGENT_SP, PA_TEST_REAL_PYTHON, PA_TEST_PYTHON,
+      # PA_TEST_UV, PI_TEST_UV, PA_TEST_INSTALL_HOME and the others to GITHUB_ENV for every step after this one.
+      - name: Real-library environment for the patch suites (Omnigent 0.23.0 and psutil from the hash lock, pinned uv)
+        timeout-minutes: 10
+        run: bash tests/ci-real-environment.sh "$RUNNER_TEMP/real-env"
       - name: Local connection retry and authorization boundaries
+        timeout-minutes: 5
         run: python3 -m unittest discover -s tests -p 'test_local_resume.py' -v
       - name: Hard-linked managed omnigent repair before the 0.3.35 plugin
+        timeout-minutes: 5
         run: python3 -B tests/test_unshare_omnigent.py
       - name: Prebuilt artifact release binding and retained installation
+        timeout-minutes: 5
         run: node --test tests/artifact-manifest.test.mjs
       - name: Pi Web preview-mode secrets rotated before every start, launcher fails closed
+        timeout-minutes: 10
         run: |
           node --test tests/pi-web-rotate-preview.test.mjs
           bash tests/pi-web-start-rotation.sh
       - name: Native maintenance consumer composition and refusal boundaries
+        timeout-minutes: 10
         run: python3 -B tests/native-maintenance-consumers.test.py
       - name: Owned native acceptance safety fixtures and workflow contract
         timeout-minutes: 5
@@ -45,7 +64,14 @@ jobs:
           python3 -B -m unittest discover -s tests -p 'test_owned_process_custody.py' -v
           python3 -B -m unittest discover -s tests -p 'test_owned_custody_*.py' -v
           python3 -B -m unittest discover -s tests -p 'test_owned_proc_lifecycle.py' -v
+      # The owned suites start fixtures that live in sessions of their own. A run that is cut short (this job's own time limit, a
+      # cancelled run) used to leave them running. This ends throwaway suites of the same shape every way a run can end and looks
+      # for what is left (tests/owned_suite_reaper.py, installed by the six owned suites).
+      - name: Owned suites leave no process behind when a run is interrupted
+        timeout-minutes: 10
+        run: python3 -B tests/test_owned_suite_reaper.py
       - name: Shared runtime archive and migration contracts
+        timeout-minutes: 20
         run: |
           . lib/pins.sh
           echo "$PIN_SHARED_RUNTIME_SHA256  candidate-packages/woowtech-pi-agent-shared-runtime-$PIN_SHARED_RUNTIME_VERSION.tgz" | sha256sum --check --strict
@@ -71,7 +97,10 @@ jobs:
           PI_SHARED_SDK_ROOT="$RUNNER_TEMP/pi-web-sdk" node --test "$RUNNER_TEMP/shared-runtime/tests/antigravity.test.mjs"
           node --check rootfs/bin/pi-agent-shared-session.mjs
       - name: Pinned plugin patch composition and installer lifecycle
+        timeout-minutes: 30
         run: |
+          # Layer G of test_omnigent_model_options_patch.py wants the real Pi CLI: the one in the Pi Web tree built above.
+          eval "$(bash tests/ci-real-environment.sh --pi-sdk "$RUNNER_TEMP/pi-web-sdk")"
           bash tests/node-sha256.sh
           bash tests/model-options-hook.sh
           bash tests/intel-mac.sh
@@ -95,3 +124,44 @@ jobs:
           bash tests/agy-wrapper-argv0.sh
           node --test tests/agy-session-helper.test.mjs
           bash tests/pi-wrapper-session-home.sh
+
+  # The replacement of the plugin's own Omnigent, 0.16.0 -> 0.23.0, with the real uv and no Omnigent server (review upgrade-path M3:
+  # until now it was only ever run with fakes). tests/upgrade-rehearsal.sh builds what a host of v0.2.18 has (that release's plugin
+  # 0.3.44 installs its Omnigent 0.16.0 with the pinned uv), then runs this checkout's kit and plugin over it with
+  # `pi-omnigent install-dependencies --update`. Its own job: it needs the whole history (the 0.2.18 commit), about 2.5 GB of disk and
+  # some minutes, and it can be run by hand on a Linux machine the same way (see docs/TESTING.md).
+  # Scenario A (the clean replacement) is expected to pass. Scenario B (the download of the new Omnigent fails after uv has resolved
+  # it) is EXPECTED TO FAIL against the plugin pinned today, 0.3.45-antigravity.0: it replaces with `uv tool install --force`, which
+  # removes the working environment before it downloads (review upgrade-path F1). It passes with a plugin that downloads first,
+  # installs offline and puts the old environment back when that fails; the run says when a failure of B is that known gap.
+  upgrade-rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: "Upgrade rehearsal A: the clean replacement of Omnigent 0.16.0 by 0.23.0 (must pass)"
+        timeout-minutes: 15
+        env:
+          UPGRADE_SCENARIOS: A
+        run: bash tests/upgrade-rehearsal.sh "$RUNNER_TEMP/upgrade-rehearsal-a"
+      - name: "Upgrade rehearsal B: the download fails after the resolution (red with plugin 0.3.45 by design, until a plugin that restores is vendored)"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        env:
+          UPGRADE_SCENARIOS: B
+        run: bash tests/upgrade-rehearsal.sh "$RUNNER_TEMP/upgrade-rehearsal-b"
+      - name: Logs of the upgrade rehearsal
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-rehearsal-logs
+          path: ${{ runner.temp }}/upgrade-rehearsal-*/logs
+          retention-days: 7

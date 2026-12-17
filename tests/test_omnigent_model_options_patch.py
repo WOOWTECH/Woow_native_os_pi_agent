@@ -18,9 +18,15 @@ Layers, in the order of the classes:
   F  (opt in) the REAL omnigent 0.23.0 package, read only, with config files and a stub `pi`:
          OMNIGENT_023_SITE_PACKAGES=<site-packages of an omnigent 0.23.0 install> OMNIGENT_023_PYTHON=<its python>
   G  (opt in) the same with the REAL Pi CLI, offline, in throwaway directories:
-         W0219_PI_NODE=<node> W0219_PI_CLI_JS=<.../@earendil-works/pi-coding-agent/dist/cli.js>   (and F's variables)
+         W0219_PI_NODE=<node> W0219_PI_CLI_JS=<the file that bin.pi names in the package.json of
+         @earendil-works/pi-coding-agent, dist/bundle/cli.js for Pi 1.4.0>   (and F's variables)
 
     python3 -B tests/test_omnigent_model_options_patch.py
+
+F and G are skipped on a machine that has neither. Where CI is set (CI=true or 1), or PA_TEST_REQUIRE_REAL=1, a missing
+prerequisite is a FAILURE instead: a skipped layer would let the real Omnigent drift from what these tests assume and the run
+would still be green. PA_TEST_REQUIRE_REAL=0 skips them on purpose. tests/ci-real-environment.sh builds the environment
+(docs/TESTING.md, "Counts per environment").
 
 Nothing outside the temporary directories is touched: HOME is a temporary directory for every run of the script, and
 no run can reach an omnigent install of the machine (the default roots are replaced or never searched).
@@ -35,6 +41,7 @@ import dataclasses
 import difflib
 import errno
 import fnmatch
+import functools
 import hashlib
 import importlib.util
 import io
@@ -974,6 +981,27 @@ def reference_install():
     return None
 
 
+def real_layers_required():
+    """True where a layer that needs a real library must run. The same rule as the shell suites: the value of
+    PA_TEST_REQUIRE_REAL when it is not empty, else the value of CI; 1 and true require it, anything else (0) does not."""
+    return (os.environ.get('PA_TEST_REQUIRE_REAL') or os.environ.get('CI', '')) in ('1', 'true')
+
+
+def real_layer(available, reason):
+    """unittest.skipUnless for a layer that needs a real library, except where those layers are required: then a test
+    whose prerequisite is missing FAILS with the reason instead of being skipped."""
+    if available or not real_layers_required():
+        return unittest.skipUnless(available, reason)
+
+    def decorate(test):
+        @functools.wraps(test)
+        def missing(self, *args, **kwargs):
+            self.fail(f'{reason}: this layer is required here (PA_TEST_REQUIRE_REAL=1 or CI is set), build the environment with '
+                      'tests/ci-real-environment.sh or set PA_TEST_REQUIRE_REAL=0 to skip it on purpose')
+        return missing
+    return decorate
+
+
 class RealPackage(Case):
     """The real omnigent 0.23.0, read only: the patched copy of its module is loaded under another name."""
 
@@ -1009,7 +1037,7 @@ class RealPackage(Case):
                 'openai': provider([{'id': 'my-local-model', 'name': 'My Local'}]), 'keyless': provider(['m-keyless'])}}),
         }
 
-    @unittest.skipUnless(reference_install(), 'set OMNIGENT_023_SITE_PACKAGES and OMNIGENT_023_PYTHON (layer F)')
+    @real_layer(reference_install(), 'set OMNIGENT_023_SITE_PACKAGES and OMNIGENT_023_PYTHON (layer F)')
     def test_the_limit_of_the_ask_fits_the_real_packages_budget(self):
         site, _python = reference_install()
         hosts = (site / 'omnigent' / 'server' / 'routes' / 'hosts.py').read_text(encoding='utf-8')
@@ -1020,7 +1048,7 @@ class RealPackage(Case):
         cap = int(re.search(r'timeout=(\d+),', MOD.HELPERS_023).group(1))
         self.assertLessEqual(cap + SCOPE_MODELS_S + 2, ROUTE_S)
 
-    @unittest.skipUnless(reference_install(), 'set OMNIGENT_023_SITE_PACKAGES and OMNIGENT_023_PYTHON (layer F)')
+    @real_layer(reference_install(), 'set OMNIGENT_023_SITE_PACKAGES and OMNIGENT_023_PYTHON (layer F)')
     def test_real_module_with_config_files_and_a_stub_pi(self):
         python, real, module, probe, stub = self.build()
         configs = self.configs()
@@ -1050,7 +1078,7 @@ class RealPackage(Case):
                 self.assertEqual(sorted(c.split(' dir=')[1] for c in calls), sorted(str(configs[k]) for k in ('keyless', 'override')))
                 self.assertTrue(all(c.startswith('argv=--list-models dir=') for c in calls))
 
-    @unittest.skipUnless(reference_install(), 'set OMNIGENT_023_SITE_PACKAGES and OMNIGENT_023_PYTHON (layer F)')
+    @real_layer(reference_install(), 'set OMNIGENT_023_SITE_PACKAGES and OMNIGENT_023_PYTHON (layer F)')
     def test_real_module_when_pi_fails_or_is_missing(self):
         python, real, module, probe, stub = self.build()
         configs = self.configs()
@@ -1063,8 +1091,8 @@ class RealPackage(Case):
                 for root in roots:
                     self.assertEqual(out['patched'][str(root)], out['upstream'][str(root)])
 
-    @unittest.skipUnless(reference_install() and os.environ.get('W0219_PI_NODE') and os.environ.get('W0219_PI_CLI_JS'),
-                         'set W0219_PI_NODE and W0219_PI_CLI_JS as well (layer G)')
+    @real_layer(reference_install() and os.environ.get('W0219_PI_NODE') and os.environ.get('W0219_PI_CLI_JS'),
+                'set W0219_PI_NODE and W0219_PI_CLI_JS as well (layer G)')
     def test_real_module_with_the_real_pi_cli_offline(self):
         python, real, module, probe, stub = self.build()
         node, cli = os.environ['W0219_PI_NODE'], os.environ['W0219_PI_CLI_JS']
