@@ -38,6 +38,9 @@ export DISABLE_AUTOUPDATER="${DISABLE_AUTOUPDATER:-1}"
 # also be discoverable before its plugin has bootstrapped a private tool copy:
 # Agent Connect inspects the seeded .omnigent/config.yaml with Omnigent's own
 # adjacent Python, even for a fresh config with no gateway or credentials.
+# The `omnigent` command of that venv only hands over to the plugin's copy, so
+# that the plugin does not take it for an installed Omnigent (install.sh,
+# hand_over_omnigent; docs/OPERATIONS-GOTCHAS.md section 27).
 export PATH="${PI_AGENT_HOME}/bin:${PI_AGENT_HOME}/node/bin:${PI_AGENT_HOME}/omnigent/venv/bin:${PATH}"
 
 # macOS only: Homebrew is not on PATH in a non-login shell or a launchd job, so
@@ -73,6 +76,9 @@ export PI_OMNIGENT_PLUGIN_ROOT="${PI_AGENT_HOME}/plugins/pi-omnigent-plugin"
 export PI_OMNIGENT_SDK_ROOT="${PI_AGENT_HOME}/piweb/lib/node_modules/@agegr/pi-web"
 export PI_PASEO_RUNTIME_DIR="${PI_AGENT_HOME}/paseo-runtime"
 export PI_PASEO_PLUGIN_ROOT="${PI_AGENT_HOME}/plugins/pi-paseo-plugin"
+# If the native Pi wrapper is absent, do not silently install the legacy Pi
+# 1.0.0 fallback. Existing Pi launchers and the other providers are unchanged.
+export PI_PASEO_BLOCK_LEGACY_PI_INSTALL="${PI_PASEO_BLOCK_LEGACY_PI_INSTALL:-1}"
 
 # Shared resources stay in this install; provider HOME may be an adopted user HOME.
 export PI_SHARED_RUNTIME_BUNDLE_DIR="${PI_AGENT_HOME}/shared-runtime"

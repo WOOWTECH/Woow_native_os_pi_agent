@@ -126,7 +126,7 @@ try {
   receipt.checks.archiveHashes = true;
   // Build the same bundled tmux used by the pkg. No brew/sudo/global installation.
   run('/bin/bash', ['scripts/build-macos-tmux.sh', path.join(repo, 'tools')], { output: true, timeout: 1200000 });
-  for (const stage of ['preflight', 'node', 'fetch', 'piweb', 'clis', 'shared', 'paseo', 'omnigent', 'wire']) {
+  for (const stage of ['preflight', 'node', 'fetch', 'piweb', 'clis', 'shared', 'antigravity', 'paseo', 'omnigent', 'wire']) {
     console.log(`installer stage: ${stage}`);
     receipt.stages.push({ stage, status: 'running' }); save();
     run('/bin/bash', ['install.sh', stage], { output: true, timeout: 1800000 });
@@ -157,10 +157,55 @@ try {
     const actual = run(bin(name), ['--version']).match(/\d+\.\d+\.\d+/)?.[0];
     assert.equal(actual, expected, `${name} installed wrapper`); receipt.versions[name] = actual;
   }
+  assert.equal(run(bin('agy'), ['--version']), pins.PIN_AGY_VERSION, 'installed Antigravity wrapper');
+  receipt.versions.antigravity = pins.PIN_AGY_VERSION;
+  // agy replaces its own binary when it can write the directory that holds it. An explicit `agy update` is the
+  // strongest form: it must fail, and the pinned binary must stay what the installer verified.
+  const agyRelease = fs.realpathSync(path.join(install, 'clis/antigravity/current'));
+  assert.equal(fs.statSync(agyRelease).mode & 0o777, 0o555, 'Antigravity release directory is read-only');
+  const agyUpdate = spawnSync(bin('agy'), ['update'], { env, encoding: 'utf8', timeout: 120000 });
+  assert.equal(agyUpdate.error, undefined, 'agy update ran');
+  assert.notEqual(agyUpdate.status, 0, 'agy update cannot replace the pinned binary');
+  assert.deepEqual(fs.readdirSync(agyRelease).sort(), ['agy', 'sha256']);
+  assert.equal(sha(path.join(agyRelease, 'agy')), fs.readFileSync(path.join(agyRelease, 'sha256'), 'utf8').trim());
+  assert.equal(run(bin('agy'), ['--version']), pins.PIN_AGY_VERSION, 'Antigravity still runs after agy update');
+  receipt.checks.antigravityPinned = true;
   assert.equal(run(bin('tmux'), ['-V']), `tmux ${pins.PIN_TMUX_VERSION}`);
   assert.equal(run(path.join(install, 'omnigent/venv/bin/python'), ['-c', 'import importlib.metadata;print(importlib.metadata.version("omnigent"))']), pins.PIN_OMNIGENT_VERSION);
-  run(path.join(install, 'omnigent/venv/bin/omnigent'), ['--help']);
   receipt.versions.omnigent = pins.PIN_OMNIGENT_VERSION;
+  // On a new installation the Omnigent plugin has to install its own Omnigent, so the command in the venv above
+  // must not pass for one (docs/OPERATIONS-GOTCHAS.md section 27). Pi Web starts that installation when it starts.
+  // Done here first, its result can be checked, and nothing is being downloaded while the service is stopped.
+  const handOver = path.join(install, 'omnigent/venv/bin/omnigent');
+  const early = spawnSync(handOver, ['--version'], { env, encoding: 'utf8', timeout: 60000 });
+  assert.deepEqual([early.status, early.stdout], [69, ''], 'the installer leaves no working omnigent command');
+  const ownState = path.join(install, 'data/omnigent-plugin'), ownTool = path.join(ownState, 'uv/tools/omnigent');
+  const ownPackages = path.join(ownTool, 'lib/python3.12/site-packages');
+  const installOwn = name => {
+    const setUp = spawnSync(bin('pi-omnigent'), ['install-dependencies'], { env, encoding: 'utf8', timeout: 900000, maxBuffer: 16 * 1024 * 1024 });
+    const own = JSON.parse(setUp.stdout);
+    // Fixed texts and a reason code only; no path and no raw output goes into the public receipt.
+    receipt[name] = { exit: setUp.status, installed: own.installed, issues: own.issues, maintenance: own.maintenancePreservation };
+    save();
+    assert.equal(setUp.status, 0, `${name}: the plugin installs and accepts its own Omnigent`);
+    assert.deepEqual(own.installed, ['omnigent']);
+    assert.equal(own.omnigent.path, path.join(ownState, 'bin/omnigent'));
+    assert.equal(own.maintenancePreservation.ok, true);
+    assert.ok(run(handOver, ['--version']).includes(pins.PIN_OMNIGENT_VERSION), 'the command hands over to the plugin\'s copy');
+    for (const [file, mark] of [['pi_native/credentials.py', 'list-models'], ['antigravity_native/bridge.py', '_real_agy_onboarding_is_complete']]) {
+      assert.ok(fs.readFileSync(path.join(ownPackages, 'omnigent/harnesses', file), 'utf8').includes(mark), `${file} is patched before any host starts`);
+    }
+    receipt.checks[name] = true;
+  };
+  installOwn('ownOmnigent');
+  // Stopped while it downloads (Pi Web restarted, the computer switched off), that installation leaves the
+  // environment without packages, commands and uv's receipt. uv goes on in it, and what it writes then is refused by
+  // the plugin's guard unless the plugin has it built anew (rootfs/bin/omnigent-plugin-model-options-hook-patch.mjs).
+  for (const name of fs.readdirSync(ownPackages)) if (!name.startsWith('_virtualenv')) fs.rmSync(path.join(ownPackages, name), { recursive: true });
+  for (const name of ['omnigent', 'omni']) fs.rmSync(path.join(ownTool, 'bin', name));
+  fs.rmSync(path.join(ownTool, 'uv-receipt.toml'));
+  fs.rmSync(path.join(ownState, 'bin'), { recursive: true });
+  installOwn('ownOmnigentAfterInterruption');
   for (const [plugin, expected] of [['pi-omnigent-plugin', pins.PIN_OMNIGENT_PLUGIN_VERSION], ['pi-paseo-plugin', pins.PIN_PASEO_PLUGIN_VERSION]]) {
     assert.equal(read(path.join(install, 'plugins', plugin, 'package.json')).version, expected);
   }
@@ -274,6 +319,10 @@ try {
   receipt.checks.finalStop = stopped;
   if (!stopped) { receipt.success = false; process.exitCode = 1; }
   save();
-  if (stopped) fs.rmSync(scratch, { recursive: true, force: true });
+  if (stopped) {
+    const releases = path.join(install, 'clis/antigravity');
+    if (fs.existsSync(releases)) spawnSync('/bin/chmod', ['-R', 'u+w', releases]);
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
   console.log(JSON.stringify(receipt, null, 2));
 }

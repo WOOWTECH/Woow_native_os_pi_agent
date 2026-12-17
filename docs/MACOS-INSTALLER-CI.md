@@ -1,8 +1,10 @@
 # Full native installer on macOS CI
 
 `macos-installer.yml` runs the actual installer on macos-15 (arm64) and
-macos-15-intel (x64). It builds the bundled tmux, then runs preflight, node,
-fetch, piweb, clis, shared, paseo, omnigent, wire and service. All downloads
+macos-15-intel (x64). Before that it runs the fixture tests of the Node and the
+Antigravity stage under the system's own `/bin/bash`. It builds the bundled tmux,
+then runs preflight, node, fetch, piweb, clis, shared, antigravity, paseo, omnigent,
+wire and service. All downloads
 and installs use a fresh owned root, account HOME and caches. No brew, sudo,
 model login, signed pkg, or deployment is used.
 
@@ -12,7 +14,8 @@ Paseo core CLI and runtime readiness, the hash-locked Omnigent environment,
 Darwin patches/flock, PiWeb HTTP routes and actual Agent Connect lifecycle.
 It checks real wrapper discovery without making provider turns. After stopping
 both services, it restarts them and compares hashes of the daemon identity and
-keypair. The installed Shared 0.1.6 bundle also runs its 21 named SDK boundary tests,
+keypair. It runs `agy update` on the managed Antigravity and requires it to fail and
+to leave the pinned file as it is. The installed shared-runtime bundle also runs its SDK boundary tests,
 including real cold/warm MCP bridge processes with metadata reuse, no startup
 runtime errors and a successful stdio tool call in each process. The receipt
 records the installed adapter test SHA alongside the shared package version.

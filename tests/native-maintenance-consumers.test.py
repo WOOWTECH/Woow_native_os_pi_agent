@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -12,8 +13,8 @@ import tarfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-ARCHIVE = ROOT / "candidate-packages/woowtech-pi-omnigent-plugin-0.3.43.tgz"
-ARCHIVE_SHA = "a6a30b4f1180ab9f4efae91bda63a2d94cda0ee60e2714e8422addef3478e420"
+ARCHIVE = ROOT / "candidate-packages/woowtech-pi-omnigent-plugin-0.3.44-antigravity.0.tgz"
+ARCHIVE_SHA = "24e4d03b6451283dd4fdadae8adda69acaf7c8d52424af914ede5b07a7690e83"
 NODE = shutil.which("node")
 PATCHES = ("darwin", "session-home", "host-name-guard", "model-options-hook")
 
@@ -23,7 +24,7 @@ class Consumers(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.base = Path(self.temp.name)
 
-    def fixture(self, name="plugin", version="0.3.43"):
+    def fixture(self, name="plugin", version="0.3.44-antigravity.0"):
         p = self.base / name
         archive = ARCHIVE if version != "0.3.34" else ROOT / "candidate-packages/woowtech-pi-omnigent-plugin-0.3.34.tgz"
         expected = ARCHIVE_SHA if version != "0.3.34" else "e9e80783881f8a036cbf922d2f50fad860dac3bd23e170dda768ab3c56107945"
@@ -102,7 +103,16 @@ class Consumers(unittest.TestCase):
         def snapshot(path):
             return {str(f.relative_to(path)):(f.read_bytes(),f.stat().st_mode & 0o777)
                     for f in (path/'src').rglob('*') if f.is_file()}
-        self.assertEqual(snapshot(p),snapshot(baseline))
+        now,then=snapshot(p),snapshot(baseline)
+        # One block differs on purpose: since 0.2.18 the hook runs the first-run patch for Antigravity as well
+        # (tests/model-options-hook.sh). Everything around it is what the older scripts leave.
+        hook=re.compile(rb"        // model-options-hook \(Woow native installer\).*?(?=        discovery = \{ \.\.\.blankDiscovery\(\))",re.S)
+        for value in (now,then):
+            text,mode=value["src/installer.mjs"]
+            text,count=hook.subn(b"",text)
+            self.assertEqual(count,1)
+            value["src/installer.mjs"]=(text,mode)
+        self.assertEqual(now,then)
         self.assertIn("first-launch (Woow native installer)",(p/"src/installer.mjs").read_text())
 
     def test_guard_auth_identity_signal_methods_unchanged(self):
@@ -147,15 +157,15 @@ class Consumers(unittest.TestCase):
         p=self.fixture()
         self.apply(p,"darwin");self.apply(p,"model-options-hook")
         state=self.base/"state"; (state/"bin").mkdir(parents=True)
-        (state/"bin/omnigent-model-options-patch.py").write_text("# marker never executed")
+        for name in ("model-options","agy-onboarding"):(state/f"bin/omnigent-{name}-patch.py").write_text("# marker never executed")
         for mode in ("fresh","force"):
             for ambient in ('hardlink','clone','copy','unset'):
-                for scenario in ("ok","model-fails","model-throws","guard-fails","guard-throws"):
+                for scenario in ("ok","model-fails","model-throws","agy-fails","agy-throws","guard-fails","guard-throws"):
                     with self.subTest(mode=mode,ambient=ambient,scenario=scenario):
                         r=subprocess.run([NODE,str(ROOT/"tests/native-maintenance-install-driver.mjs"),str(p),str(state),mode,scenario,ambient],capture_output=True,text=True,timeout=10)
                         self.assertEqual(r.returncode,0,r.stderr)
                         value=json.loads(r.stdout)
-                        self.assertEqual(value['events'],['discover','uv','model','discover','maintenance'])
+                        self.assertEqual(value['events'],['discover','uv','model','agy','discover','maintenance'])
                         self.assertEqual('--force' in value['installs'][0],mode=='force')
                         self.assertIn('--constraints',value['installs'][0])
                         self.assertEqual(value['installLinkModes'],['copy'])

@@ -465,6 +465,7 @@ like the host-name guard) makes the plugin run the patch itself right after its
 own `uv tool install`, with the tool's interpreter, before it looks at the result -- so no
 host can have started from that omnigent yet, and it does not matter which process installs
 it. Inert when `PI_AGENT_HOME` is unset (the container images) and it never fails the install.
+Since 0.2.18 it runs the patch of section 24 in the same place.
 
 **Measured on one Intel Mac, same machine, before and after** (`list-models` matches in the
 omnigent the plugin had just installed; 0 is unpatched, 4 patched): `pi-omnigent
@@ -641,5 +642,437 @@ stat -c '%a %y %n' "${PI_AGENT_HOME:-$HOME/.local/share/pi-agent}"/piweb/lib/nod
 through the real `pi-web-start.sh` on a private copy and prints only status codes. With the id of
 the published tree: 401 with a password set, 403 for an untrusted Host without one (the v0.2.17
 launcher answers 200 to both). The id the server really holds still answers 200, so the test can
-see a bypass, and after a restart the previous id answers 401. The release checklist runs it
-against every prebuilt tree ([RELEASE-PREPARATION.md](RELEASE-PREPARATION.md)).
+see a bypass, and after a restart the previous id answers 401. `release.yml` runs it on every tree
+it packages, on that tree's own platform, before anything is published.
+
+## 24. Omnigent's Antigravity conversations stop at agy's first-run wizard
+
+**Symptom.** In Omnigent (agent `antigravity-native-ui`) a conversation starts and its runner
+comes online, but the first message fails: `inner executor error: Could not deliver the turn to
+the agy TUI: agy did not render the pasted message in its input box before submit`, with the tail
+of agy's screen in the error -- "Choose your color scheme" and the list of schemes. Nothing says
+why. `agy -p` and Agent Connect work normally on the same host. (When the tail shows your own message
+in agy's input box instead, see section 28.)
+
+**Cause.** agy 1.5.x opens a first-run wizard -- colour scheme, then "Terms of Service & Data
+Use" -- unless `~/.gemini/antigravity-cli/cache/onboarding.json` says onboarding is complete. agy
+writes that file when the wizard **starts**, every flag false, and flips the flags only when the
+wizard is finished. A first run that stops early leaves a file that exists, parses and says "not
+onboarded": a login abandoned at the colour-scheme screen, or any other `agy` start in that HOME
+that did not run the wizard to its end, for example a non-interactive `agy -p` before the first
+interactive start (which commands count was not tested one by one; Omnigent's own status probe of
+agy is `agy models`, and `agy acp` is started by Agent Connect's Paseo provider, not by Omnigent).
+Omnigent 0.16.0 (and 0.24.0) seeds each conversation's isolated Gemini dir
+from the real marker when one exists and from a synthetic all-true marker only when there is
+none. Every conversation therefore inherits "not onboarded" and opens the wizard, which nothing
+can answer on a host-spawned launch.
+
+**Measured 2026-12-07 on four hosts** (Ubuntu x3, macOS arm64): the real marker was
+`{"consumerOnboardingComplete": false, "enterpriseOnboardingComplete": false,
+"onboardingComplete": false}` (113 bytes) on all four. On one of them, with a scratch
+`--gemini_dir` and agy signed in: an empty dir opens the colour-scheme screen; the three flags
+true go straight to the folder-trust prompt, which Omnigent answers itself; a copy of the real
+all-false marker brings the colour-scheme screen back. Setting `colorScheme` in `settings.json`
+does not help.
+
+**What `omnigent-agy-onboarding-patch.py` does.** It changes one condition in
+`_seed_isolated_agy_onboarding_marker()`: the real marker is reused only when agy itself recorded
+`onboardingComplete: true` (a user who finished the wizard keeps their real marker, with its
+auth-flow state, in every conversation); otherwise the synthetic marker is written, exactly as
+when the file is absent.
+
+**What that means for the user, stated plainly.** The "real marker" is the one in the HOME the
+Omnigent host runs with: `$PI_AGENT_HOME/home` by default, the user's own HOME only after
+`pi-agent-session-home enable`. Whenever it is not recorded
+as complete, each Omnigent conversation gets its own marker,
+`{"consumerOnboardingComplete": true, "enterpriseOnboardingComplete": true,
+"onboardingComplete": true}`, so agy skips its whole first-run wizard **inside those
+conversations**, the "Terms of Service & Data Use" screen included. The user is not shown that
+screen there and nothing waits on it. Upstream already does exactly this when the real marker
+file is **absent**; the patch only extends it from "marker absent" to "marker present but
+unfinished" (before, such conversations were broken instead: the first message never arrived).
+Where agy records the data-use choice, on the Google account or in a local file, was **not
+verified**, so this document does not say that it is kept on the account, and **which data-use
+setting applies when the screen is skipped was not determined**. A terminal `agy` is not
+affected: it still shows the wizard until the user completes it there. Once it has been completed
+**in the HOME named above**, that marker is complete and is copied; completing it in another HOME
+changes nothing for Omnigent. The patch only reads the marker and never writes in `~/.gemini`
+(launching the managed `agy` does: `docs/ANTIGRAVITY.md`, "What a launch writes").
+
+**Recommended:** run `agy` once in that HOME and answer the wizard yourself:
+`env HOME="$HOME/.local/share/pi-agent/home" ~/.local/share/pi-agent/bin/agy`. **Owner decision
+(2026-12-15): this behaviour ships.** The alternative, not implemented, is to fail the launch of an
+Omnigent Antigravity conversation with exactly that instruction ("run `agy` once in a terminal")
+instead of seeding a complete marker. It would keep the choice with the user, at the price of a
+conversation that cannot start until they have done it.
+
+Like the Pi model-options patch (section 21) it is version-gated (0.16.0 and 0.24.0 were read and
+run against it; any other release is reported and skipped), anchored on the exact function and
+condition, idempotent, keeps `bridge.py.orig`, checks that the patched text parses and defines
+both functions before anything is written, only patches an omnigent under `PI_AGENT_HOME`
+(`--site-packages` names a directory directly and bypasses that guard; it is for tests and builds),
+and never fails the service. The new file goes to a uniquely named temporary file in the same
+directory with the original's mode, is synced and renamed over the old one, so neither a reader
+nor a concurrent run sees a partial file; `bridge.py.orig` is created exclusively from the bytes
+that were analysed, and a symlink at that name makes the patch refuse. `pi-web-start.sh` applies
+it at every start, under the omnigent tool's own interpreter, and `install.sh wire` installs the
+file. On a fresh install the plugin installs omnigent after the start script has run; the hook of
+section 21 then applies the patch right after that installation, and also when the plugin
+reinstalls omnigent in place.
+
+**A host that is already running does not need a restart, but it gets slower to start
+conversations.** Omnigent's runner zygote fingerprints every `*.py` of the omnigent package when
+it starts. Patching `bridge.py` under a running host changes one, so the zygote refuses its next
+fork ("omnigent changed on disk after the zygote imported its graph; refusing to fork a
+mixed-version runner"), the host logs a WARN and launches every later runner by direct spawn for
+the rest of its life (Omnigent's own fallback for an in-place change; the same line is in this
+machine's host log from 2026-11-23 after an earlier one). New conversations then read the patched
+file from disk and work, but each runner and harness pays the full import cost instead of sharing
+the zygote's pages. Measured 2026-12-07 on an Ubuntu laptop whose host had started the night
+before: a new Pi conversation came online in 5 s, runner 130 MB plus harness 96 MB resident,
+against 45-69 MB and 14-20 MB for runners forked from the zygote earlier. Conversations that were
+already running are not touched. A restart of the host brings the zygote back, and it stops every
+conversation that host is running, so do it when none is. On a machine that is already short of
+memory, count about 150 MB more per new conversation until then.
+
+**A host that an earlier version of the script patched works as it is; there is nothing to
+refresh.** The first version's helper text differs from the current one in two defensive guards
+(a regular-file check and a broad `except`, so that a FIFO, a directory or a deeply nested file
+at the marker's path cannot block or break a conversation's start) and in its docstring. The
+script treats such a file as "already patched" and does not rewrite it.
+
+**One sentence in that first docstring is superseded by this section.** The first helper's
+docstring sits inside `bridge.py` on the four hosts that were patched by hand, and in the test
+input `tests/fixtures/agy-bridge-0.16.0-excerpt.patched-first-helper.py`. It ends with "it
+accepts no terms and no data-use choice for anyone". Read that as superseded by "What that means
+for the user, stated plainly" above. The behaviour is identical in both texts (the helper only
+decides which marker a conversation starts from; when the real marker is not complete that gives
+the conversation a complete marker, with the consequences stated above), but the sentence reads
+as a reassurance that is not accurate. A host that still carries it behaves correctly and is
+wrong in that comment only. The fixture is a historical test input, the exact output of the
+first script, used to prove the "already patched" case; it keeps that sentence on purpose and
+its bytes must not be edited.
+
+**Refreshing puts the corrected text in place; do it when the host is about to be restarted
+anyway.** Rewriting `bridge.py` has the zygote consequence above (the host's runner zygote
+refuses forks until the host restarts), so refresh a host only when it is about to restart. The
+result is byte-identical to a patch of the pristine file (`tests/omnigent-agy-onboarding-patch.sh`
+section F checks this). Restore through a new file (never write into the old one) and only from
+a `bridge.py.orig` that is this release's pristine file; RECORD lists its hash. Every step below
+runs only if the one before it succeeded, so pasting the whole block is safe: a missing or
+mismatching `bridge.py.orig` stops it before anything is restored. It does not use `set -e`, so
+a pasted block cannot close your shell.
+
+```sh
+PA=$HOME/.local/share/pi-agent                  # the Pi Agent home of this host
+TOOL=$PA/data/omnigent-plugin/uv/tools/omnigent
+SP=$(ls -d "$TOOL"/lib/python3.*/site-packages | tail -1)
+D=$SP/omnigent/harnesses/antigravity_native
+# 1. bridge.py.orig must exist and be the pristine file of the installed release (RECORD lists its
+#    hash). A missing file or a mismatch ends in exit status 1 and nothing below runs.
+[ -f "$D/bridge.py.orig" ] && "$TOOL/bin/python" - "$SP" <<'EOF' &&
+import base64, hashlib, sys
+from pathlib import Path
+site = Path(sys.argv[1])
+rel = "omnigent/harnesses/antigravity_native/bridge.py"
+record = next(site.glob("omnigent-*.dist-info/RECORD")).read_text()
+want = next(line.split(",")[1] for line in record.splitlines() if line.startswith(rel + ","))
+have = "sha256=" + base64.urlsafe_b64encode(hashlib.sha256((site / (rel + ".orig")).read_bytes()).digest()).rstrip(b"=").decode()
+print("bridge.py.orig is this release's pristine file" if want == have else "bridge.py.orig does NOT match RECORD -- do not restore it")
+sys.exit(0 if want == have else 1)
+EOF
+# 2. only then: restore it through a new file, and patch again
+cp "$D/bridge.py.orig" "$D/bridge.py.restore" &&
+mv "$D/bridge.py.restore" "$D/bridge.py" &&
+"$TOOL/bin/python" "$PA/bin/omnigent-agy-onboarding-patch.py" --tool-dir "$TOOL"
+```
+
+**Check.** `grep -c _real_agy_onboarding_is_complete
+data/omnigent-plugin/uv/tools/omnigent/lib/python3.*/site-packages/omnigent/harnesses/antigravity_native/bridge.py`
+is 0 for an unpatched omnigent and 2 for a patched one (either helper text).
+`tests/omnigent-agy-onboarding-patch.sh` (in CI) runs the patch against excerpts of both validated
+releases, and against the pristine file of the installed one when there is one. It covers the case
+that shows the bug without the patch; a FIFO, a directory and a deeply nested file at the marker's
+path; a bridge.py that is not UTF-8; names planted beside the file; the file's mode; four
+concurrent runs; a file written by the first version of the script; and the refresh above.
+
+**Not covered here.** On Linux, Omnigent 0.16.0 decides whether the `antigravity-native` engine
+is configured from two token files only (`~/.gemini/oauth_creds.json`,
+`~/.gemini/antigravity-cli/antigravity-oauth-token`). An agy login kept in the OS keyring is
+invisible to it and the server refuses to create the conversation (`harness_not_configured`,
+HTTP 412). agy writes the token file instead when `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` is
+set where it runs, which is also why one host can be signed in by file and another by keyring
+(google-antigravity/antigravity-cli issue 1336 describes the same). What to do about it is in
+`docs/ANTIGRAVITY.md`, "Sign in". Done once, on an Ubuntu desktop on 2026-12-07, with
+`SSH_CONNECTION` and `SSH_CLIENT` set and no D-Bus session in the environment: agy wrote
+`antigravity-oauth-token`, the login in the keyring stayed, and Agent Connect went on using it.
+
+On a host without a keyring agy 1.5.25 turns to the file by itself. Seen on 2026-12-15 with
+`agy models` in an empty HOME, without any `SSH_*` variable, on a private message bus that has no
+keyring service: the log says `Failed to load stored token from keyring, falling back to file: The
+name org.freedesktop.secrets was not provided by any .service files`, and an unusable file placed
+there was read (`failed to unmarshal token`). With `SSH_CONNECTION` set it says `Using file-based
+token storage because SSH session detected`. Not tried: a whole sign-in on such a host, WSL2, and a
+host without any message bus.
+
+## 25. An Omnigent Antigravity conversation stays "running" and never shows agy's answer
+
+**Symptom.** Past the first-run wizard (section 24) the conversation no longer fails, yet it never
+completes: agy's own terminal shows the message and its answer ("OK"), but in Omnigent the session
+stays `running` with the user message pending and no error, for as long as one waits (6 minutes
+measured). The runner log (`~/.omnigent/logs/runner/runner-<session>-*.log`) says
+`delivered turn via TUI injection`, then `agy cold-start: pane agy found for target=main but no
+source attributes a port for ANY agy (restricted /proc)`, on a host with more than 32 loopback
+listeners `agy port discovery fallback: 53 loopback listeners exceed the 32-probe cap; probing the
+lowest 32 only`, and `Antigravity cold-start: agy did not expose a ready model catalog within 20s`.
+
+**Cause.** Omnigent mirrors an agy conversation by reading agy's local connect-RPC server. It finds
+agy with `pgrep -f bin/agy` (documented as matching "the agy binary path, `.../bin/agy`"), then asks
+that process for its loopback listeners, or reads the bind line in the `--log-file` it passed, and
+sends the `--csrf_token` it passed. `rootfs/bin/agy` ended in `exec "$BIN" "$@"`, so the running
+process's argv[0] was `<install>/clis/antigravity/current/agy`, which that pattern does not match.
+`pgrep` returned the tmux server (its own command line holds the agy command) and a shell, no port
+could be attributed, and the fallback probes loopback listeners without the token, lowest 32 only.
+Having fewer than 32 listeners does not help: the probe is refused without the token.
+
+**Fix.** `exec -a "$SELF/agy" "$BIN" "$@"` runs the same pinned binary with the wrapper's path as
+argv[0]. The file that runs, its arguments and exit status are unchanged; `ps` shows
+`<install>/bin/agy ...`. `tests/agy-wrapper-argv0.sh` checks this with a copy of `sleep` standing in
+for agy (an ELF keeps its argv[0]), plus a control started the old way, and fails on the old wrapper.
+
+**Measured 2026-12-07.** Three hosts (53, 20 and 31 loopback listeners) show the same runner-log
+signature; on the first, agy's own pane showed the answer 44 s after the message while the
+conversation stayed `running`, and `pgrep -f bin/agy` listed only the tmux server and a shell while
+the real agy process held two loopback ports. On an Ubuntu laptop (38 listeners) Omnigent's own steps
+were replayed in scratch directories (`seed_isolated_agy_home`, `build_agy_launch`, a private tmux
+pane, `resolve_cold_start_agy_rpc_port`, `inject_user_message_via_tui`): with the old wrapper the same
+two warnings and no port after 20.7 s; with the new one the port in 2.8 s, a model catalog of 12
+keys, the turn delivered, `conversation_id_owned_by_pid` confirming the id agy wrote to disk, and
+`GetCascadeTrajectorySteps` returning `USER_INPUT` and `PLANNER_RESPONSE` steps that contain `OK`. So
+agy 1.5.25 and Omnigent 0.16.0 agree on the RPC the reader uses; only the process match was broken.
+
+**Installed copies.** `install.sh antigravity` records the installed wrapper's sha256 in
+`clis/antigravity/agy.sha256` and refuses to replace a wrapper that no longer matches it
+("user-modified ... preserved"). A host that gets this change by hand has to update that receipt as
+well. The wrapper is bound by the frozen installer lock, so this needs the candidate re-frozen.
+
+**Check.** With an Antigravity conversation open: `pgrep -f bin/agy` must list a process whose name
+is `agy` (`ps -o comm= -p <pid>`), not just tmux.
+
+## 26. "managed agy changed": agy replaced its own pinned binary
+
+**Symptom.** Antigravity worked, then stops on a host where nobody changed anything. The managed
+command prints `pi-agent: managed agy changed; reinstall the pinned version with install.sh
+antigravity` and exits 1. It is easy to mistake for a lost Google login, because of where it shows:
+
+- Omnigent on macOS asks agy itself (`agy models`), so the host reports `antigravity-native` as not
+  configured and the server refuses a new conversation with HTTP 412 `harness_not_configured`.
+- Omnigent on Linux looks only at agy's login files, so the host still reports the engine as
+  configured; the conversation fails when agy is launched.
+- Agent Connect shows its Antigravity provider in error (`ACP connection closed`).
+
+**Cause.** agy 1.5.25 updates itself. At launch it looks for a newer version in the background and,
+when it can write the directory that holds its file, renames that file to `agy.<timestamp>.old` and
+puts the newer one in its place. `agy update` does the same on request. The wrapper's SHA-256 check
+then refuses the new file at every later launch (a new file is always checked; only the file that
+passed the last check is not read again). The launch that triggers the update still works, so
+whoever tests at that moment sees a healthy host.
+
+**Measured 2026-12-15.** On a Mac (arm64) the file had been replaced on 2026-12-08 and nobody had
+noticed; on three Ubuntu hosts it was replaced within about a minute of each other, each time during
+a test conversation. On scratch copies of the Linux x64 binary:
+
+| command | directory | `AGY_CLI_DISABLE_AUTO_UPDATE` | the pinned file |
+|---|---|---|---|
+| `agy models` | writable | `1` | replaced by 1.5.31 within 27 s |
+| `agy models` | writable | `true` | kept (watched for 107 s); agy's log: `Auto-update disabled via environment variable` |
+| `agy models` | mode 0555 | not set | kept (watched for 108 s); agy's log: `is not fully accessible (readable: true, writable: false), skipping update` |
+| `agy update` | writable | `true` | replaced: this command ignores the variable |
+| `agy update` | mode 0555 | `true` | kept; exit 1, `Error: directory ... is not fully accessible` |
+
+**Fix.** `install.sh` leaves every Antigravity release directory without write permission (0555), and
+closes one that an earlier installer left writable when the stage runs again. The wrapper sets
+`AGY_CLI_DISABLE_AUTO_UPDATE=true`; `1` does not work. `tests/antigravity-installer.sh` runs the real
+stage with a stand-in that updates itself the same way, and fails if either half is missing; the
+macOS installer job runs `agy update` on the real binary and requires it to fail. The stage downloads
+nothing when the release it would install is already there and its file still has the pinned hash, so
+running it again is cheap.
+
+**A host that is already broken.** Run `./install.sh antigravity`: it installs a fresh verified copy
+and keeps the changed one for inspection. Agent Connect may go on showing the old provider state until
+it is stopped and started once.
+
+**Check.** `stat -c %a ~/.local/share/pi-agent/clis/antigravity/current/` (Linux) or
+`stat -f %Lp ~/.local/share/pi-agent/clis/antigravity/current/` (macOS) prints `555`, and
+`~/.local/share/pi-agent/bin/agy --version` prints the pinned version. To make the wrapper read the
+whole file again although nothing seems to have changed, delete
+`~/.local/share/pi-agent/clis/antigravity/verified` first.
+
+**Side effect.** Deleting an old version directory, or the whole install, first needs
+`chmod -R u+w ~/.local/share/pi-agent/clis/antigravity`.
+
+**Not covered here.** Root ignores directory permissions: an install run as root is protected from the
+update at launch only. The measurements are for 1.5.25; a newer pinned agy has to be measured again.
+
+## 27. Omnigent cannot be set up on a new installation of 0.2.9 to 0.2.17
+
+**Symptom.** Pi Agent was installed on this machine for the first time, and Settings → Omnigent
+reports missing dependencies. No server can be connected. `data/omnigent-plugin/state.json` says
+`phase: error`, `DEPENDENCIES_MISSING`, on Linux and WSL2 with the reason `unsafe-source-file`.
+The message recommends `pi-omnigent repair --update`; that fails in the same way. The folder
+`data/omnigent-plugin/uv` does not exist.
+
+A machine that already had Omnigent from Pi Agent 0.2.7 or earlier is not affected. One that
+started with 0.2.8 works until it is upgraded, because the plugin of 0.2.8 has no guard yet (read in
+the source, not tried).
+
+**Cause.** Two changes that are each right on their own:
+
+- Since 0.2.8, `omnigent/venv/bin` is on Pi Web's PATH. That is the venv in which the installer
+  proves that the pinned omnigent can be installed. Agent Connect needs it there: it reads the
+  Omnigent config with the Python that lies next to an `omnigent` command.
+- The Omnigent plugin takes the first `omnigent` that it finds, if that answers `--version`, and
+  installs its own under `data/omnigent-plugin` only if it does not. From 0.3.35 (0.2.9) it also has
+  a guard, which accepts an omnigent without the maintenance patch only where the plugin installed
+  it.
+
+So a new installation offered the installer's copy, the plugin never installed its own, and the
+guard refused what it had been given. On Linux the first thing it objects to is that uv hard-links
+the files of that venv with its cache (section 22). `repair --update` renews only a copy that the
+plugin installed itself.
+
+No test saw it. They start Pi Web and ask for its pages, and the plugin answers there with its name
+and version whether it can be used or not.
+
+**Measured 2026-12-16** on an Ubuntu 24.04 laptop: the public 0.2.17, installed as the README says
+into an empty folder, failed as above, before and after a start of Pi Web. (0.2.9 to 0.2.16 have the
+same two pieces in their source; they were not installed for this.) 0.2.18 was then installed over it.
+44 seconds after the next start of Pi Web the plugin had its own copy, with both patches of sections 21
+and 24, and `needs-login` without an `issue`.
+
+**Fix (0.2.18).** The omnigent stage replaces the commands `omnigent` and `omni` of that venv with a
+script. It runs the plugin's own copy, and while there is none it says so and exits with 69. So the
+plugin finds no Omnigent and installs its own when Pi Web starts, as up to 0.2.7. The venv stays on
+PATH and its Python stays where it was, so nothing changes for Agent Connect. The first host also
+starts with both patches (sections 21 and 24).
+
+**A machine that has the problem.** Install 0.2.18 or later over it and restart Pi Web, on Linux
+with `systemctl --user restart pi-web.service`. The plugin then downloads and installs Omnigent in the
+background. That took less than a minute here; until it is done, Settings still shows the old message.
+Then connect in Settings → Omnigent.
+
+**If that installation is interrupted** (Pi Web restarted again, the computer switched off), the next
+start of Pi Web does it again. That needed a change of its own, because uv goes on in the environment
+that the interrupted installation has left:
+
+- Stopped during the download, it then writes `#!…/bin/python3` into the commands where it writes
+  `#!…/bin/python` in a new environment. The guard accepts only the second
+  (`unsupported-python-console-script`), and as there is a command now, the plugin would not install
+  it again.
+- Stopped while it copies the packages, uv fails the next time, and in some cases every time.
+
+So the overlay of section 21 lets the plugin install as before, and where that fails or leaves a
+refused command, it has uv build a new environment, with `--force`. Not every time: when two processes
+install at the same moment, a forced build takes the environment away from the other one.
+
+`pi-omnigent repair` does the same work as `pi-omnigent install-dependencies`, but not beside an
+installation that Pi Web is doing: until that has finished, `repair` stops at once with
+`OPERATION_BUSY` (exit status 1) and has to be typed again later. `install-dependencies` does not
+check. Beside an ordinary first installation both end with a copy that the guard accepts. After an
+interrupted installation both take the forced path, and then the environment can be left half removed
+(`omnigent --version` fails with `ModuleNotFoundError`) while Pi Web shows `DEPENDENCIES_MISSING`.
+With the plugin's guard both calls then reported a failure; with the guard replaced by a stub, one of
+them reported success. This was measured in the seventh and eighth AI reviews with a stand-in for
+Omnigent, not with the real one. `pi-omnigent repair --update` builds the environment anew. So type
+`repair`, not `install-dependencies`, while Pi Web may be installing, and type it again when it
+answers `OPERATION_BUSY`.
+
+**What it costs.** The plugin's copy takes about 1.1 GB under `data/omnigent-plugin`, half of it uv's
+cache. An installation in which Omnigent works already has it.
+
+**Check.** `~/.local/share/pi-agent/omnigent/venv/bin/omnigent --version` prints a version when the
+plugin has its own copy, and otherwise "Omnigent is not installed yet".
+`~/.local/share/pi-agent/bin/pi-omnigent status` then says `needs-setup` or `needs-login` on a machine
+that has not been connected yet, and no `issue`. `pi-omnigent repair` installs the copy without Pi Web;
+its exit status is 1 as long as Omnigent is not connected to a server.
+
+`tests/omnigent-fresh-install.sh` runs the real installer stage, the real plugin and the real lookup
+of Agent Connect with a stand-in for uv, and shows as a control that the plugin takes the command
+that uv writes. The macOS installer job and the Ubuntu acceptance let the plugin install the real
+omnigent and require that its guard accepts it; the macOS job does it a second time over what an
+interrupted installation leaves.
+
+**Not covered here.**
+
+- An install root with a space in its path, or with more than 74 characters. uv then puts a shell
+  script in front of its Python commands (measured with uv 0.12.10), and the guard refuses that with
+  `unsupported-python-console-script`. The default location is short enough.
+- An install root reached through a symbolic link, for example `~/.local/share/pi-agent` linked to
+  another disk. uv writes the path as it is spelled, the plugin finds its Python through the resolved
+  path, and the guard refuses the command for the same reason, after the whole download. Install to
+  the real path instead. Seen in the seventh AI review with real uv, the real plugin and guard and a
+  stand-in for Omnigent; not with the real Omnigent.
+- An Omnigent of your own in `/usr/local/bin`. The plugin looks there before it looks for its own copy
+  (read in the source, not tried), and the guard refuses it. One in `~/.local/bin` is not in the way.
+
+## 28. Omnigent 0.16.0: four things that do not work in its Antigravity, Codex and Pi conversations
+
+Found on 2026-12-17, after the first two were reported from a phone. All four are in the Omnigent that
+this version installs (0.16.0); none is new in 0.2.18, and none is fixed by it.
+
+**The model of an Antigravity conversation cannot be changed from the web page.** A server whose page
+offers a model menu for these conversations (omnigent.woowtech.io does) shows it empty: "No usable
+models are available for this session" and "Loading model… (current)". The page asks the host for the
+list, and Omnigent 0.16.0 answers that model options are unsupported for `antigravity-native`. No
+published Omnigent up to 0.26.0 can list or switch Antigravity's models from the page (read in the
+packages 0.23.0 and 0.26.0); agy's own choice decides the model of every message. To change it, type
+`/model` in agy, in the conversation's terminal. Omnigent types every message into that terminal, so
+the messages after it get the new model (read in the code, not tried).
+
+**A message sent from a narrow screen can be reported as not delivered although agy has it.** The
+error is the one of section 24, `Could not deliver the turn to the agy TUI: agy did not render the
+pasted message in its input box before submit`, but the tail of agy's screen in the error shows your
+own message in agy's input box, not the wizard. Omnigent 0.16.0 looks for the first 24 characters of
+the message's first line on one line of that box. agy wraps long lines, and in a terminal 48 columns
+wide, as on a phone, a line of the box holds 22 Chinese characters, so a first line of 23 or more is
+never found. Measured on 2026-12-17 by running 0.16.0's own check on the screen saved with the error,
+48 columns wide: it fails. On screens rebuilt from it at 60, 80 and 120 columns it passes, and English
+text passes at 48. On the host where it was reported, this happened in 2 of 6 starts of an Antigravity
+conversation, both in the same conversation, the second time with the same message sent again.
+Omnigent 0.23.0 joins the wrapped lines before it compares, and passes. What to do: on a phone, keep
+the first line short and write the rest from the second line on, or use a wider window. With 0.16.0's
+own check on screens rebuilt the same way, a Chinese first line passes when it fits on one line of the
+box: up to 22 characters at 48 columns, 18 at 40 and 14 at 32 (half the width, less 2); from 52
+columns on, any length passes. It needs at least 4 characters, or the check takes the next line. A message so long that agy's input box
+scrolls (agy then shows how many more lines there are) may fail whatever its first line: 0.23.0 also
+looks for the end of the message, 0.16.0 does not (read in the code, not tried). After the error the
+message can still be in agy's input box, not sent: once agy went on with it about 12 seconds later,
+and the log does not show what sent it; once nothing happened. So look at the conversation's terminal
+before you send the message again; if it is still in agy's input box, Enter there sends it (not
+tried).
+
+**With session-home, Codex, Pi and Antigravity conversations do not get Omnigent's own tools.** After
+`pi-agent-session-home enable`, and on a Mac after `pi-agent-session-home-macos enable` or `cutover`,
+`~/.omnigent` is a link to the install's `home/.omnigent` (`docs/SESSION-HOME.md`). Omnigent 0.16.0 keeps the folders of these conversations under
+`~/.omnigent` and refuses a folder with a link in its path for the files that hold its keys, a
+protection against a link placed by another user. Their runner logs then say `Failed to start comment
+relay ... refusing to use .../.omnigent: is a symlink`, and Omnigent's own MCP server, with tools such
+as comments, other sessions, terminals and scheduled tasks, does not start in them. Claude
+conversations keep their folders elsewhere and are not affected. Without session-home the host's HOME
+is the install's own `home`, where `.omnigent` is a real folder, and nothing is refused (read in the
+code). Measured on 2026-12-17 on one Linux host where session-home has been on since 2026-11-02; Macs
+were not measured: the refusal is in 262 of 262 Codex, 58 of 59 Pi and
+6 of 6 Antigravity runner logs and in none of 215 Claude logs; 52 of 58 Codex conversation folders
+record Omnigent's MCP server as failed to start, the other 6 have no entry for it. Omnigent 0.23.0
+builds these folders from `OMNIGENT_DATA_DIR`, which the plugin sets to the real folder, so the check
+would no longer meet the link (read in the code, not tried on a host).
+
+**The instructions of an Omnigent agent do not reach Antigravity or Pi.** The runner log says `agent
+instructions not delivered`, with `harness=antigravity-native` or `harness=pi-native` and
+`delivery=not-delivered`. Omnigent 0.16.0 gives them to neither engine; 0.23.0 gives them to Pi, and
+0.26.0 to both (read in the packages).
+
+Moving the hosts to a newer Omnigent is a change of its own: the bundled plugin accepts only 0.16.0,
+and 0.23.0 removes the folders of Codex, Pi and Antigravity conversations that have been idle for 7
+days, with what Codex needs to continue them; the plugin of this version keeps every such folder that
+holds anything. It is not part of 0.2.18.

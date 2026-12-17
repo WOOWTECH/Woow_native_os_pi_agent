@@ -111,6 +111,22 @@ else
   [ "$(calls)" = 1 ] && ok "with the tools: uv's rename reaches the real tool, as it always did" || no "with the tools: uv's rename reaches the real tool, as it always did" "it was called $(calls) time(s)"
 fi
 
+echo "== the service stage on Linux, over a pi-web that runs already: an upgrade takes effect at its next start, and says so"
+# systemctl and loginctl are stand-ins that note what they are asked; the real ones are never called.
+SVC="$W/svc"; mkdir -p "$SVC"
+printf '#!/bin/bash\necho "$*" >> %s/systemctl.calls\ncase "$*" in *is-active*) [ -e %s/pi-web-runs ] ;; esac\n' "$W" "$W" > "$SVC/systemctl"
+printf '#!/bin/bash\nexit 0\n' > "$SVC/loginctl"; chmod 755 "$SVC/systemctl" "$SVC/loginctl"
+run_service() {   # run_service LABEL -> exit status of the service stage
+  : > "$W/systemctl.calls"
+  env -i HOME="$W/home" USER=nobody PATH="$SVC:/usr/bin:/bin" PI_AGENT_HOME="$PA" \
+    /bin/bash -c 'source "$1/install.sh"; OS=linux; stage_service' _ "$HERE" > "$W/$1.log" 2>&1
+}
+restart='systemctl --user restart pi-web.service'
+if run_service fresh && grep -q 'enabled + started' "$W/fresh.log" && ! grep -q WARN "$W/fresh.log"; then ok "not running: started, and nothing to add"; else no "not running: started, and nothing to add" "$(tail -3 "$W/fresh.log" | cut -c1-200)"; fi
+touch "$W/pi-web-runs"
+if run_service running && grep -q "WARN.*still runs the version from before.*$restart" "$W/running.log" && ! grep -q 'enabled + started' "$W/running.log"; then ok "running: the log names the restart that is still to be done"; else no "running: the log names the restart that is still to be done" "$(tail -3 "$W/running.log" | cut -c1-200)"; fi
+if grep -q 'enable --now pi-web.service' "$W/systemctl.calls" && ! grep -q restart "$W/systemctl.calls"; then ok "...and the installer does not restart it: it may run inside that service"; else no "...and the installer does not restart it: it may run inside that service" "$(tr '\n' '|' < "$W/systemctl.calls" | cut -c1-200)"; fi
+
 echo "== the stand-in matches the real pinned uv (only when one is at hand)"
 REALUV=""
 for c in "${PI_TEST_UV:-}" "${PI_AGENT_HOME:-$HOME/.local/share/pi-agent}/bin/uv"; do

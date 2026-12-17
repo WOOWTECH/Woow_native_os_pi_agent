@@ -22,6 +22,19 @@ acceptance require separate host evidence.
 | **macOS** (Intel x86_64, 13.7 + 15.4 verified) | ✅ installs end to end with no compiler, Omnigent dependencies complete · since v0.2.5 · see [`docs/MACOS.md`](docs/MACOS.md#intel-macs-x86_64) |
 | **Windows (WSL2)** | ⏳ reuses the Linux path |
 
+**0.2.18 adds Google's Antigravity CLI (`agy`) and closes a way around Pi Web's password.**
+
+- **Antigravity.** A fresh install also installs `agy` 1.5.25 when the machine has none: about 104 MiB from Google, 304 MiB unpacked. `PI_AGENT_ANTIGRAVITY=skip` leaves it out, and when the download fails the rest of the installation goes on. An existing install gets it only with `PI_AGENT_ANTIGRAVITY=install`. Agent Connect and Omnigent can use it after you have signed in with Google yourself. See [docs/ANTIGRAVITY.md](docs/ANTIGRAVITY.md).
+- **Before you use it in Omnigent, sign in and answer agy's first screens once, in Pi Agent's own HOME:** `env HOME="$HOME/.local/share/pi-agent/home" ~/.local/share/pi-agent/bin/agy`. Doing it in your own HOME does not count there. Until you have, Omnigent conversations skip agy's first-run wizard, Google's Terms of Service & Data Use screen included, and which data-use setting then applies was not determined.
+- **On Linux, Omnigent does not see a login in the desktop keyring** and refuses a new Antigravity conversation. One more sign-in, kept in a file, solves it: [docs/ANTIGRAVITY.md, "Sign in"](docs/ANTIGRAVITY.md#sign-in).
+- **In Agent Connect, and in every app paired with it, a new Antigravity conversation starts in Full access**: it runs commands and changes files without asking. Choose `Default` in the mode menu first if you want to be asked.
+- **Pi Web.** Its preview-mode secrets are replaced at every start ([security note](#security-note-pi-webs-preview-mode-secrets)). Restart Pi Web once after upgrading (on Linux `systemctl --user restart pi-web.service`, typed in a terminal on that machine and not in a conversation that runs on it; the macOS installer does it itself), then stop and start Agent Connect once.
+- **Omnigent on a new installation.** With 0.2.9 to 0.2.17, Omnigent could not be connected on a machine that got Pi Agent for the first time (`DEPENDENCIES_MISSING`). Installing 0.2.18 over it and restarting Pi Web repairs that; Pi Web then installs Omnigent by itself, about 1.1 GB: [docs/OPERATIONS-GOTCHAS.md](docs/OPERATIONS-GOTCHAS.md), section 27.
+- **Not fixed: four limits of the bundled Omnigent 0.16.0.** The model of an Antigravity conversation cannot be changed from Omnigent's web page (type `/model` in agy, in the conversation's terminal; not tried); a message whose first line has more Chinese characters than fit on one line of agy's input box (23 or more at 48 columns, as on a phone; fewer on a narrower screen) can be reported as not delivered although agy has it; with session-home, Codex, Pi and Antigravity conversations do not get Omnigent's own tools; an agent's instructions do not reach Antigravity or Pi: [docs/OPERATIONS-GOTCHAS.md](docs/OPERATIONS-GOTCHAS.md), section 28.
+- **Node.** The first upgrade replaces the scoped Node once with a verified copy of the same version and keeps the old folder, about 200 MB, at `~/.local/share/pi-agent/.node-previous`; delete it when Pi Agent works. If you added tools to that folder, the Node that is there stays, with a warning: [docs/NODE-INSTALL-RECOVERY.md](docs/NODE-INSTALL-RECOVERY.md).
+- **No person has reviewed the source changes in this release.** AI agents wrote them, other AI agents reviewed them, CI and real hosts exercised them, and the repository owner accepted the release on that basis. What was checked, and the known limits: [docs/OWNED-DRAFT-AUTHORITY-REVIEW.md](docs/OWNED-DRAFT-AUTHORITY-REVIEW.md).
+- It bundles Agent Connect `0.1.29-antigravity.0`, Omnigent `0.3.44-antigravity.0` and shared runtime `0.1.7-antigravity.0`, which are not released separately. Changes and upgrade notes: [docs/RELEASE-PREPARATION.md](docs/RELEASE-PREPARATION.md#0218).
+
 **0.2.17 moves Agent Connect to official Paseo 0.18.1.** It pairs Agent Connect `0.1.28` (source `5f93b865a63a64bbacbdd9a0401c96575d726111`, archive SHA-256 `da94791ed9dad247766b5e2821736726926e78a1e747c0b90df2dbfc207f59e0`) with Omnigent `0.3.43` (source `90a8fb6f21224bfef494fb4db9111016a9340c82`, archive SHA-256 `a6a30b4f1180ab9f4efae91bda63a2d94cda0ee60e2714e8422addef3478e420`); both are GitHub release assets, and Omnigent 0.3.43 accepts only Agent Connect 0.1.28, so the two move together. The managed daemon runtime is `0.18.1-r1-5c179b2ea977`. A running 0.17.5 daemon keeps serving with `RESTART_REQUIRED` until a normal stop and start, which keeps the same `PASEO_HOME` with its server identity, pairing, workspaces, Tasks and settings; the 0.17.5 runtime stays available for rollback. Upgrading from Agent Connect 0.1.4–0.1.23 no longer turns on a Paseo the host had switched off. Pi Web 0.10.0, the combined adapter (`8d55d6824307023eed5ead7fa89080650d3981fae1746378db9a400fab8a9632`) and shared runtime 0.1.6 are unchanged. Details: [docs/RELEASE-PREPARATION.md](docs/RELEASE-PREPARATION.md#0217).
 
 **v0.2.15 fixes Agent Connect startup feedback.** The settings panel follows
@@ -55,26 +68,30 @@ hard-linking them.
 
 ## Install
 
+Antigravity CLI is included for fresh installs when no user `agy` is present.
+For existing installations, opt in and review login, PATH, and sharing details in
+[docs/ANTIGRAVITY.md](docs/ANTIGRAVITY.md).
+
 ### macOS — source installer with prebuilt pi-web (recommended)
 
 Check out the source that matches the release:
 
 ```bash
-git clone --branch v0.2.17 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.18 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
 ```
 
 Then run the command for your Mac. **Apple silicon (arm64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.17/piweb-0.10.0-macos-arm64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.18/piweb-0.10.0-macos-arm64.tar.gz \
   ./install.sh
 ```
 
 **Intel (x64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.17/piweb-0.10.0-macos-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.18/piweb-0.10.0-macos-x64.tar.gz \
   ./install.sh
 ```
 
@@ -95,9 +112,9 @@ full toolchain. Releases ship that tree prebuilt per platform, so no compiler is
 needed and the build disappears entirely.
 
 ```bash
-git clone --branch v0.2.17 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.18 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.17/piweb-0.10.0-linux-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.18/piweb-0.10.0-linux-x64.tar.gz \
   ./install.sh
 ```
 
@@ -169,7 +186,7 @@ cd Woow_native_os_pi_agent
 Run one or more stages instead of the whole thing:
 
 ```bash
-./install.sh preflight node fetch piweb clis paseo omnigent wire service
+./install.sh preflight node fetch piweb clis shared paseo omnigent wire service
 ```
 
 Prereqs are auto-installed per OS (Homebrew / apt / dnf). Override the install

@@ -187,18 +187,34 @@ tar cf - -C "$HERE" install.sh lib rootfs scripts tests docs README.md vendor ca
 printf '%s\n' "$VERSION" > "$ROOT$PAYLOAD/VERSION"
 mkdir -p "$ROOT$PAYLOAD/tools"
 cp -Rp "$TOOLS/." "$ROOT$PAYLOAD/tools/"
-for f in install.sh lib/pins.sh vendor/omnigent-requirements.lock candidate-packages/woowtech-pi-agent-shared-runtime-0.1.6.tgz VERSION \
-         rootfs/bin/flock rootfs/bin/pi-agent-env.sh tools/bin/tmux; do
+# The candidate path follows the same pinned version as install.sh.
+. "$HERE/lib/pins.sh"
+for f in install.sh lib/pins.sh lib/node-rename-noreplace.sh vendor/omnigent-requirements.lock "candidate-packages/woowtech-pi-agent-shared-runtime-${PIN_SHARED_RUNTIME_VERSION}.tgz" VERSION \
+         rootfs/bin/flock rootfs/bin/pi-agent-env.sh rootfs/bin/agy rootfs/bin/pi-agent-agy-session.mjs tools/bin/tmux; do
   [ -e "$ROOT$PAYLOAD/$f" ] || die "payload is missing $f"
 done
 mkdir -p "$ROOT/Applications" "$WORK/resources"
 cp "$HERE/scripts/macos/Pi-Agent.command" "$ROOT/Applications/Pi Agent.command"
 cp "$HERE/scripts/macos/Pi-Agent.command" "$ROOT/Applications/Pi Agent Repair.command"
 chmod 755 "$ROOT/Applications/"*.command
+# Before anything is downloaded: the postinstall runs the whole setup, and Installer shows the conclusion
+# page only when that is over.
+cat > "$WORK/resources/welcome.html" <<'HTML'
+<html><body><h1>Pi Agent</h1>
+<p>This also runs the setup, which downloads what Pi Agent needs from the internet.</p>
+<p>If Pi Agent is new on this Mac, the setup also downloads Google's Antigravity CLI (agy, about 100 MB, from Google),
+unless the Mac has an agy already. Upgrading an existing Pi Agent does not add it. Pi Agent does not need agy, but this
+package cannot leave it out: to install without it, stop here and follow README.md at
+https://github.com/WOOWTECH/Woow_native_os_pi_agent with PI_AGENT_ANTIGRAVITY=skip.</p></body></html>
+HTML
 cat > "$WORK/resources/conclusion.html" <<'HTML'
 <html><body><h1>Pi Agent</h1>
 <p>Open Applications → Pi Agent.command to start Pi Agent in your browser.
 Terminal shows startup progress. Internet is required for first setup.</p>
+<p>If Pi Agent is new on this Mac, it now has Google's Antigravity CLI (agy) as well, unless the Mac had an agy already
+or the download failed; Pi Agent Repair.command tries that again. You can use agy after you sign in to it. Until then,
+and only while Omnigent is connected, agy is started several times a minute to ask whether you have. How to sign in and
+how to remove it: /usr/local/lib/woow-pi-agent/docs/ANTIGRAVITY.md</p>
 <p>If setup failed, open Pi Agent Repair.command to retry while keeping your data.
 Setup logs: ~/.local/share/pi-agent/logs/macos-setup.log (or your existing custom install directory).
 Installer log: /var/log/woow-pi-agent-install.log.</p></body></html>
@@ -298,7 +314,7 @@ grep -q "hostArchitectures=\"$HOSTARCH\"" "$DIST" || die "could not restrict the
 # `installer: Package name is ` with nothing after it.
 sed -i '' -E "s#(<installer-gui-script[^>]*>)#\\1<title>$TITLE</title>#" "$DIST"
 grep -q "<title>$TITLE</title>" "$DIST" || die "could not give the pkg its title"
-sed -i '' -E 's#</installer-gui-script>#<conclusion file="conclusion.html"/></installer-gui-script>#' "$DIST"
+sed -i '' -E 's#</installer-gui-script>#<welcome file="welcome.html"/><conclusion file="conclusion.html"/></installer-gui-script>#' "$DIST"
 rm -f "$PKG"
 productbuild --resources "$WORK/resources" --distribution "$DIST" --package-path "$WORK" "$PKG" >/dev/null
 

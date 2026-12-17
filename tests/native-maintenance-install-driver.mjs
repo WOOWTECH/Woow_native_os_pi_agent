@@ -16,6 +16,9 @@ const run = async (command,args,options) => {
   if(command===python && args[0].endsWith('omnigent-model-options-patch.py')) {
     events.push('model'); if(scenario==='model-throws')throw Error('fixture model failure');return {code:scenario==='model-fails'?1:0};
   }
+  if(command===python && args[0].endsWith('omnigent-agy-onboarding-patch.py')) {
+    events.push('agy'); if(scenario==='agy-throws')throw Error('fixture agy failure');return {code:scenario==='agy-fails'?1:0};
+  }
   if(command===python && args[0]==='-I' && args[1]==='-B' && args[2].endsWith('maintenance_preservation.py')) {
     events.push('maintenance');
     if(scenario==='guard-throws')throw Error('fixture guard failure');

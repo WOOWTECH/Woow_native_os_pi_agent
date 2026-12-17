@@ -14,14 +14,15 @@ Status as of 2026-11-01, verified on an **M2 MacBook Air, macOS 26.4.1, 8 GB RAM
 | CJK path patch | ✅ applied |
 | Skill / MCP sharing (`pi-agent-share-state.mjs`) | pure Node, no platform assumptions |
 | launchd user agent | installer writes `~/Library/LaunchAgents/io.woowtech.pi-agent.plist` |
-| Omnigent / Paseo **plugin** runtime | ⛔ blocked — see [Phase B](#phase-b-the-plugin-darwin-port) |
+| Omnigent / Paseo **plugin** runtime | ✅ installs and runs; what it took: [What the plugins actually needed](#what-the-plugins-actually-needed-measured-not-predicted) and [Connecting to Omnigent on macOS](#connecting-to-omnigent-on-macos) |
 
 ## Host requirements
 
 **Neither Homebrew nor the Command Line Tools is required for the `.pkg`
 install** (the prebuilt pi-web path). What runs is part of macOS itself —
 `curl`, `bsdtar` (which reads `.tar.xz` through libarchive, so no `xz` binary is
-needed) and `/usr/bin/perl` — or is installed scoped under `$PI_AGENT_HOME`:
+needed), `/usr/bin/perl` and `/usr/bin/ruby` with its Fiddle module (one system
+call that replaces the scoped Node atomically) — or is installed scoped under `$PI_AGENT_HOME`:
 its own Node, the pinned **uv** binary, uv's own CPython for the Omnigent venv,
 a `flock` shim and the bundled `tmux`.
 

@@ -33,8 +33,9 @@ if [ "$#" -gt 0 ]; then
   done
 fi
 if [ "$_pa_sync" = 1 ]; then
+  # codex starts even where nobody can read the message; why it is a subshell that writes it: bin/agy.
   "${PI_AGENT_HOME}/node/bin/node" "${PI_AGENT_HOME}/bin/pi-agent-share-state.mjs" >/dev/null \
-    || echo "pi-agent: shared MCP/skills sync failed; starting codex with previous settings" >&2
+    || ( trap '' PIPE; echo "pi-agent: shared MCP/skills sync failed; starting codex with previous settings" ) >&2 || true
 fi
 
 exec "${PI_AGENT_HOME}/clis/codex/node_modules/.bin/codex" "$@"

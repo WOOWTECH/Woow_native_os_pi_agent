@@ -1,16 +1,22 @@
 #!/bin/bash
-# The Pi model-options patch must be on disk before the Omnigent host starts -- including on a fresh install.
+# Both patches of the plugin's omnigent must be on disk before the Omnigent host starts -- including on a fresh
+# install: the Pi model-options patch, and the first-run patch for Antigravity. And an installation of it that was
+# interrupted must not spoil the next one.
 #
 # Why this exists. pi-web-start.sh patches the omnigent the plugin installed, at every service start, and skips
 # the step while that omnigent does not exist. On a fresh install it does not exist at the first start: the plugin
 # installs it a few seconds later, so the first host loaded an unpatched module and kept it (a pi-web restart does
 # not restart the host): Pi showed `ready: false`, no models, in Omnigent, while `pi --list-models` listed them all
-# (docs/OPERATIONS-GOTCHAS.md section 21). The fix has two halves, and this suite checks both and then the wiring:
+# (docs/OPERATIONS-GOTCHAS.md section 21). The Antigravity patch (section 24) had the same gap: it arrived at the
+# second start. The fix has two halves, and this suite checks both and then the wiring:
 #   A  omnigent-plugin-model-options-hook-patch.mjs: applies, is idempotent, gated, anchored, leaves no half-patch
 #   B  it composes with the darwin patch, in either order
-#   C  the REAL installDependencies() of the patched plugin, with stand-ins for uv and the tool's python: the
-#      patch runs right after the install and before the plugin looks at the result -- on install and on update,
-#      not otherwise, never fails the install
+#   C  the REAL installDependencies() of the patched plugin, with stand-ins for uv and the tool's python: both
+#      patches run right after the install and before the plugin looks at the result -- on install and on update,
+#      not otherwise, neither fails the install nor keeps the other from running. Where uv goes on in what an
+#      interrupted installation has left, and fails or writes a command that the plugin's guard would refuse, the
+#      omnigent is built anew first -- and only then (docs/OPERATIONS-GOTCHAS.md section 27; with the real uv and
+#      the real guard in tests/macos-installer.mjs)
 #   D  install.sh: `wire` installs the file and patches the plugin tree; `fetch` (from file:// copies of the
 #      pinned tarballs) patches a fresh tree again after the tree is replaced
 #   E  pi-web-start.sh applies it at every start, so a re-extracted plugin tree is covered at once
@@ -71,32 +77,50 @@ tar xzf "$OMNI_TGZ" --strip-components=1 -C "$PRISTINE" || die "cannot unpack th
 HOOK="$HERE/rootfs/bin/omnigent-plugin-model-options-hook-patch.mjs"
 DARWIN="$HERE/rootfs/bin/omnigent-plugin-darwin-patch.mjs"
 MARK="model-options-hook (Woow native installer)"
+MARK_REBUILD="interrupted-install (Woow native installer)"
 copy_plugin() { rm -rf "$1"; cp -R "$PRISTINE" "$1"; }
 installer_of() { printf '%s/src/installer.mjs' "$1"; }
 
 echo "== A. the patch: applies, once, anchored, version-gated"
 P="$WORK/a"; copy_plugin "$P"
 "$NODE" "$HOOK" "$P" > "$WORK/a1.log" 2>&1; rc=$?
-if [ "$rc" = 0 ] && grep -qF "$MARK" "$(installer_of "$P")" && [ -f "$(installer_of "$P").orig" ]; then
-  ok "applies to the pinned plugin $PIN_OMNIGENT_PLUGIN_VERSION (marker in src/installer.mjs, pristine kept as .orig)"
+if [ "$rc" = 0 ] && grep -qF "$MARK" "$(installer_of "$P")" && grep -qF "$MARK_REBUILD" "$(installer_of "$P")" && [ -f "$(installer_of "$P").orig" ]; then
+  ok "applies to the pinned plugin $PIN_OMNIGENT_PLUGIN_VERSION (markers in src/installer.mjs, pristine kept as .orig)"
 else no "applies to the pinned plugin $PIN_OMNIGENT_PLUGIN_VERSION" "rc=$rc $(tr '\n' ' ' < "$WORK/a1.log" | cut -c1-260)"; fi
 "$NODE" --check "$(installer_of "$P")" 2>"$WORK/a-check.log" && ok "the patched src/installer.mjs is valid JavaScript" || no "the patched src/installer.mjs is valid JavaScript" "$(head -3 "$WORK/a-check.log")"
 cmp -s "$(installer_of "$P").orig" "$(installer_of "$PRISTINE")" && ok "...and the .orig is byte for byte the pinned file" || no "the .orig is the pinned file" "differs"
 before="$(sha256_file "$(installer_of "$P")")"
 "$NODE" "$HOOK" "$P" > "$WORK/a2.log" 2>&1
-if [ "$(sha256_file "$(installer_of "$P")")" = "$before" ] && grep -q "already patched — no change" "$WORK/a2.log"; then ok "a second run changes nothing (reports already patched)"
+if [ "$(sha256_file "$(installer_of "$P")")" = "$before" ] && [ "$(grep -c "already patched — no change" "$WORK/a2.log")" = 2 ]; then ok "a second run changes nothing (reports already patched)"
 else no "a second run changes nothing" "$(tr '\n' ' ' < "$WORK/a2.log" | cut -c1-200)"; fi
 G="$WORK/a-gate"; copy_plugin "$G"
 "$NODE" -e 'const f=process.argv[1]; const p=JSON.parse(require("fs").readFileSync(f,"utf8")); p.version="9.9.9"; require("fs").writeFileSync(f, JSON.stringify(p))' "$G/package.json"
 "$NODE" "$HOOK" "$G" > "$WORK/a-gate.log" 2>&1
 if cmp -s "$(installer_of "$G")" "$(installer_of "$PRISTINE")" && grep -q "SKIPPING" "$WORK/a-gate.log"; then ok "a plugin version it was not validated against is left alone, loudly (SKIPPING)"
 else no "a plugin version it was not validated against is left alone" "$(tr '\n' ' ' < "$WORK/a-gate.log" | cut -c1-200)"; fi
-M="$WORK/a-moved"; copy_plugin "$M"
-"$NODE" -e 'const f=process.argv[1]; let s=require("fs").readFileSync(f,"utf8"); s=s.replace("if (discovery.omnigent?.available) {","if (discovery.omnigent && discovery.omnigent.available) {"); require("fs").writeFileSync(f,s)' "$(installer_of "$M")"
+respell() {  # respell <plugin dir> patches|rebuild: the anchor of that edit no longer reads the same
+  "$NODE" -e 'const [f,which]=process.argv.slice(1); const s=require("fs").readFileSync(f,"utf8");
+    const [a,b]=which==="patches" ? ["if (discovery.omnigent?.available) {","if (discovery.omnigent && discovery.omnigent.available) {"]
+      : ["if (execution?.code !== 0) {\n        issues.push(\u0027Omnigent dependency","if (!execution || execution.code !== 0) {\n        issues.push(\u0027Omnigent dependency"];
+    if(!s.includes(a)) process.exit(1); require("fs").writeFileSync(f,s.replace(a,()=>b))' "$(installer_of "$1")" "$2" || die "the plugin has no anchor for: $2"
+}
+M="$WORK/a-moved"; copy_plugin "$M"; respell "$M" patches; respell "$M" rebuild
 cp "$(installer_of "$M")" "$WORK/a-moved.before"
 "$NODE" "$HOOK" "$M" > "$WORK/a-moved.log" 2>&1
-if cmp -s "$(installer_of "$M")" "$WORK/a-moved.before" && grep -q "expected exactly 1" "$WORK/a-moved.log"; then ok "an anchor that moved is not half-patched: the file stays as it was, with the reason logged"
-else no "an anchor that moved is not half-patched" "$(tr '\n' ' ' < "$WORK/a-moved.log" | cut -c1-200)"; fi
+if cmp -s "$(installer_of "$M")" "$WORK/a-moved.before" && [ "$(grep -c "expected exactly 1" "$WORK/a-moved.log")" = 2 ]; then ok "anchors that moved are not half-patched: the file stays as it was, with the reasons logged"
+else no "anchors that moved are not half-patched" "$(tr '\n' ' ' < "$WORK/a-moved.log" | cut -c1-200)"; fi
+for which in patches rebuild; do
+  M="$WORK/a-moved-$which"; copy_plugin "$M"; respell "$M" "$which"
+  [ "$which" = patches ] && { gone="$MARK"; other="$MARK_REBUILD"; } || { gone="$MARK_REBUILD"; other="$MARK"; }
+  "$NODE" "$HOOK" "$M" > "$WORK/a-moved-$which.log" 2>&1
+  if grep -qF "$other" "$(installer_of "$M")" && ! grep -qF "$gone" "$(installer_of "$M")" && [ "$(grep -c "expected exactly 1" "$WORK/a-moved-$which.log")" = 1 ]; then ok "...and one that moved ($which) does not keep the other edit away"
+  else no "...and one that moved ($which) does not keep the other edit away" "$(tr '\n' ' ' < "$WORK/a-moved-$which.log" | cut -c1-200)"; fi
+done
+OLDP="$WORK/a-old"; copy_plugin "$OLDP"
+"$NODE" -e 'const f=process.argv[1]; const p=JSON.parse(require("fs").readFileSync(f,"utf8")); p.version="0.3.34"; require("fs").writeFileSync(f, JSON.stringify(p))' "$OLDP/package.json"
+"$NODE" "$HOOK" "$OLDP" > "$WORK/a-old.log" 2>&1
+if grep -qF "$MARK" "$(installer_of "$OLDP")" && ! grep -qF "$MARK_REBUILD" "$(installer_of "$OLDP")"; then ok "a plugin from before the maintenance guard (0.3.34) gets the patches only"
+else no "a plugin from before the maintenance guard (0.3.34) gets the patches only" "$(tr '\n' ' ' < "$WORK/a-old.log" | cut -c1-200)"; fi
 
 echo "== B. it composes with the darwin patch, in either order"
 for order in "hook darwin" "darwin hook"; do
@@ -104,13 +128,14 @@ for order in "hook darwin" "darwin hook"; do
   for which in $order; do
     if [ "$which" = hook ]; then "$NODE" "$HOOK" "$C" >/dev/null 2>&1; else "$NODE" "$DARWIN" "$C" >/dev/null 2>&1; fi
   done
-  n_hook="$(grep -cF "$MARK" "$(installer_of "$C")")"; n_launch="$(grep -c "first-launch (Woow native installer)" "$(installer_of "$C")")"; n_uv="$(grep -c "uv-constraints (Woow native installer)" "$(installer_of "$C")")"
-  if "$NODE" --check "$(installer_of "$C")" 2>/dev/null && [ "$n_hook" = 1 ] && [ "$n_launch" = 0 ] && [ "$n_uv" = 1 ]; then ok "$order: valid JavaScript, every edit exactly once"
-  else no "$order: valid JavaScript, every edit exactly once" "hook=$n_hook launch=$n_launch uv=$n_uv"; fi
+  n_hook="$(grep -cF "$MARK" "$(installer_of "$C")")"; n_rebuild="$(grep -cF "$MARK_REBUILD" "$(installer_of "$C")")"; n_launch="$(grep -c "first-launch (Woow native installer)" "$(installer_of "$C")")"; n_uv="$(grep -c "uv-constraints (Woow native installer)" "$(installer_of "$C")")"
+  if "$NODE" --check "$(installer_of "$C")" 2>/dev/null && [ "$n_hook" = 1 ] && [ "$n_rebuild" = 1 ] && [ "$n_launch" = 0 ] && [ "$n_uv" = 1 ]; then ok "$order: valid JavaScript, every edit exactly once"
+  else no "$order: valid JavaScript, every edit exactly once" "hook=$n_hook rebuild=$n_rebuild launch=$n_launch uv=$n_uv"; fi
 done
 
-echo "== C. the real installDependencies(): the patch runs right after the install, before the plugin looks at the result"
+echo "== C. the real installDependencies(): both patches run right after the install, before the plugin looks at the result"
 cat > "$WORK/drive.mjs" <<'JS'
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 const [installer, platform, arch, mode, scenario] = process.argv.slice(2);
@@ -129,29 +154,45 @@ const discover = async () => {
     omnigent: installed ? { available: true, path: managed, version: '0.16.0' } : { available: false, path: null },
   };
 };
-const installLinkModes = [];
+const installLinkModes = [], uvCalls = [];
 const run = async (command, args, options = {}) => {
   if (args[0] === 'tool' && args[1] === 'install') {
     events.push('uv-install');
-    installLinkModes.push(options.env.UV_LINK_MODE);
+    installLinkModes.push(options.env.UV_LINK_MODE); uvCalls.push(args.join(' '));
     if (scenario === 'uv-fails') return { code: 1, stdout: '', stderr: 'boom' };
+    if (scenario === 'left-broken' && !args.includes('--force')) return { code: 2, stdout: '', stderr: 'No executables are provided' };
+    if (scenario === 'left-then-throws' && args.includes('--force')) throw new Error('spawn failed');
     installed = true;
+    // The first line of the command, as uv writes it: .../bin/python in a new environment, .../bin/python3 where it
+    // goes on in one that an interrupted installation has left, a shell script where the path is too long or has a space.
+    const anew = args.includes('--force') || !scenario.startsWith('left');
+    const line = scenario === 'shell-command' ? '#!/bin/sh' : scenario === 'elsewhere' ? '#!/usr/bin/python3' : `#!${path.join(tool, 'bin', anew ? 'python' : 'python3')}`;
+    fs.mkdirSync(path.join(tool, 'bin'), { recursive: true }); fs.mkdirSync(path.dirname(managed), { recursive: true });
+    fs.writeFileSync(path.join(tool, 'bin', 'omnigent'), `${line}\n# the rest\n`);
+    fs.rmSync(managed, { force: true }); fs.symlinkSync(path.join(tool, 'bin', 'omnigent'), managed);
   } else if (args[0] === '--version' && command === managed) {
     events.push('first-run');
   } else if (command === path.join(tool, 'bin', 'python')) {
-    events.push('patch'); patchCalls.push({ command, args, timeoutMs: options.timeoutMs });
-    if (scenario === 'patch-throws') throw new Error('spawn failed');
-    if (scenario === 'patch-exit1') return { code: 1, stdout: '', stderr: 'nope' };
+    const which = args[0].endsWith('-model-options-patch.py') ? 'models' : 'agy';
+    events.push(which); patchCalls.push({ command, args, timeoutMs: options.timeoutMs });
+    if (scenario === `${which}-throws`) throw new Error('spawn failed');
+    if (scenario === `${which}-exit1`) return { code: 1, stdout: '', stderr: 'nope' };
   }
   return { code: 0, stdout: '', stderr: '' };
 };
-const env = { PATH: '/usr/bin:/bin', HOME: stateDir, UV_LINK_MODE: 'hardlink', ...(paHome ? { PI_AGENT_HOME: paHome } : {}) };
+const env = { PATH: '/usr/bin:/bin', HOME: stateDir, UV_LINK_MODE: 'hardlink', ...(paHome ? { PI_AGENT_HOME: paHome } : {}),
+  ...(platform === 'darwin' ? { PI_OMNIGENT_UV_CONSTRAINTS: '/stand-in/constraints' } : {}) };
 const result = await installDependencies({ env, home: stateDir, stateDir, run, discover, platform, arch, update: mode === 'update', maintenance });
 if (installLinkModes.some(mode => mode !== 'copy') || env.UV_LINK_MODE !== 'hardlink') throw Error('copy-mode/caller-env regression');
-console.log(JSON.stringify({ events, patchCalls, maintenanceCalls, installLinkModes, ok: result.ok, issues: result.issues, installed: result.installed, tool, paHome }));
+console.log(JSON.stringify({ events, patchCalls, maintenanceCalls, installLinkModes, uvCalls, ok: result.ok, issues: result.issues, installed: result.installed, tool, paHome }));
 JS
-PAH="$WORK/pa-home"; mkdir -p "$PAH/bin"; printf '#!/usr/bin/env python3\n' > "$PAH/bin/omnigent-model-options-patch.py"
+PAH="$WORK/pa-home"; mkdir -p "$PAH/bin"
+for name in model-options agy-onboarding; do
+  [ -f "$HERE/rootfs/bin/omnigent-$name-patch.py" ] || die "rootfs/bin has no omnigent-$name-patch.py"   # the names the plugin will look for
+  printf '#!/usr/bin/env python3\n' > "$PAH/bin/omnigent-$name-patch.py"
+done
 PAH_NOFILE="$WORK/pa-home-nofile"; mkdir -p "$PAH_NOFILE/bin"
+PAH_ONE="$WORK/pa-home-one"; mkdir -p "$PAH_ONE/bin"; cp "$PAH/bin/omnigent-agy-onboarding-patch.py" "$PAH_ONE/bin/"
 LINUXP="$WORK/c-linux"; copy_plugin "$LINUXP"; "$NODE" "$HOOK" "$LINUXP" >/dev/null 2>&1
 DARWINP="$WORK/c-darwin"; copy_plugin "$DARWINP"; "$NODE" "$DARWIN" "$DARWINP" >/dev/null 2>&1; "$NODE" "$HOOK" "$DARWINP" >/dev/null 2>&1
 drive() {  # drive <plugin dir> <platform> <arch> <install|update|present> <scenario> <PI_AGENT_HOME or "">
@@ -162,28 +203,56 @@ expect() {  # expect <name> <json> <js condition on o>
   if printf '%s' "$2" | "$NODE" -e "const o=JSON.parse(require('fs').readFileSync(0,'utf8')); process.exit(($3) ? 0 : 1)" 2>/dev/null; then ok "$1"
   else no "$1" "$2"; fi
 }
-WANT_ARGS="o.patchCalls.length === 1 && o.patchCalls[0].command === o.tool + '/bin/python' && o.patchCalls[0].args.join(' ') === '$PAH/bin/omnigent-model-options-patch.py --tool-dir ' + o.tool && o.patchCalls[0].timeoutMs <= 60000"
+WANT_ARGS="o.patchCalls.map(c => c.args.join(' ')).join('|') === ['model-options', 'agy-onboarding'].map(n => '$PAH/bin/omnigent-' + n + '-patch.py --tool-dir ' + o.tool).join('|') && o.patchCalls.every(c => c.command === o.tool + '/bin/python' && c.timeoutMs <= 60000)"
 out="$(drive "$LINUXP" linux x64 install ok "$PAH")"
-expect "install: the tool's own python runs the patch with --tool-dir <the tool>, once, with a limit" "$out" "$WANT_ARGS"
-expect "...after the uv install and before the plugin looks at the result" "$out" "o.events.join(',') === 'discover,uv-install,patch,rediscover,maintenance' && o.ok === true && o.maintenanceCalls === 1 && o.installed.includes('omnigent')"
+expect "install: the tool's own python runs both patches with --tool-dir <the tool>, once each, with a limit" "$out" "$WANT_ARGS"
+expect "...after the uv install and before the plugin looks at the result" "$out" "o.events.join(',') === 'discover,uv-install,models,agy,rediscover,maintenance' && o.ok === true && o.maintenanceCalls === 1 && o.installed.includes('omnigent')"
+UV_INSTALL="tool install --python 3.12 omnigent==$PIN_OMNIGENT_VERSION"; UV_ANEW="tool install --python 3.12 --force omnigent==$PIN_OMNIGENT_VERSION"
+expect "...with the plugin's own call of uv, once" "$out" "o.uvCalls.join('|') === '$UV_INSTALL'"
+out="$(drive "$LINUXP" linux x64 install left-over "$PAH")"
+WANT_ANEW="o.uvCalls.join('|') === '$UV_INSTALL|$UV_ANEW' && o.events.join(',') === 'discover,uv-install,uv-install,models,agy,rediscover,maintenance' && o.ok === true && o.installLinkModes.join() === 'copy,copy'"
+expect "uv went on where an interrupted installation had stopped (.../bin/python3): built anew, then patched" "$out" "$WANT_ANEW"
+out="$(drive "$LINUXP" linux x64 install left-broken "$PAH")"
+expect "uv cannot go on in what an interrupted installation has left: built anew, then patched" "$out" "$WANT_ANEW"
+out="$(drive "$LINUXP" linux x64 install left-then-throws "$PAH")"
+expect "...and when that build cannot even start, it is a failed installation" "$out" "o.uvCalls.join('|') === '$UV_INSTALL|$UV_ANEW' && o.patchCalls.length === 0 && o.ok === false && o.issues.length === 1"
+for scenario in shell-command elsewhere; do
+  out="$(drive "$LINUXP" linux x64 install "$scenario" "$PAH")"
+  expect "any other first line ($scenario) is left to the guard: one call of uv" "$out" "o.uvCalls.join('|') === '$UV_INSTALL'"
+done
+for which in "$OLDP" "$PRISTINE"; do
+  out="$(drive "$which" linux x64 install left-over "$PAH")"
+  expect "the control: $([ "$which" = "$OLDP" ] && echo "a plugin without the guard" || echo "the unpatched plugin") does not build anew" "$out" "o.uvCalls.join('|') === '$UV_INSTALL'"
+done
 out="$(drive "$LINUXP" linux arm64 update ok "$PAH")"
-expect "update (--force builds a new venv, so the patch went with the old one): patched again, in the same place" "$out" "o.events.join(',') === 'discover,uv-install,patch,rediscover,maintenance' && $WANT_ARGS"
+expect "update: one call, with the plugin's own --force" "$out" "o.uvCalls.join('|') === '$UV_ANEW'"
+expect "update (--force builds a new venv, so the patches went with the old one): patched again, in the same place" "$out" "o.events.join(',') === 'discover,uv-install,models,agy,rediscover,maintenance' && $WANT_ARGS"
 out="$(drive "$DARWINP" darwin x64 install ok "$PAH")"
-expect "Intel Mac $PIN_OMNIGENT_PLUGIN_VERSION: no obsolete warm-up; model hook then preservation" "$out" "o.events.join(',') === 'discover,uv-install,patch,rediscover,maintenance' && o.ok === true"
+expect "Intel Mac $PIN_OMNIGENT_PLUGIN_VERSION: no obsolete warm-up; both patches, then preservation" "$out" "o.events.join(',') === 'discover,uv-install,models,agy,rediscover,maintenance' && o.ok === true"
+out="$(drive "$DARWINP" darwin x64 install left-over "$PAH")"
+expect "...and its version constraints reach uv both times" "$out" "o.uvCalls.join('|') === 'tool install --python 3.12 --constraints /stand-in/constraints omnigent==$PIN_OMNIGENT_VERSION|tool install --python 3.12 --constraints /stand-in/constraints --force omnigent==$PIN_OMNIGENT_VERSION'"
 out="$(drive "$LINUXP" linux x64 install ok "")"
 expect "PI_AGENT_HOME unset (the container images): nothing runs, the install is unchanged" "$out" "o.patchCalls.length === 0 && o.events.join(',') === 'discover,uv-install,rediscover,maintenance' && o.ok === true"
 out="$(drive "$LINUXP" linux x64 install ok "$PAH_NOFILE")"
-expect "the patch file is not there: nothing runs, the install is unchanged" "$out" "o.patchCalls.length === 0 && o.ok === true"
-out="$(drive "$LINUXP" linux x64 install patch-exit1 "$PAH")"
-expect "the patch exits non-zero: the install still succeeds" "$out" "o.patchCalls.length === 1 && o.ok === true && o.issues.length === 0"
-out="$(drive "$LINUXP" linux x64 install patch-throws "$PAH")"
-expect "the patch cannot even start: the install still succeeds" "$out" "o.patchCalls.length === 1 && o.ok === true && o.issues.length === 0"
+expect "the patch files are not there: nothing runs, the install is unchanged" "$out" "o.patchCalls.length === 0 && o.ok === true"
+out="$(drive "$LINUXP" linux x64 install ok "$PAH_ONE")"
+expect "one of them is not there: the other one runs" "$out" "o.events.join(',') === 'discover,uv-install,agy,rediscover,maintenance' && o.ok === true"
+for scenario in models-exit1 agy-exit1; do
+  out="$(drive "$LINUXP" linux x64 install "$scenario" "$PAH")"
+  expect "a patch exits non-zero ($scenario): the other one runs all the same, and the install still succeeds" "$out" "o.events.join(',') === 'discover,uv-install,models,agy,rediscover,maintenance' && o.ok === true && o.issues.length === 0"
+done
+for scenario in models-throws agy-throws; do
+  out="$(drive "$LINUXP" linux x64 install "$scenario" "$PAH")"
+  expect "a patch cannot even start ($scenario): the other one runs all the same, and the install still succeeds" "$out" "o.events.join(',') === 'discover,uv-install,models,agy,rediscover,maintenance' && o.ok === true && o.issues.length === 0"
+done
 out="$(drive "$LINUXP" linux x64 present ok "$PAH")"
 expect "omnigent already installed (nothing to install): the hook does not run -- pi-web-start.sh covers restarts" "$out" "o.patchCalls.length === 0 && o.events.join(',') === 'discover,maintenance'"
 out="$(drive "$LINUXP" linux x64 install uv-fails "$PAH")"
-expect "the uv install fails: nothing is patched, and the failure is reported as before" "$out" "o.patchCalls.length === 0 && o.ok === false && o.issues.length >= 1"
+expect "uv fails both times: nothing is patched, and the failure is reported as before" "$out" "o.uvCalls.join('|') === '$UV_INSTALL|$UV_ANEW' && o.patchCalls.length === 0 && o.ok === false && o.issues.length === 1 && o.issues[0].startsWith('Omnigent dependency installation failed.')"
+out="$(drive "$LINUXP" linux x64 update uv-fails "$PAH")"
+expect "...and an update that fails is not repeated" "$out" "o.uvCalls.join('|') === '$UV_ANEW' && o.patchCalls.length === 0 && o.ok === false"
 out="$(drive "$PRISTINE" linux x64 install ok "$PAH")"
-expect "the unpatched plugin never runs it (the edit is what does)" "$out" "o.patchCalls.length === 0"
+expect "the unpatched plugin never runs them (the edit is what does)" "$out" "o.patchCalls.length === 0"
 
 echo "== D. install.sh: wire and fetch"
 mkhome() {  # mkhome <dir>: a PI_AGENT_HOME with a node and the pristine plugin

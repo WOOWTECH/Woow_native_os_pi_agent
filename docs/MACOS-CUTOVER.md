@@ -185,6 +185,10 @@ afterwards (it is bound to the same host, so it comes back).
   `uncutover` (which enables them again).
 - macOS may show a "background item added" notice for the one-shot job the cutover (and
   `restart`, `uncutover`) schedules; it removes its own plist when it finishes.
+- With the bundled Omnigent 0.16.0, Codex, Pi and Antigravity conversations do not get
+  Omnigent's own tools (comments, other sessions, terminals, scheduled tasks), because it
+  refuses the `~/.omnigent` link for their folders. Measured on Linux, not on a Mac:
+  OPERATIONS-GOTCHAS.md section 28.
 - **Your own jobs and scripts that rest on the old host.** Anything that names
   `ai.omnigent.host` or lives under `~/.omnigent` keeps running and sees the new layout.
   The dry run lists the launchd jobs among its notes ("launchd job … names

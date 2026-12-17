@@ -57,7 +57,9 @@ their own sessions. It does not permit unrelated processes or a changed guardian
 A separately created, canonical, user-owned mode
 0700 parent directory, an absolute regular local Pi Web artifact, and its
 independently trusted SHA256 are required through `--parent`,
-`--piweb-artifact`, and `--piweb-artifact-sha256`. The runner has no existing
+`--piweb-artifact`, and `--piweb-artifact-sha256`. The path of the parent may
+have at most 35 characters and no space: with a longer one uv writes the commands
+of the plugin's Omnigent in a form that the plugin refuses (`PRIVATE_PARENT_PATH`). The runner has no existing
 install-root or credential-adoption option. Acceptance refuses UID0. Python
 3.11+ with Linux procfs, pidfds and subreaper support is required.
 
@@ -77,7 +79,7 @@ Windows host discovery or controller action is part of this runner.
 
 Prerequisites must already be present in `/usr/bin:/bin`: Bash, curl, Git,
 GPG, jq, SSH, xz, Python, flock and tmux. There is no sudo/apt/dnf action. The
-fixed installer stages are `node fetch piweb clis shared paseo omnigent wire`;
+fixed installer stages are `node fetch piweb clis shared paseo omnigent wire`; `antigravity` is not selected or tested by this scenario;
 `preflight` and `service` are never selected. The artifact prevents the Pi Web
 source-build fallback. A future run downloads/install dependencies inside the
 private roots; this implementation task did not run those operations. Existing
@@ -89,19 +91,27 @@ artifact platform/source/adapter/package-manifest checks remain authoritative.
   Descriptor-relative no-follow traversal rejects outside paths, links and
   collisions. Files read as state must be regular, singly linked, size bounded
   and stable across the read. Source/package inputs are locked by content: all
-  41 installer inputs in `tests/owned-native-acceptance.lock.json` and plugin
-  archive `a5eb78fe…`. The lock was first frozen from commit
+  45 installer inputs in `tests/owned-native-acceptance.lock.json` and plugin
+  archive `24e4d03b…`. The lock was first frozen from commit
   `172522c8a4065f80e813d6d4710b26b13b6094c7` and its tree, which stay its base
   reference. Inputs changed since then (the hard-link repair in `install.sh` and
   its helper; the Pi Web preview-mode rotation helper and the start-script step
-  that runs it) are pinned at their current bytes. The
-  lock also binds all 37 expected
+  that runs it; the Antigravity first-run marker patch and the managed `agy`
+  wrapper) are pinned at their current bytes. The
+  lock also binds all 40 expected
   Linux plugin member bytes/modes after native overlays. Source provenance
   refers to that base; it does not claim this new driver was committed there.
   The copied inputs include `VERSION`, which the actual artifact manifest
   helper reads. After the fixed install stages, the driver applies the locked
   host-name, model-options and session-home overlays through bounded owned
   commands, then checks every expected package member before starting Pi Web.
+  The installed plugin has to hold exactly those members and one link,
+  `node_modules`, which `install.sh` points at the packages of Pi Web.
+- Then `pi-omnigent install-dependencies` runs as a command of its own. The
+  plugin has to install its own Omnigent under `install/data/omnigent-plugin`,
+  accept it with its own guard, and leave both native patches in it before any
+  host starts. Pi Web starts the same installation when it starts; done first,
+  nothing is being downloaded while the processes of the web phase are counted.
 - HOME, install/data, XDG roots, temporary files and caches are private. An
   explicit child environment drops ambient keys, proxy settings, login state,
   adopted HOME, SSH agents, Python/Node hooks and controller configuration.
@@ -437,6 +447,12 @@ link expansions, with at most 64 nested links per resolution. Internal Node
 Cleanup pre-scans at most 250000
 entries/64 levels and removes only descriptor-bound owned items within 30
 seconds. Exceeding a bound produces HOLD.
+
+The bounds suit a small and idle machine such as the CI runner (run 49632771780
+of 2026-12-16 stayed within them). A busy laptop (16 CPU threads, 870 TCP
+connections, the same day) went over three of them without a defect: 3 seconds
+for the first page, 128 identities because Node starts more threads there, and
+4 MiB of `/proc` reads in one check.
 
 The receipt is exclusively created beside the private run directory, mode
 0600. Raw command output stays bounded in memory and is not written to the

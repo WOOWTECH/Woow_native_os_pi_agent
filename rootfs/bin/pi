@@ -64,8 +64,9 @@ if [ "$#" -gt 0 ]; then
   done
 fi
 if [ "$_pa_sync" = 1 ] && [ -f "${PI_AGENT_HOME}/bin/pi-agent-shared-session.mjs" ]; then
+  # pi starts even where nobody can read the message; why it is a subshell that writes it: bin/agy.
   "${PI_AGENT_HOME}/node/bin/node" "${PI_AGENT_HOME}/bin/pi-agent-shared-session.mjs" >/dev/null \
-    || echo "pi-agent: shared session sync failed; starting pi with previous settings" >&2
+    || ( trap '' PIPE; echo "pi-agent: shared session sync failed; starting pi with previous settings" ) >&2 || true
 fi
 
 exec "${PI_AGENT_HOME}/node/bin/node" "$CLI" "$@"

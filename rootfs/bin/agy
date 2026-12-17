@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Managed agy: keep caller HOME and argv; never resolve agy via PATH.
+set -euo pipefail
+SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+PI_AGENT_HOME="$(dirname "$SELF")"; export PI_AGENT_HOME
+: "${HOME:?agy requires caller HOME}"
+RELEASES="$PI_AGENT_HOME/clis/antigravity"
+BIN="$RELEASES/current/agy"
+SUM="$RELEASES/current/sha256"
+SEEN="$RELEASES/verified"
+[ -x "$BIN" ] && [ -f "$SUM" ] || { echo 'pi-agent: managed agy is missing; run install.sh antigravity' >&2; exit 1; }
+want="$(cat "$SUM")"
+# Reading the whole file, 304 MiB, takes a second on a laptop and several on a small board, and on a Mac where
+# nobody signed in Omnigent starts agy several times a minute. So the file that had the right SHA-256 is not read
+# again while the file system still shows the same one: same device, inode, size and time of last change (ctime),
+# which changes with every write and cannot be set back.
+id="$(stat -L -c '%d %i %s %Z' "$BIN" 2>/dev/null || stat -L -f '%d %i %z %c' "$BIN" 2>/dev/null || true)"
+case "$id" in *[!0-9\ ]*) id="" ;; esac
+if [ -z "$id" ] || [ "$(cat "$SEEN" 2>/dev/null || true)" != "$want $id" ]; then
+  now="$(date +%s)"
+  if command -v sha256sum >/dev/null 2>&1; then actual="$(sha256sum "$BIN" | awk '{print $1}')"
+  elif command -v shasum >/dev/null 2>&1; then actual="$(shasum -a 256 "$BIN" | awk '{print $1}')"
+  else echo 'pi-agent: SHA-256 tool missing' >&2; exit 1; fi
+  [ "$actual" = "$want" ] || { echo 'pi-agent: managed agy changed; reinstall the pinned version with install.sh antigravity' >&2; exit 1; }
+  # ctime is read in whole seconds: a file from this very second could still change without showing it.
+  if [ -n "$id" ] && [ "$((now - ${id##* }))" -ge 2 ]; then
+    new="$RELEASES/.pi-agent-agy.$$" # install.sh sweeps up this name after a kill
+    { printf '%s\n' "$want $id" > "$new" && mv -f "$new" "$SEEN"; } 2>/dev/null || rm -f "$new" 2>/dev/null || true
+  fi
+fi
+# Only the helper's child receives distribution environment; agy inherits the caller's HOME, cwd and environment.
+# A launch that starts a conversation updates the shared skills and MCP entry in the caller's ~/.gemini
+# (docs/ANTIGRAVITY.md, "What a launch writes"). stdout belongs to agy, and agy starts even where nobody can read
+# the message: macOS keeps what could not be written and prints it when the subshell ends, so all of that goes to
+# stderr and not only the echo.
+if [ -x "$PI_AGENT_HOME/node/bin/node" ]; then
+  "$PI_AGENT_HOME/node/bin/node" --no-warnings "$PI_AGENT_HOME/bin/pi-agent-agy-session.mjs" "$@" </dev/null >/dev/null || \
+    ( trap '' PIPE; echo 'pi-agent: Antigravity session sharing unavailable; starting with existing settings' ) >&2 || true
+fi
+# agy replaces its own binary at launch when it can write the directory that holds it, and the hash check
+# above would then refuse every later launch. Only the exact value `true` turns that off; `1` does not.
+# An explicit `agy update` ignores it: install.sh also leaves the release directory without write permission.
+export AGY_CLI_DISABLE_AUTO_UPDATE=true
+# Run the pinned binary, but keep this wrapper's path as the process's argv[0]. Omnigent finds the agy it
+# launched by matching running processes on `bin/agy` (pgrep -f), then asks that process which loopback
+# port holds its connect-RPC server; with the release path as argv[0] it finds only tmux and the Omnigent
+# conversation never mirrors agy's answers. The file that runs is still "$BIN"; only what ps shows changes.
+exec -a "$SELF/agy" "$BIN" "$@"

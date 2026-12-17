@@ -29,6 +29,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0 # the next step compares this commit with the last reviewed one
       - name: Require the source release version
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
@@ -36,6 +37,11 @@ jobs:
           version="$(cat VERSION)"
           test "${REQUESTED_VERSION:-$version}" = "$version"
           if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+          # The acceptance controller's own answer for this commit: the review label, every bound file, a clean
+          # checkout (so this stays the first step after it), and nothing but the record of the review changed since
+          # the last reviewed commit. A tag stops here when the answer is no; a trial build (workflow_dispatch on a
+          # branch) only shows it.
+          /usr/bin/python3 -I -S -B scripts/owned-ubuntu-acceptance-ci.py release "$GITHUB_SHA" || [ "$GITHUB_REF_TYPE" != tag ]
 
       # Only the stages the artifact needs: the scoped Node, the verified
       # plugin tarballs (the settings patch lives in one of them), and the
@@ -58,6 +64,15 @@ jobs:
       - name: Package artifact
         run: scripts/build-piweb-artifact.sh dist
 
+      # The live check of docs/OPERATIONS-GOTCHAS.md section 23 on the exact bytes that get published, on the
+      # platform they are for: started by this checkout's launcher, the packaged tree must refuse the
+      # preview-mode id that every copy of it carries.
+      - name: The packaged tree refuses its own published preview id
+        run: |
+          mkdir "$RUNNER_TEMP/piweb-live"
+          tar xzf dist/piweb-*.tar.gz -C "$RUNNER_TEMP/piweb-live"
+          PIWEB_TREE="$RUNNER_TEMP/piweb-live" "${PI_AGENT_HOME:-$HOME/.local/share/pi-agent}/node/bin/node" tests/pi-web-preview-live.mjs
+
       # No credentials or Apple submission: these pkg files are CI candidates.
       - name: Build the bundled tmux
         if: startsWith(matrix.label, 'macos-')
@@ -78,9 +93,8 @@ jobs:
           bash tests/build-macos-pkg.sh
       - name: Retain the original frozen archives without npm pack
         run: |
-          cp candidate-packages/*.tgz dist/
-          cp candidate-packages/manifest.json dist/frozen-packages.json
-          for source in candidate-packages/*.tgz; do cmp "$source" "dist/$(basename "$source")"; done
+          python3 tests/test_release_packages.py
+          python3 scripts/stage-frozen-packages.py candidate-packages dist
 
       - uses: actions/upload-artifact@v4
         with:
@@ -110,6 +124,7 @@ jobs:
           files = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
                    for p in sorted(root.rglob('*')) if p.is_file()}
           frozen = json.loads((root / 'frozen-packages.json').read_text())
+          assert {name for name in files if name.endswith('.tgz')} == {row['file'] for row in frozen['artifacts']}
           for row in frozen['artifacts']:
               assert files[row['file']] == row['sha256']
           source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
@@ -155,6 +170,7 @@ jobs:
               trees = [name for name in files if name.startswith('piweb-') and name.endswith('-' + platform + '.tar.gz')]
               assert len(trees) == 1 and trees[0] + '.sha256' in files
           frozen = json.loads((root / 'frozen-packages.json').read_text())
+          assert {name for name in files if name.endswith('.tgz')} == {row['file'] for row in frozen['artifacts']}
           for row in frozen['artifacts']:
               assert files[row['file']] == row['sha256']
           receipt = {'source': candidate['source'], 'sourceTree': candidate['sourceTree'],
@@ -179,5 +195,8 @@ jobs:
             SHA256 files and release-assets.json identify these exact bytes and source tree.
             Frozen Agent Connect/Omnigent/shared-runtime archives retain their npm names and bytes.
 
-            Signed macOS .pkg installers are prepared and attached separately by the maintainer.
+            What changed, how to upgrade, and who reviewed the source:
+            ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/docs/RELEASE-PREPARATION.md
+
+            A signed macOS .pkg is not included; the maintainer prepares those separately.
             Unsigned CI review packages are not public release assets.
