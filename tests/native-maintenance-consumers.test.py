@@ -107,10 +107,17 @@ class Consumers(unittest.TestCase):
         # One block differs on purpose: since 0.2.18 the hook runs the first-run patch for Antigravity as well
         # (tests/model-options-hook.sh). Everything around it is what the older scripts leave.
         hook=re.compile(rb"        // model-options-hook \(Woow native installer\).*?(?=        discovery = \{ \.\.\.blankDiscovery\(\))",re.S)
+        # And the wording of the comment inside the uv-constraints edit: the older scripts wrote "sets this on Intel
+        # Macs", since 0.2.19 the variable is set everywhere and both scripts that make the edit say so. The edit
+        # itself (the line that passes --constraints) must still be there, once, in both.
+        comment=re.compile(rb"      // uv-constraints \(Woow native installer\):[^\n]*\n(?:      //[^\n]*\n)*(?=      if \(env\.PI_OMNIGENT_UV_CONSTRAINTS\))")
         for value in (now,then):
             text,mode=value["src/installer.mjs"]
             text,count=hook.subn(b"",text)
             self.assertEqual(count,1)
+            text,count=comment.subn(b"      // uv-constraints: comment text differs on purpose\n",text)
+            self.assertEqual(count,1)
+            self.assertEqual(text.count(b"args.push('--constraints', env.PI_OMNIGENT_UV_CONSTRAINTS)"),1)
             value["src/installer.mjs"]=(text,mode)
         self.assertEqual(now,then)
         self.assertIn("first-launch (Woow native installer)",(p/"src/installer.mjs").read_text())

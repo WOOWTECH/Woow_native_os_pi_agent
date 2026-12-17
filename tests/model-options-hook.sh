@@ -10,13 +10,15 @@
 # (docs/OPERATIONS-GOTCHAS.md section 21). The Antigravity patch (section 24) had the same gap: it arrived at the
 # second start. The fix has two halves, and this suite checks both and then the wiring:
 #   A  omnigent-plugin-model-options-hook-patch.mjs: applies, is idempotent, gated, anchored, leaves no half-patch
-#   B  it composes with the darwin patch, in either order
+#   B  it composes with the darwin patch, in either order -- and makes the same constraints edit as it, byte for byte
 #   C  the REAL installDependencies() of the patched plugin, with stand-ins for uv and the tool's python: both
 #      patches run right after the install and before the plugin looks at the result -- on install and on update,
 #      not otherwise, neither fails the install nor keeps the other from running. Where uv goes on in what an
 #      interrupted installation has left, and fails or writes a command that the plugin's guard would refuse, the
 #      omnigent is built anew first -- and only then (docs/OPERATIONS-GOTCHAS.md section 27; with the real uv and
-#      the real guard in tests/macos-installer.mjs)
+#      the real guard in tests/macos-installer.mjs). On every platform the plugin's uv call carries
+#      --constraints <the lock> when pi-agent-env.sh has set the variable, and a failed install names a nearly
+#      full disk
 #   D  install.sh: `wire` installs the file and patches the plugin tree; `fetch` (from file:// copies of the
 #      pinned tarballs) patches a fresh tree again after the tree is replaced
 #   E  pi-web-start.sh applies it at every start, so a re-extracted plugin tree is covered at once
@@ -78,49 +80,57 @@ HOOK="$HERE/rootfs/bin/omnigent-plugin-model-options-hook-patch.mjs"
 DARWIN="$HERE/rootfs/bin/omnigent-plugin-darwin-patch.mjs"
 MARK="model-options-hook (Woow native installer)"
 MARK_REBUILD="interrupted-install (Woow native installer)"
+MARK_UV="uv-constraints (Woow native installer)"
 copy_plugin() { rm -rf "$1"; cp -R "$PRISTINE" "$1"; }
 installer_of() { printf '%s/src/installer.mjs' "$1"; }
+# The Omnigent release that the plugin under test installs for itself. What these checks compare uv's
+# arguments with is the plugin's own pin; that it equals PIN_OMNIGENT_VERSION is tests/omnigent-pin-consistency.sh's job.
+PLUGIN_PIN="$(sed -n "s/^  omnigent: '\([^']*\)',\$/\1/p" "$(installer_of "$PRISTINE")" | head -1)"
+[ -n "$PLUGIN_PIN" ] || die "cannot read the Omnigent pin from the plugin's src/installer.mjs"
 
 echo "== A. the patch: applies, once, anchored, version-gated"
 P="$WORK/a"; copy_plugin "$P"
 "$NODE" "$HOOK" "$P" > "$WORK/a1.log" 2>&1; rc=$?
-if [ "$rc" = 0 ] && grep -qF "$MARK" "$(installer_of "$P")" && grep -qF "$MARK_REBUILD" "$(installer_of "$P")" && [ -f "$(installer_of "$P").orig" ]; then
+if [ "$rc" = 0 ] && grep -qF "$MARK" "$(installer_of "$P")" && grep -qF "$MARK_REBUILD" "$(installer_of "$P")" && grep -qF "$MARK_UV" "$(installer_of "$P")" && [ -f "$(installer_of "$P").orig" ]; then
   ok "applies to the pinned plugin $PIN_OMNIGENT_PLUGIN_VERSION (markers in src/installer.mjs, pristine kept as .orig)"
 else no "applies to the pinned plugin $PIN_OMNIGENT_PLUGIN_VERSION" "rc=$rc $(tr '\n' ' ' < "$WORK/a1.log" | cut -c1-260)"; fi
 "$NODE" --check "$(installer_of "$P")" 2>"$WORK/a-check.log" && ok "the patched src/installer.mjs is valid JavaScript" || no "the patched src/installer.mjs is valid JavaScript" "$(head -3 "$WORK/a-check.log")"
 cmp -s "$(installer_of "$P").orig" "$(installer_of "$PRISTINE")" && ok "...and the .orig is byte for byte the pinned file" || no "the .orig is the pinned file" "differs"
 before="$(sha256_file "$(installer_of "$P")")"
 "$NODE" "$HOOK" "$P" > "$WORK/a2.log" 2>&1
-if [ "$(sha256_file "$(installer_of "$P")")" = "$before" ] && [ "$(grep -c "already patched — no change" "$WORK/a2.log")" = 2 ]; then ok "a second run changes nothing (reports already patched)"
+if [ "$(sha256_file "$(installer_of "$P")")" = "$before" ] && [ "$(grep -c "already patched — no change" "$WORK/a2.log")" = 3 ]; then ok "a second run changes nothing (reports already patched)"
 else no "a second run changes nothing" "$(tr '\n' ' ' < "$WORK/a2.log" | cut -c1-200)"; fi
 G="$WORK/a-gate"; copy_plugin "$G"
 "$NODE" -e 'const f=process.argv[1]; const p=JSON.parse(require("fs").readFileSync(f,"utf8")); p.version="9.9.9"; require("fs").writeFileSync(f, JSON.stringify(p))' "$G/package.json"
 "$NODE" "$HOOK" "$G" > "$WORK/a-gate.log" 2>&1
 if cmp -s "$(installer_of "$G")" "$(installer_of "$PRISTINE")" && grep -q "SKIPPING" "$WORK/a-gate.log"; then ok "a plugin version it was not validated against is left alone, loudly (SKIPPING)"
 else no "a plugin version it was not validated against is left alone" "$(tr '\n' ' ' < "$WORK/a-gate.log" | cut -c1-200)"; fi
-respell() {  # respell <plugin dir> patches|rebuild: the anchor of that edit no longer reads the same
+respell() {  # respell <plugin dir> patches|rebuild|uv: the anchor of that edit no longer reads the same
   "$NODE" -e 'const [f,which]=process.argv.slice(1); const s=require("fs").readFileSync(f,"utf8");
     const [a,b]=which==="patches" ? ["if (discovery.omnigent?.available) {","if (discovery.omnigent && discovery.omnigent.available) {"]
+      : which==="uv" ? ["if (action === \u0027update\u0027) args.push(\u0027--force\u0027);","if (action === \u0027update\u0027) { args.push(\u0027--force\u0027); }"]
       : ["if (execution?.code !== 0) {\n        issues.push(\u0027Omnigent dependency","if (!execution || execution.code !== 0) {\n        issues.push(\u0027Omnigent dependency"];
     if(!s.includes(a)) process.exit(1); require("fs").writeFileSync(f,s.replace(a,()=>b))' "$(installer_of "$1")" "$2" || die "the plugin has no anchor for: $2"
 }
-M="$WORK/a-moved"; copy_plugin "$M"; respell "$M" patches; respell "$M" rebuild
+M="$WORK/a-moved"; copy_plugin "$M"; respell "$M" patches; respell "$M" rebuild; respell "$M" uv
 cp "$(installer_of "$M")" "$WORK/a-moved.before"
 "$NODE" "$HOOK" "$M" > "$WORK/a-moved.log" 2>&1
-if cmp -s "$(installer_of "$M")" "$WORK/a-moved.before" && [ "$(grep -c "expected exactly 1" "$WORK/a-moved.log")" = 2 ]; then ok "anchors that moved are not half-patched: the file stays as it was, with the reasons logged"
+if cmp -s "$(installer_of "$M")" "$WORK/a-moved.before" && [ "$(grep -c "expected exactly 1" "$WORK/a-moved.log")" = 3 ]; then ok "anchors that moved are not half-patched: the file stays as it was, with the reasons logged"
 else no "anchors that moved are not half-patched" "$(tr '\n' ' ' < "$WORK/a-moved.log" | cut -c1-200)"; fi
-for which in patches rebuild; do
+for which in patches rebuild uv; do
   M="$WORK/a-moved-$which"; copy_plugin "$M"; respell "$M" "$which"
-  [ "$which" = patches ] && { gone="$MARK"; other="$MARK_REBUILD"; } || { gone="$MARK_REBUILD"; other="$MARK"; }
   "$NODE" "$HOOK" "$M" > "$WORK/a-moved-$which.log" 2>&1
-  if grep -qF "$other" "$(installer_of "$M")" && ! grep -qF "$gone" "$(installer_of "$M")" && [ "$(grep -c "expected exactly 1" "$WORK/a-moved-$which.log")" = 1 ]; then ok "...and one that moved ($which) does not keep the other edit away"
-  else no "...and one that moved ($which) does not keep the other edit away" "$(tr '\n' ' ' < "$WORK/a-moved-$which.log" | cut -c1-200)"; fi
+  # exactly the marker of the edit that moved is missing; the two others are there
+  present=""; for m in "$MARK" "$MARK_REBUILD" "$MARK_UV"; do grep -qF "$m" "$(installer_of "$M")" && present="$present 1" || present="$present 0"; done
+  case "$which" in patches) want=" 0 1 1" ;; rebuild) want=" 1 0 1" ;; uv) want=" 1 1 0" ;; esac
+  if [ "$present" = "$want" ] && [ "$(grep -c "expected exactly 1" "$WORK/a-moved-$which.log")" = 1 ]; then ok "...and one that moved ($which) does not keep the other edits away"
+  else no "...and one that moved ($which) does not keep the other edits away" "present(hook rebuild uv)=$present: $(tr '\n' ' ' < "$WORK/a-moved-$which.log" | cut -c1-200)"; fi
 done
 OLDP="$WORK/a-old"; copy_plugin "$OLDP"
 "$NODE" -e 'const f=process.argv[1]; const p=JSON.parse(require("fs").readFileSync(f,"utf8")); p.version="0.3.34"; require("fs").writeFileSync(f, JSON.stringify(p))' "$OLDP/package.json"
 "$NODE" "$HOOK" "$OLDP" > "$WORK/a-old.log" 2>&1
-if grep -qF "$MARK" "$(installer_of "$OLDP")" && ! grep -qF "$MARK_REBUILD" "$(installer_of "$OLDP")"; then ok "a plugin from before the maintenance guard (0.3.34) gets the patches only"
-else no "a plugin from before the maintenance guard (0.3.34) gets the patches only" "$(tr '\n' ' ' < "$WORK/a-old.log" | cut -c1-200)"; fi
+if grep -qF "$MARK" "$(installer_of "$OLDP")" && grep -qF "$MARK_UV" "$(installer_of "$OLDP")" && ! grep -qF "$MARK_REBUILD" "$(installer_of "$OLDP")"; then ok "a plugin from before the maintenance guard (0.3.34) gets the patches and the constraints, not the rebuild"
+else no "a plugin from before the maintenance guard (0.3.34) gets the patches and the constraints, not the rebuild" "$(tr '\n' ' ' < "$WORK/a-old.log" | cut -c1-200)"; fi
 
 echo "== B. it composes with the darwin patch, in either order"
 for order in "hook darwin" "darwin hook"; do
@@ -133,12 +143,27 @@ for order in "hook darwin" "darwin hook"; do
   else no "$order: valid JavaScript, every edit exactly once" "hook=$n_hook rebuild=$n_rebuild launch=$n_launch uv=$n_uv"; fi
 done
 
+# The constraints edit is made by two patches (this one everywhere, the darwin patch on a Mac); each alone must leave
+# exactly the same lines in the plugin, so that whichever runs first, the result is the same.
+uvblock() { sed -n "/if (action === 'update') args.push('--force');/,/args.push('--constraints'/p" "$(installer_of "$1")"; }
+H1="$WORK/b-hook-only"; copy_plugin "$H1"; "$NODE" "$HOOK" "$H1" >/dev/null 2>&1
+D1="$WORK/b-darwin-only"; copy_plugin "$D1"; "$NODE" "$DARWIN" "$D1" >/dev/null 2>&1
+if [ "$(uvblock "$H1" | wc -l | tr -d ' ')" = 5 ] && [ "$(uvblock "$H1")" = "$(uvblock "$D1")" ]; then ok "the constraints edit of this patch and of the darwin patch leave the same five lines (so the shared marker is true)"
+else no "the constraints edit of this patch and of the darwin patch leave the same five lines" "hook: $(uvblock "$H1" | head -2 | tr '\n' ' ') darwin: $(uvblock "$D1" | head -2 | tr '\n' ' ')"; fi
+
 echo "== C. the real installDependencies(): both patches run right after the install, before the plugin looks at the result"
 cat > "$WORK/drive.mjs" <<'JS'
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 const [installer, platform, arch, mode, scenario] = process.argv.slice(2);
+// A stand-in for statfs(), which the patched installer looks up where it uses it: PA_TEST_FREE is MiB free, or "throw".
+if (process.env.PA_TEST_FREE) {
+  fsp.statfs = async () => { if (process.env.PA_TEST_FREE === 'throw') throw new Error('no statfs'); return { bavail: Number(process.env.PA_TEST_FREE), bsize: 1048576 }; };
+  syncBuiltinESMExports();
+}
 const { installDependencies } = await import(pathToFileURL(installer).href);
 const stateDir = process.env.PA_TEST_STATE, paHome = process.env.PA_TEST_HOME || '';
 const tool = path.join(stateDir, 'uv', 'tools', 'omnigent'), managed = path.join(stateDir, 'bin', 'omnigent');
@@ -151,7 +176,7 @@ const discover = async () => {
   return {
     uv: { available: true, path: '/stand-in/uv', version: '0.12.10' },
     python: { available: true, path: '/stand-in/python3', version: '3.12.12' },
-    omnigent: installed ? { available: true, path: managed, version: '0.16.0' } : { available: false, path: null },
+    omnigent: installed ? { available: true, path: managed, version: process.env.PA_TEST_OMNI_VERSION } : { available: false, path: null },
   };
 };
 const installLinkModes = [], uvCalls = [];
@@ -181,7 +206,7 @@ const run = async (command, args, options = {}) => {
   return { code: 0, stdout: '', stderr: '' };
 };
 const env = { PATH: '/usr/bin:/bin', HOME: stateDir, UV_LINK_MODE: 'hardlink', ...(paHome ? { PI_AGENT_HOME: paHome } : {}),
-  ...(platform === 'darwin' ? { PI_OMNIGENT_UV_CONSTRAINTS: '/stand-in/constraints' } : {}) };
+  ...(process.env.PA_TEST_CONSTRAINTS ? { PI_OMNIGENT_UV_CONSTRAINTS: process.env.PA_TEST_CONSTRAINTS } : {}) };
 const result = await installDependencies({ env, home: stateDir, stateDir, run, discover, platform, arch, update: mode === 'update', maintenance });
 if (installLinkModes.some(mode => mode !== 'copy') || env.UV_LINK_MODE !== 'hardlink') throw Error('copy-mode/caller-env regression');
 console.log(JSON.stringify({ events, patchCalls, maintenanceCalls, installLinkModes, uvCalls, ok: result.ok, issues: result.issues, installed: result.installed, tool, paHome }));
@@ -195,9 +220,10 @@ PAH_NOFILE="$WORK/pa-home-nofile"; mkdir -p "$PAH_NOFILE/bin"
 PAH_ONE="$WORK/pa-home-one"; mkdir -p "$PAH_ONE/bin"; cp "$PAH/bin/omnigent-agy-onboarding-patch.py" "$PAH_ONE/bin/"
 LINUXP="$WORK/c-linux"; copy_plugin "$LINUXP"; "$NODE" "$HOOK" "$LINUXP" >/dev/null 2>&1
 DARWINP="$WORK/c-darwin"; copy_plugin "$DARWINP"; "$NODE" "$DARWIN" "$DARWINP" >/dev/null 2>&1; "$NODE" "$HOOK" "$DARWINP" >/dev/null 2>&1
-drive() {  # drive <plugin dir> <platform> <arch> <install|update|present> <scenario> <PI_AGENT_HOME or "">
+drive() {  # drive <plugin dir> <platform> <arch> <install|update|present> <scenario> <PI_AGENT_HOME or ""> [constraints [MiB free or "throw"]]
   local state; state="$(mktemp -d "$WORK/state.XXXXXX")"
-  PA_TEST_STATE="$state" PA_TEST_HOME="$6" "$NODE" "$WORK/drive.mjs" "$(installer_of "$1")" "$2" "$3" "$4" "$5" 2>&1
+  PA_TEST_STATE="$state" PA_TEST_HOME="$6" PA_TEST_CONSTRAINTS="${7:-}" PA_TEST_FREE="${8:-}" PA_TEST_OMNI_VERSION="$PLUGIN_PIN" \
+    "$NODE" "$WORK/drive.mjs" "$(installer_of "$1")" "$2" "$3" "$4" "$5" 2>&1
 }
 expect() {  # expect <name> <json> <js condition on o>
   if printf '%s' "$2" | "$NODE" -e "const o=JSON.parse(require('fs').readFileSync(0,'utf8')); process.exit(($3) ? 0 : 1)" 2>/dev/null; then ok "$1"
@@ -207,7 +233,7 @@ WANT_ARGS="o.patchCalls.map(c => c.args.join(' ')).join('|') === ['model-options
 out="$(drive "$LINUXP" linux x64 install ok "$PAH")"
 expect "install: the tool's own python runs both patches with --tool-dir <the tool>, once each, with a limit" "$out" "$WANT_ARGS"
 expect "...after the uv install and before the plugin looks at the result" "$out" "o.events.join(',') === 'discover,uv-install,models,agy,rediscover,maintenance' && o.ok === true && o.maintenanceCalls === 1 && o.installed.includes('omnigent')"
-UV_INSTALL="tool install --python 3.12 omnigent==$PIN_OMNIGENT_VERSION"; UV_ANEW="tool install --python 3.12 --force omnigent==$PIN_OMNIGENT_VERSION"
+UV_INSTALL="tool install --python 3.12 omnigent==$PLUGIN_PIN"; UV_ANEW="tool install --python 3.12 --force omnigent==$PLUGIN_PIN"
 expect "...with the plugin's own call of uv, once" "$out" "o.uvCalls.join('|') === '$UV_INSTALL'"
 out="$(drive "$LINUXP" linux x64 install left-over "$PAH")"
 WANT_ANEW="o.uvCalls.join('|') === '$UV_INSTALL|$UV_ANEW' && o.events.join(',') === 'discover,uv-install,uv-install,models,agy,rediscover,maintenance' && o.ok === true && o.installLinkModes.join() === 'copy,copy'"
@@ -229,8 +255,32 @@ expect "update: one call, with the plugin's own --force" "$out" "o.uvCalls.join(
 expect "update (--force builds a new venv, so the patches went with the old one): patched again, in the same place" "$out" "o.events.join(',') === 'discover,uv-install,models,agy,rediscover,maintenance' && $WANT_ARGS"
 out="$(drive "$DARWINP" darwin x64 install ok "$PAH")"
 expect "Intel Mac $PIN_OMNIGENT_PLUGIN_VERSION: no obsolete warm-up; both patches, then preservation" "$out" "o.events.join(',') === 'discover,uv-install,models,agy,rediscover,maintenance' && o.ok === true"
-out="$(drive "$DARWINP" darwin x64 install left-over "$PAH")"
-expect "...and its version constraints reach uv both times" "$out" "o.uvCalls.join('|') === 'tool install --python 3.12 --constraints /stand-in/constraints omnigent==$PIN_OMNIGENT_VERSION|tool install --python 3.12 --constraints /stand-in/constraints --force omnigent==$PIN_OMNIGENT_VERSION'"
+CONSTR=/stand-in/constraints
+out="$(drive "$DARWINP" darwin x64 install left-over "$PAH" "$CONSTR")"
+expect "...and its version constraints reach uv both times" "$out" "o.uvCalls.join('|') === 'tool install --python 3.12 --constraints $CONSTR omnigent==$PLUGIN_PIN|tool install --python 3.12 --constraints $CONSTR --force omnigent==$PLUGIN_PIN'"
+out="$(drive "$LINUXP" linux x64 install left-over "$PAH" "$CONSTR")"
+expect "Linux, PI_OMNIGENT_UV_CONSTRAINTS set: the lock reaches uv both times (the install, then the rebuild), ahead of the requirement" "$out" "o.uvCalls.join('|') === 'tool install --python 3.12 --constraints $CONSTR omnigent==$PLUGIN_PIN|tool install --python 3.12 --constraints $CONSTR --force omnigent==$PLUGIN_PIN' && o.ok === true"
+out="$(drive "$LINUXP" linux arm64 update ok "$PAH" "$CONSTR")"
+expect "...on an update too: --force, --constraints <the lock>, then the requirement" "$out" "o.uvCalls.join('|') === 'tool install --python 3.12 --force --constraints $CONSTR omnigent==$PLUGIN_PIN'"
+out="$(drive "$LINUXP" linux x64 install ok "$PAH" "")"
+expect "...and with the variable unset the command is exactly the plugin's own" "$out" "o.uvCalls.join('|') === '$UV_INSTALL'"
+out="$(drive "$PRISTINE" linux x64 install ok "$PAH" "$CONSTR")"
+expect "the control: the unpatched plugin ignores the variable" "$out" "o.uvCalls.join('|') === '$UV_INSTALL'"
+PLUGIN_MSG="Omnigent dependency installation failed. Check container network access, uv, and registry access, then retry."
+out="$(drive "$LINUXP" linux x64 install uv-fails "$PAH" "" 300)"
+expect "a failed install with 300 MiB free: the message still starts as the plugin wrote it, and names the full disk with the number" "$out" "o.issues.length === 1 && o.issues[0].startsWith('$PLUGIN_MSG') && o.issues[0].includes('The disk may be full: 300 MiB are free') && o.issues[0].includes('1.2 GB')"
+out="$(drive "$LINUXP" linux x64 install uv-fails "$PAH" "" 1999)"
+expect "...also just under 2 GiB (1999 MiB)" "$out" "o.issues[0].includes('The disk may be full: 1999 MiB')"
+out="$(drive "$LINUXP" linux x64 install uv-fails "$PAH" "" 2048)"
+expect "...but not from 2 GiB up: the message is exactly the plugin's" "$out" "o.issues.length === 1 && o.issues[0] === '$PLUGIN_MSG'"
+out="$(drive "$LINUXP" linux x64 install uv-fails "$PAH" "" 100000)"
+expect "...nor with plenty of room" "$out" "o.issues[0] === '$PLUGIN_MSG'"
+out="$(drive "$LINUXP" linux x64 install uv-fails "$PAH" "" throw)"
+expect "...and where the free space cannot be read, the message is exactly the plugin's too" "$out" "o.issues.length === 1 && o.issues[0] === '$PLUGIN_MSG' && o.ok === false"
+out="$(drive "$LINUXP" linux x64 install ok "$PAH" "" 10)"
+expect "an install that succeeds says nothing about the disk, however little is free" "$out" "o.ok === true && o.issues.length === 0"
+out="$(drive "$PRISTINE" linux x64 install uv-fails "$PAH" "" 300)"
+expect "the control: the unpatched plugin never mentions the disk" "$out" "o.issues.length === 1 && o.issues[0] === '$PLUGIN_MSG'"
 out="$(drive "$LINUXP" linux x64 install ok "")"
 expect "PI_AGENT_HOME unset (the container images): nothing runs, the install is unchanged" "$out" "o.patchCalls.length === 0 && o.events.join(',') === 'discover,uv-install,rediscover,maintenance' && o.ok === true"
 out="$(drive "$LINUXP" linux x64 install ok "$PAH_NOFILE")"
@@ -260,7 +310,7 @@ mkhome() {  # mkhome <dir>: a PI_AGENT_HOME with a node and the pristine plugin
 }
 H="$WORK/d-wire"; mkhome "$H"
 env -i PATH="$PATH" HOME="$HOME" PI_AGENT_HOME="$H" PI_AGENT_HOSTNAME=testbox.local bash "$HERE/install.sh" wire > "$WORK/d-wire.log" 2>&1; rc=$?
-if [ "$rc" = 0 ] && [ -x "$H/bin/omnigent-plugin-model-options-hook-patch.mjs" ] && grep -qF "$MARK" "$(installer_of "$H/plugins/pi-omnigent-plugin")"; then ok "wire installs the patch script (executable) and patches the plugin tree"
+if [ "$rc" = 0 ] && [ -x "$H/bin/omnigent-plugin-model-options-hook-patch.mjs" ] && grep -qF "$MARK" "$(installer_of "$H/plugins/pi-omnigent-plugin")" && grep -qF "$MARK_UV" "$(installer_of "$H/plugins/pi-omnigent-plugin")"; then ok "wire installs the patch script (executable) and patches the plugin tree (hook, rebuild and constraints, on Linux too)"
 else no "wire installs the patch script and patches the plugin tree" "rc=$rc $(tail -4 "$WORK/d-wire.log" | tr '\n' ' ' | cut -c1-260)"; fi
 before="$(sha256_file "$(installer_of "$H/plugins/pi-omnigent-plugin")")"
 env -i PATH="$PATH" HOME="$HOME" PI_AGENT_HOME="$H" PI_AGENT_HOSTNAME=testbox.local bash "$HERE/install.sh" wire > "$WORK/d-wire2.log" 2>&1
@@ -274,7 +324,7 @@ else
   F="$WORK/d-fetch"; rm -rf "$F"; mkdir -p "$F/node/bin"; ln -s "$NODE" "$F/node/bin/node"
   env -i PATH="$PATH" HOME="$HOME" PI_AGENT_HOME="$F" bash "$COPY/install.sh" fetch > "$WORK/d-fetch.log" 2>&1; rc=$?
   PI="$F/plugins/pi-omnigent-plugin"
-  if [ "$rc" = 0 ] && grep -qF "$MARK" "$(installer_of "$PI")"; then ok "fetch (the real stage) patches the fresh plugin tree"
+  if [ "$rc" = 0 ] && grep -qF "$MARK" "$(installer_of "$PI")" && grep -qF "$MARK_UV" "$(installer_of "$PI")"; then ok "fetch (the real stage) patches the fresh plugin tree"
   else no "fetch (the real stage) patches the fresh plugin tree" "rc=$rc $(tail -3 "$WORK/d-fetch.log" | tr '\n' ' ' | cut -c1-240)"; fi
   printf '\n// local edit that a re-fetch must discard\n' >> "$(installer_of "$PI")"
   env -i PATH="$PATH" HOME="$HOME" PI_AGENT_HOME="$F" bash "$COPY/install.sh" fetch > "$WORK/d-fetch2.log" 2>&1
@@ -297,7 +347,7 @@ if [ "$rc" = 0 ] && grep -qF "$MARK" "$(installer_of "$S/plugins/pi-omnigent-plu
 else no "a start patches the plugin tree" "rc=$rc $(tail -3 "$WORK/e1.log" | tr '\n' ' ' | cut -c1-240)"; fi
 rm -rf "$S/plugins/pi-omnigent-plugin"; cp -R "$PRISTINE" "$S/plugins/pi-omnigent-plugin"
 start "$WORK/e2.log"
-grep -qF "$MARK" "$(installer_of "$S/plugins/pi-omnigent-plugin")" && ok "a plugin tree re-extracted outside install.sh is covered again at the next start" || no "a plugin tree re-extracted outside install.sh is covered again at the next start" "$(tail -3 "$WORK/e2.log" | tr '\n' ' ' | cut -c1-240)"
+grep -qF "$MARK" "$(installer_of "$S/plugins/pi-omnigent-plugin")" && grep -qF "$MARK_UV" "$(installer_of "$S/plugins/pi-omnigent-plugin")" && ok "a plugin tree re-extracted outside install.sh is covered again at the next start" || no "a plugin tree re-extracted outside install.sh is covered again at the next start" "$(tail -3 "$WORK/e2.log" | tr '\n' ' ' | cut -c1-240)"
 before="$(sha256_file "$(installer_of "$S/plugins/pi-omnigent-plugin")")"; start "$WORK/e3.log"
 [ "$(sha256_file "$(installer_of "$S/plugins/pi-omnigent-plugin")")" = "$before" ] && ok "...and a start over a patched tree changes nothing" || no "a start over a patched tree changes nothing" "differs"
 
