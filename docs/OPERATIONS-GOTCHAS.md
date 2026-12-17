@@ -465,7 +465,9 @@ like the host-name guard) makes the plugin run the patch itself right after its
 own `uv tool install`, with the tool's interpreter, before it looks at the result -- so no
 host can have started from that omnigent yet, and it does not matter which process installs
 it. Inert when `PI_AGENT_HOME` is unset (the container images) and it never fails the install.
-Since 0.2.18 it runs the patch of section 24 in the same place.
+Since 0.2.18 it runs the patch of section 24 in the same place. Since 0.2.19 it makes the plugin run one step,
+`omnigent-apply-patches.py`, which applies every Omnigent patch of the kit in a fixed order, and so does
+`pi-web-start.sh`: [OMNIGENT-PATCHES.md](OMNIGENT-PATCHES.md) has the list, the contract of a patch and how to add one.
 
 **Measured on one Intel Mac, same machine, before and after** (`list-models` matches in the
 omnigent the plugin had just installed; 0 is unpatched, 4 patched): `pi-omnigent
@@ -662,7 +664,7 @@ onboarded": a login abandoned at the colour-scheme screen, or any other `agy` st
 that did not run the wizard to its end, for example a non-interactive `agy -p` before the first
 interactive start (which commands count was not tested one by one; Omnigent's own status probe of
 agy is `agy models`, and `agy acp` is started by Agent Connect's Paseo provider, not by Omnigent).
-Omnigent 0.16.0 (and 0.24.0) seeds each conversation's isolated Gemini dir
+Omnigent 0.16.0, 0.23.0 and 0.24.0 seed each conversation's isolated Gemini dir
 from the real marker when one exists and from a synthetic all-true marker only when there is
 none. Every conversation therefore inherits "not onboarded" and opens the wizard, which nothing
 can answer on a host-spawned launch.
@@ -706,7 +708,7 @@ Omnigent Antigravity conversation with exactly that instruction ("run `agy` once
 instead of seeding a complete marker. It would keep the choice with the user, at the price of a
 conversation that cannot start until they have done it.
 
-Like the Pi model-options patch (section 21) it is version-gated (0.16.0 and 0.24.0 were read and
+Like the Pi model-options patch (section 21) it is version-gated (0.16.0, 0.23.0 and 0.24.0 were read and
 run against it; any other release is reported and skipped), anchored on the exact function and
 condition, idempotent, keeps `bridge.py.orig`, checks that the patched text parses and defines
 both functions before anything is written, only patches an omnigent under `PI_AGENT_HOME`
@@ -715,7 +717,8 @@ and never fails the service. The new file goes to a uniquely named temporary fil
 directory with the original's mode, is synced and renamed over the old one, so neither a reader
 nor a concurrent run sees a partial file; `bridge.py.orig` is created exclusively from the bytes
 that were analysed, and a symlink at that name makes the patch refuse. `pi-web-start.sh` applies
-it at every start, under the omnigent tool's own interpreter, and `install.sh wire` installs the
+it at every start, under the omnigent tool's own interpreter, through the one step
+`omnigent-apply-patches.py` ([OMNIGENT-PATCHES.md](OMNIGENT-PATCHES.md)), and `install.sh wire` installs the
 file. On a fresh install the plugin installs omnigent after the start script has run; the hook of
 section 21 then applies the patch right after that installation, and also when the plugin
 reinstalls omnigent in place.
@@ -790,8 +793,11 @@ mv "$D/bridge.py.restore" "$D/bridge.py" &&
 **Check.** `grep -c _real_agy_onboarding_is_complete
 data/omnigent-plugin/uv/tools/omnigent/lib/python3.*/site-packages/omnigent/harnesses/antigravity_native/bridge.py`
 is 0 for an unpatched omnigent and 2 for a patched one (either helper text).
-`tests/omnigent-agy-onboarding-patch.sh` (in CI) runs the patch against excerpts of both validated
-releases, and against the pristine file of the installed one when there is one. It covers the case
+`tests/omnigent-agy-onboarding-patch.sh` (in CI) runs the patch against excerpts of the validated
+releases (0.16.0, 0.23.0, 0.24.0), against the complete `bridge.py` of 0.23.0
+(`tests/fixtures/omnigent-0.23.0`), and against the pristine file of the installed one when there is one.
+`tests/omnigent-agy-model-switch-patch.sh` pins that the model-switch patch and this one give the same
+`bridge.py` in either order. It covers the case
 that shows the bug without the patch; a FIFO, a directory and a deeply nested file at the marker's
 path; a bridge.py that is not UTF-8; names planted beside the file; the file's mode; four
 concurrent runs; a file written by the first version of the script; and the refresh above.
@@ -1027,7 +1033,10 @@ list, and Omnigent 0.16.0 answers that model options are unsupported for `antigr
 published Omnigent up to 0.26.0 can list or switch Antigravity's models from the page (read in the
 packages 0.23.0 and 0.26.0); agy's own choice decides the model of every message. To change it, type
 `/model` in agy, in the conversation's terminal. Omnigent types every message into that terminal, so
-the messages after it get the new model (read in the code, not tried).
+the messages after it get the new model (read in the code, not tried). On Omnigent 0.23.0 the kit's
+`omnigent-agy-model-switch-patch.py` adds the host side (listing agy's models and switching one from
+a server that offers a menu); the page that ships with Omnigent still has no such menu
+([OMNIGENT-PATCHES.md](OMNIGENT-PATCHES.md)).
 
 **A message sent from a narrow screen can be reported as not delivered although agy has it.** The
 error is the one of section 24, `Could not deliver the turn to the agy TUI: agy did not render the
