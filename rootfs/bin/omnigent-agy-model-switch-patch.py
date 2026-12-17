@@ -19,12 +19,18 @@ docs/OMNIGENT-PATCHES.md):
   * `omnigent/runner/model_option_routes.py`: `GET /v1/sessions/{id}/antigravity-model-options` and
     the same list through the generic route;
   * `omnigent/runner/native_controls.py` and `omnigent/runner/app.py`: a `model_change` for an
-    Antigravity conversation selects the model in agy;
+    Antigravity conversation selects the model in agy, and the runner's answer to a refusal carries the
+    reason, status and code that `inject_model_command` gives (busy, text in the input box, the list did
+    not show, not confirmed, another model applied) instead of one generic 503;
   * `omnigent/harnesses/antigravity_native/bridge.py`: `inject_model_command`, which types
-    `/model <id>` into agy's terminal only when agy is idle and its input box is empty, waits for agy's
-    own model list to show the requested row before it presses Enter, and accepts the change only when
-    agy answers "Model set to <name>" or "Model already set to <name>". With text in the input box it
-    refuses and leaves the text alone; while agy is working it refuses.
+    `/model <id>` into agy's terminal only when agy is idle and its input box is empty (nothing in it,
+    or only one of agy's own mode hints, also when a narrow pane wraps the hint over rows), waits for
+    agy's own model list to show the requested row as the highlighted row (or the only row) before it
+    presses Enter, and accepts the change only when agy answers "Model set to <name>" or "Model already
+    set to <name>" with the requested model's name. If agy named another model it says which one is now
+    active. The list and the answer have their own waits, and whatever it typed is taken out of the input
+    box again on every failure. With text in the input box it refuses and leaves the text alone; while agy
+    is working it refuses.
 
 The code was written for Omnigent 0.23.0 on 2026-12-05 and corrected on 2026-12-17: agy hides its idle
 footer while the input box holds text, so a draft used to be reported as "busy" (the draft is now looked
@@ -34,8 +40,11 @@ tried with agy 1.5.25 on a 0.23.0 test server, through the server's own call for
 (PATCH /v1/sessions/<id> with model_override, not through a page that has the menu): switching, a model
 that is not in the list, and the next message, which was delivered and recorded on the new model; the
 two corrections of 2026-12-17 were tried the same way (the same model again, a draft in the input box).
-Not tried: a host installed by this kit, any other agy version, the page. Nobody has read or reviewed
-this code; it was written and checked by AI.
+Not tried: a host installed by this kit, any other agy version, the page. On 2026-12-18 the function and
+the runner's handler were rewritten (the input box before the command, the highlighted row, the model named
+in agy's answer, separate waits, taking out what was typed, the specific reasons): that text was run only
+against a fake agy terminal and the import of the real package, not against a real agy or a test bed. Nobody
+has read or reviewed this code; it was written and checked by AI.
 
 Guards:
 
@@ -182,71 +191,255 @@ BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
     model: str,
     display_name: str,
     timeout_s: float = 5.0,
+    confirm_timeout_s: float = 5.0,
 ) -> None:
     """Select an authenticated catalog model and require agy's confirmation.
 
-    Wait for the exact slash command and matching picker row before Enter so
-    a startup notice cannot consume the slash and turn it into a user message.
-    Busy panes and existing drafts are left untouched.
+    The command is typed only into an idle agy whose input box is empty (nothing in it,
+    or only one of agy's own mode hints, wrapped over several rows or not), and Enter is
+    pressed only when agy's list shows the requested model as the highlighted row or as
+    the only row, so a startup notice cannot consume the slash and another row cannot
+    be picked. Success needs agy's own answer, "Model set to <name>" or "Model already
+    set to <name>", to name the requested model.
+
+    The waits are separate: up to timeout_s to find the terminal, up to timeout_s from
+    the typing for the list, up to confirm_timeout_s from Enter for the answer, and
+    about two and a half seconds to take the typed text out again, so the whole call is
+    bounded (each tmux call has its own limit). Whatever was typed is taken out of the
+    input box on every failure before Enter, and after Enter when the command is still
+    in the box. Failures that tell the person something are RuntimeErrors whose
+    agy_model_switch attribute holds the reason, the HTTP status and the error code the
+    runner answers with.
     """
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]*", model):
         raise ValueError("Antigravity requires a model id from its catalog.")
     if not display_name or any(ord(char) < 32 or ord(char) == 127 for char in display_name):
         raise ValueError("Antigravity requires a valid model display name.")
-    deadline = time.monotonic() + timeout_s
-    info = _wait_for_tmux_info(bridge_dir, timeout_s=timeout_s)
+
+    def failure(reason, status, code, message, person=False):
+        error = RuntimeError(message)
+        error.agy_model_switch = {"reason": reason, "status": status, "code": code, "person": person}
+        return error
+
+    def squash(text):
+        return "".join(text.split())
+
+    # What agy 1.5.25 draws in an empty input box, one line for each of its modes (strings of
+    # the agy binary; Default mode draws nothing), and the shape they all have, for a mode a
+    # later agy adds. A narrow pane wraps them, so they are compared without whitespace.
+    hints = {
+        squash(text)
+        for text in (
+            "Plan mode: research & plan only (shift+tab to cycle)",
+            "Accept-edits mode: file edits auto-approved (shift+tab to cycle)",
+            "Auto mode: edits & safe commands auto-approved (shift+tab to cycle)",
+            "Best-of-N mode: parallel arms, /model to pick models (shift+tab to cycle)",
+        )
+    }
+    hint_head = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,30} mode:")
+    hint_shape = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,30}mode:[^()]{1,120}\(shift\+tabtocycle\)")
+    command = f"/model {model}"
+    wanted = squash(command)
+
+    def box(pane_text):
+        # What the input box holds, without whitespace, so a command that agy wrapped over
+        # rows reads like the one-row command.
+        return squash("".join(_agy_draft_candidate_lines(_agy_input_region(pane_text))))
+
+    def box_is_empty(pane_text):
+        rows = _agy_draft_candidate_lines(_agy_input_region(pane_text))
+        text = squash("".join(rows))
+        # A hint of a mode that agy adds later has the shape of the known ones, and its first
+        # row starts with the one-word mode name ("please Plan mode: ..." is somebody's text).
+        return not text or text in hints or (
+            hint_head.match(rows[0]) is not None and hint_shape.fullmatch(text) is not None
+        )
+
+    def chrome(text):
+        return (
+            not text
+            or _agy_separator_line(text)
+            or "enter Select" in text
+            or _AGY_IDLE_MARKER in text
+            or _AGY_ACTIVE_MARKER in text
+        )
+
+    def is_requested_row(text):
+        body = text.lstrip(">").strip()
+        head = body[: len(body) - len(model)]
+        return (
+            not body.startswith("/")
+            and body.endswith(model)
+            and display_name in body
+            and (not head or re.fullmatch(r"[A-Za-z0-9._:/-]", head[-1]) is None)
+        )
+
+    def list_rows(pane_text):
+        # The rows of agy's list around the row of the requested model (the lowest one on the
+        # screen): the rows next to each other, up to a blank row, a rule, the key hint or the
+        # footer.
+        lines = [line.strip() for line in pane_text.splitlines()]
+        for index in range(len(lines) - 1, -1, -1):
+            if not chrome(lines[index]) and is_requested_row(lines[index]):
+                first = last = index
+                while first > 0 and not chrome(lines[first - 1]):
+                    first -= 1
+                while last + 1 < len(lines) and not chrome(lines[last + 1]):
+                    last += 1
+                return lines[first : last + 1]
+        return []
+
+    def picker(pane_text):
+        # (the command is in the box, agy lists the requested model, that row is the highlighted
+        # one or the only one, and agy offers Enter)
+        rows = list_rows(pane_text)
+        mine = [text for text in rows if is_requested_row(text)]
+        marked = [text for text in rows if text.startswith(">")]
+        selected = bool(mine) and (len(rows) == 1 or (len(marked) == 1 and marked[0] in mine))
+        return box(pane_text) == wanted, bool(mine), selected, "enter Select" in pane_text
+
+    def answers(pane_text):
+        # Every "Model set to <name>" / "Model already set to <name>" row of the screen, with
+        # the row after it (a long name wraps in a narrow pane).
+        lines = pane_text.splitlines()
+        found = []
+        for index, line in enumerate(lines):
+            match = re.match(r"^\s*(?:⎿\s*)?Model (?:already )?set to (.+?)\s*$", line)
+            if match:
+                found.append((match.group(1), lines[index + 1].strip() if index + 1 < len(lines) else ""))
+        return found
+
+    def names_requested(answer):
+        want = squash(display_name)
+        return any(
+            text == want or text.startswith(want + ":")
+            for text in (squash(answer[0]), squash(answer[0] + answer[1]))
+        )
+
+    def sanitized(name):
+        name = " ".join(re.sub(r"[^\w .()+&,:/-]", "", name).split())[:80]
+        return name or "another model"
+
+    def settled(pane_text):
+        return _AGY_IDLE_MARKER in pane_text and box_is_empty(pane_text) and "enter Select" not in pane_text
+
+    try:
+        info = _wait_for_tmux_info(bridge_dir, timeout_s=timeout_s)
+    except RuntimeError as exc:
+        raise failure("terminal_unavailable", 503, "antigravity_native_terminal_unavailable", str(exc)) from exc
     socket_path, target = info["socket_path"], info["tmux_target"]
     if not _session_alive(socket_path, target):
-        raise RuntimeError("The Antigravity terminal exited; restart the session.")
+        raise failure(
+            "terminal_exited", 503, "antigravity_native_terminal_exited",
+            "The Antigravity terminal exited; restart the session.",
+        )
     pane = _capture_pane(socket_path, target)
     if _AGY_ACTIVE_MARKER in pane:
-        raise RuntimeError("Wait until Antigravity is idle before changing its model.")
-    # agy hides its idle footer while the input box holds text, so look for a draft
-    # before judging idleness: otherwise a draft is reported as "busy".
-    draft = _agy_draft_candidate_lines(_agy_input_region(pane))
-    if draft and draft != ["Auto mode: edits & safe commands auto-approved (shift+tab to cycle)"]:
-        raise RuntimeError(
-            "Clear the text in the Antigravity terminal's input box before changing its model."
+        raise failure("busy", 409, "session_busy", "Wait until Antigravity is idle before changing its model.")
+    # agy hides its idle footer while the input box holds text, so look at the box before
+    # judging idleness: otherwise a draft is reported as "busy".
+    if not box_is_empty(pane):
+        raise failure(
+            "input_not_empty", 409, "antigravity_native_input_not_empty",
+            "Clear the text in the Antigravity terminal's input box before changing its model.",
+            person=True,
         )
     if _AGY_IDLE_MARKER not in pane:
-        raise RuntimeError("Wait until Antigravity is idle before changing its model.")
-    command = f"/model {model}"
-    _run_tmux(socket_path, "send-keys", "-t", target, "-l", command)
-    while time.monotonic() < deadline:
-        pane = _capture_pane(socket_path, target)
-        if (
-            _agy_draft_candidate_lines(_agy_input_region(pane)) == [command]
-            and any(
-                line.strip().lstrip(">").strip().endswith(model) and display_name in line
-                for line in pane.splitlines()
+        raise failure("busy", 409, "session_busy", "Wait until Antigravity is idle before changing its model.")
+
+    def remove_typed():
+        # Home and kill-to-end, the keys Omnigent's own delivery clears a leftover draft with;
+        # then look. A list that is still open gets one Escape, and there is a second go. True
+        # when the input box is back to empty (nothing, or agy's own hint) and no list is open.
+        try:
+            for attempt in (0, 1):
+                for key in ("C-a", "C-k"):
+                    _run_tmux(socket_path, "send-keys", "-t", target, key)
+                limit = time.monotonic() + (1.5 if attempt == 0 else 1.0)
+                while True:
+                    now = _capture_pane(socket_path, target)
+                    if now.strip() and box_is_empty(now) and "enter Select" not in now:
+                        return True
+                    if time.monotonic() >= limit:
+                        break
+                    time.sleep(_TMUX_POLL_INTERVAL_S)
+                if attempt == 0 and "enter Select" in now:
+                    # Escape closes the list; it is not sent otherwise, because it cancels a running turn.
+                    _run_tmux(socket_path, "send-keys", "-t", target, "Escape")
+        except RuntimeError:
+            pass
+        return False
+
+    def give_up(reason, status, code, message, *, clear=True):
+        if clear and not remove_typed():
+            message += (
+                " The text that was typed could not be removed from the input box; clear it in the terminal."
             )
-            and "enter Select" in pane
-        ):
-            break
-        time.sleep(_TMUX_POLL_INTERVAL_S)
-    else:
-        raise RuntimeError(
-            "Antigravity did not show the requested model choice; no command was submitted."
+        return failure(reason, status, code, message)
+
+    entered = False
+    try:
+        _run_tmux(socket_path, "send-keys", "-t", target, "-l", command)
+        deadline = time.monotonic() + timeout_s
+        while True:
+            pane = _capture_pane(socket_path, target)
+            in_box, listed, selected, offered = picker(pane)
+            if in_box and listed and selected and offered:
+                break
+            if time.monotonic() >= deadline:
+                if in_box and listed and offered and not selected:
+                    raise give_up(
+                        "row_not_selected", 503, "antigravity_native_model_not_selected",
+                        f"Antigravity's list did not highlight {display_name}, so Enter was not pressed "
+                        "and no command was submitted.",
+                    )
+                raise give_up(
+                    "picker_not_shown", 503, "antigravity_native_picker_not_shown",
+                    "Antigravity did not show the requested model choice; no command was submitted.",
+                )
+            time.sleep(_TMUX_POLL_INTERVAL_S)
+        before = [name for name, _ in answers(pane)]
+        _run_tmux(socket_path, "send-keys", "-t", target, "Enter")
+        entered = True
+        deadline = time.monotonic() + confirm_timeout_s
+        while True:
+            pane = _capture_pane(socket_path, target)
+            now = answers(pane)
+            # agy's older rows scroll off the top: what is new is what follows the longest tail of
+            # the rows seen before Enter that is also the head of the rows now.
+            names = [name for name, _ in now]
+            keep = next(
+                n for n in range(min(len(before), len(now)), -1, -1) if before[len(before) - n :] == names[:n]
+            )
+            fresh = now[keep:]
+            if fresh and (settled(pane) or time.monotonic() >= deadline):
+                # The last new answer decides: the requested model, or another one.
+                if names_requested(fresh[-1]):
+                    return
+                active = sanitized(fresh[-1][0])
+                raise failure(
+                    "wrong_model", 503, "antigravity_native_wrong_model",
+                    f"Antigravity applied {active} instead of {display_name}; the terminal is now "
+                    f"using {active}, not the model it had before.",
+                )
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(_TMUX_POLL_INTERVAL_S)
+        if box(pane) == wanted:
+            raise give_up(
+                "enter_lost", 503, "antigravity_native_model_unconfirmed",
+                "Antigravity did not take the command; it was removed from the input box. Try again.",
+            )
+        raise failure(
+            "not_confirmed", 503, "antigravity_native_model_unconfirmed",
+            f"Antigravity did not confirm the switch to {display_name} within {confirm_timeout_s:g} s. "
+            "The command was submitted, so it may still apply; check the model shown in the terminal "
+            "before trying again.",
         )
-    # agy answers "Model set to <name>" after a change and "Model already set to <name>"
-    # when the model was already selected; both confirm the requested model.
-    confirmations = (f"Model set to {display_name}", f"Model already set to {display_name}")
-
-    def _confirmed(text: str) -> int:
-        return sum(text.count(confirmation) for confirmation in confirmations)
-
-    baseline_confirmations = _confirmed(pane)
-    _run_tmux(socket_path, "send-keys", "-t", target, "Enter")
-    while time.monotonic() < deadline:
-        pane = _capture_pane(socket_path, target)
-        if (
-            _confirmed(pane) > baseline_confirmations
-            and _AGY_IDLE_MARKER in pane
-            and not _agy_draft_candidate_lines(_agy_input_region(pane))
-        ):
-            return
-        time.sleep(_TMUX_POLL_INTERVAL_S)
-    raise RuntimeError("Antigravity did not confirm the requested model switch.")
+    except Exception as exc:
+        if getattr(exc, "agy_model_switch", None) is None and not entered:
+            remove_typed()
+        raise
 '''
 
 # (path inside site-packages, SHA-256 of the release's own file, SHA-256 after the patch, unified diff),
@@ -255,7 +448,7 @@ GATED = (
     # the runner's handler for a model change of an Antigravity conversation
     (os.path.join('omnigent', 'runner', 'native_controls.py'),
      '3c103ab5861bf4ea27589920f163431e774415ad8ad835b00674d3f2c85a7428',
-     'a3ec9ffa75637d490596fe30ca40032c16f78dcd305fc45f3ee9e081459dd4b1',
+     'b4ad17cffc42f0da35ee88e411c27200af8f32be80b1420e840e347ddcc8c6c8',
      r'''--- a/omnigent/runner/native_controls.py
 +++ b/omnigent/runner/native_controls.py
 @@ -50,6 +50,7 @@
@@ -276,7 +469,7 @@ GATED = (
      handle_claude_native_btw_dismiss: Callable[[str], Coroutine[Any, Any, Response]]
      handle_claude_native_clear: Callable[[str], Coroutine[Any, Any, Response]]
      handle_claude_native_compact: Callable[[str], Coroutine[Any, Any, Response]]
-@@ -1753,6 +1757,79 @@
+@@ -1753,6 +1757,103 @@
              )
          return Response(status_code=204)
 
@@ -325,8 +518,32 @@ GATED = (
 +                model=str(selected["id"]),
 +                display_name=str(selected["displayName"]),
 +                timeout_s=5.0,
++                confirm_timeout_s=5.0,
 +            )
 +        except (RuntimeError, ValueError, OSError, httpx.HTTPError) as exc:
++            # inject_model_command says why it did not switch (busy, text in the input box, the
++            # list did not show the model, not confirmed, another model applied) and with which
++            # status; any other error stays the generic answer that hides the raw text.
++            why = getattr(exc, "agy_model_switch", None)
++            if (
++                isinstance(why, dict)
++                and why.get("status") in (409, 503)
++                and isinstance(why.get("code"), str)
++            ):
++                _logger.warning(
++                    "antigravity-native model change for session=%s did not switch (%s): %s",
++                    conv_id,
++                    why.get("reason"),
++                    exc,
++                )
++                return JSONResponse(
++                    status_code=why["status"],
++                    content={
++                        "error": why["code"],
++                        "detail": str(exc),
++                        **({"waiting_on_person": True} if why.get("person") is True else {}),
++                    },
++                )
 +            return JSONResponse(
 +                status_code=503,
 +                content={
@@ -356,7 +573,7 @@ GATED = (
      async def _handle_kiro_native_model_change(
          conv_id: str,
          model: str | None,
-@@ -2640,6 +2717,7 @@
+@@ -2640,6 +2741,7 @@
          return Response(status_code=204)
 
      return NativeControls(
