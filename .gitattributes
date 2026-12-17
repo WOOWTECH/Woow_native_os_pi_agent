@@ -1,0 +1,2 @@
+# Byte-exact test inputs: no line-ending conversion, no textual diffs (their digests are pinned by SHA256SUMS).
+tests/fixtures/omnigent-0.23.0/omnigent/** -text -diff

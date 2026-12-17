@@ -770,8 +770,11 @@ stage_wire() {
   mkdirs
   # pi-web-rotate-preview.mjs comes right before pi-web-start.sh on purpose: the start script refuses to start
   # the server without it (docs/OPERATIONS-GOTCHAS.md section 23), so an install that stops half-way must
-  # leave the old start script with the new helper, never the new start script without its helper.
-  for f in pi-agent-resume.py pi-agent-unshare-omnigent.py pi-agent-env.sh pi claude codex pi-omnigent pi-paseo pi-web-rotate-preview.mjs pi-web-start.sh pi-agent pi-agent-adopt-logins pi-agent-session-home pi-agent-session-home-macos pi-agent-host-name pi-agent-host-name.mjs pi-agent-doctor pi-agent-doctor.mjs pi-agent-litellm pi-agent-share-state.mjs pi-agent-shared-session.mjs fix-unicode-space-paths.mjs omnigent-model-options-patch.py omnigent-agy-onboarding-patch.py omnigent-plugin-darwin-patch.mjs omnigent-plugin-session-home-patch.mjs omnigent-plugin-host-name-guard-patch.mjs omnigent-plugin-model-options-hook-patch.mjs; do
+  # leave the old start script with the new helper, never the new start script without its helper. The Omnigent
+  # patches and omnigent-apply-patches.py, the one step that applies them (pi-web-start.sh and the plugin hook
+  # both call it), come before them for the same reason. A patch has to be in this list AND in the step's table
+  # (docs/OMNIGENT-PATCHES.md); tests/omnigent-apply-patches.sh fails when the two disagree.
+  for f in pi-agent-resume.py pi-agent-unshare-omnigent.py pi-agent-env.sh pi claude codex pi-omnigent pi-paseo omnigent-model-options-patch.py omnigent-agy-onboarding-patch.py omnigent-agy-model-switch-patch.py omnigent-apply-patches.py pi-web-rotate-preview.mjs pi-web-start.sh pi-agent pi-agent-adopt-logins pi-agent-session-home pi-agent-session-home-macos pi-agent-host-name pi-agent-host-name.mjs pi-agent-doctor pi-agent-doctor.mjs pi-agent-litellm pi-agent-share-state.mjs pi-agent-shared-session.mjs fix-unicode-space-paths.mjs omnigent-plugin-darwin-patch.mjs omnigent-plugin-session-home-patch.mjs omnigent-plugin-host-name-guard-patch.mjs omnigent-plugin-model-options-hook-patch.mjs; do
     [ -f "$HERE/rootfs/bin/$f" ] && install -m 0755 "$HERE/rootfs/bin/$f" "$PA_BIN_DIR/$f"
   done
   # The loop above skips a file the source tree lacks. This one it must not skip: without it the new start script

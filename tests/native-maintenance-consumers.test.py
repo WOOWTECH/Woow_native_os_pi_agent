@@ -172,15 +172,15 @@ class Consumers(unittest.TestCase):
         p=self.fixture()
         self.apply(p,"darwin");self.apply(p,"model-options-hook")
         state=self.base/"state"; (state/"bin").mkdir(parents=True)
-        for name in ("model-options","agy-onboarding"):(state/f"bin/omnigent-{name}-patch.py").write_text("# marker never executed")
+        (state/"bin/omnigent-apply-patches.py").write_text("# marker never executed")
         for mode in ("fresh","force"):
             for ambient in ('hardlink','clone','copy','unset'):
-                for scenario in ("ok","model-fails","model-throws","agy-fails","agy-throws","guard-fails","guard-throws"):
+                for scenario in ("ok","patches-fails","patches-throws","guard-fails","guard-throws"):
                     with self.subTest(mode=mode,ambient=ambient,scenario=scenario):
                         r=subprocess.run([NODE,str(ROOT/"tests/native-maintenance-install-driver.mjs"),str(p),str(state),mode,scenario,ambient],capture_output=True,text=True,timeout=10)
                         self.assertEqual(r.returncode,0,r.stderr)
                         value=json.loads(r.stdout)
-                        self.assertEqual(value['events'],['discover','uv','model','agy','discover','maintenance'])
+                        self.assertEqual(value['events'],['discover','uv','patches','discover','maintenance'])
                         self.assertEqual('--force' in value['installs'][0],mode=='force')
                         self.assertIn('--constraints',value['installs'][0])
                         self.assertEqual(value['installLinkModes'],['copy'])

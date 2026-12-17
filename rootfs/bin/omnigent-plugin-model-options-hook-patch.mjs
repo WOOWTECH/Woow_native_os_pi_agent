@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Apply the Pi model-options patch, and the first-run patch for Antigravity, to the omnigent the plugin
- * installs, at the moment it installs it; and build that omnigent anew where an interrupted installation
- * has spoiled it.
+ * Apply the kit's Omnigent patches (Pi model options, the first-run patch for Antigravity, the Antigravity model
+ * switch, and whatever is added to omnigent-apply-patches.py later) to the omnigent the plugin installs, at the
+ * moment it installs it; and build that omnigent anew where an interrupted installation has spoiled it.
  *
  * What goes wrong without it. omnigent-model-options-patch.py teaches Omnigent's Pi model picker to ask
  * `pi --list-models`, so models a gateway (LiteLLM, Ollama, vLLM) declares in models.json show up. It must be
@@ -17,13 +17,21 @@
  * venv, and the patch went with the old one).
  * omnigent-agy-onboarding-patch.py (docs/OPERATIONS-GOTCHAS.md section 24) has the same gap: an Antigravity
  * conversation opened before the second start would stop at agy's first-run wizard, and applied under a running
- * host the patch makes that host slower to start conversations.
+ * host the patch makes that host slower to start conversations. omnigent-agy-model-switch-patch.py (the host
+ * side of switching an Antigravity conversation's model, docs/OMNIGENT-PATCHES.md) is for a host that must start
+ * from patched files.
  *
  * The fix is an edit to src/installer.mjs: right after a successful `uv tool install`, before the plugin
- * looks at the result and so before anything can start a host from it, run both patches with the tool's own
- * interpreter -- the same commands, the same interpreter, as pi-web-start.sh. Whatever process performs the
- * install does it (pi-web's boot, `pi-omnigent connect`, `pi-omnigent install-dependencies`), so no ordering
- * between processes has to be won.
+ * looks at the result and so before anything can start a host from it, run the kit's patches with the tool's own
+ * interpreter -- one command, omnigent-apply-patches.py, which holds the list and the order of the patches and is
+ * the same step, run by the same interpreter, as in pi-web-start.sh (a patch added there is applied here too,
+ * with no change to this file). Whatever process performs the install does it (pi-web's boot, `pi-omnigent
+ * connect`, `pi-omnigent install-dependencies`), so no ordering between processes has to be won.
+ *
+ * It passes `--running-host ignore`: the venv `uv tool install` has just built is new, so no host runs from
+ * these files, and whatever host ran from the old venv must not make the step defer the patches (the next host
+ * would then start unpatched). The one case this is not true for, an install that left the venv as it was under
+ * a host that runs from it, applies the patches under that host, as the plugin hook always did.
  *
  * What it needs is already in the plugin's environment: PI_AGENT_HOME (pi-agent-env.sh exports it to pi-web
  * and to the pi-omnigent wrapper). It is inert when PI_AGENT_HOME is unset or a patch file is not there --
@@ -89,16 +97,14 @@ const HOOK_OLD = `        discovery = { ...blankDiscovery(), ...await find(env, 
 const HOOK_NEW = `        // ${HOOK_MARKER}: no host has started from this omnigent yet. Patch it now, so
         // the first one loads the patched modules -- pi-web-start.sh does the same at every
         // start, but on a fresh install the first start comes before this install.
-        for (const name of ['omnigent-model-options-patch.py', 'omnigent-agy-onboarding-patch.py']) {
-          try {
-            const patch = env.PI_AGENT_HOME && path.join(env.PI_AGENT_HOME, 'bin', name);
-            const tool = path.join(stateDir, 'uv', 'tools', 'omnigent');
-            if (patch) {
-              await access(patch);
-              await run(path.join(tool, 'bin', 'python'), [patch, '--tool-dir', tool], { env, cwd: stateDir, timeoutMs: 30_000 });
-            }
-          } catch {}
-        }
+        try {
+          const step = env.PI_AGENT_HOME && path.join(env.PI_AGENT_HOME, 'bin', 'omnigent-apply-patches.py');
+          const tool = path.join(stateDir, 'uv', 'tools', 'omnigent');
+          if (step) {
+            await access(step);
+            await run(path.join(tool, 'bin', 'python'), [step, '--tool-dir', tool, '--running-host', 'ignore'], { env, cwd: stateDir, timeoutMs: 120_000 });
+          }
+        } catch {}
 ${HOOK_OLD}`;
 
 // src/installer.mjs: what the plugin does after that `uv tool install`, before it judges the outcome.
