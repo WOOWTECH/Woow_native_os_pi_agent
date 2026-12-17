@@ -11,7 +11,7 @@ A full QA pass on a clean machine. All green.
 preflight (skips apt when deps present) → node 22.23.4 → fetch (plugins +
 settings-patch sha256 verified) → piweb (built from source, Omnigent/Paseo
 routes compiled, CJK patch applied) → clis (claude 2.1.296 + codex 0.162.1) →
-paseo (@getpaseo/cli 0.11.2) → omnigent (0.16.0 uv venv) → wire (settings.json
+paseo (@getpaseo/cli 0.11.2) → omnigent (uv venv, 0.16.0 when this was written) → wire (settings.json
 auto-registers both plugins) → service (systemd --user, enabled + started)
 done: preflight node fetch piweb clis paseo omnigent wire service
 ```
@@ -547,7 +547,7 @@ Up to 0.2.17 the Omnigent plugin never installed its own Omnigent on a machine t
 |---|---|---|
 | `tests/omnigent-fresh-install.sh` (new, in CI) | the real omnigent stage, the real plugin and the real lookup of Agent Connect, with a stand-in for uv and an install root with a space and a quote: the commands in the installer's venv hand over to the plugin's copy with the same arguments and exit status, and fail with the next step while there is none; the plugin installs its own copy, has that one checked, and installs nothing the second time; Agent Connect finds the same Python as before. Control: with the command that uv writes, the plugin installs nothing and has the installer's copy checked | 16 passed; 13 of them fail with the stage of 0.2.17 |
 | `tests/model-options-hook.sh` | both Omnigent patches run right after the plugin has installed its Omnigent and before it looks at the result; when one of them is missing, fails or cannot start, the other one runs and the installation goes on. Where uv fails in what an interrupted installation has left, or writes a command that the guard would refuse, the plugin has it built anew, once, and otherwise calls uv as before | 43 passed |
-| `tests/native-maintenance-consumers.test.py` | the same order in front of the plugin's guard; for an old plugin that one block is the only difference from what the older scripts leave | 7 passed |
+| `tests/native-maintenance-consumers.test.py` | the same order in front of the plugin's guard; for an old plugin that one block, and since 0.2.19 the comment of the uv-constraints edit, are the only differences from what the older scripts leave | 7 passed |
 | `tests/test_owned_native_acceptance.py` | the Ubuntu acceptance stops unless the plugin has installed its own Omnigent, accepts it, and both patches are in it; it refuses a private folder whose path is too long for uv | 2 of the 46 |
 | `tests/macos-installer.mjs` (macOS job, both architectures) | the same with the real Omnigent on a Mac: no working `omnigent` command before, one that the plugin accepts after `pi-omnigent install-dependencies`, and again after the installation was reduced to what an interrupted one leaves | in the macOS job |
 
@@ -564,6 +564,32 @@ By hand on an Ubuntu 24.04 laptop, with the real uv 0.12.10, the real Omnigent a
 | `pi-omnigent install-dependencies` typed 10 seconds after a start of Pi Web, while that was still installing, on a machine where no installation had been interrupted | both end with the accepted copy. With `--force` every time, both failed |
 | the same after an interrupted installation, with real uv, the real plugin and a stand-in for Omnigent (seventh and eighth AI reviews) | both take the forced path. Seventh review, with the plugin's guard replaced by a stub: over 60 rounds both ended well in 2; with a stand-in that installs in about 15 seconds, 10 of 14 rounds left a half removed environment while one of the two had reported success. Eighth review, with the real guard and a stand-in that it accepts: 37 of 41 rounds left a half removed environment, and in none of them did either call report success; in the other 4 the environment was fine. Not run with the real Omnigent. `docs/OPERATIONS-GOTCHAS.md` section 27 says to use `repair` |
 | `pi-omnigent repair` typed at the same moment | `OPERATION_BUSY`, and Pi Web goes on |
+
+## 0.2.19 infra: the Omnigent pin and lock, `pi-agent doctor`, the disk check — 2026-12-17 (Linux x86_64, bash 5.2.21, Node 22.23.4, Python 3.12.3, uv 0.12.10)
+
+Written and run by AI agents; no person has read the code or these results. Only the parts of 0.2.19 that move the Omnigent pin and make the install safer are here; the patches of the other changes of this release have their own tests.
+
+| suite | what it pins | result |
+|---|---|---|
+| `tests/omnigent-pin-consistency.sh` (new, in CI) | one Omnigent release in `lib/pins.sh`, in the lock (`omnigent`, `omnigent-client`, `omnigent-ui-sdk`), in the pinned plugin's own pin and in the plugin's maintenance guard (`MAINTENANCE_CORE_VERSION` or the older comparison, and `source-lock.json`) | 5 passed, 2 failed while the bundled plugin is the 0.16.0 build, on purpose (the plugin's pin and its guard); 7 passed on a scratch copy that pins plugin 0.3.45-antigravity.0 |
+| `node --test tests/pi-agent-doctor.test.mjs` (new, in CI) | every verdict of `pi-agent doctor` on stand-in folders and processes; a planted token, error text, environment variable and command-line argument never reach the output; a file-system spy shows `tool_relay.json` is never opened; a FIFO in its place does not hang the check | 25 passed |
+| `bash tests/disk-preflight.sh` (new, in CI) | the sizes `install.sh` asks for per stage and per state, `PI_AGENT_MIN_FREE_MB` (a number, `0`, nonsense), a `df` that fails, and that a refusal changes nothing (the Antigravity marker is written and removed only after the check); a stand-in `df` is put in front of the real one and no stage is run | 66 passed |
+| `tests/model-options-hook.sh` | the hook patch's uv-constraints edit and disk hint, byte for byte the darwin patch's edit, in either order; the doctor is installed by the wire stage | 57 passed (43 at 0.2.18) |
+| `tests/intel-mac.sh` | the constraints now on every platform; the lock resolves with uv 0.12.10 | 26 passed with `PA_TEST_OFFLINE=1`; 32 passed with network and the real uv (section E needs an Intel Mac and was skipped) |
+| `tests/native-maintenance-consumers.test.py` | the patches in front of the plugin's guard | 7 passed |
+| `tests/host-name.sh`, `tests/resume-no-proc.sh`, `tests/installer-rerun.sh`, `tests/omnigent-fresh-install.sh` | they no longer name 0.16.0 where they need the pinned release | OK; 12 passed; 16 passed; 16 passed |
+| `tests/test_owned_native_acceptance.py`, `tests/test_owned_ci_authority.py`, `tests/test_owned_process_custody.py` | the frozen installer inputs and the component source | red from the first commit of this release that changes a frozen file (`VERSION`, `install.sh`, `lib/`, `rootfs/bin/`, the lock, the workflows, this page) until the pin chain is recomputed with the release tools, which is the last commit of the series |
+
+Run one at a time, under `umask 022` (the machine's own `umask 002` fails the owned suites on an unchanged tree) and with `PA_TEST_OFFLINE=1` except where it says network. Not run: `tests/macos-installer.mjs` and the macOS workflow (no Mac), Windows and WSL2, the shared-runtime and Pi Web SDK steps of `deployment-ci.yml` (they need network and `npm ci`), and every real host.
+
+By hand, with the real uv 0.12.10:
+
+| what was done | result |
+|---|---|
+| the lock resolved again for Omnigent 0.23.0 with the old lock's pins as constraints, for x86_64-manylinux_2_36, aarch64-manylinux_2_36 and aarch64-apple-darwin | x86_64 and aarch64 Linux: 94 packages, the same pins and hashes; they differ from the 0.16.0 lock in four pins (`omnigent`, `omnigent-client`, `omnigent-ui-sdk`, `certifi`); Apple silicon: the same pins, 92 packages (no `jeepney`, `secretstorage`); the new hashes match what PyPI lists; the Intel pins are unchanged |
+| `uv tool install --force` over an existing tool environment, with tiny local wheels | the old environment is removed before the new one is built, so replacing one release by another adds only to uv's cache: the disk check allows 150 MiB for that and 1200 MiB for a first install |
+| a fresh full install, as the check adds it up | 6249 MiB with Antigravity (5993 for the stages and 256 as margin), 5616 MiB without; a re-run over an installation with a source-built Pi Web 2059 MiB, with a prebuilt Pi Web 1472 MiB. These are estimates from sizes measured on this machine, not a measurement of a whole install |
+| the scratch copies of this branch with the plugin build 0.3.45-antigravity.0 pinned in `lib/pins.sh`, and `0.3.45-antigravity.0` added by hand to the version lists of the four plugin patch scripts | the three edits of the hook patch apply to its `src/installer.mjs`, which still parses; `tests/omnigent-pin-consistency.sh` 7 passed, `tests/model-options-hook.sh` 57 passed, `tests/intel-mac.sh` 26 passed (offline), `tests/native-maintenance-consumers.test.py` 7 passed, `tests/host-name.sh` OK, `tests/resume-no-proc.sh` 12 passed, `tests/omnigent-fresh-install.sh` 16 passed, `tests/installer-rerun.sh` 16 passed. Without the list change the patches decline that plugin version (`tests/model-options-hook.sh`: 23 passed, 34 failed), as they are meant to |
 
 ## 0.2.18 review fixes: the Node and Antigravity stages, the launch of agy, the release gate — 2026-12-15 (Linux x86_64, bash 5.2.21)
 

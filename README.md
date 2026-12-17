@@ -22,6 +22,16 @@ acceptance require separate host evidence.
 | **macOS** (Intel x86_64, 13.7 + 15.4 verified) | ✅ installs end to end with no compiler, Omnigent dependencies complete · since v0.2.5 · see [`docs/MACOS.md`](docs/MACOS.md#intel-macs-x86_64) |
 | **Windows (WSL2)** | ⏳ reuses the Linux path |
 
+**0.2.19 moves the Omnigent that Pi Agent runs from 0.16.0 to 0.23.0, the release omnigent.woowtech.io runs, and checks the disk before it installs.**
+
+- **Each Omnigent host needs one restart, one host at a time.** A running host keeps the Omnigent it started with, so after the upgrade it is still on 0.16.0 until it is restarted, and the restart ends the conversations that are running on it. On Linux type `pi-agent restart` in a terminal on that machine, not in a conversation that runs on it: Pi Web takes the host down with it, and when they start again the plugin replaces its Omnigent with 0.23.0 (about 1.2 GB, and it needs 1 GiB free). On a Mac a host outlives a Pi Web restart, so the plugin only reports the upgrade as pending; run `pi-omnigent repair --update`, which stops the host first. Then run `pi-agent doctor`: [docs/OPERATIONS-GOTCHAS.md](docs/OPERATIONS-GOTCHAS.md), section 28.
+- **`pi-agent doctor` is new, and only reads.** It says whether the host of this install started after the Omnigent that is installed now, whether the folder the host builds its conversation folders in is a real folder of yours, and whether the newest Codex, Pi and Antigravity conversation has its `tool_relay.json` and, for Codex, an `mcp_startup.json` that shows Omnigent's own MCP server ready. It never opens `tool_relay.json`, which holds a credential. Exit status 1 means something is wrong.
+- **Free disk space.** A new installation needs about 6 GB free (6.1 GiB with Antigravity, 5.5 GiB without; 1.2 GB of it is the copy of Omnigent that Pi Web installs by itself) and an update about 2 GB. `install.sh` now checks before it changes anything, and says how much is missing. Until 0.2.18 a full disk showed up half way through the installation, and the plugin's message blamed the network. `PI_AGENT_MIN_FREE_MB=<MiB>` asks for another amount and `0` skips the check.
+- **Of the four limits listed under 0.2.18 below,** Omnigent 0.23.0 itself ends two. A message from a narrow screen is no longer reported as not delivered although agy has it (0.23.0 joins the lines agy wrapped; tried on a test bed in a terminal 48 columns wide, not from a phone). With session-home, Codex, Pi and Antigravity conversations get Omnigent's own tools again, because 0.23.0 builds their folders from `OMNIGENT_DATA_DIR`, which the plugin sets to a real folder (tried on a test bed with Antigravity; `pi-agent doctor` checks it on your host). The model menu and the instructions of an agent for Antigravity are not in 0.23.0 either: section 28 says what this release does about them.
+- **Omnigent's dependencies come from the hash-locked requirements on every platform.** Until now only an Intel Mac installed them that way, and everywhere else uv chose the newest releases, which nobody had run together with this Omnigent. `PI_OMNIGENT_UV_CONSTRAINTS=` (set, and empty) in the environment of Pi Web turns it off.
+- **No person has read the source changes in this release.** AI agents wrote them and AI agents checked them; nothing else has. What was run, and what was not: [docs/TESTING.md](docs/TESTING.md).
+- Changes and upgrade notes: [docs/RELEASE-PREPARATION.md](docs/RELEASE-PREPARATION.md#0219).
+
 **0.2.18 adds Google's Antigravity CLI (`agy`) and closes a way around Pi Web's password.**
 
 - **Antigravity.** A fresh install also installs `agy` 1.5.25 when the machine has none: about 104 MiB from Google, 304 MiB unpacked. `PI_AGENT_ANTIGRAVITY=skip` leaves it out, and when the download fails the rest of the installation goes on. An existing install gets it only with `PI_AGENT_ANTIGRAVITY=install`. Agent Connect and Omnigent can use it after you have signed in with Google yourself. See [docs/ANTIGRAVITY.md](docs/ANTIGRAVITY.md).
@@ -72,26 +82,34 @@ Antigravity CLI is included for fresh installs when no user `agy` is present.
 For existing installations, opt in and review login, PATH, and sharing details in
 [docs/ANTIGRAVITY.md](docs/ANTIGRAVITY.md).
 
+**Free disk space.** A new installation needs about 6 GB (6.1 GiB with Antigravity, 5.5 GiB without):
+Node, Pi Web, Claude Code, Codex, the Paseo runtime, Omnigent's venv and Python, and the copy of Omnigent that Pi
+Web installs for itself when it starts, plus what npm and uv keep of their downloads. Running `./install.sh` over an
+existing installation needs about 2 GB while it builds the new Pi Web next to the old one (1.4 GB with a prebuilt Pi
+Web). The installer checks this first, before it changes anything, and stops with the numbers when the disk is
+short: see `lib/common.sh`, `pa_disk_stage`, for the sizes it adds up. The figures are an estimate;
+`PI_AGENT_MIN_FREE_MB=<MiB>` makes it ask for another amount, `PI_AGENT_MIN_FREE_MB=0` skips it.
+
 ### macOS — source installer with prebuilt pi-web (recommended)
 
 Check out the source that matches the release:
 
 ```bash
-git clone --branch v0.2.18 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.19 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
 ```
 
 Then run the command for your Mac. **Apple silicon (arm64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.18/piweb-0.10.0-macos-arm64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.19/piweb-0.10.0-macos-arm64.tar.gz \
   ./install.sh
 ```
 
 **Intel (x64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.18/piweb-0.10.0-macos-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.19/piweb-0.10.0-macos-x64.tar.gz \
   ./install.sh
 ```
 
@@ -112,9 +130,9 @@ full toolchain. Releases ship that tree prebuilt per platform, so no compiler is
 needed and the build disappears entirely.
 
 ```bash
-git clone --branch v0.2.18 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.19 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.18/piweb-0.10.0-linux-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.19/piweb-0.10.0-linux-x64.tar.gz \
   ./install.sh
 ```
 

@@ -62,7 +62,10 @@ LOCK="$HERE/vendor/omnigent-requirements.lock"
 echo "== the release that each place names"
 KIT="$PIN_OMNIGENT_VERSION"
 PLUGIN_PIN="$(sed -n "s/^  omnigent: '\\([^']*\\)',\$/\\1/p" "$PLUGIN/src/installer.mjs" | head -1)"
-GUARD_CORE="$(sed -n "s/.*value\\.coreVersion !== '\\([^']*\\)'.*/\\1/p" "$PLUGIN/src/maintenance.mjs" | head -1)"
+# The guard names the core it accepts as a constant (plugin 0.3.45 and later: `export const MAINTENANCE_CORE_VERSION`) or
+# in the comparison itself (`value.coreVersion !== '<release>'`, plugins before that).
+GUARD_CORE="$(sed -n "s/^export const MAINTENANCE_CORE_VERSION = '\\([^']*\\)'.*/\\1/p" "$PLUGIN/src/maintenance.mjs" | head -1)"
+[ -n "$GUARD_CORE" ] || GUARD_CORE="$(sed -n "s/.*value\\.coreVersion !== '\\([^']*\\)'.*/\\1/p" "$PLUGIN/src/maintenance.mjs" | head -1)"
 GUARD_LOCK="$("$NODE" -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).capturedCoreVersion || ""))' "$PLUGIN/src/native-maintenance/source-lock.json" 2>/dev/null)"
 lock_pin() {  # lock_pin <package> -> the version the lock pins it to (unmarked pin), empty when none or more than one
   "$NODE" -e '
