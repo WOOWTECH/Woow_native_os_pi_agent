@@ -681,14 +681,58 @@ def collect(state_dir, evidence):
     return collect_bound_receipt(state, root, evidence, recorded['sha256'])
 
 
+def names_version(text, version):
+    """`version` as a whole word of `text`: 0.2.19 is named by "0.2.19:", "v0.2.19" and the end of a sentence, and not by
+    10.2.19, 0.2.190, 0.2.19.1 or 0.2.19-rc.1, which are other releases."""
+    return re.search(r'(?<![\w.])v?' + re.escape(version) + r'(?![0-9A-Za-z_]|[.-][0-9A-Za-z])', text) is not None
+
+
+def review_page_problems(page, version):
+    """What is wrong with the review page for the release that `version` names, as sentences; nothing when it is right.
+
+    The page is the one explanation of the label that opens the release, and the repository owner's acceptance is a
+    sentence on it. Left over from the release before, it would let a tag be built on a page that vouches for other source.
+    So the title (the first line) and the sentence that starts "Accepted by the repository owner on DATE", up to the next
+    blank line, have to name this version."""
+    lines = page.split('\n')
+    title = next((line for line in lines if line.strip()), '')
+    problems = []
+    if not title.startswith('# '):
+        problems.append('it does not start with a title line')
+    elif not names_version(title, version):
+        shown = title[2:].strip()
+        problems.append('its title "%s" does not name %s' % (shown if len(shown) <= 80 else shown[:77] + '...', version))
+    starts = [number for number, line in enumerate(lines)
+              if re.match('Accepted by the repository owner on 20[0-9]{2}-[0-9]{2}-[0-9]{2}', line)]
+    if not starts:
+        problems.append('it has no sentence that starts "Accepted by the repository owner on DATE"')
+    elif len(starts) > 1:
+        problems.append('it has %d sentences that start "Accepted by the repository owner on DATE", and needs exactly one' % len(starts))
+    else:
+        end = next((n for n in range(starts[0], len(lines)) if not lines[n].strip()), len(lines))
+        sentence = ' '.join(' '.join(lines[starts[0]:end]).split())
+        if not names_version(sentence, version):
+            problems.append('its "%s" sentence does not name %s' % (sentence[:len('Accepted by the repository owner on 2000-01-01')], version))
+    return problems
+
+
 def release(commit):
     """The identity gate of `prepare`: an operational label, every bound byte, this commit, a clean checkout.
 
-    Then the files that nothing binds: the review page names the last reviewed commit, and everything that changed
-    since then belongs to the record of the review. This needs the history between the two."""
+    Then the files that nothing binds: the review page is about the release that `VERSION` names (its title and the
+    owner's acceptance name that version), it names the last reviewed commit, and everything that changed since then
+    belongs to the record of the review. The last needs the history between the two."""
     try:
         label = source_identity(commit)['sourceAuthority']['classification']
-        named = re.findall('^Last reviewed commit: `([a-f0-9]{40})`$', read(SOURCE / REVIEW).decode(), re.M)
+        page = read(SOURCE / REVIEW).decode()
+        # VERSION is one of the installer inputs that source_identity has just checked against the lock.
+        version = read(SOURCE / 'VERSION').decode().strip()
+        need(re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?', version), 'VERSION_NOT_A_VERSION')
+        problems = review_page_problems(page, version)
+        need(not problems, 'REVIEW_PAGE_NOT_FOR_THIS_VERSION: %s is not about %s, the release that VERSION names: %s. It was written for another '
+             'release. Rewrite its title and its "Accepted by the repository owner" sentence for %s, freeze again, and only then build the tag.'
+             % (REVIEW, version, '; '.join(problems), version))
+        named = re.findall('^Last reviewed commit: `([a-f0-9]{40})`$', page, re.M)
         need(len(named) == 1, 'REVIEWED_COMMIT_NOT_NAMED')
         need(git('merge-base', named[0], commit) == named[0], 'REVIEWED_COMMIT_NOT_IN_HISTORY')
         changed = git('diff', '-z', '--name-only', '--no-renames', named[0], commit).split('\0')
