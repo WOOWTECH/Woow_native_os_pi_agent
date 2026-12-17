@@ -84,8 +84,8 @@ test('every frozen candidate binds the source commit it was packed from', () => 
     assert.equal(row.releaseHandoffSha256, undefined, row.file);
   }
   // Reviewed paired candidate source; git archive + npm pack reproduces the archive.
-  assert.equal(expected().packages.find(x => x.file.includes('omnigent-plugin-0.3.44-antigravity.0')).sourceCommit,
-    '566c20bd10023398bd4824f6d7bf0f3d91a2f318');
+  assert.equal(expected().packages.find(x => x.file.includes('omnigent-plugin-0.3.45-antigravity.0')).sourceCommit,
+    'beda9dda0149884f7984bbd086885b899b577b76');
 });
 // A reviewed candidate frozen before it had a commit (as 0.3.35 was) keeps its
 // freeze and handoff identity instead; never both kinds of provenance.
@@ -97,13 +97,13 @@ function withPluginRow(t, mutate) {
   fs.cpSync(path.join(repo,'candidate-packages'),path.join(dir,'candidate-packages'),{recursive:true});
   const file=path.join(dir,'candidate-packages/manifest.json');
   const value=JSON.parse(fs.readFileSync(file));
-  mutate(value.artifacts.find(x => x.file.includes('omnigent-plugin-0.3.44-antigravity.0')));
+  mutate(value.artifacts.find(x => x.file.includes('omnigent-plugin-0.3.45-antigravity.0')));
   fs.writeFileSync(file,JSON.stringify(value));
   return dir;
 }
 test('a pre-commit candidate retains exact freeze and handoff provenance', t => {
   const dir = withPluginRow(t, freezeOnly);
-  const row = expectedManifest(dir,'linux','x64',pins.version,pins.ref,pins.adapter).packages.find(x => x.file.includes('omnigent-plugin-0.3.44-antigravity.0'));
+  const row = expectedManifest(dir,'linux','x64',pins.version,pins.ref,pins.adapter).packages.find(x => x.file.includes('omnigent-plugin-0.3.45-antigravity.0'));
   assert.equal(row.sourceCommit, undefined);
   assert.equal(row.sourceFreezeSha256, 'b'.repeat(64));
   assert.equal(row.releaseHandoffSha256, 'c'.repeat(64));
@@ -122,11 +122,11 @@ for (const [label, mutate] of [
 test('paired archives bind exact source and runtime provenance', () => {
   const rows = JSON.parse(fs.readFileSync(path.join(repo, 'candidate-packages/manifest.json'))).artifacts;
   const paseo = rows.find(x => x.file === 'woowtech-pi-paseo-0.1.29-antigravity.0.tgz');
-  const omni = rows.find(x => x.file === 'woowtech-pi-omnigent-plugin-0.3.44-antigravity.0.tgz');
+  const omni = rows.find(x => x.file === 'woowtech-pi-omnigent-plugin-0.3.45-antigravity.0.tgz');
   assert.equal(paseo.sourceCommit, 'cd886928263d9065f2d31de3f5a4c3789eb1b0fa');
   assert.equal(paseo.runtimeRevision, '0.18.1-r1-0eab31a359a7');
   assert.equal(paseo.runtimeLockSha256, '0eab31a359a7707f1162d2a328371876ba89346b39c1cc20c25e0c898d529c6a');
-  assert.equal(omni.sourceCommit, '566c20bd10023398bd4824f6d7bf0f3d91a2f318');
+  assert.equal(omni.sourceCommit, 'beda9dda0149884f7984bbd086885b899b577b76');
   for (const row of [paseo, omni]) {
     assert.match(row.status, /not released separately/);
     assert.equal(row.releaseURL, undefined);

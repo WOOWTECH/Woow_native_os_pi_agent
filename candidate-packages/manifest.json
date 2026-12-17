@@ -16,10 +16,10 @@
       "runtimeLockSha256": "0eab31a359a7707f1162d2a328371876ba89346b39c1cc20c25e0c898d529c6a"
     },
     {
-      "file": "woowtech-pi-omnigent-plugin-0.3.44-antigravity.0.tgz",
-      "sha256": "24e4d03b6451283dd4fdadae8adda69acaf7c8d52424af914ede5b07a7690e83",
-      "status": "bundled with this native release; merged on the component repository's main, not released separately",
-      "sourceCommit": "566c20bd10023398bd4824f6d7bf0f3d91a2f318"
+      "file": "woowtech-pi-omnigent-plugin-0.3.45-antigravity.0.tgz",
+      "sha256": "916b3f2c32547346ee9373964ccd4004cadbc2d108d3934f35ac898b73c1b561",
+      "status": "bundled with this native release; built from a local, unpushed and unmerged branch of the component repository (wip/omnigent-0.23.0, pins Omnigent 0.23.0), AI-written and not reviewed by a person; not released separately",
+      "sourceCommit": "beda9dda0149884f7984bbd086885b899b577b76"
     }
   ]
 }
