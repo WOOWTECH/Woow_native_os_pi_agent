@@ -60,14 +60,14 @@ FILES="$ANT/bridge.py $ANT/models.py $ANT/rpc.py omnigent/harness_plugins.py omn
 omnigent/runner/model_option_routes.py omnigent/runner/native_controls.py omnigent/runner/native/orchestration.py
 omnigent/runner/resource_routes.py omnigent/harnesses/pi_native/credentials.py"
 golden() { case "$1" in
-  "$ANT/bridge.py")                       echo c44afae29979cd0cbb91511082cab21eb81c14c7804da7a713ca363339ca15ad;;
+  "$ANT/bridge.py")                       echo d007c5be9ed3a7c7b7702d4b16abc6c57c3d2e0c058493f35429a217a17c50d0;;
   "$ANT/models.py")                       echo b27d0ddbdca6008f5790bb31acb5fb516231e0dcb7f0c55b678fb58c6b9332f2;;
   "$ANT/rpc.py")                          echo d709fa95cb01ad1574c6012c7f390d3294fe4e91022cb0e38fe1161317d50797;;
   omnigent/harness_plugins.py)            echo 162208ab1802c363f94c0e7adbe411536d3589e0f7d32ef1ef215aaf3d239f7b;;
   omnigent/host/connect.py)               echo cb6a36cca9f8e65aa25486cfb15945c43dde4c3608b7d1eb02555ec1bb1b6e2c;;
   omnigent/runner/app.py)                 echo eef84a68a1050fb11a11523736f044166f3d3de6ebc29a9020a1a12a45d89343;;
   omnigent/runner/model_option_routes.py) echo 64ae1d5dc49a8c6e18596227ad46a6082d43aea7ed412719338210aab6a9a972;;
-  omnigent/runner/native_controls.py)     echo a3ec9ffa75637d490596fe30ca40032c16f78dcd305fc45f3ee9e081459dd4b1;;
+  omnigent/runner/native_controls.py)     echo b4ad17cffc42f0da35ee88e411c27200af8f32be80b1420e840e347ddcc8c6c8;;
   omnigent/runner/native/orchestration.py) echo bd73a6d928bd14a27e89121915c01f79f427710c9fe1cf8d9055d9f855171ead;;
   omnigent/runner/resource_routes.py)     echo f8def5a1d77c957e3ee2b7fb2e631129ebe1b0026b0ec34323ed410c6cc5d5be;;
   omnigent/harnesses/pi_native/credentials.py) echo b202f315d3535c43f201727134fb4d8c895f3cc02a23ad3cd0d6f89d18b7a9ae;;
@@ -162,7 +162,7 @@ step() { PI_AGENT_HOME="$pah" "$PY" -I -B "$STEP" "$@" 2>&1; }
 before="$(snap "$sp")"
 out="$(step --tool-dir "$tool" --check)"; rc=$?
 n="$(printf '%s\n' "$out" | grep -c 'needs the patch')"
-[ "$rc" = 0 ] && [ "$n" = 4 ] && [ "$(snap "$sp")" = "$before" ] && ok "--check: the four patches that have it say they need the patch, nothing is written, exit 0" || no "--check on the complete stock tree" "rc=$rc needs=$n"
+[ "$rc" = 0 ] && [ "$n" = 5 ] && [ "$(snap "$sp")" = "$before" ] && ok "--check: all five patches say they need the patch (the model-options patch has --check too), nothing is written, exit 0" || no "--check on the complete stock tree" "rc=$rc needs=$n"
 out="$(step --tool-dir "$tool")"; rc=$?
 bad=""; for p in omnigent-model-options-patch omnigent-agy-onboarding-patch omnigent-agy-model-switch-patch omnigent-agy-rpc-port-patch omnigent-agy-instructions-patch; do
   printf '%s\n' "$out" | grep "^\[$p\] " | grep -v 'already patched' | grep -q 'patched' || bad="$bad $p"; done

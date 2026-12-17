@@ -280,6 +280,32 @@ class B_Apply(Case):
                 self.assertFalse(module.with_name('credentials.py.orig').exists(),
                                  'a file that is not the pristine release is never kept as the backup')
 
+    def test_check_on_a_file_an_earlier_edition_left_says_it_would_converge_and_writes_nothing(self):
+        # The step runs this script with --check (has_check is True); the second wording of --check is the one for a file
+        # that an earlier edition of the script patched. Both write nothing: bytes, mtime and inode stay, no .orig, no
+        # temporary file, and with --strict the exit status is still 0 (the step reads the output, not the status).
+        patched = MOD.RECIPES['0.16.0'].build(PRISTINE['0.16.0'].decode())
+        earlier = patched.replace('timeout=12,', 'timeout=30,').encode()
+        self.assertNotEqual(earlier, patched.encode())
+        site, module = self.site('d-check', '0.16.0', earlier)
+        before = (module.read_bytes(), module.stat().st_mtime_ns, module.stat().st_ino)
+        for extra in ((), ('--strict',)):
+            with self.subTest(extra=extra):
+                code, out = self.run_cli('--site-packages', str(site), '--check', *extra)
+                self.assertEqual(code, 0, out)
+                self.assertIn('would be converged to the current edition', out)
+                self.assertIn('--check, nothing written', out)
+                self.assertNotIn('needs the patch', out, 'that wording is for a pristine file')
+                self.assertEqual((module.read_bytes(), module.stat().st_mtime_ns, module.stat().st_ino), before)
+                self.assertEqual(self.leftovers(module.parent), [])
+                self.assertFalse(module.with_name('credentials.py.orig').exists())
+        code, out = self.run_cli('--site-packages', str(site))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sha(module.read_bytes()), PATCHED['0.16.0'])
+        code, out = self.run_cli('--site-packages', str(site), '--check', '--strict')
+        self.assertEqual(code, 0, out)
+        self.assertIn('already patched', out)
+
     def test_converging_keeps_an_existing_backup_and_refuses_what_is_not_only_the_two_functions(self):
         site, module = self.site('e-keep', '0.16.0', MOD.RECIPES['0.16.0'].build(PRISTINE['0.16.0'].decode())
                                  .replace('timeout=12,', 'timeout=30,').encode())
@@ -899,9 +925,11 @@ class E_Wiring(Case):
         self.assertIn("'--tool-dir'", text)
         self.assertIn('timeoutMs: 120_000', text)
 
-    def test_the_step_runs_this_script_first_and_does_not_hand_it_check(self):
+    def test_the_step_runs_this_script_first_and_hands_it_check(self):
+        # has_check is True since 0.2.19: the script reports "needs the patch" / "would be converged ..." under --check
+        # and writes nothing (class B pins both wordings), so the step may run it in --check mode. It is not host-loaded.
         step = self.read('rootfs/bin/omnigent-apply-patches.py')
-        self.assertRegex(step, r'PATCHES = \(\s*\("omnigent-model-options-patch\.py", False, False,')
+        self.assertRegex(step, r'PATCHES = \(\s*\("omnigent-model-options-patch\.py", False, True,')
 
     def test_the_callers_arguments_are_all_this_script_takes(self):
         code, out = self.run_cli('--help')
