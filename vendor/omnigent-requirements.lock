@@ -3,7 +3,9 @@
 # Moved to Omnigent 0.23.0 in this repository on 2026-12-17 with every other release kept:
 # only omnigent, omnigent-client and omnigent-ui-sdk (0.16.0 -> 0.23.0) and certifi
 # (2026.7.22 -> 2026.11.20, because 0.23.0 requires certifi >= 2026.10.19) differ from the
-# 0.16.0 lock, so the other 90 pins are the releases that the hosts have run until now.
+# 0.16.0 lock, so the other 90 pins are the releases that this kit's own venv (the omnigent stage,
+# installed from this file with hashes) ran until now. They are not what the plugin's own Omnigent
+# ran on Linux and on Apple silicon: that was resolved afresh until 0.2.18 (see the numbers below).
 # Verified identical 94 pins and wheel hash sets when resolving Python 3.12
 # for x86_64-manylinux_2_36 and aarch64-manylinux_2_36. Resolved for aarch64-apple-darwin
 # the same pins come out, 92 of them: jeepney and secretstorage are Linux-only.
@@ -15,13 +17,29 @@
 #   --constraint constraints.txt -o requirements.lock
 # uv then adds "-c constraints.txt" to the "via" notes; it is taken out again here. Resolve the
 # arm64 target with --constraint requirements.lock and compare pins/hashes before releasing.
-# The omnigent stage of install.sh installs from this file with --require-hashes.
+# The omnigent stage of install.sh installs from this file with --require-hashes: that install
+# is verified against the hashes below.
 #
 # On every platform this file is also the constraint set of the Omnigent that the Omnigent plugin
 # installs for itself (0.2.19; before that, on Intel Macs only): pi-agent-env.sh sets
-# PI_OMNIGENT_UV_CONSTRAINTS to the copy that the omnigent stage keeps, and the plugin's
-# `uv tool install` passes it as --constraints. So the plugin's own pin and the omnigent==
-# line below must name the same release, or that install fails with "no solution".
+# PI_OMNIGENT_UV_CONSTRAINTS to the copy that the omnigent stage keeps, and the plugin hands it to
+# uv. That pins versions; whether hashes are checked depends on which install it is:
+#   - replacing an Omnigent that the plugin already manages (the update from 0.2.18): the plugin
+#     first downloads the release with `uv pip install --require-hashes -r <this file>` into its
+#     cache, so those downloads are verified, and then installs offline from that cache;
+#   - the first install of an Omnigent (nothing managed yet): `uv tool install --constraints
+#     <this file>`, which verifies no hash (uv tool install has no --require-hashes; tried with
+#     uv 0.12.10): versions pinned, hashes not verified.
+# The plugin's own pin and the omnigent== line below must name the same release, or those
+# installs fail with "no solution".
+#
+# What it changes for a host that resolved afresh until 0.2.18 (Linux, Apple silicon): measured
+# read-only on 2026-12-18 against the plugin's Omnigent 0.16.0 of a live Linux host (94
+# distributions), 64 pins here are the releases it had, 26 are older here and 4 newer (omnigent,
+# omnigent-client, omnigent-ui-sdk, certifi). The largest steps down: claude-agent-sdk 0.2.176 ->
+# 0.2.163, fastapi 0.162.0 -> 0.142.2, starlette 1.10.0 -> 1.7.0, pydantic 2.14.2 -> 2.13.5,
+# sqlalchemy 2.1.6 -> 2.1.1; cryptography and argon2-cffi-bindings are the same. A host that
+# resolved on another day differs in other pins.
 #
 # Intel Macs (added in this repository, not in the source lock): cryptography
 # >= 49 and argon2-cffi-bindings 26 publish no x86_64 macOS wheels, so uv falls
