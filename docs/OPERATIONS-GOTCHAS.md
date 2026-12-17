@@ -1283,5 +1283,62 @@ without it, start Pi Web with `PI_OMNIGENT_UV_CONSTRAINTS=` set to nothing.
 been idle for 7 days, with what Codex needs to continue them. The plugin of this release keeps every such folder that
 holds anything, as the plugin of 0.2.18 did for 0.16.0 (plugin side: `docs/maintenance-preservation.md` in its repository).
 
+**The way back to 0.2.18.** Nothing in 0.2.19 undoes the move to Omnigent 0.23.0, and installing 0.2.18 over it does not.
+The plugin of 0.2.18 (0.3.44) has no logic for a managed Omnigent of another release: it installs one only when it
+finds none, and its maintenance guard accepts 0.16.0 only. Over the 0.23.0 that 0.2.19 left, it answers
+`MAINTENANCE_PRESERVATION_REQUIRED` with "Omnigent maintenance preservation could not be verified (reason:
+wrong-core-distribution-version-or-path)", the host does not start, and nothing repairs it by itself. These steps are for
+Linux, one host at a time, and every conversation that is running on the host ends at the first stop:
+
+1. `pi-agent stop`, in a terminal on that machine. Pi Web and the host stop together.
+2. Install 0.2.18 as you installed this release. Its omnigent stage rebuilds the venv with 0.16.0 from the lock of
+   0.2.18 (`uv venv --clear`, then `uv pip sync`); 0.2.19 removed the stage's old wheel cache, so that is a download of
+   about 160 MB and about 480 MiB on disk. Its service step starts Pi Web again, and the plugin then refuses the 0.23.0
+   folder: expected.
+3. `pi-agent stop` again.
+4. Put the Omnigent of 0.16.0 back with the plugin's own command, `pi-omnigent install-dependencies --update`. It runs
+   `uv tool install --force omnigent==0.16.0` over the managed folder and then the guard. A good answer has `"ok": true`
+   and `"changed": true`, and `"coreVersion": "0.16.0"` under `maintenancePreservation`. Plugin 0.3.44 applies the
+   lock only on an Intel Mac, so on Linux uv chooses the newest dependencies of that day, as a new 0.2.18 installation
+   did. Run it by hand and wait for it, and do not leave an installation to the plugin's boot (it would also install
+   when the folder is missing, see below): 0.2.18's resume service gives a boot 180 seconds, and a boot cut off in the
+   middle is the failure of section 27.
+5. `pi-agent start`, then `pi-omnigent status`.
+
+An alternative to step 4 is to take `data/omnigent-plugin/uv/tools/omnigent` **and its two links
+`data/omnigent-plugin/bin/omnigent` and `.../omni`** out of the way (rename them, outside `uv/tools`) and run
+`pi-omnigent install-dependencies`, which then installs 0.16.0 fresh. Moving the folder alone does not work: the two
+links dangle, uv stops with "Executable already exists: omni", and the plugin reports "Omnigent dependency installation
+failed. Check container network access, uv, and registry access", which is not what happened. Keep the renamed copy
+until Omnigent works again, and delete it afterwards: it is about 540 MiB, and it is a virtual environment that only
+works at the path it was made at, so restoring a copy that you kept before the upgrade means moving it back to
+exactly that path (that was not tried).
+
+What was run, on 2026-12-18, in a scratch folder with the pinned uv 0.12.10 and the real PyPI, and no kit installer, no
+Pi Web, no server: plugin 0.3.45 installed Omnigent 0.23.0 (18 seconds, guard `applied`); plugin 0.3.44 refused it
+(`MAINTENANCE_PRESERVATION_REQUIRED`, `wrong-core-distribution-version-or-path`, nothing changed); step 4 replaced it
+with 0.16.0 (9 seconds, 72 MiB more in the cache, guard `applied`); the alternative with the folder moved but the links
+left failed as described; with the links moved too it installed 0.16.0 in 4 seconds and a second run changed nothing.
+The times and sizes come from a fast connection and a cache that already held most wheels, and are not a prediction.
+Not run: the installer of 0.2.18 over an installation of 0.2.19, a host that is connected to a server, Pi Web, a Mac
+(there the host outlives Pi Web, section 21, plugin 0.3.44 has no command that stops it, and nothing was worked out),
+and restoring a kept copy.
+
+What a 0.16.0 host does with what a 0.23.0 host wrote could not be tested: no server was run. Read in the two packages
+(and the plugins): the folders of the three engines have the same root and names. 0.16.0 builds them under
+`~/.omnigent`, which in this kit is `$PI_AGENT_HOME/home/.omnigent`, and 0.23.0 builds them under `OMNIGENT_DATA_DIR`,
+which both plugin versions set to that same folder. 0.23.0 adds files that 0.16.0 never reads (`routing_key`,
+`session-env/`, `mcp-auth-status.json`, some for OpenCode) and writes `mcp_servers.omnigent.env.OMNIGENT_DATA_DIR` and a
+tool timeout into the Codex configuration of a conversation. The token store has the same three fields per server
+(`token`, `user_id`, `expires_at`), and `config.yaml` is read by 0.16.0 as a plain mapping. Neither release writes a
+version marker into these files, so nothing refuses and nothing migrates. There is no database of Omnigent's own within
+three levels of the folder of the live host (the SQLite files deeper down are Codex's); the host package of both
+releases mentions SQLite only in its local-server mode, and what the plugin's host does with it was not checked. Plugin
+0.3.44 reads its `state.json` as a free-form object, so keys that 0.3.45 wrote do no harm. Not established: the fields of
+the per-conversation files (`bridge.json`, `state.json`, `owner.pid`, `tool_relay.json`) and of `config.yaml` entries
+that 0.23.0 wrote were not compared one by one, and whether a 0.16.0 host continues a conversation whose folder a 0.23.0
+host wrote was not run. What does not change is the server: omnigent.woowtech.io is on 0.23.0 already, and every host
+that has not been upgraded is a 0.16.0 host on it.
+
 **Written and checked by AI.** The changes of 0.2.19 were written by AI agents and checked by AI agents; no person has
 read them. What was run is in `docs/TESTING.md`.

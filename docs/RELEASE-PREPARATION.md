@@ -54,6 +54,11 @@ Changes from 0.2.18:
   that worked. `install.sh` ends by saying so when the plugin reports `OMNIGENT_UPGRADE_PENDING`
   (`tests/omnigent-upgrade-report.sh`). The resume service reads a boot's failure reason from every place the plugin
   puts it and retries a busy or unfinished installation (`tests/test_local_resume.py`).
+- **The way back is written down, and was rehearsed in part.** `docs/OPERATIONS-GOTCHAS.md` section 28, "The way back
+  to 0.2.18". Run with the real plugins and uv: 0.3.44 refuses the 0.23.0 environment, `pi-omnigent
+  install-dependencies --update` puts 0.16.0 back, and moving only the tool folder away fails because its two links
+  stay. Not run: the 0.2.18 installer over 0.2.19, a Mac, and whether a 0.16.0 host continues a conversation that a
+  0.23.0 host wrote.
 - **Tests no longer name a release themselves** where they only need "the pinned one": the fixtures that built a guard
   receipt, the maintenance installer driver and adapter fixture, the consumer and fresh-install suites read the
   release from `lib/pins.sh` or from the plugin they unpack, and `tests/test_owned_native_acceptance.py` reads the
