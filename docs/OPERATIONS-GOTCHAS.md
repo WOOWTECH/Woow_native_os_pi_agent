@@ -651,7 +651,8 @@ it packages, on that tree's own platform, before anything is published.
 comes online, but the first message fails: `inner executor error: Could not deliver the turn to
 the agy TUI: agy did not render the pasted message in its input box before submit`, with the tail
 of agy's screen in the error -- "Choose your color scheme" and the list of schemes. Nothing says
-why. `agy -p` and Agent Connect work normally on the same host.
+why. `agy -p` and Agent Connect work normally on the same host. (When the tail shows your own message
+in agy's input box instead, see section 28.)
 
 **Cause.** agy 1.5.x opens a first-run wizard -- colour scheme, then "Terms of Service & Data
 Use" -- unless `~/.gemini/antigravity-cli/cache/onboarding.json` says onboarding is complete. agy
@@ -1011,3 +1012,53 @@ interrupted installation leaves.
   stand-in for Omnigent; not with the real Omnigent.
 - An Omnigent of your own in `/usr/local/bin`. The plugin looks there before it looks for its own copy
   (read in the source, not tried), and the guard refuses it. One in `~/.local/bin` is not in the way.
+
+## 28. Omnigent 0.16.0: four things that do not work in its Antigravity, Codex and Pi conversations
+
+Found on 2026-12-17, after the first two were reported from a phone. All four are in the Omnigent that
+this version installs (0.16.0); none is new in 0.2.18, and none is fixed by it.
+
+**The model of an Antigravity conversation cannot be changed from the web page.** A server whose page
+offers a model menu for these conversations (omnigent.woowtech.io does) shows it empty: "No usable
+models are available for this session" and "Loading model… (current)". The page asks the host for the
+list, and Omnigent 0.16.0 answers that model options are unsupported for `antigravity-native`. No
+published Omnigent up to 0.26.0 can list or switch Antigravity's models from the page (read in the
+packages 0.23.0 and 0.26.0); agy's own choice decides the model of every message. To change it, type
+`/model` in agy, in the conversation's terminal. Omnigent types every message into that terminal, so
+the messages after it get the new model (read in the code, not tried).
+
+**A message sent from a narrow screen can be reported as not delivered although agy has it.** The
+error is the one of section 24, `Could not deliver the turn to the agy TUI: agy did not render the
+pasted message in its input box before submit`, but the tail of agy's screen in the error shows your
+own message in agy's input box, not the wizard. Omnigent 0.16.0 looks for the first 24 characters of
+the message's first line on one line of that box. agy wraps long lines, and in a terminal 48 columns
+wide, as on a phone, a line of the box holds 22 Chinese characters, so a first line of 23 or more is
+never found. Measured on 2026-12-17 by running 0.16.0's own check on the saved screen: it fails at 48
+columns and passes at 60, 80 and 120; English text passes at 48. On the host where it was reported,
+2 of 6 Antigravity conversations started this way. Omnigent 0.23.0 joins the wrapped lines before it
+compares, and passes. What to do: keep the first line short, 4 to 20 characters, and write the rest
+from the second line on, or use a wider window. Look at the conversation's terminal before you send
+the message again: once agy went on with it about 12 seconds later, once nothing happened.
+
+**With session-home, Codex, Pi and Antigravity conversations do not get Omnigent's own tools.** After
+`pi-agent-session-home enable`, `~/.omnigent` is a link to the install's `home/.omnigent`
+(`docs/SESSION-HOME.md`). Omnigent 0.16.0 keeps the folders of these conversations under
+`~/.omnigent` and refuses a folder with a link in its path for the files that hold its keys, a
+protection against a link placed by another user. Their runner logs then say `Failed to start comment
+relay ... refusing to use .../.omnigent: is a symlink`, and Omnigent's own MCP server, with tools such
+as comments, other sessions, terminals and scheduled tasks, does not start in them. Claude
+conversations keep their folders elsewhere and are not affected. Measured on 2026-12-17 on the host
+where session-home has been on since 2026-11-02: the refusal is in 262 of 262 Codex, 58 of 59 Pi and
+6 of 6 Antigravity runner logs and in none of 215 Claude logs; 52 of 58 Codex conversation folders
+record Omnigent's MCP server as failed to start, the other 6 have no entry for it. Omnigent 0.23.0
+builds these folders from `OMNIGENT_DATA_DIR`, which the plugin sets to the real folder, so the check
+would no longer meet the link (read in the code, not tried on a host).
+
+**The instructions of an Omnigent agent do not reach Antigravity.** The runner log says `agent
+instructions not delivered ... harness=antigravity-native delivery=not-delivered`. Omnigent 0.16.0
+and 0.23.0 do not give them to this engine; 0.26.0 does (read in the packages).
+
+Moving the hosts to a newer Omnigent is a change of its own: the bundled plugin accepts only 0.16.0,
+and 0.23.0 removes the folders of Codex, Pi and Antigravity conversations that have been idle for 7
+days, with what Codex needs to continue them; the plugin of this version keeps every such folder that
+holds anything. It is not part of 0.2.18.

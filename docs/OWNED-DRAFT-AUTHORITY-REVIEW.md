@@ -110,6 +110,12 @@ three has a tag or a release of its own.
   launches that are writing; if that is not enough it starts without the shared skills and MCP, and says so.
 - **Failures behind agy.** What goes wrong in the second process of a plain launch is not shown; how to see it is in
   `docs/ANTIGRAVITY.md`, "What a launch writes".
+- **The bundled Omnigent 0.16.0 in Antigravity, Codex and Pi conversations.** The model of an Antigravity
+  conversation cannot be changed from the web page; a message whose first line is wider than a line of agy's input
+  box (23 Chinese characters on a phone) can be reported as not delivered although agy has it; with session-home,
+  Codex, Pi and Antigravity conversations do not get Omnigent's own tools; an agent's instructions do not reach
+  Antigravity. None of them is new in this release. Found on 2026-12-17, after the seventh AI review;
+  `docs/OPERATIONS-GOTCHAS.md` section 28 has the evidence and what to do.
 - **Login and first screens are per HOME**, and Omnigent does not see a login in the Linux desktop keyring (HTTP
   412). Both are explained, not solved (`docs/ANTIGRAVITY.md`, "Sign in"). A whole sign-in on a Linux host without a
   keyring (a server, WSL2) was not tried; only that agy reads its login file there was.
