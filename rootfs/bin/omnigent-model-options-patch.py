@@ -40,9 +40,11 @@ is authenticated only by an environment variable and is NOT declared in models.j
 
 Two details of `pi --list-models` matter. With nothing configured it prints a "No models available"
 notice on STDOUT with exit code 0 instead of a table: only the rows under the `provider  model ...` header
-are models. And it is given 12 seconds, not 30: the host RPC that asks (omnigent server/routes/hosts.py,
+are models. And it is given a limit, not 30 seconds: the host RPC that asks (omnigent server/routes/hosts.py,
 _MODEL_OPTIONS_TIMEOUT_S) is cut off at 15, so a slower CLI should mean no extra rows, not an HTTP 504.
-The output is never logged: it can carry local configuration.
+That limit is 12 s on 0.16.0 (the build the fleet runs, nothing runs after it) and 9 s on 0.23.0, where
+upstream's `enabledModels` curation (scope_models, up to 3 s) runs after the ask. The output is never
+logged: it can carry local configuration.
 
 Why a runtime patch and not a chart value or an image layer: omnigent lives in a venv that is either
 `uv tool install`-ed into $HOME (on the PVC, so no image layer can carry it) or baked at /opt/omnigent;
@@ -278,9 +280,10 @@ def _pi_listed_models(
             capture_output=True,
             text=True,
             errors="replace",
-            # The host RPC that asks is cut off at 15 s (server/routes/hosts.py): stay clear of
-            # it, so a slow CLI means no extra rows rather than an HTTP 504.
-            timeout=12,
+            # The host RPC that asks is cut off at 15 s (server/routes/hosts.py), and when
+            # ``enabledModels`` is set upstream's curation (``scope_models``, up to 3 s) still runs
+            # after this: stay clear of both, so a slow CLI means no extra rows, not an HTTP 504.
+            timeout=9,
             check=False,
             stdin=subprocess.DEVNULL,
             env={**os.environ, PI_CODING_AGENT_DIR_ENV_VAR: str(root)},
@@ -426,7 +429,7 @@ RECIPES: dict[str, Recipe] = {
     ),
     "0.23.0": Recipe(
         original="7bb4a38dcd4885bc6fd8dce1d7f3788fda5adcb95d7f3a76850715d8b11fd450",
-        patched="09913341737613e9028cdd60d615874e9d10f709399329175d700080c022cae1",
+        patched="b202f315d3535c43f201727134fb4d8c895f3cc02a23ad3cd0d6f89d18b7a9ae",
         build=build_023,
         converge=False,
     ),

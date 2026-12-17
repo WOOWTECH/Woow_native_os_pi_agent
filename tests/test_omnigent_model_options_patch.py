@@ -71,8 +71,10 @@ WHEEL = {
 # What the script must produce. 0.16.0: the file the fleet's hosts already have (the edition before this one made it).
 PATCHED = {
     '0.16.0': '4905f708ae41feb8a12714ea88d36e59a2e2b4a922aacd84ee662f1db0b5ce80',
-    '0.23.0': '09913341737613e9028cdd60d615874e9d10f709399329175d700080c022cae1',
+    '0.23.0': 'b202f315d3535c43f201727134fb4d8c895f3cc02a23ad3cd0d6f89d18b7a9ae',
 }
+# omnigent 0.23.0's own budget around the ask: the host route's limit, and the node call of enabledModels curation
+ROUTE_S, SCOPE_MODELS_S = 15, 3
 HELPERS_023 = ('_pi_cli_for_listing', '_pi_keyless_declared_providers', '_pi_listed_models',
                '_pi_with_keyless_declared_models')
 VERSIONS = ('0.16.0', '0.23.0')
@@ -360,7 +362,7 @@ class C_Guards(Case):
     def test_a_message_names_both_hashes(self):
         site, module = self.site('i-msg', '0.23.0', PRISTINE['0.23.0'] + b'#\n')
         _, out = self.run_cli('--site-packages', str(site))
-        self.assertIn('neither the pristine omnigent 0.23.0 file (7bb4a38dcd48...) nor the patched one (099133417376...)',
+        self.assertIn('neither the pristine omnigent 0.23.0 file (7bb4a38dcd48...) nor the patched one (b202f315d353...)',
                       out)
 
     def test_there_is_nothing_to_patch(self):
@@ -709,7 +711,10 @@ class D_PatchedPicker(Case):
         self.assertEqual(got, [])
         argv, kwargs = fake.calls[0]
         self.assertEqual(argv, ['pi', '--list-models'])
-        self.assertEqual(kwargs['timeout'], 12)
+        self.assertEqual(kwargs['timeout'], 9)
+        # the host route gives up at 15 s and upstream's curation (scope_models, 3 s) runs after the ask when
+        # enabledModels is set; layer F reads both numbers from the real package
+        self.assertLessEqual(kwargs['timeout'] + SCOPE_MODELS_S + 2, ROUTE_S)
         self.assertIs(kwargs['stdin'], subprocess.DEVNULL)
         self.assertIs(kwargs['check'], False)
         self.assertIs(kwargs['capture_output'], True)
@@ -799,7 +804,7 @@ class D_PatchedPicker(Case):
         table = 'provider  model  context  max-out  thinking  images\nollama  llama3.2  1  2  3  4\nSECRET-MARKER\n'
         failures = {
             'a non-zero exit, even with a table': dict(stdout=table, returncode=1),
-            'a timeout': dict(raises=subprocess.TimeoutExpired(['pi'], 12)),
+            'a timeout': dict(raises=subprocess.TimeoutExpired(['pi'], 9)),
             'no such file': dict(raises=FileNotFoundError(errno.ENOENT, 'SECRET-MARKER')),
             'not executable': dict(raises=PermissionError(errno.EACCES, 'SECRET-MARKER')),
             'a subprocess error': dict(raises=subprocess.SubprocessError('SECRET-MARKER')),
@@ -968,6 +973,17 @@ class RealPackage(Case):
             'override': write_agent(self.tmp, 'cfg-override', models={'providers': {
                 'openai': provider([{'id': 'my-local-model', 'name': 'My Local'}]), 'keyless': provider(['m-keyless'])}}),
         }
+
+    @unittest.skipUnless(reference_install(), 'set OMNIGENT_023_SITE_PACKAGES and OMNIGENT_023_PYTHON (layer F)')
+    def test_the_limit_of_the_ask_fits_the_real_packages_budget(self):
+        site, _python = reference_install()
+        hosts = (site / 'omnigent' / 'server' / 'routes' / 'hosts.py').read_text(encoding='utf-8')
+        scope = (site / 'omnigent' / 'harnesses' / 'pi_native' / 'model_scope.py').read_text(encoding='utf-8')
+        route = float(re.search(r'^_MODEL_OPTIONS_TIMEOUT_S = ([0-9.]+)$', hosts, re.M).group(1))
+        scoped = [float(n) for n in re.findall(r'^\s+timeout=([0-9.]+),$', scope, re.M)]
+        self.assertEqual((route, scoped), (float(ROUTE_S), [float(SCOPE_MODELS_S)]), 'the numbers this test file assumes')
+        cap = int(re.search(r'timeout=(\d+),', MOD.HELPERS_023).group(1))
+        self.assertLessEqual(cap + SCOPE_MODELS_S + 2, ROUTE_S)
 
     @unittest.skipUnless(reference_install(), 'set OMNIGENT_023_SITE_PACKAGES and OMNIGENT_023_PYTHON (layer F)')
     def test_real_module_with_config_files_and_a_stub_pi(self):

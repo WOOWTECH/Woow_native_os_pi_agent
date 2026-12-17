@@ -460,7 +460,9 @@ or release is left alone with the reason in the log (`SKIPPING`, or both hashes)
   The 0.16.0 replacement is **not** applied (it would also fail: 0.23.0 renamed `_global_pi_agent_dir`).
   What upstream still skips is a provider declared with no `apiKey` and no login. For exactly those the
   patch asks `pi --list-models` and adds the models the provider declares that Pi reports; nothing else
-  changes, and nothing is started when no such provider is declared. **Pi decides what is available**:
+  changes, and nothing is started when no such provider is declared. The CLI gets 9 s here (12 s on
+  0.16.0): the host route gives up at 15 s and upstream's `enabledModels` curation, up to 3 s, runs after
+  the ask. **Pi decides what is available**:
   Pi 1.4.0 lists nothing of a provider it cannot authenticate, and cannot start it either (`No API key
   found for <provider>`; checked offline, 2026-12-17). So for a local gateway declared without an
   `apiKey` the patch adds nothing, on purpose, and the picker does not offer a model that cannot start:
