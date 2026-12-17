@@ -32,6 +32,8 @@ PA="$W/pa"; mkdir -p "$PA/bin" "$W/home"
 cat > "$PA/bin/uv" <<EOF
 #!/bin/bash
 # stand-in for the pinned uv ($PIN_UV_VERSION): only what the omnigent stage calls
+# every call is noted: the command word, and the cache and link mode it was given
+printf '%s|%s|%s\\n' "\${1:-}" "\${UV_CACHE_DIR-}" "\${UV_LINK_MODE-}" >> "$W/uv.calls"
 case "\${1:-}" in
   --version) echo "uv $PIN_UV_VERSION (stand-in)"; exit 0 ;;
   python)                                                 # uv python install --no-bin <ver>
@@ -59,6 +61,7 @@ case "\${1:-}" in
     echo made > "\$target/pyvenv.cfg"
     exit 0 ;;
   pip)       # uv pip sync --python <venv python> --require-hashes <lock>
+    [ -z "\${PA_TEST_UV_FAIL_SYNC:-}" ] || { echo "stand-in uv: the sync was made to fail" >&2; exit 5; }
     [ -x "\$(echo "\$*" | sed -n 's/.*--python \\([^ ]*\\).*/\\1/p')" ] || { echo "stand-in uv: the venv python is missing" >&2; exit 3; }
     exit 0 ;;
 esac
@@ -67,7 +70,7 @@ EOF
 chmod 755 "$PA/bin/uv"
 
 run_stage() {   # run_stage LABEL  -> exit status of `install.sh omnigent` over $PA
-  env -i HOME="$W/home" PATH=/usr/bin:/bin:/usr/sbin:/sbin PI_AGENT_HOME="$PA" /bin/bash "$HERE/install.sh" omnigent > "$W/$1.log" 2>&1
+  env -i HOME="$W/home" PATH=/usr/bin:/bin:/usr/sbin:/sbin PI_AGENT_HOME="$PA" PA_TEST_UV_FAIL_SYNC="${PA_TEST_UV_FAIL_SYNC:-}" /bin/bash "$HERE/install.sh" omnigent > "$W/$1.log" 2>&1
 }
 
 echo "== the omnigent stage, over a fresh install root, then over the install it just made"
@@ -78,6 +81,45 @@ cmp -s "$HERE/vendor/omnigent-requirements.lock" "$PA/omnigent/requirements.lock
   || no "...and kept the requirements it installed from (an Intel Mac's plugin install resolves against them)" "no identical $PA/omnigent/requirements.lock"
 if run_stage second; then ok "second run, over the existing install: exit 0 (it converges instead of stopping)"; else no "second run, over the existing install: exit 0 (it converges instead of stopping)" "$(grep -i -m1 'error' "$W/second.log" | cut -c1-200)"; fi
 [ -x "$PA/omnigent/venv/bin/python" ] && ok "...and the venv is still there and working" || no "...and the venv is still there and working" "no $PA/omnigent/venv/bin/python"
+
+echo "== the wheel cache: the plugin's own, shared, copied and not linked, and the one of earlier releases is gone"
+# Until 0.2.19 the stage kept its wheels in tmp/uv-cache (about 450 MB, never emptied), and the plugin kept the same
+# wheels again in data/omnigent-plugin/uv-cache. Now the stage fills the plugin's cache, so the wheels are fetched and
+# kept once (docs/OPERATIONS-GOTCHAS.md section 28, "Disk"), and the venv is a copy of what is in it (hardlinks would
+# give every cache file a second name, and the plugin's guard refuses files with two names).
+CACHE="$PA/data/omnigent-plugin/uv-cache"
+last_call() { grep "^$1|" "$W/uv.calls" | tail -1; }
+: > "$W/uv.calls"
+if run_stage cache; then ok "the stage runs"; else no "the stage runs" "$(tail -3 "$W/cache.log" | cut -c1-200)"; fi
+[ "$(last_call pip | cut -d'|' -f2)" = "$CACHE" ] && ok "uv pip sync gets the plugin's cache: data/omnigent-plugin/uv-cache under PI_AGENT_HOME" || no "uv pip sync gets the plugin's cache" "$(last_call pip)"
+bad=""; for c in python venv pip; do [ "$(last_call $c | cut -d'|' -f2)" = "$CACHE" ] || bad="$bad $c"; done
+[ -z "$bad" ] && ok "...and so do uv python install and uv venv: no uv call of the stage uses another cache" || no "every uv call uses the one cache" "different for:$bad"
+[ "$(last_call pip | cut -d'|' -f3)" = copy ] && ok "on Linux the venv is a copy of the cache (UV_LINK_MODE=copy), not hard links into it" || no "UV_LINK_MODE=copy on Linux" "$(last_call pip)"
+case "$(uname -s)" in Linux) : ;; *) echo "  note  this machine is not Linux; the Linux answer above is what install.sh gives when uname says Linux" ;; esac
+mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+[ "$(mode "$PA/data/omnigent-plugin")" = 700 ] && ok "the plugin's folder is private (700), as the plugin makes it, when the stage makes it first" || no "the plugin's folder is created private" "$(mode "$PA/data/omnigent-plugin")"
+[ -d "$PA/data" ] && [ "$(mode "$PA/data")" != 700 ] && ok "...and the folders above it are made as they always were (data is $(mode "$PA/data"))" || no "only the last folder is private" "data is $(mode "$PA/data")"
+chmod 755 "$PA/data/omnigent-plugin"
+run_stage cache2 && [ "$(mode "$PA/data/omnigent-plugin")" = 755 ] && ok "a folder that is there is left as it is (the stage does not change anybody's modes)" || no "an existing folder keeps its mode" "$(mode "$PA/data/omnigent-plugin")"
+chmod 700 "$PA/data/omnigent-plugin"
+
+# the cache of earlier releases
+mkdir -p "$PA/tmp/uv-cache/archive-v0/x"; echo wheel > "$PA/tmp/uv-cache/archive-v0/x/file"
+if run_stage legacy && [ ! -e "$PA/tmp/uv-cache" ]; then ok "the cache of earlier releases (tmp/uv-cache) is removed once the stage has worked"; else no "tmp/uv-cache is removed after a good run" "$(ls -A "$PA/tmp" 2>&1 | head -3 | tr '\n' ' ')"; fi
+grep -q "removed .*tmp/uv-cache" "$W/legacy.log" && ok "...and the log says so" || no "the log names what was removed" "$(grep -c . "$W/legacy.log") lines"
+mkdir -p "$PA/tmp/uv-cache/archive-v0/x"; echo wheel > "$PA/tmp/uv-cache/archive-v0/x/file"
+if PA_TEST_UV_FAIL_SYNC=1 run_stage failed; then no "a failed sync fails the stage" "exit 0"; else ok "a sync that fails fails the stage"; fi
+[ -e "$PA/tmp/uv-cache/archive-v0/x/file" ] && ok "...and then the old cache stays: it is removed only after the stage has worked" || no "the old cache is kept when the stage fails" "gone"
+mkdir -p "$W/someone-elses-cache"; echo mine > "$W/someone-elses-cache/file"; rm -rf "$PA/tmp/uv-cache"; ln -s "$W/someone-elses-cache" "$PA/tmp/uv-cache"
+run_stage link && [ -f "$W/someone-elses-cache/file" ] && [ -L "$PA/tmp/uv-cache" ] && ok "a tmp/uv-cache that is a link is left alone (nothing behind it is removed)" || no "a linked tmp/uv-cache is not followed" "$(ls -la "$PA/tmp" 2>&1 | head -4 | tr '\n' ' ')"
+rm -f "$PA/tmp/uv-cache"
+
+# nothing is written under PI_AGENT_DATA_DIR: the installer writes under PI_AGENT_HOME, as every stage does
+mkdir -p "$W/elsewhere"
+env -i HOME="$W/home" PATH=/usr/bin:/bin:/usr/sbin:/sbin PI_AGENT_HOME="$PA" PI_AGENT_DATA_DIR="$W/elsewhere" /bin/bash "$HERE/install.sh" omnigent > "$W/datadir.log" 2>&1; rc=$?
+[ "$rc" = 0 ] && [ -z "$(ls -A "$W/elsewhere")" ] && ok "with PI_AGENT_DATA_DIR set to another folder, nothing is written there (the cache is where PI_AGENT_HOME says: the plugin then downloads for itself, as before)" \
+  || no "PI_AGENT_DATA_DIR is not written to" "rc=$rc $(ls -A "$W/elsewhere" | head -3 | tr '\n' ' ')"
+[ "$(last_call pip | cut -d'|' -f2)" = "$CACHE" ] && ok "...and the cache stayed under PI_AGENT_HOME/data" || no "the cache is under PI_AGENT_HOME" "$(last_call pip)"
 
 echo "== a half-made venv left by an interrupted earlier run"
 rm -rf "$PA/omnigent/venv"; mkdir -p "$PA/omnigent/venv/lib"; echo junk > "$PA/omnigent/venv/lib/stale"
@@ -108,6 +150,7 @@ else
   [ "$(calls)" = 0 ] && ok "no tools: uv's rename never reaches the stub, so no dialog" || no "no tools: uv's rename never reaches the stub, so no dialog" "the stub was called $(calls) time(s)"
   [ ! -e "$PA/tmp/no-dev-tools" ] && ok "no tools: the stand-in is gone afterwards" || no "no tools: the stand-in is gone afterwards" "$(ls "$PA/tmp/no-dev-tools" 2>/dev/null)"
   if run_on_mac with-tools "$W/clt"; then ok "with the tools: the stage exits 0"; else no "with the tools: the stage exits 0" "$(tail -3 "$W/with-tools.log" | cut -c1-200)"; fi
+  [ "$(last_call pip | cut -d'|' -f3)" = clone ] && ok "on a Mac the venv is made as uv does there, a clone of the cache (UV_LINK_MODE=clone: copy on write, shares nothing writable)" || no "UV_LINK_MODE=clone on macOS" "$(last_call pip)"
   [ "$(calls)" = 1 ] && ok "with the tools: uv's rename reaches the real tool, as it always did" || no "with the tools: uv's rename reaches the real tool, as it always did" "it was called $(calls) time(s)"
 fi
 
