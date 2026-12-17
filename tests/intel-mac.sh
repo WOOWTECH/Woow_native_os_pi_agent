@@ -10,7 +10,8 @@
 #   A  vendor/omnigent-requirements.lock pins both twice: once for Intel Macs, once for everything else
 #   B  the darwin patch makes the plugin pass --constraints "$PI_OMNIGENT_UV_CONSTRAINTS" to that install,
 #      while reviewed 0.3.35+ keeps its longer upstream probe and final maintenance guard
-#   C  pi-agent-env.sh sets the variable on Intel Macs, and nowhere else
+#   C  pi-agent-env.sh sets the variable on every platform once the omnigent stage has kept the lock (Intel Macs
+#      only, before 0.2.19), leaves a value that was set before alone, and sets nothing without the lock
 #   D  with the pinned uv: the lock selects the right pins on this machine, and the Intel pins are still
 #      uv's own answer to the command the lock's header documents
 #   E  on an Intel Mac: the venv, a plain constrained install and the patched plugin's own install all
@@ -140,6 +141,7 @@ cat > "$WORK/drive.mjs" <<'JS'
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 const [installer, platform, arch, constraints, mode, proof] = process.argv.slice(2);
+const installedVersion = process.env.PA_TEST_OMNI_VERSION;   // what the stand-in's discovery reports once omnigent is there
 const { installDependencies } = await import(pathToFileURL(installer).href);
 const stateDir = process.env.PA_TEST_STATE;
 const managed = path.join(stateDir, 'bin', 'omnigent');
@@ -147,7 +149,7 @@ let installed = mode === 'update';
 const discover = async () => ({
   uv: { available: true, path: '/stand-in/uv', version: '0.12.10' },
   python: { available: true, path: '/stand-in/python3', version: '3.12.12' },
-  omnigent: installed ? { available: true, path: managed, version: '0.16.0' } : { available: false, path: null },
+  omnigent: installed ? { available: true, path: managed, version: installedVersion } : { available: false, path: null },
 });
 const calls = [];
 let maintenanceCalls = 0;
@@ -171,9 +173,13 @@ console.log(JSON.stringify({ argv: at >= 0 ? calls[at].args : null,
   firstRun: calls.slice(at + 1).filter(c => c.command === managed && c.args[0] === '--version'),
   maintenanceCalls, ok: result.ok, issues: result.issues }));
 JS
+# The Omnigent release that the plugin under test installs for itself (see tests/omnigent-pin-consistency.sh for
+# the check that it is PIN_OMNIGENT_VERSION): what a stand-in for its discovery reports once omnigent is installed.
+PLUGIN_PIN="$(sed -n "s/^  omnigent: '\([^']*\)',\$/\1/p" "$PRISTINE/src/installer.mjs" | head -1)"
+[ -n "$PLUGIN_PIN" ] || die "cannot read the Omnigent pin from the plugin's src/installer.mjs"
 drive() {  # drive <installer.mjs> <platform> <arch> <constraints or ""> <install|update>
   local state; state="$(mktemp -d "$WORK/state.XXXXXX")"
-  PA_TEST_STATE="$state" "$NODE" "$WORK/drive.mjs" "$@" 2>&1
+  PA_TEST_STATE="$state" PA_TEST_OMNI_VERSION="$PLUGIN_PIN" "$NODE" "$WORK/drive.mjs" "$@" 2>&1
 }
 expect() {  # expect <name> <json> <node condition on o.argv / o.firstRun>
   if printf '%s' "$2" | "$NODE" -e "const o=JSON.parse(require('fs').readFileSync(0,'utf8')); process.exit(o.argv && ($3) ? 0 : 1)" 2>/dev/null; then ok "$1"
@@ -199,22 +205,26 @@ out="$(drive "$P/src/installer.mjs" darwin x64 "$C" install refuse)"
 expect "a failed maintenance fixture blocks readiness after the constrained install" "$out" \
   "o.maintenanceCalls === 1 && o.ok === false"
 
-echo "== C. pi-agent-env.sh sets PI_OMNIGENT_UV_CONSTRAINTS on Intel Macs, and nowhere else"
-env_case() {  # env_case <uname -s> <uname -m> <lock present: 1|0>  -> the variable, empty when unset
-  local h="$WORK/home-$1-$2-$3" fake="$WORK/uname-$1-$2"
+echo "== C. pi-agent-env.sh sets PI_OMNIGENT_UV_CONSTRAINTS on every platform once the omnigent stage has kept the lock"
+env_case() {  # env_case <uname -s> <uname -m> <lock present: 1|0> [value to export before sourcing: "-" for none]  -> the variable, empty when unset
+  local h="$WORK/home-$1-$2-$3-${4:--}" fake="$WORK/uname-$1-$2" pre=()
   mkdir -p "$h/bin" "$h/omnigent" "$fake"
   [ "$3" = 1 ] && cp "$LOCK" "$h/omnigent/requirements.lock"
   printf '#!/bin/sh\ncase "$1" in -m) echo %s ;; *) echo %s ;; esac\n' "$2" "$1" > "$fake/uname"; chmod 755 "$fake/uname"
-  env -i PATH="$fake:/usr/bin:/bin" PI_AGENT_HOME="$h" /bin/bash -c '. "$1" && printf "%s" "${PI_OMNIGENT_UV_CONSTRAINTS:-}"' _ "$HERE/rootfs/bin/pi-agent-env.sh"
+  [ -z "${4:-}" ] || [ "${4:-}" = "-" ] || pre=("PI_OMNIGENT_UV_CONSTRAINTS=${4#=}")
+  env -i PATH="$fake:/usr/bin:/bin" PI_AGENT_HOME="$h" ${pre[@]+"${pre[@]}"} /bin/bash -c '. "$1" && printf "%s" "${PI_OMNIGENT_UV_CONSTRAINTS-<unset>}"' _ "$HERE/rootfs/bin/pi-agent-env.sh"
 }
-v="$(env_case Darwin x86_64 1)"
-[ "$v" = "$WORK/home-Darwin-x86_64-1/omnigent/requirements.lock" ] && ok "Intel Mac: set, to the lock the omnigent stage kept" || no "Intel Mac: set, to the lock the omnigent stage kept" "got '$v'"
-v="$(env_case Darwin x86_64 0)"
-[ -z "$v" ] && ok "Intel Mac before the omnigent stage ran (no lock yet): unset" || no "Intel Mac before the omnigent stage ran (no lock yet): unset" "got '$v'"
-v="$(env_case Darwin arm64 1)"
-[ -z "$v" ] && ok "Apple silicon Mac: unset" || no "Apple silicon Mac: unset" "got '$v'"
-v="$(env_case Linux x86_64 1)"
-[ -z "$v" ] && ok "Linux x86_64: unset" || no "Linux x86_64: unset" "got '$v'"
+for combo in "Darwin x86_64:Intel Mac" "Darwin arm64:Apple silicon Mac" "Linux x86_64:Linux x86_64" "Linux aarch64:Linux aarch64"; do
+  os="${combo%% *}"; rest="${combo#* }"; arch="${rest%%:*}"; label="${combo##*:}"
+  v="$(env_case "$os" "$arch" 1)"
+  [ "$v" = "$WORK/home-$os-$arch-1--/omnigent/requirements.lock" ] && ok "$label: set, to the lock the omnigent stage kept" || no "$label: set, to the lock the omnigent stage kept" "got '$v'"
+  v="$(env_case "$os" "$arch" 0)"
+  [ "$v" = "<unset>" ] && ok "$label before the omnigent stage ran (no lock yet): unset" || no "$label before the omnigent stage ran (no lock yet): unset" "got '$v'"
+done
+v="$(env_case Linux x86_64 1 /somewhere/else.txt)"
+[ "$v" = "/somewhere/else.txt" ] && ok "a value exported before the file is sourced is kept" || no "a value exported before the file is sourced is kept" "got '$v'"
+v="$(env_case Linux x86_64 1 =)"
+[ -z "$v" ] && ok "...and so is an empty one: that is how the constraints are turned off" || no "...and so is an empty one: that is how the constraints are turned off" "got '$v'"
 
 UV=""
 NET=0
@@ -277,6 +287,34 @@ else
       no "$p: the Intel pin ($mine) and its hashes are exactly uv's answer to the lock header's command" "uv resolves ${theirs:-nothing}: $(tail -2 "$WORK/compile.log" | tr '\n' ' ')"
     fi
   done
+  # The way the plugin uses the lock: `uv tool install omnigent==<pin> --constraints <lock>` resolves the pin against it. Resolved
+  # here with `uv pip compile` for this platform, that must give back exactly the lock's pins for it: no conflict, nothing
+  # added, nothing moved. (jeepney and secretstorage are Linux-only, so a Mac has two pins fewer.)
+  case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64) plat=x86_64-manylinux_2_36; wheels="" ;;
+    Linux-aarch64|Linux-arm64) plat=aarch64-manylinux_2_36; wheels="" ;;
+    Darwin-arm64) plat=aarch64-apple-darwin; wheels="" ;;
+    Darwin-x86_64) plat=x86_64-apple-darwin; wheels="--only-binary :all:" ;;
+    *) plat="" ;;
+  esac
+  if [ -z "$plat" ]; then skip "the plugin's constrained resolution: no uv target known for $(uname -s) $(uname -m)"
+  else
+    # shellcheck disable=SC2086
+    MACOSX_DEPLOYMENT_TARGET=13.0 "$UV" pip compile -q "$WORK/requirements.in" -c "$LOCK" --python-version 3.12 --python-platform "$plat" $wheels \
+      --no-header --no-annotate -o "$WORK/constrained.txt" > "$WORK/constrained.log" 2>&1
+    if "$NODE" -e '
+      const [lock, got, intel, darwin, INTEL, NOT_INTEL] = process.argv.slice(1); const fs = require("fs");
+      const pins = text => { const o = {}; for (const l of text.split("\n")) { const m = /^([A-Za-z0-9._-]+)==([^\s;\\]+)(?: ; ([^\\]*?))?\s*(?:\\)?$/.exec(l); if (m) { const mk = m[3] || ""; if (mk === (intel === "1" ? INTEL : NOT_INTEL) || mk === "") o[m[1].toLowerCase()] = m[2]; } } return o; };
+      const want = pins(fs.readFileSync(lock, "utf8")), have = pins(fs.readFileSync(got, "utf8"));
+      if (darwin === "1") { delete want.jeepney; delete want.secretstorage; }
+      const diff = [...new Set([...Object.keys(want), ...Object.keys(have)])].filter(n => want[n] !== have[n]).map(n => `${n}: lock ${want[n]}, resolved ${have[n]}`);
+      if (diff.length) { console.log(diff.join("; ")); process.exit(1); }
+      console.log(Object.keys(want).length);' "$LOCK" "$WORK/constrained.txt" "$IS_INTEL" "$([ "$(uname -s)" = Darwin ] && echo 1 || echo 0)" "$INTEL" "$NOT_INTEL" > "$WORK/constrained.out" 2>&1; then
+      ok "the plugin's way: omnigent==$PIN_OMNIGENT_VERSION resolved against the lock as constraints gives back exactly the lock's $(cat "$WORK/constrained.out") pins for $plat"
+    else
+      no "the plugin's way: omnigent==$PIN_OMNIGENT_VERSION resolved against the lock as constraints gives back exactly the lock's pins for $plat" "$(head -c 400 "$WORK/constrained.out") $(tail -2 "$WORK/constrained.log" | tr '\n' ' ')"
+    fi
+  fi
   # And the premise: resolved afresh, as the unpatched plugin does, an Intel Mac gets other releases.
   MACOSX_DEPLOYMENT_TARGET=13.0 "$UV" pip compile -q "$WORK/requirements.in" --python-version 3.12 \
     --python-platform x86_64-apple-darwin --no-header -o "$WORK/fresh.txt" > "$WORK/fresh.log" 2>&1

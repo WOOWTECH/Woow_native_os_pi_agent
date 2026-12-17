@@ -177,7 +177,7 @@ def scenario(hosts=(), *, name=NAME, my_id=None, me=(200, {"user_id": "u_me"}), 
     plugin = mod.Plugin(request, auth=FakeAuth())
     result = error = None
     try:
-        with _fixture.guard_receipt_fixture(mod, binary) as maintenance_calls:
+        with _fixture.guard_receipt_fixture(mod, binary, PRISTINE) as maintenance_calls:
             result = plugin.ensure_host(server_url)
     except PluginError as caught:
         error = caught

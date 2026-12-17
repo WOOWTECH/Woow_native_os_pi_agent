@@ -18,6 +18,9 @@ import stat
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
+# What the staged copy of the source must say about itself is this checkout's own VERSION: a literal here had to be
+# edited at every release, and says nothing about the code that is under test.
+RELEASE = (HERE.parent / 'VERSION').read_text(encoding='utf-8').strip()
 spec = importlib.util.spec_from_file_location('owned_acceptance', HERE / 'owned_native_acceptance.py')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
@@ -93,7 +96,7 @@ class FixtureNodeTests(unittest.TestCase):
                 self.assertTrue(version.startswith(b'v22.'))
                 run.env['PATH'] = '/no-node-on-this-path'
                 manifest = fixture_manifest(run, selected)
-                self.assertEqual(manifest['version'], '0.2.18')
+                self.assertEqual(manifest['version'], RELEASE)
                 self.assertEqual(next(p['sha256'] for p in manifest['packages'] if 'omnigent' in p['file']),
                                  mod.PLUGIN_SHA)
             except BaseException as error:
@@ -514,7 +517,7 @@ class ScenarioTests(unittest.TestCase):
                 self.assertEqual(events[:9], ['root-checked', *('fixture-install-' + s for s in mod.INSTALL_STAGES)])
                 self.assertEqual(events[9:14], ['static-overlay'] * 3 + ['all40-bound', 'fixture-own-omnigent'])
                 self.assertEqual(events.count('owned-loopback-web-fixture'), 2)
-                self.assertEqual(run.ws.read('source/VERSION')[0].strip(), b'0.2.18')
+                self.assertEqual(run.ws.read('source/VERSION')[0].strip(), RELEASE.encode())
             except BaseException as error:
                 failure = error
                 raise
@@ -848,11 +851,11 @@ class ScenarioTests(unittest.TestCase):
             try:
                 mod.stage_source(run, HERE.parent)
                 result = fixture_manifest(run, FIXTURE_NODE)
-                self.assertEqual(result['version'], '0.2.18')
+                self.assertEqual(result['version'], RELEASE)
                 self.assertEqual(len(result['packages']), 3)
                 plugin = next(x for x in result['packages'] if 'omnigent' in x['file'])
                 self.assertEqual(plugin['sha256'], mod.PLUGIN_SHA)
-                self.assertEqual(run.ws.read('source/VERSION')[0].strip(), b'0.2.18')
+                self.assertEqual(run.ws.read('source/VERSION')[0].strip(), RELEASE.encode())
             except BaseException as error:
                 failure = error
                 raise
@@ -1040,7 +1043,7 @@ class ScenarioTests(unittest.TestCase):
 
     def test_source_lock_substitution_and_mode_rejected(self):
         source = mod.verify_source(HERE.parent)['files']
-        self.assertEqual(len(source), 45)
+        self.assertEqual(len(source), 47)
         self.assertIn('lib/node-rename-noreplace.sh', {row['path'] for row in source})
         self.assertIn('rootfs/bin/pi-web-rotate-preview.mjs', {row['path'] for row in source})
         self.assertIn('rootfs/bin/omnigent-agy-onboarding-patch.py', {row['path'] for row in source})

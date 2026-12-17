@@ -30,7 +30,11 @@ PIN_SHARED_RUNTIME_VERSION=0.1.7-antigravity.0
 PIN_SHARED_RUNTIME_SHA256=7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e
 PIN_SHARED_RUNTIME_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-agent-shared-runtime-${PIN_SHARED_RUNTIME_VERSION}.tgz"
 
-PIN_OMNIGENT_VERSION=0.16.0
+# Three places must name this one release: this line, the omnigent== pin of
+# vendor/omnigent-requirements.lock, and DEPENDENCY_VERSIONS.omnigent in the plugin's
+# src/installer.mjs (the plugin installs its own copy, constrained by that lock on every
+# platform). tests/omnigent-pin-consistency.sh fails when they differ.
+PIN_OMNIGENT_VERSION=0.23.0
 PIN_UV_VERSION=0.12.10                        # must match the omnigent plugin's own pin (src/installer.mjs)
 PIN_PYTHON_VERSION=3.12.12
 

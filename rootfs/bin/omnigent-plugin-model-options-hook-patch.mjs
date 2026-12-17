@@ -43,6 +43,24 @@
  * another process that installs at the same moment, and then both fail (measured too). Plugins before 0.3.35
  * have no such guard and keep their installation as it is.
  *
+ * The third edit is the version constraints (0.2.19). The plugin installs its own omnigent with
+ * `uv tool install omnigent==<pin>`, and uv then resolves every dependency afresh, to its newest release at
+ * that moment: releases nobody has run together with this Omnigent, and on an Intel Mac some that publish no
+ * x86_64 wheel (docs/MACOS.md). The edit adds `--constraints $PI_OMNIGENT_UV_CONSTRAINTS` to that command
+ * when the variable is set; pi-agent-env.sh sets it, on every platform, to vendor/omnigent-requirements.lock
+ * as the omnigent stage kept it -- the hash-locked pins of exactly the Omnigent that install.sh proved
+ * installable. It used to be an edit of the darwin patch alone (Intel Macs only). The text is the same in both
+ * and they share a marker, so on a Mac whichever runs first does it and the other one finds it done. The
+ * constraints name omnigent itself, so the plugin's pin and the lock must be the same release: otherwise uv
+ * answers "no solution" and the install fails (tests/omnigent-pin-consistency.sh checks it).
+ *
+ * The rebuild edit also changes the message that the plugin gives when that install fails (0.2.19). It says
+ * "Check container network access, uv, and registry access", which is true for a failed download and not
+ * for the other usual cause: a full disk, which a first installation can hit, because the plugin's own
+ * omnigent takes about 1.2 GB (565 MB environment, 550 MB uv cache) after the ten steps of install.sh have
+ * taken about 4.7 GB. When less than 2 GiB are free where the plugin keeps it, the message now says so,
+ * with the number.
+ *
  * Like the darwin patch beside it, this belongs upstream in WOOWTECH/pi-omnigent-plugin and is applied here
  * only until a release carries it: version-gated, exact-anchor, idempotent, keeps a .orig, never fails the
  * install. It composes with the darwin patch in either order (both insert before the same anchor, each with
@@ -87,6 +105,21 @@ ${HOOK_OLD}`;
 const REBUILD_MARKER = 'interrupted-install (Woow native installer)';
 const REBUILD_OLD = `      if (execution?.code !== 0) {
         issues.push('Omnigent dependency installation failed. Check container network access, uv, and registry access, then retry.');`;
+// What takes its place at the end of that edit: the same two lines, except that the message names a full disk
+// when the disk is nearly full. statfs() is looked up where it is used, as readFile() is above: the plugin's own
+// imports stay as they are. Free space of the file system that holds the plugin's state, in bytes. Any error
+// (an old Node without statfs, a missing directory) leaves the message exactly as the plugin wrote it.
+const DISK_LOW_BYTES = 2 * 1024 ** 3;
+const REBUILD_JUDGE = `      if (execution?.code !== 0) {
+        issues.push('Omnigent dependency installation failed. Check container network access, uv, and registry access, then retry.' + await (async () => {
+          // disk-hint (Woow native installer): a full disk fails this install just as a network error does.
+          try {
+            const { statfs } = await import('node:fs/promises');
+            const fsInfo = await statfs(stateDir);
+            const free = Number(fsInfo.bavail) * Number(fsInfo.bsize);
+            return free < ${DISK_LOW_BYTES} ? \` The disk may be full: \${Math.floor(free / 1048576)} MiB are free where the plugin keeps its Omnigent, and installing it takes about 1.2 GB.\` : '';
+          } catch { return ''; }
+        })());`;
 const REBUILD_NEW = `      // ${REBUILD_MARKER}: uv goes on in the environment that an installation stopped
       // halfway has left. It then fails, or its commands start with .../bin/python3, which the maintenance
       // guard refuses. In both cases have it built anew, as an update would.
@@ -102,7 +135,17 @@ const REBUILD_NEW = `      // ${REBUILD_MARKER}: uv goes on in the environment t
           catch { execution = { code: null }; }
         }
       }
-${REBUILD_OLD}`;
+${REBUILD_JUDGE}`;
+
+// src/installer.mjs: the arguments of the plugin's own `uv tool install omnigent==<pin>`. The same edit, byte for byte,
+// as the darwin patch makes (that is how they share a marker): keep the two in step.
+const UV_MARKER = 'uv-constraints (Woow native installer)';
+const UV_OLD = "if (action === 'update') args.push('--force');";
+const UV_NEW = `if (action === 'update') args.push('--force');
+      // ${UV_MARKER}: pi-agent-env.sh sets this, on every platform, to the hash-locked
+      // requirements the omnigent stage installed from. Resolved afresh, the install would take
+      // the newest release of every dependency, and on an Intel Mac some with no x86_64 wheel.
+      if (env.PI_OMNIGENT_UV_CONSTRAINTS) args.push('--constraints', env.PI_OMNIGENT_UV_CONSTRAINTS);`;
 
 const log = (m) => console.log(`[omnigent-plugin-model-options-hook-patch] ${m}`);
 
@@ -169,6 +212,10 @@ function main() {
       required: [['judgement of the omnigent install', REBUILD_OLD, REBUILD_NEW]],
     });
   }
+  edit(root, 'installer.mjs', version, {
+    marker: UV_MARKER,
+    required: [['uv tool install arguments', UV_OLD, UV_NEW]],
+  });
   return 0;
 }
 

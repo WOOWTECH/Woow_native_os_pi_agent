@@ -46,12 +46,17 @@
  * sdists, and the cryptography build fails even with the Command Line Tools:
  * there are no OpenSSL headers to find. The edit adds
  * `--constraints $PI_OMNIGENT_UV_CONSTRAINTS` to that command when the variable
- * is set. pi-agent-env.sh sets it on Intel Macs only, to the hash-locked
- * requirements the omnigent stage installed from, which pin wheel-backed
- * releases for that platform. Measured on an Intel Mac (macOS 13.7, uv 0.12.10)
- * with source builds forbidden: the install succeeds with the constraints and
- * resolves cryptography 48.0.1 and argon2-cffi-bindings 25.1.0. Everywhere
- * else the variable is unset and the command is unchanged.
+ * is set. pi-agent-env.sh sets it to the hash-locked requirements the omnigent
+ * stage installed from, which pin wheel-backed releases for that platform.
+ * Measured on an Intel Mac (macOS 13.7, uv 0.12.10) with source builds
+ * forbidden: the install succeeds with the constraints and resolves
+ * cryptography 48.0.1 and argon2-cffi-bindings 25.1.0. Since 0.2.19 the
+ * variable is set on every platform, because the same resolution problem exists
+ * everywhere (a fresh resolution takes releases that nobody ran with this
+ * Omnigent), and the edit is made by omnigent-plugin-model-options-hook-patch.mjs
+ * as well, which runs on Linux too. The text is identical there and the marker
+ * is shared, so whichever patch runs first makes the edit and the other finds it
+ * done; keep the two copies in step (tests/model-options-hook.sh compares them).
  *
  * The fifth edit is for Intel Macs too. Right after that install, discovery
  * probes the new omnigent with `--version` and a 5 s limit, and on an Intel
@@ -108,8 +113,9 @@ const BWRAP_NEW = "if (platform !== 'darwin' && !discovery.bwrap?.available) war
 const UV_MARKER = 'uv-constraints (Woow native installer)';
 const UV_OLD = "if (action === 'update') args.push('--force');";
 const UV_NEW = `if (action === 'update') args.push('--force');
-      // ${UV_MARKER}: pi-agent-env.sh sets this on Intel Macs, where a fresh
-      // resolution picks dependency releases with no x86_64 macOS wheel.
+      // ${UV_MARKER}: pi-agent-env.sh sets this, on every platform, to the hash-locked
+      // requirements the omnigent stage installed from. Resolved afresh, the install would take
+      // the newest release of every dependency, and on an Intel Mac some with no x86_64 wheel.
       if (env.PI_OMNIGENT_UV_CONSTRAINTS) args.push('--constraints', env.PI_OMNIGENT_UV_CONSTRAINTS);`;
 
 // src/installer.mjs: the re-discovery right after that install.

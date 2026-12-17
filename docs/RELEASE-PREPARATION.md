@@ -1,5 +1,62 @@
 # Native release preparation
 
+## 0.2.19
+
+Changes from 0.2.18:
+
+- **Omnigent 0.16.0 -> 0.23.0**, the release omnigent.woowtech.io runs (`PIN_OMNIGENT_VERSION` in `lib/pins.sh`). The
+  hosts follow the server from now on: one pin, one hash lock and the plugin's own pin move together, and
+  `tests/omnigent-pin-consistency.sh` (in CI) names the pair that is wrong. The bundled Omnigent plugin must be a
+  build made for 0.23.0, and on this branch it still is the 0.16.0 one: whoever assembles the release swaps it
+  (`PIN_OMNIGENT_PLUGIN_*` in `lib/pins.sh`, `candidate-packages/`, its manifest), and until then that test fails
+  on two checks, on purpose. A plugin pinned to another release cannot be installed against this lock: uv answers
+  "no solution", on every platform.
+  - **The lock.** `vendor/omnigent-requirements.lock` is recomputed for 0.23.0. It still has 94 packages (96 pins:
+    cryptography and argon2-cffi-bindings are pinned twice, for Intel Macs and for the rest). Four pins change:
+    `omnigent`, `omnigent-client` and `omnigent-ui-sdk` to 0.23.0, and `certifi` to 2026.11.20, which uv then
+    chooses for 0.23.0; the new hashes were compared with the ones PyPI lists. Everything else is as it was.
+  - **Dependencies on every platform.** The plugin's own `uv tool install omnigent` is passed `--constraints` of that
+    lock on Linux and on Apple silicon as well, as it has been on an Intel Mac since 0.2.5, so that no host installs
+    dependency releases that nobody has run together with this Omnigent. `pi-agent-env.sh` sets
+    `PI_OMNIGENT_UV_CONSTRAINTS` whenever the omnigent stage has kept its lock; an empty value turns it off. The
+    plugin has no such option, so the model-options hook patch makes the same one-line edit that the darwin patch
+    makes (byte for byte; whichever runs first writes it).
+  - **Upgrade note: one restart per host.** A running host keeps the Omnigent it started with. Restart each one once,
+    one host at a time, because the restart ends the conversations that are running on it: on Linux `pi-agent restart`
+    in a terminal on that machine, on a Mac `pi-omnigent repair --update`; then `pi-agent doctor`
+    (`docs/OPERATIONS-GOTCHAS.md` section 28). Pi Web's own restart after the upgrade is as in 0.2.18.
+- **`pi-agent doctor`.** A read-only check that the Omnigent host of this install builds its conversation folders in
+  a real directory (`OMNIGENT_DATA_DIR`), that it started after the Omnigent that is installed now, and that the
+  newest open Codex, Pi and Antigravity conversation has its `tool_relay.json` (the credential that gives the
+  engine Omnigent's own tools) and, for Codex, an `mcp_startup.json` that shows the `omnigent` MCP server ready. It
+  never opens `tool_relay.json` and never prints an environment or a command line
+  (`rootfs/bin/pi-agent-doctor`, `pi-agent-doctor.mjs`; the wire stage installs both). It is the check for the
+  limit of 0.2.18 that Codex, Pi and Antigravity conversations did not get Omnigent's own tools with session-home.
+- **The installer asks for the disk space before it changes anything.** A new installation needs about 6 GB (6.1 GiB
+  with Antigravity), an update about 2 GB; it refuses with the numbers when they are not there
+  (`PI_AGENT_MIN_FREE_MB`; `docs/OPERATIONS-GOTCHAS.md` section 28). Before, a full disk showed up half way through,
+  and the plugin's message blamed the network. The plugin's failure message now says that the disk may be full when
+  less than 2 GiB is free where it installs. The README states the requirement.
+- **Tests no longer name a release themselves** where they only need "the pinned one": the fixtures that built a guard
+  receipt, the maintenance installer driver and adapter fixture, the consumer and fresh-install suites read the
+  release from `lib/pins.sh` or from the plugin they unpack, and `tests/test_owned_native_acceptance.py` reads the
+  VERSION file. Kept on purpose with 0.16.0 in them: `tests/test_unshare_omnigent.py` (data for the layout that
+  plugin 0.3.34 left, which never reads the version), the agy fixtures for 0.16.0 (they are the other release the
+  patch was read against), and the macOS job's `tests/macos-installer.mjs`, which already compares with the pin.
+- **The pin chain** (`tests/owned-native-acceptance.lock.json`, the controller and driver constants, the component
+  source, handoff and source archive) is recomputed with the repository's own tools, in a commit of its own.
+- **Who wrote and reviewed this.** AI agents wrote the changes of this release, and AI agents checked them. No person
+  has read them, and the owner has not yet accepted them on that basis (`docs/OWNED-DRAFT-AUTHORITY-REVIEW.md` is the
+  rule of 0.2.18; this release is not yet recorded under it).
+- **Not covered.** No macOS host and no Windows or WSL2 host was tried with these changes; `tests/macos-installer.mjs`
+  and the macOS workflow were not run. The doctor was run on stand-in processes and folders only, never on a
+  running host. No host was restarted onto 0.23.0 for this change: what the plugin does at that restart (replacing its
+  Omnigent, or reporting the upgrade as pending) is taken from the plugin's source and release notes, not seen.
+- **Not in this entry yet.** The other changes of this release come from other branches and are not described here:
+  the patches for the Antigravity model switch, the connection port and the agent instructions of agy, the Pi model
+  picker, the plugin build for Omnigent 0.23.0 (its version and archive hash in `lib/pins.sh`, `candidate-packages/`,
+  the manifest and the pin chain) and the release tag. Whoever assembles the release adds them to this list.
+
 ## 0.2.18
 
 Changes from 0.2.17:

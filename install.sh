@@ -731,9 +731,12 @@ stage_omnigent() {
     "$uv" venv --clear --python "$PIN_PYTHON_VERSION" "$PA_OMNIGENT_DIR/venv"
   UV_CACHE_DIR="$uv_cache" "$uv" pip sync --python "$PA_OMNIGENT_DIR/venv/bin/python" --require-hashes "$reqs"
   "$PA_OMNIGENT_DIR/venv/bin/python" -c 'import importlib.metadata,sys; assert importlib.metadata.version("omnigent")==sys.argv[1]' "$PIN_OMNIGENT_VERSION"
-  # Keep the requirements this venv was just proven against. On an Intel Mac the plugin's own
+  # Keep the requirements this venv was just proven against. On every platform the plugin's own
   # `uv tool install omnigent` resolves against them (pi-agent-env.sh points PI_OMNIGENT_UV_CONSTRAINTS
-  # here): resolved afresh, it picks releases that publish no x86_64 macOS wheel -- see the lock's header.
+  # here, and the plugin's installer passes it as --constraints): resolved afresh, it picks dependency
+  # releases nobody has run together with this Omnigent, and on an Intel Mac some that publish no
+  # x86_64 macOS wheel -- see the lock's header. A re-run replaces the file, so an upgrade changes the
+  # constraints together with the pinned Omnigent.
   install -m 0644 "$reqs" "$PA_OMNIGENT_DIR/requirements.lock"
   hand_over_omnigent "$PA_OMNIGENT_DIR/venv/bin"
   log "omnigent OK"
@@ -768,7 +771,7 @@ stage_wire() {
   # pi-web-rotate-preview.mjs comes right before pi-web-start.sh on purpose: the start script refuses to start
   # the server without it (docs/OPERATIONS-GOTCHAS.md section 23), so an install that stops half-way must
   # leave the old start script with the new helper, never the new start script without its helper.
-  for f in pi-agent-resume.py pi-agent-unshare-omnigent.py pi-agent-env.sh pi claude codex pi-omnigent pi-paseo pi-web-rotate-preview.mjs pi-web-start.sh pi-agent pi-agent-adopt-logins pi-agent-session-home pi-agent-session-home-macos pi-agent-host-name pi-agent-host-name.mjs pi-agent-litellm pi-agent-share-state.mjs pi-agent-shared-session.mjs fix-unicode-space-paths.mjs omnigent-model-options-patch.py omnigent-agy-onboarding-patch.py omnigent-plugin-darwin-patch.mjs omnigent-plugin-session-home-patch.mjs omnigent-plugin-host-name-guard-patch.mjs omnigent-plugin-model-options-hook-patch.mjs; do
+  for f in pi-agent-resume.py pi-agent-unshare-omnigent.py pi-agent-env.sh pi claude codex pi-omnigent pi-paseo pi-web-rotate-preview.mjs pi-web-start.sh pi-agent pi-agent-adopt-logins pi-agent-session-home pi-agent-session-home-macos pi-agent-host-name pi-agent-host-name.mjs pi-agent-doctor pi-agent-doctor.mjs pi-agent-litellm pi-agent-share-state.mjs pi-agent-shared-session.mjs fix-unicode-space-paths.mjs omnigent-model-options-patch.py omnigent-agy-onboarding-patch.py omnigent-plugin-darwin-patch.mjs omnigent-plugin-session-home-patch.mjs omnigent-plugin-host-name-guard-patch.mjs omnigent-plugin-model-options-hook-patch.mjs; do
     [ -f "$HERE/rootfs/bin/$f" ] && install -m 0755 "$HERE/rootfs/bin/$f" "$PA_BIN_DIR/$f"
   done
   # The loop above skips a file the source tree lacks. This one it must not skip: without it the new start script
@@ -1000,7 +1003,7 @@ ALL_STAGES=(preflight node fetch piweb clis shared paseo omnigent wire service)
 run_stage() { "stage_$1"; }
 
 main() {
-  local stages=("$@") setting="${PI_AGENT_ANTIGRAVITY:-auto}" pending="$PI_AGENT_HOME/.antigravity-default-pending" existing="" optional="" missing="" s rc
+  local stages=("$@") setting="${PI_AGENT_ANTIGRAVITY:-auto}" pending="$PI_AGENT_HOME/.antigravity-default-pending" existing="" optional="" mark="" unmark="" missing="" s rc
   case "$setting" in auto|install|skip) ;; *) die "PI_AGENT_ANTIGRAVITY must be auto, install, or skip" ;; esac
   if [ "${#stages[@]}" -eq 0 ]; then
     stages=(preflight node fetch piweb clis shared paseo omnigent wire)
@@ -1011,18 +1014,20 @@ main() {
         # retains priority; an existing Pi installation keeps its former choice.
         existing="$(command -v agy 2>/dev/null || true)"
         if { pa_antigravity_fresh || [ -f "$pending" ]; } && [ -z "$existing" ] && [ ! -e "$HOME/.local/bin/agy" ]; then
-          mkdir -p "$PI_AGENT_HOME"
-          : > "$pending"
-          stages+=(antigravity); optional=antigravity
+          stages+=(antigravity); optional=antigravity; mark=1
         elif [ -L "$PA_CLIS_DIR/antigravity/current" ]; then
           log "the managed Antigravity is left as it is; ./install.sh antigravity updates it"
         else
           log "Antigravity auto-install skipped (existing install or user agy); use PI_AGENT_ANTIGRAVITY=install to opt in"
         fi ;;
-      skip) [ ! -f "$pending" ] || rm -f "$pending"; log "Antigravity skipped by request" ;;
+      skip) unmark=1; log "Antigravity skipped by request" ;;
     esac
     stages+=(service)
   fi
+  # Before anything is written or removed, the Antigravity marker included: a refusal leaves the machine as it was.
+  pa_check_disk "${stages[@]}"
+  if [ -n "$mark" ]; then mkdir -p "$PI_AGENT_HOME"; : > "$pending"; fi
+  if [ -n "$unmark" ] && [ -f "$pending" ]; then rm -f "$pending"; fi
   for s in "${stages[@]}"; do
     case " ${ALL_STAGES[*]} antigravity " in *" $s "*) ;; *) die "unknown stage: $s" ;; esac
     if [ "$s" != "$optional" ]; then

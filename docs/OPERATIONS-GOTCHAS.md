@@ -1018,7 +1018,9 @@ interrupted installation leaves.
 ## 28. Omnigent 0.16.0: four things that do not work in its Antigravity, Codex and Pi conversations
 
 Found on 2026-12-17, after the first two were reported from a phone. All four are in the Omnigent that
-this version installs (0.16.0); none is new in 0.2.18, and none is fixed by it.
+0.2.18 installs (0.16.0); none is new in 0.2.18, and none is fixed by it. 0.2.19 installs Omnigent 0.23.0
+instead; the paragraphs below describe 0.16.0, and **What 0.2.19 changes**, at the end of this section, says
+what the move ends, what it does not, and the one restart that each host needs.
 
 **The model of an Antigravity conversation cannot be changed from the web page.** A server whose page
 offers a model menu for these conversations (omnigent.woowtech.io does) shows it empty: "No usable
@@ -1072,7 +1074,96 @@ instructions not delivered`, with `harness=antigravity-native` or `harness=pi-na
 `delivery=not-delivered`. Omnigent 0.16.0 gives them to neither engine; 0.23.0 gives them to Pi, and
 0.26.0 to both (read in the packages).
 
-Moving the hosts to a newer Omnigent is a change of its own: the bundled plugin accepts only 0.16.0,
-and 0.23.0 removes the folders of Codex, Pi and Antigravity conversations that have been idle for 7
-days, with what Codex needs to continue them; the plugin of this version keeps every such folder that
-holds anything. It is not part of 0.2.18.
+**What 0.2.19 changes.** The kit installs Omnigent 0.23.0, the release that omnigent.woowtech.io runs. Four
+places must name the same release or something fails further on: `lib/pins.sh`, the hash lock
+`vendor/omnigent-requirements.lock`, the plugin's own pin and the release its maintenance guard accepts, and
+`tests/omnigent-pin-consistency.sh` says which pair is wrong (the plugin's Omnigent is installed with `--constraints`
+of that lock, and the lock pins `omnigent==`, so a plugin pinned to another release gets uv's "no solution" and no
+Omnigent at all). For the four limits above:
+
+- *A message from a narrow screen reported as not delivered: ended by 0.23.0.* It joins the wrapped lines before it
+  compares (see the paragraph above). Tried on a test bed on 2026-12-17 with Omnigent 0.23.0 and a real agy in a
+  terminal 48 columns wide, with a first line of 39 Chinese characters (76 columns wide): "delivered turn via TUI
+  injection", no "did not render", and agy answered. One message of one kind, not from a phone.
+- *Codex, Pi and Antigravity conversations without Omnigent's own tools, with session-home: ended by 0.23.0, as
+  long as the host has a real `OMNIGENT_DATA_DIR`.* 0.23.0 builds the folders of these conversations below
+  `OMNIGENT_DATA_DIR` (0.16.0 used `~/.omnigent`) and refuses a link anywhere in the path of one. The plugin starts
+  the host with `OMNIGENT_DATA_DIR` set to the install's own `home/.omnigent`, a real folder, so the link at
+  `~/.omnigent` is never met; it stays for what still goes through it. Tried on a test bed with Omnigent 0.23.0 on
+  2026-12-17, in an Antigravity conversation, with a link as `home/.omnigent`: with the link alone the runner logged
+  "Failed to start comment relay … refusing to use …: is a symlink" and no Omnigent MCP server started; with
+  `OMNIGENT_DATA_DIR` pointing at the real folder as well, as the plugin sets it, it logged no refusal and Omnigent's
+  MCP server started. Codex and Pi conversations go through the same check and were not tried, and no real host
+  was: that is what `pi-agent doctor` is for, below.
+- *Choosing the model of an Antigravity conversation: not ended by 0.23.0.* The web page that comes with 0.23.0, and
+  with 0.26.0, has no model menu for Antigravity (read in the packages); the menu of omnigent.woowtech.io was made by
+  hand. The patches of this release that deal with it are other changes than the ones this section describes.
+- *The instructions of an Omnigent agent: Pi gets them from 0.23.0, Antigravity does not until 0.26.0* (read in the
+  packages). A patch of another change of this release writes them for Antigravity on 0.23.0.
+
+**The one restart.** A running host keeps the code it started with, so after the upgrade it still runs 0.16.0 until
+it is restarted, and the restart ends the conversations that are running on it: do one host at a time. The plugin
+(0.3.45 and later) replaces its own Omnigent only when no process runs from it and at least 1 GiB of disk is free;
+otherwise it leaves the old one in place and reports `OMNIGENT_UPGRADE_PENDING`, which is a notice and not a failure
+(its `docs/maintenance-preservation.md` has the table). So the replacement and the restart are one step:
+
+- *Linux.* `pi-agent restart`, typed in a terminal on that machine and not in a conversation that runs on it: the
+  host runs inside Pi Web's cgroup (section 22), so it stops with Pi Web, and at the start nothing runs from the old
+  Omnigent and the plugin installs 0.23.0 (`uv tool install --force` with `UV_LINK_MODE=copy`, about 1.2 GB). The
+  command that does it on any platform is `pi-omnigent repair --update`: it stops the plugin's own host (SIGTERM,
+  up to 60 seconds), replaces the files and starts the new host.
+- *Mac.* The host outlives a Pi Web restart (section 21), so a restart of Pi Web alone leaves the upgrade pending, and
+  files must not be replaced under a running host (its zygote then refuses new conversations, section 24). Use
+  `pi-omnigent repair --update`. The plugin's notes say that its search for a process that runs from the old Omnigent
+  and its stop of the host on a Mac have only been exercised with test doubles, never on a real Mac.
+
+**`pi-agent doctor`** is the check that it worked. It only reads, and it never opens `tool_relay.json`, which holds a
+bearer token (it looks at the file's kind, mode, size and time, and from `mcp_startup.json` it takes the status of
+the server named `omnigent` and a count, not the error text). It reports PASS, WARN, FAIL or NOTE for:
+
+- the host of this install (found by its `OMNIGENT_CONFIG_HOME`, read from `/proc`; a Mac has none, so there it
+  checks the folder `$PI_AGENT_HOME/home/.omnigent` and says so) has `OMNIGENT_DATA_DIR` set to an absolute path,
+  and that path is a real directory of this user, not a link; each of `codex-native`, `pi-native` and
+  `antigravity-native` below it likewise;
+- the host started after the Omnigent that is installed now (the one restart, above);
+- for the newest open conversation of each engine, judged by the runner pid in its `owner.pid`: `tool_relay.json`
+  is there as a regular owner-only file, and for Codex `mcp_startup.json` says that the MCP server `omnigent` is
+  `ready`. A conversation that has ended has no `tool_relay.json`, because the runner removes it when a conversation
+  ends (a NOTE); an open one older than a minute without it is the failure of the second limit above. With no
+  conversation yet it says so: open one in each engine and run it again while it is open.
+
+Exit status 0 is ok, with warnings or with nothing to judge yet, 1 is a failure, 2 a mistake in the command. `--json`
+gives the same as one document (`pi-agent-doctor/v1`), `--recent MINUTES` (default 15) sets how recent a
+conversation without `owner.pid` must be, `--data-dir DIR` names the folder to look in, `--no-host` skips the
+process lookup. `tests/pi-agent-doctor.test.mjs` plants a token, an error text, an environment variable and a
+command-line argument and fails when any of them reaches the output.
+
+**What still differs from the server.** Hosts that have been restarted run the release that the server runs. Two
+things are not the server's: the Antigravity model menu of omnigent.woowtech.io is an overlay laid over its
+installation by hand on 2026-12-05 and kept in no repository, so it moves with that server and not with this kit;
+and a server that moves to a newer release (0.26.0 is out) is followed by the hosts in one change: pin, lock and
+plugin together, which `tests/omnigent-pin-consistency.sh` guards. Every patch of the kit is gated on the releases it
+was read against and reports and skips any other one, so on a release that was not read, a feature of the kit is
+missing and nothing else fails.
+
+**Disk.** A new installation needs about 6 GB free and an update about 2 GB; `install.sh` checks first, before it
+changes anything, and says how much is missing (`PI_AGENT_MIN_FREE_MB` asks for another amount, 0 skips the check;
+the sizes are in `lib/common.sh`). It used to find out half way: on a full disk 0.2.18 left the plugin's own install
+of Omnigent failing with "Omnigent dependency installation failed. Check container network access, uv, and registry
+access". The plugin's message now goes on, when less than 2 GiB is free where it installs, with "The disk may be
+full: N MiB are free where the plugin keeps its Omnigent, and installing it takes about 1.2 GB" (an edit of the
+kit's `omnigent-plugin-model-options-hook-patch.mjs`).
+
+**Dependencies.** The plugin's Omnigent is installed against the kit's hash lock on every platform now (on an Intel
+Mac only before): `pi-agent-env.sh` sets `PI_OMNIGENT_UV_CONSTRAINTS` to `$PI_AGENT_HOME/omnigent/requirements.lock`
+when that file exists, and the plugin's installer is patched at fetch and wire time to pass it as `--constraints`
+(the same edit as the darwin patch's, kept in both so that the order of the patches does not matter). The lock moved
+from 0.16.0 to 0.23.0 by four pins: `omnigent`, `omnigent-client`, `omnigent-ui-sdk` and `certifi`. To install
+without it, start Pi Web with `PI_OMNIGENT_UV_CONSTRAINTS=` set to nothing.
+
+**Folders of idle conversations.** 0.23.0 removes the folders of Codex, Pi and Antigravity conversations that have
+been idle for 7 days, with what Codex needs to continue them. The plugin of this release keeps every such folder that
+holds anything, as the plugin of 0.2.18 did for 0.16.0 (plugin side: `docs/maintenance-preservation.md` in its repository).
+
+**Written and checked by AI.** The changes of 0.2.19 were written by AI agents and checked by AI agents; no person has
+read them. What was run is in `docs/TESTING.md`.
