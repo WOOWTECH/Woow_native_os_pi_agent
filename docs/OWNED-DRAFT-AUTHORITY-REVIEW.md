@@ -28,7 +28,7 @@ controller before it builds a tag (`release COMMIT`), and stops unless the recor
 operational ones, every bound file still has its recorded content and the checkout is exactly that commit. Changing a
 frozen file after the review needs a review of that change and a new freeze.
 
-The controller binds 84 files by their hashes, not the whole tree. For all the others `release COMMIT` compares the
+The controller binds 86 files by their hashes, not the whole tree. For all the others `release COMMIT` compares the
 commit with the last reviewed one, which the review record below names in a line of its own. The two may differ only in
 the five files that record the review: this page, `tests/owned-acceptance-component-source.json`,
 `tests/owned-acceptance-component-source.tar.gz`, `tests/owned-acceptance-component-handoff.json` and
@@ -226,7 +226,7 @@ A later review by a person is welcome and would be recorded here with its exact 
 
 1. The commit and tree on GitHub, and every frozen component and installer row against that tree: path, mode, byte
    length, Git blob and SHA-256. Read the changed code, not just the hashes.
-2. The 45 installer inputs, the 35 component rows, the installed Linux Omnigent overlay inventory (40 members), the
+2. The 47 installer inputs, the 35 component rows, the installed Linux Omnigent overlay inventory (40 members), the
    package manifest and the exact component commits. Reproduce each archive from its source without installation
    scripts, and check both adapter patches and the Agent Connect runtime lock and revision.
 3. The Node digests against the official distribution; verification before extraction, atomic no-replace, recovery and
