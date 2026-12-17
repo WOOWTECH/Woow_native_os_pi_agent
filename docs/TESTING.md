@@ -890,7 +890,7 @@ The six owned suites, with `/usr/bin/python3` 3.12.3 and `-B` (the Python of the
 
 | suite | result |
 |---|---|
-| `tests/test_owned_native_acceptance.py` | 46 tests OK (21 s) |
+| `tests/test_owned_native_acceptance.py` | 46 tests (18 to 22 s); all OK in 2 of 4 runs of the whole suite, and in the other 2 exactly one test failed, `test_version_probe_has_time_and_output_bounds`, with `TEARDOWN_UNCERTAIN` (a load-dependent flake, below) |
 | `tests/test_owned_ci_authority.py` | 72 tests, 71 OK and **1 failing on purpose**: `test_the_review_page_is_about_the_release_that_version_names` (below) (37 s) |
 | `-m unittest discover -s tests -p test_owned_process_custody.py` | 45 tests OK (25 s) |
 | `-m unittest discover -s tests -p 'test_owned_custody_*.py'` (departure, reproof, runtime P2) | 66 tests OK (25 s) |
@@ -898,6 +898,8 @@ The six owned suites, with `/usr/bin/python3` 3.12.3 and `-B` (the Python of the
 | `tests/test_owned_suite_reaper.py` | 23 tests OK (51 s) |
 
 The suite that fails on purpose is the new check of the release gate (commit `8f60027`): `docs/OWNED-DRAFT-AUTHORITY-REVIEW.md` is the page that explains the label, and a release must not be built on a page written for the one before. Its title still says "Source authority of 0.2.18: who reviewed it, and what that does not cover" and its "Accepted by the repository owner on 2026-12-15" sentence names 0.2.18, so the check, which compares them with `VERSION` (0.2.19), reports both. It stays red until the AI reviews of 0.2.19 are recorded on that page and the chain is frozen again with them. That is the intended state of this branch, not a defect of the suite; the record of the review is written by the reviews and the repository owner, not by the integration.
+
+The flaky test: `test_version_probe_has_time_and_output_bounds` starts a probe with a deadline of 0.1 s and expects the answer `COMMAND_DEADLINE`; the controller then stops the probe's process group, and its teardown has a bound of 3 seconds (`OwnedProcess.stop(seconds=3)`), after which it answers `TEARDOWN_UNCERTAIN` instead. On this machine, whose load average was 10 to 12 during these runs, the bound was exceeded in 2 of 4 runs of the whole suite and in 1 of 12 runs of the test alone (the other 11 passed). The code under it is the same as in `3cc8977` (this integration changed two constants in it), no process of the test was left behind after a failure, and the other 45 tests of the suite passed in every run. A quiet machine was not available, so whether the test passes reliably on a CI runner is not known; a failure of this one test with `TEARDOWN_UNCERTAIN` should be read as the load, not as a change of the chain, and the suite run again.
 
 What the suites found in the integration: the first refresh of the chain added the helper to the freeze's role list and to the closure of the handoff but not to the handoff's own role list, and `test_current_composition_binds_the_release_source` and `test_the_review_record_says_what_the_label_says` stopped at `COMPONENT_BINDING` (the controller requires the roles of the lock, the freeze and the handoff to be equal). The tool that recomputes the chain carries the handoff's roles over as they are and did not notice (its own check compares what it builds with what is committed, and both had the same gap); the handoff's list was corrected and the chain recomputed. After that the only failing test is the one above.
 
