@@ -42,7 +42,35 @@ Neither label is production, WSL2, reboot, provider or real-account approval.
 
 ## Review record
 
-Not complete at this commit: the recorded classification is still `DRAFT_SOURCE_ONLY`.
+All reviewers were AI agents. No person took part in the reviews, and GitHub shows no approval for this change.
+
+The authors were AI agents running Claude Opus 5.5 and, in five of the commits, Claude Sonnet 5.5; one commit names no
+model. The reviewers were other agents, running Claude Sonnet 5.5. They did not write the change and did not see the
+authors' conversations, but they come from the same maker and partly from the same model, so they can share blind spots.
+In each round the reviewers worked separately on a clean clone, ran the suites and their own experiments, and other
+agents then tried to refute every finding.
+
+| Round | Commit that was reviewed | What was looked at | Findings |
+| --- | --- | --- | --- |
+| 1 (2026-12-15): 5 reviewers, 4 verifiers | `c1066add0019204b0168f6b898f2e8f8d0595bbc` | the whole difference from `main` | 24 reported; 23 confirmed (4 major, 19 minor), 1 undecided; 3 more from the verifiers |
+| 2 (2026-12-15): 5 reviewers, 4 verifiers | `2d6155b1c7a74c09f7374b37bdb9ee62f41aef77` | the fixes for round 1, with the whole difference as context | 22 reported; 21 confirmed (4 major, 17 minor), 1 undecided; 3 more from the verifiers |
+| 3 (2026-12-15): 4 reviewers, 3 verifiers | `07ed86ce1a7f6523ac0565c5ebe189821ee9fac2` | the fixes for round 2 | 15 reported; 13 confirmed (4 major, which are one defect reported by all four, and 9 minor), 2 refuted; 1 more from the verifiers (the same defect) |
+| 4 (2026-12-16): 2 reviewers, 1 verifier | `057941de2f4dc3a6e9329215c0e84fc57bf06bfb` | the fixes for round 3 | 5 reported; 5 confirmed (all minor); 1 more from the verifier |
+| 5 (2026-12-16): 1 reviewer, 1 verifier | `c258c063655e696cd95e59c0c17bfa8e85d4c50e` | the fixes for round 4 | 3 reported; 2 confirmed (both minor), 1 refuted |
+| 6 (2026-12-16): 1 reviewer, 1 verifier | `96c9f3ffb3592991fe05a505f8ecc034d2e10b29` | the fixes for round 5, and the check of the installed plugin in the Ubuntu acceptance | 2 reported; none confirmed, both refuted |
+| 7 (2026-12-16): 2 reviewers, 1 verifier | `35dfb8bd1d3fe20086ac7dcefd55ec777266187b` | Omnigent on a new installation, a defect that a rehearsal found and the six rounds before had missed | 3 reported; 3 confirmed (all minor, all in the documents) |
+| 8 (2026-12-17): 2 reviewers, 1 verifier | `e29c3a08b0b997c0d02f73904b4018f93fa975ba` | the corrections for round 7, and the disclosure of four limits of the bundled Omnigent that a user reported on 2026-12-17 | 8 reported; 7 confirmed (all minor, all in the documents, one of them older than the change), 1 refuted |
+| 9 (2026-12-17): 1 reviewer, 1 verifier | `f5e04985e91bdfca98c9050cb2b7cbf14a3929e5` | the fixes for round 8 | 3 reported; 3 confirmed (all minor, all in the documents); answered under "Known limits" on this page |
+
+No finding was confirmed as a blocker. One reviewer in round 3 had called the major defect of that round one; the other
+three and the verifier had not. Every confirmed finding is fixed, or it is listed under "Known limits". The answers to
+round 9 were written into "Known limits" in the commit that records this review, as its reviewer suggested; they
+were not reviewed again.
+
+Last reviewed commit: `f5e04985e91bdfca98c9050cb2b7cbf14a3929e5`
+
+Accepted by the repository owner on 2026-12-15, before the first of these reviews: to merge this change and publish it as
+0.2.18 if every check above passes, knowing that no person has read or reviewed the source.
 
 ## What changed since 0.2.17
 
@@ -110,13 +138,17 @@ three has a tag or a release of its own.
   launches that are writing; if that is not enough it starts without the shared skills and MCP, and says so.
 - **Failures behind agy.** What goes wrong in the second process of a plain launch is not shown; how to see it is in
   `docs/ANTIGRAVITY.md`, "What a launch writes".
-- **The bundled Omnigent 0.16.0 in Antigravity, Codex and Pi conversations.** The model of an Antigravity conversation
-  cannot be changed from the web page; a message whose first 24 characters are wider than a line of agy's input box
-  (23 or more Chinese characters at 48 columns, fewer on a narrower screen), or so long that the box scrolls, can be
-  reported as not delivered although agy has it; with session-home, on Linux and on a Mac, Codex, Pi and Antigravity
-  conversations do not get Omnigent's own tools; an agent's instructions do not reach Antigravity or Pi. None of them
-  is new in this release. Found on 2026-12-17, after the seventh AI review; the workarounds were not tried.
-  `docs/OPERATIONS-GOTCHAS.md` section 28 has the evidence and what to do.
+- **The bundled Omnigent 0.16.0 in Antigravity, Codex and Pi conversations.** The model of an Antigravity
+  conversation cannot be changed from the web page; a message whose first 24 characters are wider than a line of
+  agy's input box (23 or more Chinese characters at 48 columns, fewer on a narrower screen), or so long that the box
+  scrolls, can be reported as not delivered although agy has it; with session-home, Codex, Pi and Antigravity
+  conversations do not get Omnigent's own tools (seen on Linux; on a Mac read in the scripts, not measured), and
+  `pi-agent-session-home disable` followed by `pi-agent-session-home restart` removes the link, puts the parked
+  `~/.omnigent` back and turns session-home off with it (on a Mac that a cutover set up: `pi-agent-session-home
+  uncutover`); that this gives the tools back was not tried, and the restart ends the conversations of that host; an
+  agent's instructions do not reach Antigravity or Pi. None of them is new in this release. Found on 2026-12-17,
+  after the seventh AI review; the workarounds were not tried. `docs/OPERATIONS-GOTCHAS.md` section 28 has the
+  evidence and what to do.
 - **Login and first screens are per HOME**, and Omnigent does not see a login in the Linux desktop keyring (HTTP
   412). Both are explained, not solved (`docs/ANTIGRAVITY.md`, "Sign in"). A whole sign-in on a Linux host without a
   keyring (a server, WSL2) was not tried; only that agy reads its login file there was.
@@ -172,9 +204,19 @@ three has a tag or a release of its own.
 - **Two installations at once after an interruption.** `pi-omnigent install-dependencies` does not check for an
   installation that Pi Web is doing. After an interrupted installation both take the forced path and can leave the
   environment half removed; Pi Web then shows `DEPENDENCIES_MISSING`. With the plugin's guard both calls reported a
-  failure; with the guard replaced by a stub one of them reported success (stand-ins for Omnigent, seventh and eighth
-  AI reviews). `pi-omnigent repair` stops with `OPERATION_BUSY` while Pi Web installs and has to be typed again;
-  `pi-omnigent repair --update` builds the environment anew (`docs/OPERATIONS-GOTCHAS.md` section 27).
+  failure; with the guard replaced by a stub one of them reported success (stand-ins for Omnigent, seventh and
+  eighth AI reviews). `pi-omnigent repair` stops with `OPERATION_BUSY` while Pi Web installs and has to be typed
+  again; `pi-omnigent repair --update` builds the environment anew (`docs/OPERATIONS-GOTCHAS.md` section 27).
+  `docs/TESTING.md` gives the eighth review's figures as 37 of 41 rounds and calls the plugin real for both reviews:
+  the saved record of that review has 38 of 42 rounds half removed, none of them with a reported success, and 4
+  intact; in the seventh review the plugin's guard was a stub.
+- **A unit test with a 0.1 s bound.** The `sleep` case of `ProcessTests.test_command_failure_output_and_time_bounds`
+  in `tests/test_owned_native_acceptance.py` gives its process supervisor 0.1 s. On a busy machine the supervisor
+  can be stopped before it handles SIGTERM, and the test then fails with `TEARDOWN_UNCERTAIN` (the ninth AI review
+  saw this in 4 to 8 percent of replays on a loaded laptop). It can only turn a check red; run it again.
+  `docs/TESTING.md` takes the one failure seen for an uncertain teardown on a busy machine and says that the real
+  acceptance can stop the same way; the real acceptance was not seen to stop this way, and its commands run far
+  longer than 0.1 s before they are stopped.
 - **Hosts patched by hand before this release** may carry the first version of the patch's helper in `bridge.py`,
   whose comment ends with a superseded sentence (`docs/OPERATIONS-GOTCHAS.md` section 24). It behaves the same.
 
