@@ -57,7 +57,7 @@ Ctrl-C, used to leave them running with nobody to stop them; one review found ab
 60 of them (about 220 MiB, the oldest several hours old) from earlier aborted runs,
 each in the session of a guardian that was already dead. So each of the six now calls
 `owned_suite_reaper.install()` from `setUpModule` and `owned_suite_reaper.finish()` from
-`tearDownModule` (`tests/owned_suite_reaper.py`, test-only). It notes every process the
+`tearDownModule` (`tests/owned_suite_reaper.py`, test-only; it is a row of the component freeze, in the role of the custody helpers, because the suites of the frozen archive import it). It notes every process the
 suite starts and, when a module ends, when the interpreter exits and on SIGTERM and
 SIGHUP, stops what it noted, what those processes left in their sessions and groups
 (also when the leader is dead) and everything below them: first SIGSTOP, so that
@@ -128,7 +128,7 @@ artifact platform/source/adapter/package-manifest checks remain authoritative.
   wrapper; the step that applies the Omnigent patches and the three Antigravity
   patches it runs for 0.23.0, model switch, RPC port and instructions) are
   pinned at their current bytes. The
-  lock also binds all 43 expected
+  lock also binds all 45 expected
   Linux plugin member bytes/modes after native overlays. Source provenance
   refers to that base; it does not claim this new driver was committed there.
   The copied inputs include `VERSION`, which the actual artifact manifest
