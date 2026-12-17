@@ -91,14 +91,16 @@ artifact platform/source/adapter/package-manifest checks remain authoritative.
   Descriptor-relative no-follow traversal rejects outside paths, links and
   collisions. Files read as state must be regular, singly linked, size bounded
   and stable across the read. Source/package inputs are locked by content: all
-  47 installer inputs in `tests/owned-native-acceptance.lock.json` and plugin
-  archive `24e4d03b…`. The lock was first frozen from commit
+  51 installer inputs in `tests/owned-native-acceptance.lock.json` and plugin
+  archive `916b3f2c…`. The lock was first frozen from commit
   `172522c8a4065f80e813d6d4710b26b13b6094c7` and its tree, which stay its base
   reference. Inputs changed since then (the hard-link repair in `install.sh` and
   its helper; the Pi Web preview-mode rotation helper and the start-script step
   that runs it; the Antigravity first-run marker patch and the managed `agy`
-  wrapper) are pinned at their current bytes. The
-  lock also binds all 40 expected
+  wrapper; the step that applies the Omnigent patches and the three Antigravity
+  patches it runs for 0.23.0, model switch, RPC port and instructions) are
+  pinned at their current bytes. The
+  lock also binds all 43 expected
   Linux plugin member bytes/modes after native overlays. Source provenance
   refers to that base; it does not claim this new driver was committed there.
   The copied inputs include `VERSION`, which the actual artifact manifest

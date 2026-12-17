@@ -623,11 +623,11 @@ class ScenarioTests(unittest.TestCase):
                 mod.finalize_installed_sources(run, HERE.parent)
                 lock = mod.verify_source(HERE.parent)
                 expected = lock['installedLinuxPluginMembers']
-                self.assertEqual(len(expected), 40)
+                self.assertEqual(len(expected), 43)
                 for name, row in expected.items():
                     data, mode = run.ws.read('install/plugins/pi-omnigent-plugin/' + name)
                     self.assertEqual((mod.digest(data), len(data), mode), (row['sha256'], row['bytes'], row['mode']))
-                # The original archive has 37 files; overlays add three .orig
+                # The original archive has 40 files; overlays add three .orig
                 # files. Changing one of those must be rejected by the driver.
                 extra = 'install/plugins/pi-omnigent-plugin/src/installer.mjs.orig'
                 original = run.ws.read(extra)
@@ -1043,7 +1043,7 @@ class ScenarioTests(unittest.TestCase):
 
     def test_source_lock_substitution_and_mode_rejected(self):
         source = mod.verify_source(HERE.parent)['files']
-        self.assertEqual(len(source), 47)
+        self.assertEqual(len(source), 51)
         self.assertIn('lib/node-rename-noreplace.sh', {row['path'] for row in source})
         self.assertIn('rootfs/bin/pi-web-rotate-preview.mjs', {row['path'] for row in source})
         self.assertIn('rootfs/bin/omnigent-agy-onboarding-patch.py', {row['path'] for row in source})
