@@ -8,6 +8,8 @@ permissions:
 jobs:
   recovery-and-plugin:
     runs-on: ubuntu-24.04
+    # A hung stage used to burn the default six hours. The steps below take minutes; every one has its own, smaller limit too.
+    timeout-minutes: 60
     env:
       # A layer that needs a real library (Omnigent 0.23.0, psutil, uv 0.12.10) must run in this job: with this set, a suite whose
       # prerequisite is missing FAILS instead of printing SKIP and exiting 0. The step after the Python dependencies builds them.
@@ -24,24 +26,31 @@ jobs:
         with:
           python-version: '3.12'
       - name: Python adapter fixture dependencies
+        timeout-minutes: 5
         run: python -m pip install httpx==0.28.1 PyYAML==6.0.3
       # The same pins the installer uses, built the way it builds them: uv 0.12.10 by ensure_uv (sha256 from lib/pins.sh), CPython
       # 3.12.12, and the venv of `uv pip sync --require-hashes vendor/omnigent-requirements.lock` where the suites look for "the
       # installed omnigent". The script appends PA_TEST_OMNIGENT_PYTHON, PA_TEST_OMNIGENT_SP, PA_TEST_REAL_PYTHON, PA_TEST_PYTHON,
       # PA_TEST_UV, PI_TEST_UV, PA_TEST_INSTALL_HOME and the others to GITHUB_ENV for every step after this one.
       - name: Real-library environment for the patch suites (Omnigent 0.23.0 and psutil from the hash lock, pinned uv)
+        timeout-minutes: 10
         run: bash tests/ci-real-environment.sh "$RUNNER_TEMP/real-env"
       - name: Local connection retry and authorization boundaries
+        timeout-minutes: 5
         run: python3 -m unittest discover -s tests -p 'test_local_resume.py' -v
       - name: Hard-linked managed omnigent repair before the 0.3.35 plugin
+        timeout-minutes: 5
         run: python3 -B tests/test_unshare_omnigent.py
       - name: Prebuilt artifact release binding and retained installation
+        timeout-minutes: 5
         run: node --test tests/artifact-manifest.test.mjs
       - name: Pi Web preview-mode secrets rotated before every start, launcher fails closed
+        timeout-minutes: 10
         run: |
           node --test tests/pi-web-rotate-preview.test.mjs
           bash tests/pi-web-start-rotation.sh
       - name: Native maintenance consumer composition and refusal boundaries
+        timeout-minutes: 10
         run: python3 -B tests/native-maintenance-consumers.test.py
       - name: Owned native acceptance safety fixtures and workflow contract
         timeout-minutes: 5
@@ -56,6 +65,7 @@ jobs:
           python3 -B -m unittest discover -s tests -p 'test_owned_custody_*.py' -v
           python3 -B -m unittest discover -s tests -p 'test_owned_proc_lifecycle.py' -v
       - name: Shared runtime archive and migration contracts
+        timeout-minutes: 20
         run: |
           . lib/pins.sh
           echo "$PIN_SHARED_RUNTIME_SHA256  candidate-packages/woowtech-pi-agent-shared-runtime-$PIN_SHARED_RUNTIME_VERSION.tgz" | sha256sum --check --strict
@@ -81,6 +91,7 @@ jobs:
           PI_SHARED_SDK_ROOT="$RUNNER_TEMP/pi-web-sdk" node --test "$RUNNER_TEMP/shared-runtime/tests/antigravity.test.mjs"
           node --check rootfs/bin/pi-agent-shared-session.mjs
       - name: Pinned plugin patch composition and installer lifecycle
+        timeout-minutes: 30
         run: |
           # Layer G of test_omnigent_model_options_patch.py wants the real Pi CLI: the one in the Pi Web tree built above.
           eval "$(bash tests/ci-real-environment.sh --pi-sdk "$RUNNER_TEMP/pi-web-sdk")"
