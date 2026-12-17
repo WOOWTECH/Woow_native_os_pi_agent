@@ -1032,6 +1032,36 @@ pa_antigravity_fresh() (
   return 0
 )
 
+# What the Omnigent plugin says about the Omnigent it manages, at the very end of an install, when it is not the release
+# that this one pins (docs/OPERATIONS-GOTCHAS.md section 28). It replaces its Omnigent itself, the next time Pi Web
+# starts, and defers that when the disk is short or a process still runs from the old one, and then it is only a
+# line in `pi-omnigent status` and a warning in `pi-agent doctor`: nobody reads those after an install that said
+# "done". So the install says it, with the reason the plugin recorded (its own sentence, cleaned of anything a
+# terminal would act on) and the command that does it by hand. Best effort: it never fails an install, and it says
+# nothing when there is nothing to say, no plugin yet, or no answer within 45 seconds.
+report_omnigent_upgrade() {
+  local bin="$PA_BIN_DIR/pi-omnigent" out line
+  [ -x "$bin" ] && [ -x "$PA_NODE_DIR/bin/node" ] || return 0
+  out="$(PA_NODE -e '
+    const { spawnSync } = require("node:child_process");
+    const bin = process.argv[1];
+    const run = spawnSync(bin, ["status"], { encoding: "utf8", timeout: 45000, maxBuffer: 16 * 1024 * 1024 });
+    let status; try { status = JSON.parse(run.stdout); } catch { process.exit(0); }
+    const up = status && status.upgrade;
+    if (!up || up.code !== "OMNIGENT_UPGRADE_PENDING") process.exit(0);
+    const plain = (text, max) => String(text).replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+    const release = text => /^[0-9A-Za-z.+-]{1,40}$/.test(String(text)) ? String(text) : "?";
+    const why = status.issue && status.issue.code === "OMNIGENT_UPGRADE_PENDING" && typeof status.issue.message === "string" ? plain(status.issue.message, 400) : "";
+    console.log("Omnigent " + release(up.from) + " is still installed here, and this release expects " + release(up.to) + " (OMNIGENT_UPGRADE_PENDING).");
+    console.log(why ? "The plugin said why it has not replaced it: " + why
+      : "The plugin has not tried yet. It replaces Omnigent the next time Pi Web starts (conversations that are running then end), and says why in this status when it cannot.");
+    console.log("To do it by hand, when running conversations may end: " + bin + " repair --update");
+  ' "$bin" 2>/dev/null)" || return 0
+  [ -n "$out" ] || return 0
+  while IFS= read -r line; do warn "$line"; done <<< "$out"
+  return 0
+}
+
 ALL_STAGES=(preflight node fetch piweb clis shared paseo omnigent wire service)
 run_stage() { "stage_$1"; }
 
@@ -1080,5 +1110,6 @@ main() {
     if [ "$s" = antigravity ] && [ -z "$missing" ]; then rm -f "$pending"; fi
   done
   log "done: ${stages[*]}${missing:+ (without Antigravity)}"
+  case " ${stages[*]} " in *" fetch "*|*" wire "*|*" service "*) report_omnigent_upgrade || true ;; esac
 }
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi

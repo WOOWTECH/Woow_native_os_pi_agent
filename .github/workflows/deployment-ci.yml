@@ -79,6 +79,7 @@ jobs:
           bash tests/host-name.sh
           bash tests/installer-rerun.sh
           bash tests/omnigent-fresh-install.sh
+          bash tests/omnigent-upgrade-report.sh
           bash tests/omnigent-pin-consistency.sh
           node --test tests/pi-agent-doctor.test.mjs
           bash tests/disk-preflight.sh
