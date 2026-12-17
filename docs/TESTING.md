@@ -719,7 +719,7 @@ Not run: macOS (`tests/macos-installer.mjs` and the macOS jobs), the Docker UI i
 
 ## Review fixes for the Omnigent patches: the model switch, `--check` of the Pi picker patch, an unknown host state — 2026-12-18 (Linux x86_64, bash 5.2.21, Python 3.12.12, Node 22.23.4; a reference Omnigent 0.23.0 install with its Python 3.12.3, used read only; load average 10 to 12 and about 7 GB free on the disk, so every suite ran alone)
 
-Three changes, all written by AI and none read by a person. Every suite ran with `PI_AGENT_HOME` and `PI_AGENT_DATA_DIR` removed and with HOME, the temporary directory and every package cache in a scratch directory; no Omnigent host, runner, Pi Web, service, tmux or agy was started, stopped or signalled, and nothing was written to the reference install (checked: no file in it is newer than the start of the run).
+Three changes, all written by AI and none read by a person. Every suite ran with `PI_AGENT_HOME` and `PI_AGENT_DATA_DIR` removed and with HOME, the temporary directory and every package cache in a scratch directory; no real Omnigent host or runner, Pi Web, service, tmux or agy was started, stopped or signalled (the only processes the suites started are the stand-ins they start and kill themselves: sleeping Python processes that stand in for a host, and the real start script run on private copies with a `pi-web.js` that exits at once), and nothing was written to the reference install (checked: no file in it is newer than the start of the run).
 
 | change | what it is | where it is checked |
 |---|---|---|
