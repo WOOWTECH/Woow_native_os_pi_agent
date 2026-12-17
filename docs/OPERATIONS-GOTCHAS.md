@@ -975,15 +975,17 @@ So the overlay of section 21 lets the plugin install as before, and where that f
 refused command, it has uv build a new environment, with `--force`. Not every time: when two processes
 install at the same moment, a forced build takes the environment away from the other one.
 
-`pi-omnigent repair` does the same work as `pi-omnigent install-dependencies`, but it waits for an
-installation that Pi Web is doing: until that has finished it answers `OPERATION_BUSY`.
-`install-dependencies` does not wait. Beside an ordinary first installation both end with a copy that
-the guard accepts. After an interrupted installation both take the forced path, and then one of them
-can report success while the environment is left half removed (`omnigent --version` fails with
-`ModuleNotFoundError`); Pi Web can show `DEPENDENCIES_MISSING` at the same time. This was measured in
-the seventh AI review with a stand-in for Omnigent, not with the real one. `pi-omnigent repair --update`
-builds the environment anew. So type `repair`, not `install-dependencies`, while Pi Web may be
-installing.
+`pi-omnigent repair` does the same work as `pi-omnigent install-dependencies`, but not beside an
+installation that Pi Web is doing: until that has finished, `repair` stops at once with
+`OPERATION_BUSY` (exit status 1) and has to be typed again later. `install-dependencies` does not
+check. Beside an ordinary first installation both end with a copy that the guard accepts. After an
+interrupted installation both take the forced path, and then the environment can be left half removed
+(`omnigent --version` fails with `ModuleNotFoundError`) while Pi Web shows `DEPENDENCIES_MISSING`.
+With the plugin's guard both calls then reported a failure; with the guard replaced by a stub, one of
+them reported success. This was measured in the seventh and eighth AI reviews with a stand-in for
+Omnigent, not with the real one. `pi-omnigent repair --update` builds the environment anew. So type
+`repair`, not `install-dependencies`, while Pi Web may be installing, and type it again when it
+answers `OPERATION_BUSY`.
 
 **What it costs.** The plugin's copy takes about 1.1 GB under `data/omnigent-plugin`, half of it uv's
 cache. An installation in which Omnigent works already has it.
@@ -1033,30 +1035,40 @@ pasted message in its input box before submit`, but the tail of agy's screen in 
 own message in agy's input box, not the wizard. Omnigent 0.16.0 looks for the first 24 characters of
 the message's first line on one line of that box. agy wraps long lines, and in a terminal 48 columns
 wide, as on a phone, a line of the box holds 22 Chinese characters, so a first line of 23 or more is
-never found. Measured on 2026-12-17 by running 0.16.0's own check on the saved screen: it fails at 48
-columns and passes at 60, 80 and 120; English text passes at 48. On the host where it was reported,
-2 of 6 Antigravity conversations started this way. Omnigent 0.23.0 joins the wrapped lines before it
-compares, and passes. What to do: keep the first line short, 4 to 20 characters, and write the rest
-from the second line on, or use a wider window. Look at the conversation's terminal before you send
-the message again: once agy went on with it about 12 seconds later, once nothing happened.
+never found. Measured on 2026-12-17 by running 0.16.0's own check on the screen saved with the error,
+48 columns wide: it fails. On screens rebuilt from it at 60, 80 and 120 columns it passes, and English
+text passes at 48. On the host where it was reported, this happened in 2 of 6 starts of an Antigravity
+conversation, both in the same conversation, the second time with the same message sent again.
+Omnigent 0.23.0 joins the wrapped lines before it compares, and passes. What to do: on a phone, keep
+the first line short, 4 to 20 characters (with fewer than 4 the check takes the next line), and write
+the rest from the second line on, or use a wider window. A message so long that agy's input box
+scrolls (agy then shows how many more lines there are) may fail whatever its first line: 0.23.0 also
+looks for the end of the message, 0.16.0 does not (read in the code, not tried). After the error the
+message can still be in agy's input box, not sent: once agy went on with it about 12 seconds later,
+and the log does not show what sent it; once nothing happened. So look at the conversation's terminal
+before you send the message again; if it is still in agy's input box, Enter there sends it (not
+tried).
 
 **With session-home, Codex, Pi and Antigravity conversations do not get Omnigent's own tools.** After
-`pi-agent-session-home enable`, `~/.omnigent` is a link to the install's `home/.omnigent`
-(`docs/SESSION-HOME.md`). Omnigent 0.16.0 keeps the folders of these conversations under
+`pi-agent-session-home enable`, and on a Mac after `pi-agent-session-home-macos enable` or `cutover`,
+`~/.omnigent` is a link to the install's `home/.omnigent` (`docs/SESSION-HOME.md`). Omnigent 0.16.0 keeps the folders of these conversations under
 `~/.omnigent` and refuses a folder with a link in its path for the files that hold its keys, a
 protection against a link placed by another user. Their runner logs then say `Failed to start comment
 relay ... refusing to use .../.omnigent: is a symlink`, and Omnigent's own MCP server, with tools such
 as comments, other sessions, terminals and scheduled tasks, does not start in them. Claude
-conversations keep their folders elsewhere and are not affected. Measured on 2026-12-17 on the host
-where session-home has been on since 2026-11-02: the refusal is in 262 of 262 Codex, 58 of 59 Pi and
+conversations keep their folders elsewhere and are not affected. Without session-home the host's HOME
+is the install's own `home`, where `.omnigent` is a real folder, and nothing is refused (read in the
+code). Measured on 2026-12-17 on one Linux host where session-home has been on since 2026-11-02; Macs
+were not measured: the refusal is in 262 of 262 Codex, 58 of 59 Pi and
 6 of 6 Antigravity runner logs and in none of 215 Claude logs; 52 of 58 Codex conversation folders
 record Omnigent's MCP server as failed to start, the other 6 have no entry for it. Omnigent 0.23.0
 builds these folders from `OMNIGENT_DATA_DIR`, which the plugin sets to the real folder, so the check
 would no longer meet the link (read in the code, not tried on a host).
 
-**The instructions of an Omnigent agent do not reach Antigravity.** The runner log says `agent
-instructions not delivered ... harness=antigravity-native delivery=not-delivered`. Omnigent 0.16.0
-and 0.23.0 do not give them to this engine; 0.26.0 does (read in the packages).
+**The instructions of an Omnigent agent do not reach Antigravity or Pi.** The runner log says `agent
+instructions not delivered`, with `harness=antigravity-native` or `harness=pi-native` and
+`delivery=not-delivered`. Omnigent 0.16.0 gives them to neither engine; 0.23.0 gives them to Pi, and
+0.26.0 to both (read in the packages).
 
 Moving the hosts to a newer Omnigent is a change of its own: the bundled plugin accepts only 0.16.0,
 and 0.23.0 removes the folders of Codex, Pi and Antigravity conversations that have been idle for 7

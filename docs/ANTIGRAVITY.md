@@ -101,9 +101,11 @@ a host, or on WSL2, was not tried.
 Omnigent 0.16.0 gives every Antigravity conversation a private folder,
 `~/.omnigent/antigravity-native/<id>/agy-home/.gemini` in its HOME, and copies the login
 files of that HOME's `~/.gemini` into it (`antigravity-oauth-token`, `oauth_creds.json`,
-`google_accounts.json`; mode 0600). It removes the folder at one of its later clean-ups,
-after the process that ran the conversation has ended. This is Omnigent's own behaviour; the
-installer and the wrapper copy no login.
+`google_accounts.json`; mode 0600). Omnigent would remove the folder at one of its later
+clean-ups, after the process that ran the conversation has ended, but the bundled plugin keeps
+every such folder that holds anything (`docs/OPERATIONS-GOTCHAS.md` section 28), so the copy stays
+until the conversation is deleted in Omnigent (read in the code). The copying is Omnigent's own
+behaviour; the installer and the wrapper copy no login.
 
 ### What Omnigent does when the first screens are unanswered
 

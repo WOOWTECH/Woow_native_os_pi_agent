@@ -77,6 +77,12 @@ would delete part of the new one.
 replaces it with a link to this install's Omnigent directory. Every path, env
 var or not, then lands in one place.
 
+The bundled Omnigent 0.16.0 refuses that link for the folders of Codex, Pi and
+Antigravity conversations, so those conversations do not get Omnigent's own
+tools (comments, other sessions, terminals, scheduled tasks). Claude
+conversations are not affected. Measured on Linux, not on a Mac:
+`docs/OPERATIONS-GOTCHAS.md` section 28.
+
 The parked directory's **session state** is hard-linked in: `codex-native`
 (Codex keeps a conversation's real context in its rollouts there — without it an
 old codex thread opens but Codex has lost its own memory of it), `pi-native`,

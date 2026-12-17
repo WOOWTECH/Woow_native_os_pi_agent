@@ -111,16 +111,18 @@ three has a tag or a release of its own.
 - **Failures behind agy.** What goes wrong in the second process of a plain launch is not shown; how to see it is in
   `docs/ANTIGRAVITY.md`, "What a launch writes".
 - **The bundled Omnigent 0.16.0 in Antigravity, Codex and Pi conversations.** The model of an Antigravity
-  conversation cannot be changed from the web page; a message whose first line is wider than a line of agy's input
-  box (23 Chinese characters on a phone) can be reported as not delivered although agy has it; with session-home,
-  Codex, Pi and Antigravity conversations do not get Omnigent's own tools; an agent's instructions do not reach
-  Antigravity. None of them is new in this release. Found on 2026-12-17, after the seventh AI review;
+  conversation cannot be changed from the web page; a message whose first 24 characters are wider than a line of
+  agy's input box (23 Chinese characters on a phone), or so long that the box scrolls, can be reported as not
+  delivered although agy has it; with session-home, on Linux and on a Mac, Codex, Pi and Antigravity conversations do
+  not get Omnigent's own tools; an agent's instructions do not reach Antigravity or Pi. None of them is new in this
+  release. Found on 2026-12-17, after the seventh AI review; the workarounds were not tried.
   `docs/OPERATIONS-GOTCHAS.md` section 28 has the evidence and what to do.
 - **Login and first screens are per HOME**, and Omnigent does not see a login in the Linux desktop keyring (HTTP
   412). Both are explained, not solved (`docs/ANTIGRAVITY.md`, "Sign in"). A whole sign-in on a Linux host without a
   keyring (a server, WSL2) was not tried; only that agy reads its login file there was.
-- **Copies of the login.** Omnigent copies agy's login files into a private folder for every conversation and removes it
-  later; removing Antigravity leaves the login where it is (`docs/ANTIGRAVITY.md`).
+- **Copies of the login.** Omnigent copies agy's login files into a private folder for every conversation, and the
+  bundled plugin keeps that folder until the conversation is deleted in Omnigent; removing Antigravity leaves the login
+  where it is (`docs/ANTIGRAVITY.md`).
 - **Full access is Paseo's default for Antigravity.** Every app paired with the install, and anything that starts a
   conversation without naming a mode, gets it (`docs/ANTIGRAVITY.md`, "Permissions in Agent Connect").
 - **What the hash check is for.** It catches damage and agy's own updater. It does not protect against a program that
@@ -167,9 +169,11 @@ three has a tag or a release of its own.
   characters, or with a symbolic link anywhere in its path, the plugin's guard refuses the Omnigent that it has
   installed (`docs/OPERATIONS-GOTCHAS.md` section 27). The link case was found in the seventh AI review. Before
   this change such a root failed as well, earlier and with `unsafe-source-file`.
-- **Two installations at once after an interruption.** `pi-omnigent install-dependencies` does not wait for an
-  installation that Pi Web is doing. After an interrupted installation both take the forced path, and one can report
-  success over an environment that the other has half removed. `pi-omnigent repair` waits, and
+- **Two installations at once after an interruption.** `pi-omnigent install-dependencies` does not check for an
+  installation that Pi Web is doing. After an interrupted installation both take the forced path and can leave the
+  environment half removed; Pi Web then shows `DEPENDENCIES_MISSING`. With the plugin's guard both calls reported a
+  failure; with the guard replaced by a stub one of them reported success (stand-ins for Omnigent, seventh and eighth
+  AI reviews). `pi-omnigent repair` stops with `OPERATION_BUSY` while Pi Web installs and has to be typed again;
   `pi-omnigent repair --update` builds the environment anew (`docs/OPERATIONS-GOTCHAS.md` section 27).
 - **Hosts patched by hand before this release** may carry the first version of the patch's helper in `bridge.py`,
   whose comment ends with a superseded sentence (`docs/OPERATIONS-GOTCHAS.md` section 24). It behaves the same.
