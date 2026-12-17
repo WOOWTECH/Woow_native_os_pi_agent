@@ -1040,8 +1040,10 @@ never found. Measured on 2026-12-17 by running 0.16.0's own check on the screen 
 text passes at 48. On the host where it was reported, this happened in 2 of 6 starts of an Antigravity
 conversation, both in the same conversation, the second time with the same message sent again.
 Omnigent 0.23.0 joins the wrapped lines before it compares, and passes. What to do: on a phone, keep
-the first line short, 4 to 20 characters (with fewer than 4 the check takes the next line), and write
-the rest from the second line on, or use a wider window. A message so long that agy's input box
+the first line short and write the rest from the second line on, or use a wider window. With 0.16.0's
+own check on screens rebuilt the same way, a Chinese first line passes when it fits on one line of the
+box: up to 22 characters at 48 columns, 18 at 40 and 14 at 32 (half the width, less 2); from 52
+columns on, any length passes. It needs at least 4 characters, or the check takes the next line. A message so long that agy's input box
 scrolls (agy then shows how many more lines there are) may fail whatever its first line: 0.23.0 also
 looks for the end of the message, 0.16.0 does not (read in the code, not tried). After the error the
 message can still be in agy's input box, not sent: once agy went on with it about 12 seconds later,
