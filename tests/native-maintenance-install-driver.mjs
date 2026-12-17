@@ -13,11 +13,9 @@ const discover = async () => { events.push('discover'); return {
 }; };
 const run = async (command,args,options) => {
   if(command==='/fixture/uv') { events.push('uv'); installs.push(args); installLinkModes.push(options.env.UV_LINK_MODE); present=true; return {code:0}; }
-  if(command===python && args[0].endsWith('omnigent-model-options-patch.py')) {
-    events.push('model'); if(scenario==='model-throws')throw Error('fixture model failure');return {code:scenario==='model-fails'?1:0};
-  }
-  if(command===python && args[0].endsWith('omnigent-agy-onboarding-patch.py')) {
-    events.push('agy'); if(scenario==='agy-throws')throw Error('fixture agy failure');return {code:scenario==='agy-fails'?1:0};
+  if(command===python && args[0].endsWith('omnigent-apply-patches.py')) {
+    // the one step that applies the kit's Omnigent patches (rootfs/bin/omnigent-apply-patches.py)
+    events.push('patches'); if(scenario==='patches-throws')throw Error('fixture patches failure');return {code:scenario==='patches-fails'?1:0};
   }
   if(command===python && args[0]==='-I' && args[1]==='-B' && args[2].endsWith('maintenance_preservation.py')) {
     events.push('maintenance');

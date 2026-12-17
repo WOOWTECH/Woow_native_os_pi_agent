@@ -1,0 +1,485 @@
+#!/bin/bash
+# The one step that applies the kit's Omnigent patches (rootfs/bin/omnigent-apply-patches.py, docs/OMNIGENT-PATCHES.md).
+#
+# pi-web-start.sh and the plugin hook both call this step and nothing else lists the patches, so the step has to be right
+# about a few things, and this test is about them:
+#
+#   A  the table: every row is a file that exists, keeps the contract of a patch (its options, a clear
+#      exit 0 with its own prefix when it does not apply, --check writes nothing, a second run changes nothing). The check
+#      WALKS THE ROWS of `--list`, so a patch that is added later is held to it without this file being edited
+#   B  the step with fake patches: order, the options handed on, the output passed on unchanged, a patch that fails, hangs,
+#      raises or is missing does not stop the next, the two timeouts, --strict
+#   C  a running host: a patch the host has loaded is not written under it (and the step says so), one with nothing to
+#      write is just run, --running-host ignore / --check / --site-packages skip the look, the step is not mistaken for
+#      the host when it runs under the tool's own interpreter, another omnigent and a process that only names the
+#      directory do not count; the `ps` branch (macOS) and the "cannot tell" answer are driven in-process
+#   D  the real patches through the step on a 0.23.0 tree: --check, applying, the second run, and a host that is running
+#      while the model-switch patch would be written
+#   E  the wiring: the start script and the plugin hook call the step and name no patch, install.sh installs all of it
+#      before the start script, the start-script block run on its own
+#
+#   tests/omnigent-apply-patches.sh
+#
+# Hermetic and offline: temp directories only, HOME is one of them, PI_AGENT_HOME is set per call to one of them, and the
+# only processes started are short-lived fake hosts (a sleeping python under a temp tool directory, killed by pid at the
+# end). Nothing of the machine's own Omnigent, pi-web or host is looked at or touched.
+#
+# Environment (all optional):
+#   PA_TEST_PYTHON   python to use (default: python3)
+#   PA_TEST_KEEP=1   keep the work directory for inspection
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+STEP="$HERE/rootfs/bin/omnigent-apply-patches.py"
+START="$HERE/rootfs/bin/pi-web-start.sh"
+HOOK="$HERE/rootfs/bin/omnigent-plugin-model-options-hook-patch.mjs"
+INSTALL="$HERE/install.sh"
+FIX="$HERE/tests/fixtures/omnigent-0.23.0"
+PY="${PA_TEST_PYTHON:-python3}"
+pass=0; fail=0
+ok()   { printf '  PASS  %s\n' "$1"; pass=$((pass + 1)); }
+no()   { printf '  FAIL  %s\n        %s\n' "$1" "${2:-}"; fail=$((fail + 1)); }
+skip() { printf '  SKIP  %s\n' "$1"; }
+die()  { printf 'omnigent-apply-patches tests: %s\n' "$*" >&2; exit 2; }
+sha256_file() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
+  else shasum -a 256 "$1" | awk '{print $1}'; fi
+}
+command -v "$PY" >/dev/null 2>&1 || die "no python (set PA_TEST_PYTHON)"
+PYABS="$(command -v "$PY")"
+[ -f "$STEP" ] && [ -d "$FIX/omnigent" ] || die "missing the step or the fixtures"
+
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/pi-agent-apply-test.XXXXXX")" || die "cannot create a work directory"
+HOSTPIDS=""
+cleanup() {
+  local p
+  for p in $HOSTPIDS; do kill "$p" 2>/dev/null; { wait "$p"; } 2>/dev/null; done
+  chmod -R u+w "$WORK" 2>/dev/null
+  [ "${PA_TEST_KEEP:-}" = 1 ] && { echo "kept: $WORK"; return; }
+  rm -rf "${WORK:?}"
+}
+trap cleanup EXIT
+export HOME="$WORK/home"; mkdir -p "$HOME"; unset PI_AGENT_HOME
+
+LIST="$("$PY" -I -B "$STEP" --list)"
+rows() { printf '%s\n' "$LIST" | cut -f1; }
+rows_where() { printf '%s\n' "$LIST" | awk -F'\t' -v k="$1" -v v="$2" '$k == v { print $1 }'; }   # rows_where 2 host_loaded=yes
+
+# ------------------------------------------------------------------ the fake patches
+cat > "$WORK/fake-patch.py" <<'PYEOF'
+import os, sys, time
+here = os.path.dirname(os.path.abspath(__file__))
+name = os.path.basename(__file__)
+mode_file = os.path.join(here, name + ".mode")
+mode = open(mode_file).read().strip() if os.path.exists(mode_file) else "ok"
+with open(os.path.join(here, "calls.log"), "a") as handle:
+    handle.write(" ".join([name, *sys.argv[1:]]) + "\n")
+prefix = "[" + name[:-3] + "]"
+if mode == "hang":
+    time.sleep(120)
+if mode == "exit3":
+    print(prefix, "something went wrong"); sys.exit(3)
+if mode == "raise":
+    raise RuntimeError("boom from " + name)
+if mode == "strictfail" and "--strict" in sys.argv:
+    print(prefix, "not applicable here"); sys.exit(1)
+needs = mode == "needs"
+if "--check" in sys.argv:
+    print(prefix, "needs the patch (1 files) -- --check, nothing written" if needs else "already patched -- no change")
+else:
+    print(prefix, "patched omnigent 0.0.0 (1 files)" if needs else "already patched -- no change")
+PYEOF
+mkbin() {  # mkbin <dir>: a copy of the step and a fake for every row of its table, all in "ok" mode
+  local d="$1" name
+  mkdir -p "$d"; cp "$STEP" "$d/omnigent-apply-patches.py"
+  for name in $(rows); do cp "$WORK/fake-patch.py" "$d/$name"; done
+}
+setmode() { printf '%s\n' "$3" > "$1/$2.mode"; }   # setmode <bin dir> <patch> <mode>
+clearmodes() { rm -f "$1"/*.mode "$1/calls.log"; }
+calls() { cat "$1/calls.log" 2>/dev/null; }
+callof() { grep -F -- "$2" "$1/calls.log" 2>/dev/null | head -1; }     # the line of one patch ("name args") -- names do not contain each other
+runstep() {  # runstep <python> <PI_AGENT_HOME or -> <bin dir> [step args]  -> merged output
+  local py="$1" pah="$2" d="$3"; shift 3
+  if [ "$pah" = - ]; then "$py" -I -B "$d/omnigent-apply-patches.py" "$@" 2>&1
+  else PI_AGENT_HOME="$pah" "$py" -I -B "$d/omnigent-apply-patches.py" "$@" 2>&1; fi
+}
+# wait_cmd <pid> <text>: wait until the process has exec'd and its command line shows <text> (a forked shell shows its own for a moment)
+wait_cmd() {
+  local i=0
+  while [ "$i" -lt 60 ]; do
+    case "$(ps -p "$1" -o command= 2>/dev/null)" in *"$2"*) return 0;; esac
+    sleep 0.1; i=$((i + 1))
+  done
+  return 1
+}
+# A process whose interpreter is <tool>/bin/python, like a running Omnigent host: it sleeps for a few minutes (killed by pid).
+start_host() {  # start_host <tool dir> -> LASTHOST
+  local tool="$1"
+  mkdir -p "$tool/bin"; [ -e "$tool/bin/python" ] || ln -s "$PYABS" "$tool/bin/python"
+  "$tool/bin/python" -c 'import time; time.sleep(300)' >/dev/null 2>&1 &
+  LASTHOST=$!; HOSTPIDS="$HOSTPIDS $LASTHOST"
+  wait_cmd "$LASTHOST" "$tool/bin/python"
+}
+stop_host() { kill "$1" 2>/dev/null; { wait "$1"; } 2>/dev/null; return 0; }
+mktree() {  # mktree <tool dir> [version]: the stock 0.23.0 files of the fixtures as a site-packages of an omnigent tool dir
+  local sp="$1/lib/python3.12/site-packages" version="${2:-0.23.0}"
+  mkdir -p "$sp/omnigent-$version.dist-info"; cp -R "$FIX/omnigent" "$sp/omnigent"
+  printf 'Metadata-Version: 2.1\nName: omnigent\nVersion: %s\n' "$version" > "$sp/omnigent-$version.dist-info/METADATA"
+}
+snap() { (cd "$1" && find . -type f -print | LC_ALL=C sort | while IFS= read -r f; do printf '%s  %s\n' "$(sha256_file "$f")" "$f"; done); }
+
+echo "A. the table, and the contract every row keeps"
+# the format of --list, and the three rows that exist: their order and their flags are decisions, pinned here
+bad=""
+while IFS=$'\t' read -r -u 3 name hl chk purpose; do
+  case "$hl" in host_loaded=yes|host_loaded=no) ;; *) bad="$bad $name(host_loaded)";; esac
+  case "$chk" in check=yes|check=no) ;; *) bad="$bad $name(check)";; esac
+  [ -n "$purpose" ] || bad="$bad $name(purpose)"
+done 3<<EOF
+$LIST
+EOF
+[ -z "$bad" ] && [ -n "$LIST" ] && ok "--list: name, host_loaded=yes|no, check=yes|no and a purpose on every row" || no "--list format" "$bad"
+want="omnigent-model-options-patch.py	host_loaded=no	check=no
+omnigent-agy-onboarding-patch.py	host_loaded=no	check=yes
+omnigent-agy-model-switch-patch.py	host_loaded=yes	check=yes"
+got="$(printf '%s\n' "$LIST" | cut -f1-3 | grep -E '^omnigent-(model-options|agy-onboarding|agy-model-switch)-patch\.py')"
+[ "$got" = "$want" ] && ok "the three patches that exist are in the documented order, with their flags (only the model-switch patch is host_loaded; only the model-options patch has no --check)" || no "the existing rows changed" "$got"
+dups="$(rows | sort | uniq -d)"
+[ -z "$dups" ] && ok "no patch is listed twice" || no "listed twice" "$dups"
+# every row, the contract. A row that is added later is checked the same way.
+n=0
+while IFS=$'\t' read -r -u 3 name hl chk purpose; do
+  n=$((n + 1)); stem="${name%.py}"; f="$HERE/rootfs/bin/$name"
+  if [ ! -f "$f" ]; then no "$name: the file is not in rootfs/bin"; continue; fi
+  # (the exec bit of the repo copy is not part of the contract: the step runs `python -I <file>`, install.sh installs with 0755)
+  out="$("$PY" -I -B "$f" --help 2>&1)"; rc=$?
+  miss=""; for opt in --tool-dir --site-packages --expected-version --strict; do case "$out" in *"$opt"*) ;; *) miss="$miss $opt";; esac; done
+  [ "$chk" = check=yes ] && case "$out" in *--check*) ;; *) miss="$miss --check(the table says check=yes)";; esac
+  [ "$rc" = 0 ] && [ -z "$miss" ] && ok "$name: --help works and lists the contract's options" || no "$name: --help" "rc=$rc missing:$miss"
+  out="$("$PY" -I -B "$f" --site-packages "$WORK/none" 2>&1 </dev/null)"; rc=$?
+  "$PY" -I -B "$f" --site-packages "$WORK/none" --strict >/dev/null 2>&1 </dev/null; rc2=$?
+  case "$out" in "[$stem] "*) [ "$rc" = 0 ] && [ "$rc2" = 1 ] && ok "$name: a --site-packages that is not there: one prefixed line, exit 0 (1 with --strict)" || no "$name: not-applicable exit codes" "$rc / strict $rc2";; *) no "$name: not-applicable output has no [$stem] prefix" "$out";; esac
+  mkdir -p "$WORK/a-pah"
+  out="$(PI_AGENT_HOME="$WORK/a-pah" "$PY" -I -B "$f" --tool-dir "$WORK/none" 2>&1 </dev/null)"; rc=$?
+  PI_AGENT_HOME="$WORK/a-pah" "$PY" -I -B "$f" --tool-dir "$WORK/none" --strict >/dev/null 2>&1 </dev/null; rc2=$?
+  case "$out" in "[$stem] "*) [ "$rc" = 0 ] && [ "$rc2" = 1 ] && ok "$name: no omnigent under a scoped PI_AGENT_HOME: a prefixed line, exit 0 (1 with --strict)" || no "$name: no-omnigent exit codes" "$rc / strict $rc2";; *) no "$name: no-omnigent output has no [$stem] prefix" "$out";; esac
+  # the stock 0.23.0 files: a run, a second run, and --check (when the row says it has one)
+  tool="$WORK/a-tool-$n"; mktree "$tool"; sp="$tool/lib/python3.12/site-packages"
+  if [ "$chk" = check=yes ]; then
+    before="$(snap "$sp")"; out="$("$PY" -I -B "$f" --site-packages "$sp" --check 2>&1 </dev/null)"; rc=$?
+    [ "$rc" = 0 ] && [ "$(snap "$sp")" = "$before" ] && ok "$name: --check exits 0 and writes nothing" || no "$name: --check wrote something or failed" "rc=$rc $out"
+  fi
+  out="$("$PY" -I -B "$f" --site-packages "$sp" 2>&1 </dev/null)"; rc=$?
+  stray="$(printf '%s\n' "$out" | grep -v -F "[$stem] " | grep -v '^$' | head -1)"
+  [ "$rc" = 0 ] && [ -z "$stray" ] && ok "$name: a run on the stock tree exits 0 and every line it prints starts with [$stem]" || no "$name: a run on the stock tree" "rc=$rc first stray line: $stray"
+  snapshot="$(snap "$sp")"; out="$("$PY" -I -B "$f" --site-packages "$sp" 2>&1 </dev/null)"; rc=$?
+  [ "$rc" = 0 ] && [ "$(snap "$sp")" = "$snapshot" ] && ok "$name: a second run changes nothing" || no "$name: a second run changed the tree" "rc=$rc $out"
+done 3<<EOF
+$LIST
+EOF
+[ "$n" -ge 3 ] || no "fewer than three rows were checked" "$n"
+"$PY" -I -B - "$STEP" <<'PYEOF' && ok "the step itself is standard library only and parses" || no "the step imports something that is not in the standard library"
+import ast, sys
+tree = ast.parse(open(sys.argv[1], encoding="utf-8").read())
+names = set(getattr(sys, "stdlib_module_names", ()))
+for node in ast.walk(tree):
+    modules = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module] if isinstance(node, ast.ImportFrom) and node.level == 0 else []
+    for module in modules:
+        assert not names or module.split(".")[0] in names, module
+PYEOF
+[ -x "$STEP" ] && ok "... and is executable" || no "the step is not executable"
+out="$("$PY" -I -B "$STEP" --help 2>&1)"
+miss=""; for word in "THE CONTRACT OF A PATCH" "HOW TO ADD THE NEXT PATCH" "--tool-dir" "--site-packages" "--expected-version" "--check" "--strict" "needs the patch" "--running-host" "NO LOCK"; do
+  case "$out" in *"$word"*) ;; *) miss="$miss [$word]";; esac
+done
+[ -z "$miss" ] && ok "--help carries the contract: the options, the wording --check must use, how to add a patch, the running-host rule" || no "--help lacks" "$miss"
+
+echo "B. the step with fake patches"
+b="$WORK/b/bin"; mkbin "$b"; tool="$WORK/b/tool"; mkdir -p "$tool"
+exp_names="$(rows)"
+out="$(runstep "$PY" - "$b" --tool-dir "$tool" --tool-dir "$tool-2" --expected-version 0.23.0 --expected-version 0.24.0)"; rc=$?
+[ "$(calls "$b" | awk '{print $1}')" = "$exp_names" ] && ok "every row runs once, in the table's order" || no "order or count" "$(calls "$b" | awk '{print $1}' | tr '\n' ' ')"
+bad=""; for name in $exp_names; do
+  [ "$(callof "$b" "$name")" = "$name --tool-dir $tool --tool-dir $tool-2 --expected-version 0.23.0 --expected-version 0.24.0" ] || bad="$bad $name"
+done
+[ -z "$bad" ] && ok "--tool-dir (twice) and --expected-version (twice) are handed to every patch, in that order, and nothing else is" || no "arguments handed on" "$bad: $(calls "$b")"
+want="$(for name in $exp_names; do echo "[${name%.py}] already patched -- no change"; done)"
+[ "$out" = "$want" ] && [ "$rc" = 0 ] && ok "the patches' lines are passed on unchanged, the step adds none of its own when all is well, exit 0" || no "output" "rc=$rc $out"
+clearmodes "$b"; out="$(runstep "$PY" - "$b" --site-packages /sp/x --strict)"; rc=$?
+bad=""; for name in $exp_names; do [ "$(callof "$b" "$name")" = "$name --site-packages /sp/x --strict" ] || bad="$bad $name"; done
+[ -z "$bad" ] && [ "$rc" = 0 ] && ok "--site-packages and --strict are handed on too (exit 0 when every patch is fine)" || no "--site-packages / --strict" "$bad rc=$rc"
+clearmodes "$b"; out="$(runstep "$PY" - "$b" --check --strict --tool-dir "$tool")"; rc=$?
+bad=""; for name in $(rows_where 3 check=yes); do [ "$(callof "$b" "$name")" = "$name --tool-dir $tool --check --strict" ] || bad="$bad $name"; done
+nocheck="$(rows_where 3 check=no)"; ran=""; for name in $nocheck; do [ -n "$(callof "$b" "$name")" ] && ran="$ran $name"; done
+[ -z "$bad" ] && [ -z "$ran" ] && ok "--check: handed to the patches that have it; a patch without --check is not run at all" || no "--check" "bad:$bad ran:$ran"
+for name in $nocheck; do case "$out" in *"[omnigent-apply-patches] $name has no --check, so it is not run in --check mode"*) ok "... and the step says so ($name)";; *) no "no --check message for $name" "$out";; esac; done
+[ "$rc" = 0 ] && ok "... exit 0: not running a patch is not a problem" || no "--check exit code" "$rc"
+
+first="$(rows | sed -n 1p)"; second="$(rows | sed -n 2p)"; third="$(rows | sed -n 3p)"
+clearmodes "$b"; setmode "$b" "$second" exit3
+out="$(runstep "$PY" - "$b" --tool-dir "$tool")"; rc=$?
+[ "$(calls "$b" | wc -l | tr -d ' ')" = "$(rows | wc -l | tr -d ' ')" ] && ok "a patch that exits 3 does not stop the next ones" || no "a failing patch stopped the others" "$(calls "$b")"
+case "$out" in *"[omnigent-apply-patches] $second: exit status 3"*"not everything was applied: $second: exit 3"*) ok "... the step says which one and why; exit $rc without --strict";; *) no "failure message" "$out";; esac
+[ "$rc" = 0 ] && ok "... and exits 0 (the service must start)" || no "failing patch: exit code" "$rc"
+runstep "$PY" - "$b" --tool-dir "$tool" --strict >/dev/null; [ "$?" = 1 ] && ok "--strict: exit 1" || no "--strict with a failing patch"
+clearmodes "$b"; setmode "$b" "$first" raise
+out="$(runstep "$PY" - "$b" --tool-dir "$tool")"; rc=$?
+case "$out" in *"RuntimeError: boom from $first"*"$first: exit status 1"*) [ "$rc" = 0 ] && [ "$(calls "$b" | wc -l | tr -d ' ')" = "$(rows | wc -l | tr -d ' ')" ] && ok "a patch that raises: its traceback is passed on, the next ones run, exit 0";; *) no "a raising patch" "rc=$rc $out";; esac
+clearmodes "$b"; setmode "$b" "$second" hang
+start="$(date +%s)"; out="$(runstep "$PY" - "$b" --tool-dir "$tool" --patch-timeout 1)"; rc=$?; took=$(( $(date +%s) - start ))
+case "$out" in *"stopped after 1 s"*"$second: did not finish"*) [ "$rc" = 0 ] && [ "$took" -lt 20 ] && [ "$(calls "$b" | wc -l | tr -d ' ')" = "$(rows | wc -l | tr -d ' ')" ] && ok "a patch that hangs is stopped after --patch-timeout, the next ones run, exit 0 (${took} s)" || no "a hanging patch" "rc=$rc took=$took calls=$(calls "$b" | wc -l)";; *) no "a hanging patch: output" "$out";; esac
+runstep "$PY" - "$b" --tool-dir "$tool" --patch-timeout 1 --strict >/dev/null; [ "$?" = 1 ] && ok "--strict: exit 1" || no "--strict with a hanging patch"
+clearmodes "$b"; setmode "$b" "$first" hang
+start="$(date +%s)"; out="$(runstep "$PY" - "$b" --tool-dir "$tool" --patch-timeout 30 --total-timeout 2)"; rc=$?; took=$(( $(date +%s) - start ))
+case "$out" in *"$first: did not finish"*"$second: the 2 s of the whole step are used up -- skipped"*) [ "$took" -lt 20 ] && [ "$(calls "$b" | wc -l | tr -d ' ')" = 1 ] && [ "$rc" = 0 ] && ok "--total-timeout: a hang uses up the whole budget, the rest are skipped with a message, exit 0 (${took} s)" || no "total timeout" "rc=$rc took=$took calls=$(calls "$b")";; *) no "total timeout: output" "$out";; esac
+clearmodes "$b"; mv "$b/$second" "$b/$second.away"
+out="$(runstep "$PY" - "$b" --tool-dir "$tool")"; rc=$?
+case "$out" in *"[omnigent-apply-patches] $second is not installed -- skipped"*"not everything was applied: $second: missing"*) [ "$rc" = 0 ] && [ "$(calls "$b" | wc -l | tr -d ' ')" = "$(( $(rows | wc -l) - 1 ))" ] && ok "a patch file that is not installed is skipped with a message, the others run, exit 0";; *) no "a missing patch" "rc=$rc $out";; esac
+runstep "$PY" - "$b" --tool-dir "$tool" --strict >/dev/null; [ "$?" = 1 ] && ok "--strict: exit 1" || no "--strict with a missing patch"
+mv "$b/$second.away" "$b/$second"
+clearmodes "$b"; setmode "$b" "$third" strictfail
+runstep "$PY" - "$b" --tool-dir "$tool" >/dev/null; rc=$?; runstep "$PY" - "$b" --tool-dir "$tool" --strict >/dev/null; rc2=$?
+[ "$rc" = 0 ] && [ "$rc2" = 1 ] && ok "a patch that only fails under --strict (not applicable): the step exits 0, and 1 with --strict" || no "strictfail" "$rc / $rc2"
+clearmodes "$b"; runstep "$PY" - "$b" --tool-dir "$tool" --total-timeout 0.5 >/dev/null
+[ "$(calls "$b" | wc -l | tr -d ' ')" = 0 ] && ok "a total timeout that is already used up (under 1 s left) runs nothing" || no "--total-timeout 0.5" "$(calls "$b")"
+
+echo "C. a running host"
+HL="$(rows_where 2 host_loaded=yes)"; NHL="$(rows_where 2 host_loaded=no)"
+c="$WORK/c/bin"; mkbin "$c"; pah="$WORK/c/pah"; tool="$pah/data/omnigent-plugin/uv/tools/omnigent"; mkdir -p "$tool/bin"
+ln -s "$PYABS" "$tool/bin/pystep"
+setmodes_needs() { clearmodes "$c"; local n; for n in $HL; do setmode "$c" "$n" needs; done; }
+if ! start_host "$tool"; then
+  skip "section C: the fake host did not start (needs a python that can run through a symlink, and ps)"
+else
+  host="$LASTHOST"
+  setmodes_needs
+  out="$(runstep "$PY" "$pah" "$c" --tool-dir "$tool")"; rc=$?
+  bad=""; for n in $HL; do
+    [ "$(calls "$c" | grep -c -F "$n")" = 1 ] && [ "$(callof "$c" "$n")" = "$n --tool-dir $tool --check" ] || bad="$bad $n(called: $(calls "$c" | grep -F "$n" | tr '\n' ';'))"
+    case "$out" in *"[omnigent-apply-patches] $n: NOT applied now -- Omnigent is running from this install (pid $host)."*"applied at the next start of Pi Web after the host has been stopped"*) ;; *) bad="$bad $n(message)";; esac
+  done
+  for n in $NHL; do [ "$(callof "$c" "$n")" = "$n --tool-dir $tool" ] || bad="$bad $n(not-host-loaded must run at once)"; done
+  [ -z "$bad" ] && [ "$rc" = 0 ] && ok "host running: the host_loaded patch is only checked and NOT applied, with a message that names the host's pid; the others run as usual; exit 0" || no "deferral" "rc=$rc $bad"
+  case "$out" in *"not everything was applied: "*": deferred"*) ok "... and the summary line says deferred";; *) no "deferral summary" "$out";; esac
+  runstep "$PY" "$pah" "$c" --tool-dir "$tool" --strict >/dev/null; [ "$?" = 1 ] && ok "--strict: a deferred patch is a problem (exit 1)" || no "--strict with a deferral"
+  # the same under the tool's own interpreter, as in production: the step and its patches are NOT counted as the host
+  setmodes_needs
+  out="$(runstep "$tool/bin/pystep" "$pah" "$c" --tool-dir "$tool")"; rc=$?
+  n="$(printf '%s\n' "$HL" | sed -n 1p)"
+  case "$out" in *"$n: NOT applied now -- Omnigent is running from this install (pid $host)."*) ok "run by the tool's own interpreter (as pi-web-start.sh does): the pid named is the host's alone -- the step and its patches do not count as hosts";; *) no "own interpreter, host running" "rc=$rc $out";; esac
+  # a patch that has nothing to write is just run, and its answer relayed
+  clearmodes "$c"
+  out="$(runstep "$PY" "$pah" "$c" --tool-dir "$tool")"; rc=$?
+  bad=""; for n in $HL; do
+    [ "$(callof "$c" "$n")" = "$n --tool-dir $tool --check" ] || bad="$bad $n(call)"
+    case "$out" in *"[${n%.py}] already patched -- no change"*) ;; *) bad="$bad $n(answer)";; esac
+  done
+  case "$out" in *"NOT applied"*) bad="$bad deferred";; esac
+  [ -z "$bad" ] && [ "$rc" = 0 ] && ok "host running, nothing to write ('already patched'): not deferred, the patch's own answer is shown" || no "nothing to write under a host" "rc=$rc $bad $out"
+  # --running-host ignore, --check, --site-packages
+  setmodes_needs
+  out="$(runstep "$PY" "$pah" "$c" --tool-dir "$tool" --running-host ignore)"
+  bad=""; for n in $HL; do [ "$(callof "$c" "$n")" = "$n --tool-dir $tool" ] || bad="$bad $n"; done
+  case "$out" in *"NOT applied"*) bad="$bad deferred";; esac
+  [ -z "$bad" ] && ok "--running-host ignore: applied although a host runs (the plugin hook uses it right after uv tool install)" || no "--running-host ignore" "$bad"
+  setmodes_needs
+  out="$(runstep "$PY" "$pah" "$c" --tool-dir "$tool" --check)"
+  bad=""; for n in $HL; do [ "$(calls "$c" | grep -c -F "$n")" = 1 ] && [ "$(callof "$c" "$n")" = "$n --tool-dir $tool --check" ] || bad="$bad $n"; done
+  case "$out" in *"NOT applied"*) bad="$bad deferred";; esac
+  [ -z "$bad" ] && ok "--check with a host running: one --check run, nothing deferred (it writes nothing)" || no "--check with a host" "$bad $(calls "$c")"
+  setmodes_needs
+  out="$(runstep "$PY" "$pah" "$c" --tool-dir "$tool" --site-packages "$WORK/c/sp")"
+  bad=""; for n in $HL; do [ "$(callof "$c" "$n")" = "$n --tool-dir $tool --site-packages $WORK/c/sp" ] || bad="$bad $n"; done
+  case "$out" in *"NOT applied"*) bad="$bad deferred";; esac
+  [ -z "$bad" ] && ok "--site-packages (tests, build time): applied without looking for a host" || no "--site-packages with a host" "$bad"
+  # another omnigent's host, and a process that only names the directory, do not count
+  other="$WORK/c/other-tool"
+  if start_host "$other"; then
+    host2="$LASTHOST"; stop_host "$host"
+    setmodes_needs
+    out="$(runstep "$PY" "$pah" "$c" --tool-dir "$tool")"
+    bad=""; for n in $HL; do [ "$(callof "$c" "$n")" = "$n --tool-dir $tool" ] || bad="$bad $n"; done
+    case "$out" in *"NOT applied"*) bad="$bad deferred";; esac
+    [ -z "$bad" ] && ok "a host of ANOTHER omnigent (another tool directory) does not defer the patch" || no "another omnigent's host" "$bad $out"
+    stop_host "$host2"
+  else
+    skip "a host of another omnigent: the second fake host did not start"; stop_host "$host"
+  fi
+  # no host at all, step under the tool's own interpreter: applied, and nothing counts the step as a host
+  setmodes_needs
+  out="$(runstep "$tool/bin/pystep" "$pah" "$c" --tool-dir "$tool")"
+  bad=""; for n in $HL; do [ "$(callof "$c" "$n")" = "$n --tool-dir $tool" ] || bad="$bad $n"; done
+  case "$out" in *"NOT applied"*) bad="$bad deferred";; esac
+  [ -z "$bad" ] && ok "no host, the step run by the tool's own interpreter: applied (the step is never mistaken for the host)" || no "own interpreter, no host" "$bad $out"
+  # another copy of the step, or one of the patches, running under the tool's own interpreter (the plugin hook and the start
+  # script can run at once) is not a host either
+  mkdir -p "$WORK/c/stub"
+  for who in omnigent-apply-patches.py "$(printf '%s\n' "$HL" | sed -n 1p)"; do
+    printf 'import time\ntime.sleep(300)\n' > "$WORK/c/stub/$who"
+    "$tool/bin/pystep" -I -B "$WORK/c/stub/$who" >/dev/null 2>&1 &
+    stubpid=$!; HOSTPIDS="$HOSTPIDS $stubpid"
+    if wait_cmd "$stubpid" "$WORK/c/stub/$who"; then
+      setmodes_needs
+      out="$(runstep "$PY" "$pah" "$c" --tool-dir "$tool")"
+      bad=""; for n in $HL; do [ "$(callof "$c" "$n")" = "$n --tool-dir $tool" ] || bad="$bad $n"; done
+      case "$out" in *"NOT applied"*) bad="$bad deferred";; esac
+      [ -z "$bad" ] && ok "a running $who under the tool's interpreter is not counted as a host" || no "$who counted as a host" "$bad $out"
+    else
+      skip "a running $who: the stub did not start"
+    fi
+    stop_host "$stubpid"
+  done
+  if [ -d /proc/self ]; then
+    "$PY" -c 'import time; time.sleep(60)' "$tool/lib" >/dev/null 2>&1 &
+    argpid=$!; HOSTPIDS="$HOSTPIDS $argpid"; wait_cmd "$argpid" "time.sleep(60)"
+    setmodes_needs
+    out="$(runstep "$PY" "$pah" "$c" --tool-dir "$tool")"
+    bad=""; for n in $HL; do [ "$(callof "$c" "$n")" = "$n --tool-dir $tool" ] || bad="$bad $n"; done
+    [ -z "$bad" ] && ok "a process that only has the tool directory as an argument (not as its interpreter or script) does not count (Linux, where words can be told apart)" || no "an argument is not a host" "$bad $out"
+    stop_host "$argpid"
+  fi
+  # the platform branches, in-process: the `ps` listing used where there is no /proc, and "cannot tell"
+  start_host "$tool" && host="$LASTHOST"
+  mkdir -p "$WORK/c/unit"; setmodes_needs
+  cat > "$WORK/c/unit/unit_step.py" <<'PYEOF'
+import contextlib, importlib.util, io, os, subprocess, sys
+step, bindir, tool, host, hl_row = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
+def load(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+    return mod
+mod = load(step, "step_under_test")
+names = {mod.STEP, *(row[0] for row in mod.PATCHES)}
+problems = []
+def check(label, ok, detail=""):
+    if not ok: problems.append(f"{label}: {detail}")
+
+pids = mod.processes_using([tool], names)
+check("the /proc branch finds the host and only it", pids == [host], pids)
+check("a root with no process gives an empty list", mod.processes_using([tool + "-nothing-here"], names) == [])
+check("no roots gives an empty list", mod.processes_using([], names) == [])
+
+real_isdir, real_run = os.path.isdir, subprocess.run
+os.path.isdir = lambda p: False if p == "/proc/self" else real_isdir(p)   # pretend to be a platform without /proc
+try:
+    pids = mod.processes_using([tool], names)
+    check("the ps branch (macOS) finds the host and not the test itself", pids == [host], pids)
+    def no_ps(*a, **k): raise FileNotFoundError("no ps here")
+    subprocess.run = no_ps
+    check("a platform that cannot tell answers None", mod.processes_using([tool], names) is None)
+    subprocess.run = real_run
+    # main(): when the platform cannot tell, the patch is just run (not --check first)
+    mod2 = load(os.path.join(bindir, "omnigent-apply-patches.py"), "step_in_fake_bin")
+    mod2.processes_using = lambda *a, **k: None
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):
+        code = mod2.main(["--tool-dir", tool])
+    text = buffer.getvalue()
+    calls = open(os.path.join(bindir, "calls.log")).read().splitlines()
+    check("cannot tell: exit 0, nothing deferred", code == 0 and "NOT applied" not in text, (code, text))
+    check("cannot tell: the host_loaded patch is run for real, without --check", f"{hl_row} --tool-dir {tool}" in calls, calls)
+    os.remove(os.path.join(bindir, "calls.log"))
+    mod2.processes_using = lambda *a, **k: [host]
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):
+        mod2.main(["--tool-dir", tool])
+    check("a host in the list: deferred", "NOT applied now" in buffer.getvalue() and f"(pid {host})" in buffer.getvalue(), buffer.getvalue())
+finally:
+    os.path.isdir, subprocess.run = real_isdir, real_run
+
+os.environ.pop("PI_AGENT_HOME", None)
+roots = mod.roots_to_watch(["/a/b"])
+check("unscoped: --tool-dir first, then the default roots", roots == ["/a/b", *mod.DEFAULT_ROOTS], roots)
+os.environ["PI_AGENT_HOME"] = "/p/home"
+check("scoped: only the roots under PI_AGENT_HOME", mod.roots_to_watch(["/p/home/x/tool", "/other/tool"]) == ["/p/home/x/tool"])
+check("scoped: a sibling that merely starts with the same letters is not under it", mod.roots_to_watch(["/p/home2/tool"]) == [])
+if problems:
+    print("\n".join(problems)); sys.exit(1)
+print("ok")
+PYEOF
+  if [ -n "${host:-}" ]; then
+    out="$(PI_AGENT_HOME="$pah" "$PY" -I -B "$WORK/c/unit/unit_step.py" "$STEP" "$c" "$tool" "$host" "$(printf '%s\n' "$HL" | sed -n 1p)" 2>&1)" && ok "in-process: the /proc branch, the ps branch (macOS), 'cannot tell' answers None and the patch just runs, a host in the list defers, roots_to_watch honours PI_AGENT_HOME" || no "in-process checks of the step" "$out"
+    stop_host "$host"
+  else
+    skip "in-process checks: the fake host did not start"
+  fi
+fi
+
+echo "D. the real patches through the step on a 0.23.0 tree"
+d="$WORK/d"; pah="$d/pah"; tool="$pah/data/omnigent-plugin/uv/tools/omnigent"; mktree "$tool"; sp="$tool/lib/python3.12/site-packages"
+ANT=harnesses/antigravity_native
+BRIDGE_BOTH=f7d2658274680fb3ee26e9cf10dcc2d673d0d144cb6f469f07cde3f1e67effb9
+BRIDGE_ONBOARDING_ONLY=66ab6d9a1b316828dc0ebc8afa14b341a803d11f69882b123ea6bf17ae1690e0
+dstep() { PI_AGENT_HOME="$pah" "$PY" -I -B "$STEP" "$@" 2>&1; }
+before="$(snap "$sp")"
+out="$(dstep --tool-dir "$tool" --check)"; rc=$?
+case "$out" in *"omnigent-agy-onboarding-patch] "*"needs the patch"*"omnigent-agy-model-switch-patch] "*"needs the patch (6 files"*) [ "$rc" = 0 ] && [ "$(snap "$sp")" = "$before" ] && ok "--check on the stock tree: both Antigravity patches say they need the patch, nothing is written, exit 0";; *) no "--check on the stock tree" "rc=$rc $out";; esac
+case "$out" in *"omnigent-model-options-patch.py has no --check"*) ok "... the model-options patch (no --check) is not run";; *) no "model-options patch in --check mode" "$out";; esac
+out="$(dstep --tool-dir "$tool")"; rc=$?
+case "$out" in *"omnigent-model-options-patch] "*"SKIPPING"*"omnigent-agy-onboarding-patch] "*"patched"*"omnigent-agy-model-switch-patch] patched omnigent 0.23.0 (6 files)"*) ok "the real run, in the table's order: the model-options patch skips 0.23.0, the onboarding and model-switch patches apply";; *) no "the real run" "rc=$rc $out";; esac
+[ "$rc" = 0 ] && [ "$(sha256_file "$sp/omnigent/$ANT/bridge.py")" = "$BRIDGE_BOTH" ] && [ "$(sha256_file "$sp/omnigent/$ANT/models.py")" = b27d0ddbdca6008f5790bb31acb5fb516231e0dcb7f0c55b678fb58c6b9332f2 ] && ok "... bridge.py has both changes (the pinned bytes) and models.py is the tested file" || no "the real run: bytes" "rc=$rc"
+snapshot="$(snap "$sp")"; out="$(dstep --tool-dir "$tool")"; rc=$?
+case "$out" in *"omnigent-agy-onboarding-patch] "*"already patched"*"omnigent-agy-model-switch-patch] omnigent 0.23.0: already patched"*) [ "$rc" = 0 ] && [ "$(snap "$sp")" = "$snapshot" ] && ok "a second run: both say already patched and nothing changes";; *) no "the second run" "rc=$rc $out";; esac
+# a host runs while the model-switch patch has not been written yet
+d2="$WORK/d2"; pah="$d2/pah"; tool="$pah/data/omnigent-plugin/uv/tools/omnigent"; mktree "$tool"; sp="$tool/lib/python3.12/site-packages"
+if start_host "$tool"; then
+  host="$LASTHOST"
+  out="$(dstep --tool-dir "$tool")"; rc=$?
+  case "$out" in *"omnigent-agy-model-switch-patch.py: NOT applied now -- Omnigent is running from this install (pid $host)."*) ok "a host runs: the model-switch patch is NOT written, and the message names the host";; *) no "real deferral" "rc=$rc $out";; esac
+  [ ! -e "$sp/omnigent/$ANT/models.py" ] && [ ! -e "$sp/omnigent/runner/app.py.orig" ] && [ "$(sha256_file "$sp/omnigent/runner/app.py")" = "$(sha256_file "$FIX/omnigent/runner/app.py")" ] && ok "... none of its six files was touched (no models.py, app.py is the release's, no .orig)" || no "files were written under a running host"
+  [ "$(sha256_file "$sp/omnigent/$ANT/bridge.py")" = "$BRIDGE_ONBOARDING_ONLY" ] && ok "... while the onboarding patch, which is not host_loaded, was applied (bridge.py has its change only)" || no "onboarding under a running host" "$(sha256_file "$sp/omnigent/$ANT/bridge.py")"
+  stop_host "$host"
+  out="$(dstep --tool-dir "$tool")"
+  case "$out" in *"omnigent-agy-model-switch-patch] patched omnigent 0.23.0 (6 files)"*) [ "$(sha256_file "$sp/omnigent/$ANT/bridge.py")" = "$BRIDGE_BOTH" ] && ok "the host has stopped: the next run applies it, bridge.py gets both changes";; *) no "the run after the host stopped" "$out";; esac
+else
+  skip "a host while the model-switch patch is written: the fake host did not start"
+fi
+
+echo "E. the wiring"
+bash -n "$START" && ok "pi-web-start.sh parses" || no "pi-web-start.sh syntax error"
+bash -n "$INSTALL" && ok "install.sh parses" || no "install.sh syntax error"
+"$PY" -I -B - "$INSTALL" "$LIST" <<'PYEOF' && ok "install.sh's wire loop installs the step and every row of the table, all BEFORE pi-web-rotate-preview.mjs and pi-web-start.sh (a half-finished install never has a start script that calls what is not there)" || no "install.sh's wire loop does not match the table"
+import sys
+lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
+loop = [l for l in lines if l.lstrip().startswith("for f in ") and "pi-web-start.sh" in l]
+assert len(loop) == 1, loop
+words = [w.rstrip(";") for w in loop[0].split()]
+names = [row.split("\t")[0] for row in sys.argv[2].splitlines()] + ["omnigent-apply-patches.py"]
+for name in names:
+    assert words.count(name) == 1, f"{name} must be in the loop exactly once"
+    assert words.index(name) < words.index("pi-web-rotate-preview.mjs") < words.index("pi-web-start.sh"), name
+PYEOF
+code_of() { grep -v '^[[:space:]]*\(#\|//\|\*\|/\*\)' "$1"; }
+[ "$(code_of "$START" | grep -c -- '-patch\.py')" = 0 ] && code_of "$START" | grep -q 'omnigent-apply-patches\.py' && ok "pi-web-start.sh: its code calls the step and names no patch (the table is the one list)" || no "pi-web-start.sh names a patch directly, or does not call the step"
+[ "$(code_of "$HOOK" | grep -v '^[[:space:]]*$' | grep -c -- '-patch\.py')" = 0 ] && grep -q 'omnigent-apply-patches\.py' "$HOOK" && grep -q "'--running-host', 'ignore'" "$HOOK" && ok "the plugin hook: its code calls the step with --running-host ignore and names no patch" || no "the plugin hook names a patch directly, or lacks --running-host ignore"
+BLOCK="$(sed -n '/^# omnigent-patches: begin/,/^# omnigent-patches: end/p' "$START")"
+if [ -z "$BLOCK" ]; then no "pi-web-start.sh has no begin/end markers around the patch block"
+else
+  e="$WORK/e"; PAH="$e/pah"; mkdir -p "$PAH/bin" "$PAH/data/omnigent-plugin/uv/tools/omnigent/bin"
+  cat > "$PAH/bin/omnigent-apply-patches.py" <<'PYEOF'
+import os, sys
+with open(os.environ["STUB_OUT"], "w") as handle:
+    handle.write("\n".join(sys.argv[1:]) + "\n")
+print("[stub] one"); print("[stub] two")
+sys.exit(int(os.environ.get("STUB_EXIT", "0")))
+PYEOF
+  ln -s "$PYABS" "$PAH/data/omnigent-plugin/uv/tools/omnigent/bin/python"
+  { echo 'set -euo pipefail'; echo 'log() { echo "LOG: $*"; }'; printf '%s\n' "$BLOCK"; echo 'echo BLOCK_DONE'; } > "$e/run.sh"
+  out="$(HOME="$e/home" PI_AGENT_HOME="$PAH" STUB_OUT="$e/args" bash "$e/run.sh" 2>&1)"
+  [ "$out" = "LOG: [stub] one
+LOG: [stub] two
+BLOCK_DONE" ] && ok "the start-script block runs the step under the tool's interpreter and logs every line it prints" || no "the start-script block" "$out"
+  [ "$(cat "$e/args")" = "--tool-dir
+$PAH/data/omnigent-plugin/uv/tools/omnigent" ] && ok "... with --tool-dir <PI_AGENT_HOME>/data/omnigent-plugin/uv/tools/omnigent and no other argument" || no "the block's arguments" "$(cat "$e/args")"
+  out="$(HOME="$e/home" PI_AGENT_HOME="$PAH" STUB_OUT="$e/args" STUB_EXIT=1 bash "$e/run.sh" 2>&1)"
+  case "$out" in *BLOCK_DONE) ok "... a step that fails does not stop the service from starting (set -e and pipefail are on)";; *) no "a failing step stopped the block" "$out";; esac
+  rm -f "$e/args" "$PAH/data/omnigent-plugin/uv/tools/omnigent/bin/python"
+  out="$(HOME="$e/home" PI_AGENT_HOME="$PAH" STUB_OUT="$e/args" bash "$e/run.sh" 2>&1)"
+  [ "$out" = "BLOCK_DONE" ] && [ ! -e "$e/args" ] && ok "... and nothing runs while the plugin has not installed omnigent yet" || no "block without a tool interpreter" "$out"
+  rm -f "$PAH/bin/omnigent-apply-patches.py"; ln -s "$PYABS" "$PAH/data/omnigent-plugin/uv/tools/omnigent/bin/python"
+  out="$(HOME="$e/home" PI_AGENT_HOME="$PAH" STUB_OUT="$e/args" bash "$e/run.sh" 2>&1)"
+  [ "$out" = "BLOCK_DONE" ] && ok "... or while the step file is not installed (an older install)" || no "block without the step" "$out"
+fi
+
+echo
+printf '%d passed, %d failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]

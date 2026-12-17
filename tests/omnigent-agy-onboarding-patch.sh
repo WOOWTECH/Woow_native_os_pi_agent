@@ -7,14 +7,16 @@
 # every conversation and the first message is never delivered ("Could not deliver the turn to the agy TUI").
 # rootfs/bin/omnigent-agy-onboarding-patch.py reuses the real marker only when agy recorded onboarding as complete.
 #
-#   A  the patch applies to the omnigent releases it was validated against, is idempotent, keeps the pristine file
+#   A  the patch applies to the omnigent releases it was validated against (0.16.0, 0.23.0, 0.24.0), is idempotent,
+#      keeps the pristine file; on the complete bridge.py of 0.23.0 it changes exactly the helper and one condition
 #   B  the patched function really behaves: the real marker is reused only when complete, in every other case the
 #      synthetic complete marker is written -- including a FIFO, a directory and a deeply nested file at the
 #      marker's path (must not hang or raise) -- and the UNPATCHED function shows the bug (the control)
 #   C  the guards: version gate, exact anchor, unparsable or non-UTF-8 input, scope, read-only install, --strict;
 #      the write: names somebody planted are not followed, the mode is kept, no temporary file is left behind,
 #      four concurrent runs always leave one valid file and a pristine .orig
-#   D  the wiring: pi-web-start.sh applies it at every start, install.sh `wire` installs it
+#   D  the wiring: pi-web-start.sh applies it at every start (through omnigent-apply-patches.py, the one step that
+#      applies the kit's Omnigent patches), install.sh `wire` installs it
 #   E  the real installed omnigent, when there is one: the anchor is there and the patch applies to a copy (of its
 #      pristine bridge.py.orig when it has one)
 #   F  a file written by the first version of the script is "already patched" and left alone, and the documented
@@ -60,11 +62,13 @@ mktree() {
 }
 FIX16="$HERE/tests/fixtures/agy-bridge-0.16.0-excerpt.py"
 FIX24="$HERE/tests/fixtures/agy-bridge-0.24.0-excerpt.py"
+FIX23="$HERE/tests/fixtures/agy-bridge-0.23.0-excerpt.py"
+FULL23="$HERE/tests/fixtures/omnigent-0.23.0/$MODULE_REL"
 FIXFIRST="$HERE/tests/fixtures/agy-bridge-0.16.0-excerpt.patched-first-helper.py"
-[ -f "$FIX16" ] && [ -f "$FIX24" ] && [ -f "$FIXFIRST" ] || die "fixtures are missing"
+[ -f "$FIX16" ] && [ -f "$FIX23" ] && [ -f "$FIX24" ] && [ -f "$FIXFIRST" ] && [ -f "$FULL23" ] || die "fixtures are missing"
 
 echo "A. applies, is idempotent, keeps the pristine file"
-for v in 0.16.0 0.24.0; do
+for v in 0.16.0 0.23.0 0.24.0; do
   fix="$HERE/tests/fixtures/agy-bridge-$v-excerpt.py"
   sp="$(mktree "$WORK/a-$v" "$v" "$fix")"; mod="$sp/$MODULE_REL"
   out="$("$PY" -I "$PATCH" --site-packages "$sp" --check 2>&1)"
@@ -86,6 +90,22 @@ PYEOF
   [ "$(grep -c 'if real_onboarding.is_file():' "$mod")" = 0 ] && ok "$v: the old condition is gone" || no "$v: old condition still present"
   [ "$(grep -c '_real_agy_onboarding_is_complete' "$mod")" = 2 ] && ok "$v: the helper is defined once and called once" || no "$v: helper count is not 2"
 done
+
+# The complete bridge.py of omnigent 0.23.0 (tests/fixtures/omnigent-0.23.0, the release's own bytes), not an excerpt:
+# the patch adds the helper and changes the one condition, nothing else.
+sp="$(mktree "$WORK/a-full23" 0.23.0 "$FULL23")"; mod="$sp/$MODULE_REL"
+out="$("$PY" -I "$PATCH" --site-packages "$sp" 2>&1)"
+case "$out" in *"patched "*) ok "0.23.0, the complete bridge.py: patched";; *) no "0.23.0 complete bridge.py" "$out";; esac
+changes="$(diff "$FULL23" "$mod" | grep -c '^[<>]')"; removed="$(diff "$FULL23" "$mod" | grep -c '^<')"
+[ "$changes" = 32 ] && [ "$removed" = 1 ] && ok "... and it changed exactly 1 line and added 31 (the helper, the new condition)" || no "0.23.0 complete bridge.py: the change is not the expected one" "changed lines $changes, removed $removed"
+[ "$(sha256_file "$mod.orig")" = "$(sha256_file "$FULL23")" ] && ok "... with the release's own file kept as bridge.py.orig" || no "0.23.0 complete bridge.py: .orig differs"
+"$PY" -I - "$mod" <<'PYEOF' && ok "... the result parses, defines both functions, and keeps the model-switch anchor" || no "0.23.0 complete bridge.py: patched text"
+import ast, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+names = {n.name for n in ast.parse(text).body if isinstance(n, ast.FunctionDef)}
+assert {"_real_agy_onboarding_is_complete", "_seed_isolated_agy_onboarding_marker", "send_interaction_keys_via_tui"} <= names, names
+assert "if real_onboarding.is_file():" not in text
+PYEOF
 
 echo "B. the patched function behaves; the unpatched one shows the bug"
 cat > "$WORK/behave.py" <<'PYEOF'
@@ -172,7 +192,7 @@ if bad:
     print("; ".join(bad)); sys.exit(1)
 print("ok")
 PYEOF
-for v in 0.16.0 0.24.0; do
+for v in 0.16.0 0.23.0 0.24.0; do
   fix="$HERE/tests/fixtures/agy-bridge-$v-excerpt.py"
   out="$("$PY" -I "$WORK/behave.py" control "$fix" 2>&1)" && ok "$v control: the unpatched function copies an all-false real marker (the bug)" || no "$v control" "$out"
   mod="$WORK/a-$v/lib/python3.12/site-packages/$MODULE_REL"
@@ -319,25 +339,28 @@ PYEOF
 out="$("$PY" -I "$WORK/race.py" "$PY" "$PATCH" "$FIX16" "$WORK" 2>&1)" && ok "four concurrent runs, ${PA_TEST_RACE_ROUNDS:-16} rounds: every run exits 0, readers never see a partial file, one helper, pristine .orig, nothing left behind" || no "concurrent runs" "$out"
 
 echo "D. wiring"
-START="$HERE/rootfs/bin/pi-web-start.sh"; INSTALL="$HERE/install.sh"
-grep -q 'omnigent-agy-onboarding-patch.py' "$START" && ok "pi-web-start.sh applies the patch" || no "pi-web-start.sh does not mention the patch"
+START="$HERE/rootfs/bin/pi-web-start.sh"; INSTALL="$HERE/install.sh"; STEP="$HERE/rootfs/bin/omnigent-apply-patches.py"
+[ -f "$STEP" ] || die "missing $STEP"
+grep -q 'omnigent-apply-patches.py' "$START" && ok "pi-web-start.sh applies the patches through the one step" || no "pi-web-start.sh does not call the step"
+"$PY" -I -B "$STEP" --list | cut -f1 | grep -qx 'omnigent-agy-onboarding-patch.py' && ok "... and the step's table lists this patch" || no "the step's table does not list this patch"
 bash -n "$START" && ok "pi-web-start.sh still parses" || no "pi-web-start.sh syntax error"
 grep -E '^[[:space:]]*for f in .*[[:space:]]omnigent-agy-onboarding-patch\.py[[:space:]]' "$INSTALL" >/dev/null && ok "install.sh wire installs the patch file (it is in the wire loop's list)" || no "install.sh does not list the patch file in the wire loop"
+grep -E '^[[:space:]]*for f in .*[[:space:]]omnigent-apply-patches\.py[[:space:]]' "$INSTALL" >/dev/null && ok "... and the step that calls it" || no "install.sh does not list the step in the wire loop"
 bash -n "$INSTALL" && ok "install.sh still parses" || no "install.sh syntax error"
 [ -x "$PATCH" ] && ok "the patch file is executable" || no "the patch file is not executable"
 # Run the start-script block itself against a scoped throwaway install, under the start script's own shell options.
-BLOCK="$(sed -n '/^# agy-onboarding-patch: begin/,/^# agy-onboarding-patch: end/p' "$START")"
+BLOCK="$(sed -n '/^# omnigent-patches: begin/,/^# omnigent-patches: end/p' "$START")"
 if [ -n "$BLOCK" ]; then
   PAH="$WORK/d-start/pah"; mkdir -p "$PAH/bin" "$PAH/data/omnigent-plugin/uv/tools/omnigent/bin"
-  cp "$PATCH" "$PAH/bin/"; ln -s "$(command -v "$PY")" "$PAH/data/omnigent-plugin/uv/tools/omnigent/bin/python"
+  cp "$PATCH" "$STEP" "$PAH/bin/"; ln -s "$(command -v "$PY")" "$PAH/data/omnigent-plugin/uv/tools/omnigent/bin/python"
   mktree "$PAH/data/omnigent-plugin/uv/tools/omnigent" 0.16.0 "$FIX16" >/dev/null
   { echo 'set -euo pipefail'; echo 'log() { echo "LOG: $*"; }'; printf '%s\n' "$BLOCK"; echo 'echo BLOCK_DONE'; } > "$WORK/d-start/run.sh"
-  out="$(PI_AGENT_HOME="$PAH" bash "$WORK/d-start/run.sh" 2>&1)"
+  out="$(HOME="$WORK/d-start/home" PI_AGENT_HOME="$PAH" bash "$WORK/d-start/run.sh" 2>&1)"
   case "$out" in *"patched "*BLOCK_DONE*) ok "the start-script block applies the patch under the tool's own interpreter";; *) no "start-script block" "$out";; esac
-  out="$(PI_AGENT_HOME="$PAH" bash "$WORK/d-start/run.sh" 2>&1)"
+  out="$(HOME="$WORK/d-start/home" PI_AGENT_HOME="$PAH" bash "$WORK/d-start/run.sh" 2>&1)"
   case "$out" in *"already patched"*BLOCK_DONE*) ok "... and a second start is a no-op";; *) no "start-script block, second run" "$out";; esac
   rm -f "$PAH/data/omnigent-plugin/uv/tools/omnigent/bin/python"
-  out="$(PI_AGENT_HOME="$PAH" bash "$WORK/d-start/run.sh" 2>&1)"
+  out="$(HOME="$WORK/d-start/home" PI_AGENT_HOME="$PAH" bash "$WORK/d-start/run.sh" 2>&1)"
   case "$out" in *BLOCK_DONE*) ok "... and it skips quietly while the plugin has not installed omnigent yet";; *) no "start-script block without a tool python" "$out";; esac
 else
   no "pi-web-start.sh has no begin/end markers around the patch block"

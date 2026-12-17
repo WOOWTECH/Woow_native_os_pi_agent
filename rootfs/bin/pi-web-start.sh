@@ -48,47 +48,33 @@ export PI_WEB_NO_OPEN=1
 export PORT="${PI_WEB_PORT:-30141}"
 export LOG_LEVEL="${LOG_LEVEL:-info}"
 
-# Teach Omnigent's Pi model picker about gateways configured in models.json.
-# Upstream 0.16.0 answers an own-login Pi from auth.json INTERSECT
-# models-store.json; Pi writes that store only for providers it refreshes over
-# the network, so a compatible endpoint (LiteLLM, Ollama, vLLM) declared in
-# models.json is in neither file and the picker comes up empty. The patch
-# routes that case to `pi --list-models`. It must run BEFORE the host manager
-# boots, because the manager holds the module in memory for its whole life.
-# Idempotent, version-gated, and it never fails the start.
+# Patch the omnigent the plugin installed (docs/OMNIGENT-PATCHES.md). The kit's Omnigent patches --
+#   omnigent-model-options-patch.py     Pi's picker asks `pi --list-models`, so models a gateway declares in
+#                                       models.json appear (docs/OPERATIONS-GOTCHAS.md section 21)
+#   omnigent-agy-onboarding-patch.py    an unfinished agy first run no longer stops every Antigravity conversation
+#                                       at agy's wizard (section 24)
+#   omnigent-agy-model-switch-patch.py  the host lists agy's models and switches an Antigravity conversation's model
+# -- are applied by ONE step, omnigent-apply-patches.py. It holds the list and the order; its header has the contract
+# of a patch and how to add one, so adding a patch does not touch this script.
+# They have to be on disk BEFORE the host starts: a host and its runners load the modules once and keep them for their
+# whole life, and changing files under a running host makes its runner zygote refuse to fork. So the step leaves a
+# patch that a running host cannot use yet for the next start (macOS: the host survives a restart of Pi Web; on Linux
+# it died with the service). Idempotent, version-gated, and it never fails the start.
 #
-# It runs under the omnigent tool's OWN interpreter -- the one that imports the
-# patched module -- not `python3`. On a Mac without the Command Line Tools,
-# /usr/bin/python3 is an installer stub that pops a dialog and fails, and this
-# runs on every service start. Until the plugin has installed omnigent there is
-# nothing to patch, so no tool interpreter simply means skip.
-if [ -f "${PI_AGENT_HOME}/bin/omnigent-model-options-patch.py" ]; then
+# It runs under the omnigent tool's OWN interpreter -- the one that imports the patched modules -- not `python3`. On
+# a Mac without the Command Line Tools, /usr/bin/python3 is an installer stub that pops a dialog and fails, and this
+# runs on every service start. Until the plugin has installed omnigent there is nothing to patch, so no tool
+# interpreter simply means skip.
+# omnigent-patches: begin
+if [ -f "${PI_AGENT_HOME}/bin/omnigent-apply-patches.py" ]; then
   PY="${PI_AGENT_HOME}/data/omnigent-plugin/uv/tools/omnigent/bin/python"
   if [ -x "$PY" ]; then
-    "$PY" "${PI_AGENT_HOME}/bin/omnigent-model-options-patch.py" \
+    "$PY" "${PI_AGENT_HOME}/bin/omnigent-apply-patches.py" \
       --tool-dir "${PI_AGENT_HOME}/data/omnigent-plugin/uv/tools/omnigent" 2>&1 \
       | while IFS= read -r line; do log "$line"; done || true
   fi
 fi
-
-# Antigravity first-run marker (docs/OPERATIONS-GOTCHAS.md section 24). agy writes
-# ~/.gemini/antigravity-cli/cache/onboarding.json, every flag false, as soon as its first-run
-# wizard starts; Omnigent copies that file into each conversation's isolated Gemini dir, so agy
-# opens its wizard in every conversation and the first message never arrives. The patch reuses
-# the real marker only when agy recorded onboarding as complete, and writes Omnigent's own
-# complete marker otherwise. The seeding runs in a per-session process, so a host restart is not
-# needed. Same conditions as the block above: the omnigent tool's own interpreter, idempotent,
-# version-gated, and it never fails the start.
-# agy-onboarding-patch: begin
-if [ -f "${PI_AGENT_HOME}/bin/omnigent-agy-onboarding-patch.py" ]; then
-  PY="${PI_AGENT_HOME}/data/omnigent-plugin/uv/tools/omnigent/bin/python"
-  if [ -x "$PY" ]; then
-    "$PY" "${PI_AGENT_HOME}/bin/omnigent-agy-onboarding-patch.py" \
-      --tool-dir "${PI_AGENT_HOME}/data/omnigent-plugin/uv/tools/omnigent" 2>&1 \
-      | while IFS= read -r line; do log "$line"; done || true
-  fi
-fi
-# agy-onboarding-patch: end
+# omnigent-patches: end
 
 # Session home on macOS (docs/SESSION-HOME.md, docs/MACOS-CUTOVER.md). Linux gets
 # PI_AGENT_SESSION_HOME from a systemd drop-in; launchd has no such thing, so the
