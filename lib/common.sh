@@ -148,3 +148,140 @@ pa_arch() {
     *)             echo unknown ;;
   esac
 }
+
+# ----------------------------------------------------------------- disk space ---
+# Whether the disk can hold an install, asked before anything is changed (docs/OPERATIONS-GOTCHAS.md section 28).
+#
+# Without it a full disk is found out in the middle: the stages replace the plugin and the Pi Web tree one after
+# the other, so a run that stops there leaves the machine half updated, and the plugin's own Omnigent (a second
+# 1.2 GB, installed by the plugin when Pi Web starts) fails with a uv error that never says "disk full".
+#
+# Sizes are MiB, what the stages wrote on a Linux x86-64 install on 2026-12-17 (macOS and arm64 differ by tens of
+# MiB, not by an order). Each stage that is going to run has a line "stays extra label": what it leaves on disk
+# ("stays") and what it needs beyond that while it runs ("extra"), for a first install (its own directory is not
+# there yet) and for a run over an existing one, which builds the new tree next to the old and only then removes
+# the old. The stages run one after the other, so what is needed is the highest total at any one moment, not the
+# sum of everything.
+
+# MiB free on the file system that holds $1 (default $PI_AGENT_HOME) or, when that is not there yet, its nearest
+# parent that is. `df -Pk` is POSIX -- one line per file system, 1024-byte blocks -- on Linux and on macOS alike.
+# Prints nothing when df cannot say.
+pa_free_mib() {
+  local dir="${1:-$PI_AGENT_HOME}" kib
+  while [ ! -d "$dir" ] && [ "$dir" != / ] && [ "$dir" != . ]; do dir="$(dirname "$dir")"; done
+  kib="$(df -Pk "$dir" 2>/dev/null | awk 'NR == 2 { print $4 }')" || kib=""     # install.sh runs with -e and pipefail
+  case "$kib" in ""|*[!0-9]*) return 0 ;; esac
+  echo $((kib / 1024))
+}
+
+# MiB as GiB with one decimal.
+pa_gib() { awk -v m="$1" 'BEGIN { printf "%.1f", m / 1024 }'; }
+
+# What one stage is going to write, as "stays extra label"; nothing for a stage that writes next to nothing.
+# npm's download cache (~/.npm) is counted with the stage that fills it.
+pa_disk_stage() {
+  local state=again piweb_src=source
+  [ -z "${PI_AGENT_PIWEB_ARTIFACT:-}" ] || piweb_src=artifact
+  case "$1" in
+    node)        [ -x "$PA_NODE_DIR/bin/node" ] || state=new ;;
+    fetch)       [ -d "$PA_PLUGINS_DIR/pi-omnigent-plugin" ] || state=new ;;
+    piweb)       [ -d "$PA_PIWEB_DIR/lib/node_modules/@agegr/pi-web" ] || state=new ;;
+    clis)        [ -x "$PA_CLIS_DIR/claude/node_modules/.bin/claude" ] || state=new ;;
+    shared)      [ -d "$PA_SHARED_RUNTIME_DIR" ] || state=new ;;
+    paseo)       [ -d "$PA_PASEO_RUNTIME_DIR" ] || state=new ;;
+    omnigent)    [ -x "$PA_OMNIGENT_DIR/venv/bin/python" ] || state=new ;;
+    wire)        [ -x "$PA_BIN_DIR/pi-agent" ] || state=new ;;
+    antigravity) [ -L "$PA_CLIS_DIR/antigravity/current" ] || state=new ;;
+    *)           return 0 ;;     # preflight, service
+  esac
+  case "$1:$state:$piweb_src" in
+    # A replaced Node keeps the old prefix at .node-previous (about 200 MB), so a run over an install counts the
+    # same as a first one; 30 is the download.
+    node:*)                  echo "203 30 Node.js" ;;
+    fetch:new:*)             echo "7 15 the two plugins" ;;
+    fetch:again:*)           echo "0 15 the two plugins" ;;
+    # Source build: dependencies with the dev ones, then .next/cache, before they are dropped (about 1.6 GB at
+    # most); the finished tree is 713 and npm keeps about 190 of what it downloaded. Prebuilt: the archive (300)
+    # next to the unpacked tree (713), over an existing install the old tree stays until the new one is in.
+    piweb:new:source)        echo "900 900 Pi Web (built from source)" ;;
+    piweb:again:source)      echo "100 1500 Pi Web (built next to the old one)" ;;
+    piweb:new:artifact)      echo "713 300 Pi Web (prebuilt)" ;;
+    piweb:again:artifact)    echo "0 1013 Pi Web (prebuilt, next to the old one)" ;;
+    # claude 292 + codex 401, and npm's cache (about 210). Over an install npm swaps one package tree at a time.
+    clis:new:*)              echo "900 0 Claude Code and Codex" ;;
+    clis:again:*)            echo "100 300 Claude Code and Codex" ;;
+    shared:new:*)            echo "140 20 the shared runtime" ;;
+    shared:again:*)          echo "20 130 the shared runtime" ;;
+    # One release is a full install (720 now); an update that changes the lock adds one and keeps the one before.
+    paseo:new:*)             echo "920 0 the Paseo runtime" ;;
+    paseo:again:*)           echo "820 0 the Paseo runtime" ;;
+    # Python 112 + the venv 472 + uv's cache 446; again: uv clears the old venv first, the cache grows.
+    omnigent:new:*)          echo "1030 0 the Omnigent venv and Python" ;;
+    omnigent:again:*)        echo "50 0 the Omnigent venv and Python" ;;
+    wire:new:*)              echo "60 0 scripts and links" ;;
+    wire:again:*)            echo "5 10 scripts and links" ;;
+    # One release is 633; the 110 MB download is next to it until it is unpacked. An Antigravity that is there is
+    # taken to be the pinned one (the stage downloads again only when it is not, and it is the one optional stage).
+    antigravity:new:*)       echo "633 110 Antigravity" ;;
+    antigravity:again:*)     ;;
+  esac
+}
+
+# The Omnigent that the plugin installs for itself ($PI_AGENT_DATA_DIR/omnigent-plugin) when Pi Web starts, which
+# is what the service stage does: tool venv 580 + uv cache 550. uv removes the old tool venv before it makes the
+# new one (checked with uv 0.12.10), so a different release only adds to the cache.
+pa_disk_plugin_omnigent() {
+  local tool="${PI_AGENT_DATA_DIR:-$PA_DATA_DIR}/omnigent-plugin/uv/tools/omnigent" d
+  if [ ! -d "$tool" ]; then echo "1200 0 Omnigent, installed by the plugin when Pi Web starts"; return 0; fi
+  for d in "$tool"/lib/python*/site-packages/omnigent-"${PIN_OMNIGENT_VERSION:-}".dist-info; do
+    [ -d "$d" ] && return 0
+  done
+  echo "150 0 Omnigent, replaced by the plugin when Pi Web starts"
+}
+
+# "stays extra label" lines for these stages, in the order they run.
+pa_disk_plan() {
+  local s
+  for s in "$@"; do pa_disk_stage "$s"; done
+  case " $* " in *" service "*) pa_disk_plugin_omnigent ;; esac
+}
+
+PA_DISK_MARGIN_MIB=256
+
+# pa_check_disk STAGE... -- stop, before anything is changed, when the disk cannot hold what these stages write.
+# PI_AGENT_MIN_FREE_MB=<MiB> asks for that much free instead of the estimate; 0 turns the check off. When df gives
+# no answer the check is skipped: a check that cannot measure must not stop an install that would have worked.
+pa_check_disk() {
+  local override="${PI_AGENT_MIN_FREE_MB-}" nl=$'\n' free plan stays extra label running=0 peak=0 here at="" rows="" need msg
+  case "$override" in
+    "") ;;
+    0) log "disk space is not checked (PI_AGENT_MIN_FREE_MB=0)"; return 0 ;;
+    *[!0-9]*) die "PI_AGENT_MIN_FREE_MB must be a whole number of MiB (0 turns the disk space check off), not '$override'" ;;
+  esac
+  plan="$(pa_disk_plan "$@")"
+  if [ -z "$plan" ] && [ -z "$override" ]; then return 0; fi
+  free="$(pa_free_mib "$PI_AGENT_HOME")"
+  if [ -z "$free" ]; then warn "cannot read the free disk space of $PI_AGENT_HOME; installing without the disk space check"; return 0; fi
+  while read -r stays extra label; do
+    [ -n "$stays" ] || continue
+    here=$((running + stays + extra))
+    if [ "$here" -gt "$peak" ]; then peak="$here"; at="$label"; fi
+    running=$((running + stays))
+    rows="$rows    $(printf '%-58s %6s %6s' "$label" "$stays" "$extra")$nl"
+  done <<< "$plan"
+  need=$((peak + PA_DISK_MARGIN_MIB))
+  [ -z "$override" ] || need="$override"
+  if [ "$free" -ge "$need" ]; then
+    log "disk space: $free MiB free where $PI_AGENT_HOME goes, about $need MiB needed${override:+ (PI_AGENT_MIN_FREE_MB)}"
+    return 0
+  fi
+  msg="not enough free disk space where $PI_AGENT_HOME goes. Nothing was changed.$nl  free:   $free MiB ($(pa_gib "$free") GiB)"
+  if [ -n "$override" ]; then
+    msg="$msg$nl  needed: $need MiB ($(pa_gib "$need") GiB), as PI_AGENT_MIN_FREE_MB says"
+  else
+    msg="$msg$nl  needed: $need MiB ($(pa_gib "$need") GiB): the most these steps need at one time (${at:-none}), and $PA_DISK_MARGIN_MIB MiB to spare"
+    msg="$msg$nl  The steps, in MiB ('stays' is what is still there afterwards, 'extra' what a step needs only while it runs):"
+    msg="$msg$nl    $(printf '%-58s %6s %6s' step stays extra)$nl${rows%"$nl"}"
+  fi
+  die "$msg$nl  Free up space and run the installer again. The sizes are an estimate: PI_AGENT_MIN_FREE_MB=<MiB> asks for another amount, 0 skips the check."
+}

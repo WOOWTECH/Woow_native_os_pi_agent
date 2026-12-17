@@ -1,0 +1,218 @@
+#!/bin/bash
+# The disk space check that install.sh makes before it changes anything (lib/common.sh pa_check_disk).
+#
+# Why this exists. A fresh install writes about 6 GB: the ten steps are about 4.3 GB, the Omnigent that the plugin
+# installs for itself when Pi Web starts is another 1.2 GB, and the downloads they leave in npm's and uv's caches
+# come on top. A disk that is too small used to show up in the middle of it: the stages replace the plugin and the
+# Pi Web tree one after the other, so the machine was left half updated, and the plugin's own install failed with
+# a uv error that never said the disk was full. The check asks first and refuses with the numbers.
+#
+#   tests/disk-preflight.sh
+#
+# Hermetic: a stand-in `df` says how much is free, PI_AGENT_HOME is a directory under a temporary one, and no
+# stage is ever run (a refusal happens before the first, and the pass cases end in an unknown stage name).
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../lib/pins.sh
+. "$HERE/lib/pins.sh"
+pass=0; fail=0
+ok()  { printf '  PASS  %s\n' "$1"; pass=$((pass + 1)); }
+no()  { printf '  FAIL  %s\n        %s\n' "$1" "${2:-}"; fail=$((fail + 1)); }
+die() { printf 'disk-preflight tests: %s\n' "$*" >&2; exit 2; }
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/pi-agent-disk-test.XXXXXX")" || die "cannot create a work directory"
+trap 'rm -rf "${WORK:?}"' EXIT
+
+# The stand-in df. `df -Pk DIR` answers with one file system whose Available column is FAKE_DF_KIB, and writes the
+# directory it was asked about to FAKE_DF_LOG. FAKE_DF_FAIL makes it fail, FAKE_DF_JUNK makes it answer nonsense.
+BIN="$WORK/bin"; mkdir -p "$BIN"
+cat > "$BIN/df" <<'EOF'
+#!/bin/sh
+echo "$*" >> "${FAKE_DF_LOG:-/dev/null}"
+[ -z "${FAKE_DF_FAIL:-}" ] || exit 1
+printf 'Filesystem     1024-blocks      Used Available Capacity Mounted on\n'
+printf 'fake             999999999 111111111 %s      10%% /fake\n' "${FAKE_DF_JUNK:-$FAKE_DF_KIB}"
+EOF
+chmod 755 "$BIN/df"
+
+PA="$WORK/under/pi-agent"            # does not exist: the check must look at its nearest parent that does
+SAFE_PATH="$BIN:/usr/bin:/bin"
+FAKE_HOME="$WORK/home"; mkdir -p "$FAKE_HOME"
+
+# check MIB STAGE... : pa_check_disk for these stages with MIB free. Sets OUT and RC. Extra variables for the
+# environment come before, in the array ENVX.
+ENVX=()
+check() {
+  local mib="$1"; shift
+  OUT="$(env -i PATH="$SAFE_PATH" HOME="$FAKE_HOME" PI_AGENT_HOME="$PA" FAKE_DF_KIB="$((mib * 1024))" ${ENVX[@]+"${ENVX[@]}"} \
+    bash -c 'set -euo pipefail; . "$1/lib/common.sh"; . "$1/lib/pins.sh"; shift; pa_check_disk "$@"' _ "$HERE" "$@" 2>&1)"
+  RC=$?
+}
+# needed STAGE... : the MiB the check asks for (read from its refusal at 1 MiB free), or 0 when it did not ask.
+needed() {
+  check 1 "$@"
+  printf '%s' "$OUT" | sed -n 's/^  needed: \([0-9][0-9]*\) MiB.*/\1/p' | head -1
+}
+# stays_sum : the sum of the "stays" column of the table in the last refusal.
+stays_sum() { printf '%s\n' "$OUT" | awk '/^    / && NF >= 3 && $(NF-1) ~ /^[0-9]+$/ && $NF ~ /^[0-9]+$/ { s += $(NF-1) } END { print s + 0 }'; }
+has() { printf '%s' "$OUT" | grep -q -- "$1"; }
+
+DEFAULT=(preflight node fetch piweb clis shared paseo omnigent wire)
+
+echo "== A. how much is free"
+# shellcheck disable=SC2016
+got="$(env -i PATH="$SAFE_PATH" HOME="$FAKE_HOME" PI_AGENT_HOME="$PA" FAKE_DF_KIB=3145728 FAKE_DF_LOG="$WORK/df.log" \
+  bash -c 'set -euo pipefail; . "$1/lib/common.sh"; pa_free_mib' _ "$HERE")"
+[ "$got" = 3072 ] && ok "pa_free_mib turns df's 1024-byte blocks into MiB (3145728 KiB is 3072 MiB)" || no "pa_free_mib converts the df answer" "got '$got'"
+[ "$(cat "$WORK/df.log")" = "-Pk $WORK" ] && ok "it asks about the nearest parent that exists, with the POSIX flags (df -Pk)" \
+  || no "it asks about the nearest parent that exists" "df was called as: $(cat "$WORK/df.log")"
+mkdir -p "$PA"; : > "$WORK/df.log"
+env -i PATH="$SAFE_PATH" HOME="$FAKE_HOME" PI_AGENT_HOME="$PA" FAKE_DF_KIB=1 FAKE_DF_LOG="$WORK/df.log" \
+  bash -c 'set -euo pipefail; . "$1/lib/common.sh"; pa_free_mib' _ "$HERE" > /dev/null
+[ "$(cat "$WORK/df.log")" = "-Pk $PA" ] && ok "once it exists it asks about PI_AGENT_HOME itself" || no "it asks about PI_AGENT_HOME itself" "$(cat "$WORK/df.log")"
+rmdir "$PA" "$WORK/under"
+got="$(env -i PATH="$SAFE_PATH" HOME="$FAKE_HOME" PI_AGENT_HOME="$PA" FAKE_DF_KIB=1 FAKE_DF_JUNK=lots \
+  bash -c 'set -euo pipefail; . "$1/lib/common.sh"; pa_free_mib' _ "$HERE")"
+[ -z "$got" ] && ok "an answer that is not a number is no answer (nothing printed)" || no "df answers nonsense" "got '$got'"
+
+echo "== B. a first install (nothing there yet)"
+FRESH_AGY="$(needed "${DEFAULT[@]}" antigravity service)"
+FRESH="$(needed "${DEFAULT[@]}" service)"
+[ "$FRESH_AGY" -ge 5800 ] && [ "$FRESH_AGY" -le 6700 ] && ok "all ten steps with Antigravity: $FRESH_AGY MiB, the 'about 6 GB' of the docs" \
+  || no "a fresh install with Antigravity needs about 6 GB" "asked for $FRESH_AGY MiB"
+needed "${DEFAULT[@]}" antigravity service > /dev/null; sum="$(stays_sum)"
+[ "$((sum + 256))" -eq "$FRESH_AGY" ] && ok "nothing is released along the way, so the need is what stays on disk ($sum) plus 256 MiB to spare" \
+  || no "the need of a fresh install is the sum of what stays, plus the margin" "stays $sum, needed $FRESH_AGY"
+[ "$FRESH" -ge 5200 ] && [ "$FRESH" -le 5900 ] && [ "$FRESH" -lt "$FRESH_AGY" ] && ok "without Antigravity (a user's own agy): $FRESH MiB, less" \
+  || no "a fresh install without Antigravity needs less" "$FRESH vs $FRESH_AGY"
+for what in "Node.js" "Pi Web" "Claude Code and Codex" "the shared runtime" "the Paseo runtime" "the Omnigent venv" "Omnigent, installed by the plugin"; do
+  needed "${DEFAULT[@]}" service > /dev/null
+  has "$what" && ok "the table names: $what" || no "the table names: $what" "$OUT"
+done
+n="$(needed preflight service)"
+[ "$n" -ge 1200 ] && [ "$n" -le 1700 ] && ok "just the service step: the plugin's own Omnigent is what it needs ($n MiB)" || no "the service step alone" "$n"
+n="$(needed preflight wire)"
+[ "$n" -ge 300 ] && [ "$n" -le 400 ] && ok "just the wire step: $n MiB" || no "the wire step alone" "$n"
+check 1 preflight
+[ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "a step list with nothing worth counting (preflight) is not checked, and says nothing" || no "preflight alone is not checked" "rc=$RC $OUT"
+
+echo "== C. a run over an existing install"
+mkdir -p "$PA/node/bin" "$PA/plugins/pi-omnigent-plugin" "$PA/piweb/lib/node_modules/@agegr/pi-web" "$PA/clis/claude/node_modules/.bin" \
+  "$PA/shared-runtime" "$PA/paseo-runtime" "$PA/omnigent/venv/bin" "$PA/bin" "$PA/clis/antigravity"
+for f in node/bin/node clis/claude/node_modules/.bin/claude omnigent/venv/bin/python bin/pi-agent; do : > "$PA/$f"; chmod 755 "$PA/$f"; done
+ln -s v1 "$PA/clis/antigravity/current"
+DATA="$PA/data/omnigent-plugin/uv/tools/omnigent/lib/python3.12/site-packages"
+mkdir -p "$DATA/omnigent-$PIN_OMNIGENT_VERSION.dist-info"
+AGAIN="$(needed "${DEFAULT[@]}" service)"
+[ "$AGAIN" -ge 1900 ] && [ "$AGAIN" -le 2300 ] && ok "all steps again, Pi Web built from source: $AGAIN MiB (it is built next to the old one)" \
+  || no "an update that builds Pi Web needs about 2 GB" "$AGAIN"
+[ "$AGAIN" -lt "$FRESH" ] && ok "far less than a first install ($FRESH)" || no "an update needs less than a first install" "$AGAIN vs $FRESH"
+ENVX=(PI_AGENT_PIWEB_ARTIFACT=/x/pi-web-linux-x64.tar.gz)
+ART="$(needed "${DEFAULT[@]}" service)"; ENVX=()
+[ "$ART" -lt "$AGAIN" ] && [ "$ART" -ge 1400 ] && ok "with a prebuilt Pi Web (the macOS package's way) the busiest moment is lower: $ART MiB" \
+  || no "a prebuilt Pi Web is a smaller update" "$ART vs $AGAIN"
+needed "${DEFAULT[@]}" antigravity service > /dev/null
+has "^    Antigravity" && no "an Antigravity that is installed is not downloaded again" "$OUT" || ok "an installed Antigravity adds nothing (the stage downloads only when it is not the pinned one)"
+rm "$PA/clis/antigravity/current"
+needed antigravity > /dev/null
+has "^    Antigravity" && ok "...and it counts when it is not installed" || no "an Antigravity that is not installed counts" "$OUT"
+ln -s v1 "$PA/clis/antigravity/current"
+
+echo "== D. the Omnigent that the plugin installs for itself"
+SAME="$(needed wire service)"
+rm -rf "$PA/data"; mkdir -p "$PA/data/omnigent-plugin/uv/tools/omnigent/lib/python3.12/site-packages/omnigent-0.16.0.dist-info"
+OLD="$(needed wire service)"
+rm -rf "$PA/data"
+NONE="$(needed wire service)"
+NOSVC="$(needed wire)"
+[ "$((OLD - SAME))" -ge 100 ] && [ "$((OLD - SAME))" -le 400 ] && ok "another release there: only what uv adds to its cache ($((OLD - SAME)) MiB; uv removes the old tool venv first)" \
+  || no "a replaced Omnigent adds only a little" "same $SAME old $OLD"
+[ "$((NONE - SAME))" -ge 1000 ] && [ "$((NONE - SAME))" -le 1400 ] && ok "none there: its tool venv and cache, $((NONE - SAME)) MiB" || no "no Omnigent yet adds about 1.2 GB" "same $SAME none $NONE"
+[ "$NOSVC" -le "$SAME" ] && ok "no service step in the list: no allowance for it" || no "no allowance without the service step" "$NOSVC vs $SAME"
+mkdir -p "$PA/elsewhere/omnigent-plugin/uv/tools/omnigent/lib/python3.12/site-packages/omnigent-$PIN_OMNIGENT_VERSION.dist-info"
+ENVX=(PI_AGENT_DATA_DIR="$PA/elsewhere")
+[ "$(needed wire service)" = "$SAME" ] && ok "PI_AGENT_DATA_DIR moves the place it looks (the pinned release found there: no allowance)" || no "PI_AGENT_DATA_DIR is followed" "$(needed wire service) vs $SAME"
+ENVX=(); rm -rf "$PA/elsewhere"
+
+echo "== E. the boundary, and what a refusal says"
+mkdir -p "$DATA/omnigent-$PIN_OMNIGENT_VERSION.dist-info"      # the plugin's Omnigent is current again, as in C
+N="$(needed "${DEFAULT[@]}" service)"
+check "$N" "${DEFAULT[@]}" service
+[ "$RC" -eq 0 ] && ok "exactly what is needed ($N MiB free) passes" || no "exactly enough passes" "rc=$RC $OUT"
+has "disk space: $N MiB free" && ok "...and says what it found" || no "a pass says the numbers" "$OUT"
+check "$((N - 1))" "${DEFAULT[@]}" service
+[ "$RC" -ne 0 ] && ok "one MiB less is a refusal" || no "one MiB short is refused" "rc=$RC $OUT"
+for want in "not enough free disk space" "Nothing was changed" "free:   $((N - 1)) MiB" "needed: $N MiB" "PI_AGENT_MIN_FREE_MB" "GiB" "stays" "extra" "256 MiB to spare" "Free up space"; do
+  has "$want" && ok "the message has: $want" || no "the message has: $want" "$OUT"
+done
+has "the most these steps need at one time (Pi Web" && ok "it names the step at the busiest moment (Pi Web, built next to the old one)" || no "it names the busiest step" "$OUT"
+
+echo "== F. PI_AGENT_MIN_FREE_MB"
+ENVX=(PI_AGENT_MIN_FREE_MB=0); check 1 "${DEFAULT[@]}" service
+[ "$RC" -eq 0 ] && has "not checked" && ok "0 skips the check, and says so" || no "0 skips the check" "rc=$RC $OUT"
+ENVX=(PI_AGENT_MIN_FREE_MB=5000); check 4000 "${DEFAULT[@]}" service
+[ "$RC" -ne 0 ] && has "needed: 5000 MiB" && has "as PI_AGENT_MIN_FREE_MB says" && ok "a number replaces the estimate (4000 free, 5000 asked: refused)" || no "a number replaces the estimate" "rc=$RC $OUT"
+has "stays" && no "...without the table, which no longer applies" "$OUT" || ok "...and without the table of steps, which does not apply then"
+ENVX=(PI_AGENT_MIN_FREE_MB=3000); check 3000 "${DEFAULT[@]}" service
+[ "$RC" -eq 0 ] && ok "...and passes when it is there (3000 free, 3000 asked)" || no "the asked-for number passes at the boundary" "rc=$RC $OUT"
+ENVX=(PI_AGENT_MIN_FREE_MB=100); check 100 wire
+[ "$RC" -eq 0 ] && ok "the number is compared as it is, whatever the list (100 asked, 100 free)" || no "a number for a small list" "rc=$RC $OUT"
+for bad in abc -5 1.5 "5 000" 0x10; do
+  ENVX=("PI_AGENT_MIN_FREE_MB=$bad"); check 99999 "${DEFAULT[@]}" service
+  [ "$RC" -ne 0 ] && has "must be a whole number of MiB" && ok "'$bad' is refused as a setting, not guessed at" || no "'$bad' is refused" "rc=$RC $OUT"
+done
+ENVX=(PI_AGENT_MIN_FREE_MB=); check 99999 "${DEFAULT[@]}" service
+[ "$RC" -eq 0 ] && has "disk space: " && ok "an empty value is the same as none" || no "empty is unset" "rc=$RC $OUT"
+ENVX=()
+
+echo "== G. when df cannot say"
+ENVX=(FAKE_DF_FAIL=1); check 1 "${DEFAULT[@]}" service
+[ "$RC" -eq 0 ] && has "cannot read the free disk space" && ok "df fails: a warning, and the install goes on (a check that cannot measure does not stop one)" || no "df failing does not stop the install" "rc=$RC $OUT"
+ENVX=(FAKE_DF_JUNK=lots); check 1 "${DEFAULT[@]}" service
+[ "$RC" -eq 0 ] && has "cannot read the free disk space" && ok "df answers nonsense: the same" || no "a nonsense answer does not stop the install" "rc=$RC $OUT"
+ENVX=()
+
+echo "== H. in install.sh"
+run_install() {   # run_install MIB [ENV=VAL ...] -- ARG...
+  local mib="$1"; shift; local envx=()
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do envx+=("$1"); shift; done; shift
+  OUT="$(env -i PATH="$SAFE_PATH" HOME="$FAKE_HOME" PI_AGENT_HOME="$PA" FAKE_DF_KIB="$((mib * 1024))" ${envx[@]+"${envx[@]}"} \
+    bash "$HERE/install.sh" "$@" 2>&1)"
+  RC=$?
+}
+rm -rf "$PA"
+run_install 100 --
+[ "$RC" -ne 0 ] && has "not enough free disk space" && ok "install.sh with no arguments and 100 MiB free refuses" || no "install.sh refuses a full disk" "rc=$RC $OUT"
+[ ! -e "$PA" ] && ok "...before a single thing was created: PI_AGENT_HOME is not there, nor the Antigravity marker in it" || no "nothing is created by a refusal" "$(ls -la "$PA" 2>&1)"
+has "^    Antigravity" && ok "a first install counts Antigravity (it is part of one unless asked otherwise)" || no "a first install counts Antigravity" "$OUT"
+has "stage preflight" && no "no stage started" "$OUT" || ok "...and no stage started"
+run_install 100 PI_AGENT_ANTIGRAVITY=skip --
+[ "$RC" -ne 0 ] && ! has "^    Antigravity" && ok "PI_AGENT_ANTIGRAVITY=skip leaves it out of the count" || no "skip leaves Antigravity out of the count" "rc=$RC $OUT"
+mkdir -p "$PA"; : > "$PA/.antigravity-default-pending"
+run_install 100 PI_AGENT_ANTIGRAVITY=skip -- 
+[ "$RC" -ne 0 ] && [ -f "$PA/.antigravity-default-pending" ] && ok "skip is applied after the check too: a refused run leaves an earlier run's marker where it was" \
+  || no "a refusal removes nothing" "rc=$RC $(ls -A "$PA")"
+rm -rf "$PA"
+run_install 100 -- wire
+[ "$RC" -ne 0 ] && has "not enough free disk space" && ok "a step list on the command line is checked too (./install.sh wire)" || no "an explicit list is checked" "rc=$RC $OUT"
+run_install 100 PI_AGENT_MIN_FREE_MB=50 -- bogus-stage
+[ "$RC" -ne 0 ] && has "disk space: 100 MiB free" && has "unknown stage: bogus-stage" && ok "a pass comes first and the stage loop follows (here: it stops at an unknown stage name)" || no "a pass is followed by the stage loop" "rc=$RC $OUT"
+[ ! -e "$PA" ] && ok "...and that created nothing either" || no "nothing created" "$(ls -la "$PA" 2>&1)"
+run_install 100 -- bogus-stage
+[ "$RC" -ne 0 ] && has "unknown stage: bogus-stage" && ! has "not enough free" && ok "a list with nothing to count is not stopped by the check" || no "an uncounted list is not stopped" "rc=$RC $OUT"
+
+echo "== I. what it is written in"
+section="$(sed -n '/^# -* disk space ---/,$p' "$HERE/lib/common.sh")"
+[ -n "$section" ] || no "found the disk space section of lib/common.sh" ""
+bad="$(printf '%s\n' "$section" | grep -n -E 'mapfile|readarray|declare -A|local -A|\$\{[A-Za-z_]+(,,|\^\^)\}|\|&|&>>|coproc|\[\[' || true)"
+[ -z "$bad" ] && ok "the section is bash 3.2 (macOS) clean: no mapfile, associative arrays, case changes, |&, [[ ]]" || no "bash 3.2 clean" "$bad"
+grep -q 'pa_check_disk "${stages\[@\]}"' "$HERE/install.sh" && ok "main() calls the check with the stage list it is about to run" || no "main() calls pa_check_disk" ""
+pos_check="$(grep -n 'pa_check_disk "${stages\[@\]}"' "$HERE/install.sh" | head -1 | cut -d: -f1)"
+pos_mark="$(grep -n ': > "\$pending"' "$HERE/install.sh" | head -1 | cut -d: -f1)"
+pos_unmark="$(grep -n 'rm -f "\$pending"; fi' "$HERE/install.sh" | head -1 | cut -d: -f1)"
+pos_loop="$(grep -n 'for s in "\${stages\[@\]}"; do' "$HERE/install.sh" | head -1 | cut -d: -f1)"
+[ "$pos_check" -lt "$pos_mark" ] && [ "$pos_mark" -lt "$pos_unmark" ] && [ "$pos_unmark" -lt "$pos_loop" ] \
+  && ok "the check comes before the Antigravity marker is written or removed, and all three before the first stage" \
+  || no "order: check, marker, stages" "lines $pos_check $pos_mark $pos_unmark $pos_loop"
+
+printf '\ndisk-preflight: %s passed, %s failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]

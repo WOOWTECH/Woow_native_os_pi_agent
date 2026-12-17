@@ -1003,7 +1003,7 @@ ALL_STAGES=(preflight node fetch piweb clis shared paseo omnigent wire service)
 run_stage() { "stage_$1"; }
 
 main() {
-  local stages=("$@") setting="${PI_AGENT_ANTIGRAVITY:-auto}" pending="$PI_AGENT_HOME/.antigravity-default-pending" existing="" optional="" missing="" s rc
+  local stages=("$@") setting="${PI_AGENT_ANTIGRAVITY:-auto}" pending="$PI_AGENT_HOME/.antigravity-default-pending" existing="" optional="" mark="" unmark="" missing="" s rc
   case "$setting" in auto|install|skip) ;; *) die "PI_AGENT_ANTIGRAVITY must be auto, install, or skip" ;; esac
   if [ "${#stages[@]}" -eq 0 ]; then
     stages=(preflight node fetch piweb clis shared paseo omnigent wire)
@@ -1014,18 +1014,20 @@ main() {
         # retains priority; an existing Pi installation keeps its former choice.
         existing="$(command -v agy 2>/dev/null || true)"
         if { pa_antigravity_fresh || [ -f "$pending" ]; } && [ -z "$existing" ] && [ ! -e "$HOME/.local/bin/agy" ]; then
-          mkdir -p "$PI_AGENT_HOME"
-          : > "$pending"
-          stages+=(antigravity); optional=antigravity
+          stages+=(antigravity); optional=antigravity; mark=1
         elif [ -L "$PA_CLIS_DIR/antigravity/current" ]; then
           log "the managed Antigravity is left as it is; ./install.sh antigravity updates it"
         else
           log "Antigravity auto-install skipped (existing install or user agy); use PI_AGENT_ANTIGRAVITY=install to opt in"
         fi ;;
-      skip) [ ! -f "$pending" ] || rm -f "$pending"; log "Antigravity skipped by request" ;;
+      skip) unmark=1; log "Antigravity skipped by request" ;;
     esac
     stages+=(service)
   fi
+  # Before anything is written or removed, the Antigravity marker included: a refusal leaves the machine as it was.
+  pa_check_disk "${stages[@]}"
+  if [ -n "$mark" ]; then mkdir -p "$PI_AGENT_HOME"; : > "$pending"; fi
+  if [ -n "$unmark" ] && [ -f "$pending" ]; then rm -f "$pending"; fi
   for s in "${stages[@]}"; do
     case " ${ALL_STAGES[*]} antigravity " in *" $s "*) ;; *) die "unknown stage: $s" ;; esac
     if [ "$s" != "$optional" ]; then
