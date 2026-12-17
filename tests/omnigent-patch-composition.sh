@@ -162,7 +162,7 @@ step() { PI_AGENT_HOME="$pah" "$PY" -I -B "$STEP" "$@" 2>&1; }
 before="$(snap "$sp")"
 out="$(step --tool-dir "$tool" --check)"; rc=$?
 n="$(printf '%s\n' "$out" | grep -c 'needs the patch')"
-[ "$rc" = 0 ] && [ "$n" = 4 ] && [ "$(snap "$sp")" = "$before" ] && ok "--check: the four patches that have it say they need the patch, nothing is written, exit 0" || no "--check on the complete stock tree" "rc=$rc needs=$n"
+[ "$rc" = 0 ] && [ "$n" = 5 ] && [ "$(snap "$sp")" = "$before" ] && ok "--check: all five patches say they need the patch (the model-options patch has --check too), nothing is written, exit 0" || no "--check on the complete stock tree" "rc=$rc needs=$n"
 out="$(step --tool-dir "$tool")"; rc=$?
 bad=""; for p in omnigent-model-options-patch omnigent-agy-onboarding-patch omnigent-agy-model-switch-patch omnigent-agy-rpc-port-patch omnigent-agy-instructions-patch; do
   printf '%s\n' "$out" | grep "^\[$p\] " | grep -v 'already patched' | grep -q 'patched' || bad="$bad $p"; done

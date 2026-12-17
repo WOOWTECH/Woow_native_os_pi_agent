@@ -15,7 +15,7 @@ They are applied top to bottom. The list lives in one place, the table `PATCHES`
 
 | patch (`rootfs/bin/`) | Omnigent releases | what it adds | host-loaded | `--check` |
 |---|---|---|---|---|
-| `omnigent-model-options-patch.py` | 0.16.0, 0.23.0 | Pi's model picker asks `pi --list-models`, so the models a gateway declares in `models.json` appear: on 0.16.0 whenever the picker would be empty, on 0.23.0 only for the providers that upstream still skips ([OPERATIONS-GOTCHAS.md](OPERATIONS-GOTCHAS.md) section 21) | no | no |
+| `omnigent-model-options-patch.py` | 0.16.0, 0.23.0 | Pi's model picker asks `pi --list-models`, so the models a gateway declares in `models.json` appear: on 0.16.0 whenever the picker would be empty, on 0.23.0 only for the providers that upstream still skips ([OPERATIONS-GOTCHAS.md](OPERATIONS-GOTCHAS.md) section 21) | no | yes |
 | `omnigent-agy-onboarding-patch.py` | 0.16.0, 0.23.0, 0.24.0 | an unfinished agy first run no longer stops every Antigravity conversation at agy's wizard (section 24) | no | yes |
 | `omnigent-agy-model-switch-patch.py` | 0.23.0 | the host lists agy's models and switches an Antigravity conversation's model (below) | yes | yes |
 | `omnigent-agy-rpc-port-patch.py` | 0.23.0 | an Antigravity conversation finds the port of its own agy: the scan of every loopback listener no longer runs on an ordinary start, probes the likeliest listeners first and stops after 8 s (below) | yes | yes |
@@ -27,7 +27,8 @@ instructions patches change files that only the runner side imports (`rpc.py`; `
 `resource_routes.py`, `runner/native/orchestration.py`), but those are the files that the runner zygote preloads and
 fingerprints, and both patches say in their own header that they are to be written before the host starts, so they are marked the
 same way. The onboarding and model-options patches change code that runs in per-session processes and are not. *`--check`* says whether the patch can report what it would do without writing; the step does
-not run a patch without it in `--check` mode.
+not run a patch without it in `--check` mode. All five have it (the model-options patch did not until 0.2.19; it reports "needs the patch" for a pristine file of a release it knows,
+or "would be converged to the current edition" for a file that an earlier edition of the script patched, and writes nothing).
 
 ## When they are applied
 
@@ -82,8 +83,27 @@ not write it there:
   host with it (the host runs inside Pi Web's cgroup). On macOS the host survives a Pi Web restart, so stop it first:
   `omnigent host stop` (section 5), then restart Pi Web. It stops every conversation that host is running.
 
-`--running-host ignore` skips the look (the plugin hook uses it); `--check` and `--site-packages` never look. If the
-platform gives no way to tell, the patch is run.
+`--running-host ignore` skips the look (the plugin hook uses it); `--check` and `--site-packages` never look.
+
+**When the look gives no answer, the Omnigent counts as running.** That is the rule of the plugin's own `toolInUse`
+(unknown is in use), and the step used to do the opposite: where it could not tell, it wrote the patch. It cannot tell when
+there is no `/proc` and no working `ps`; when `/proc` cannot be listed or does not list the step's own process (another
+process namespace); and when `ps` is not found, exits non-zero, hangs (15 s), or prints a list that does not contain the
+step's own process. A list that leaves out the asker could leave out the host as well, and an empty list from it would
+have read "no host". In that state a *host-loaded* patch that would write is run with `--check`, **not applied**, and the
+step prints one line for it ("cannot tell whether Omnigent is running from this install ... treated as running"), counts
+it as a problem for `--strict`, and leaves it for a start where the list can be read. A patch that has nothing to write is
+shown as "already patched", and the patches that are not host-loaded run as always.
+
+This cannot keep the patches away for ever on a normal Mac: macOS has no `/proc`, and `ps` is looked for by its absolute
+path first (`/bin/ps`, `/usr/bin/ps`, then the `PATH`), so a launchd `PATH` without those directories does not hide it.
+Where nothing can tell (no `/proc` and no `ps`, or a restricted container), there are two ways in: the plugin hook,
+which runs the step with `--running-host ignore` right after its own `uv tool install` (a venv that was just built has no
+host running from it), and `omnigent-apply-patches.py --running-host ignore` by hand once the host has been stopped.
+The kit's and the plugin's looks are not the same code and differ in detail: the kit's reads the first two words of a
+command line (the whole line from `ps`), the plugin's reads `argv[0]` and exempts its own helper scripts. A host that was
+started by the tool's own interpreter (`<tool>/bin/python`) is found by both; a process of another shape (a system
+python running a script from the tool directory) may count for one and not the other. That was not compared on a Mac.
 
 There is no lock. Two runs at once (the hook and the start script) cannot corrupt anything, because every patch writes
 atomically and every intermediate state imports; a run that loses a race can only leave a piece for the next run.

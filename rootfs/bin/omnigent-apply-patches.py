@@ -72,7 +72,7 @@ HOW TO ADD THE NEXT PATCH (nothing else has to be edited, not even pi-web-start.
      accepts. The port and instructions patches are host_loaded although their code runs in the runner: they
      change files of the runner graph that the zygote has loaded (runner/app.py, harness_plugins.py,
      resource_routes.py, runner/native/orchestration.py; rpc.py is imported by the harness processes the zygote
-     forks), and both say in their own header that they are to be written before the host starts. has_check: False only for a patch that predates --check; the step then does not run it in
+     forks), and both say in their own header that they are to be written before the host starts. has_check: False only for a patch that has no --check (all five have it now); the step then does not run it in
      --check mode, because it could not promise to write nothing.
   3. Add the file name to the `for f in ...` list of stage_wire in install.sh, before pi-web-rotate-preview.mjs
      (tests/omnigent-apply-patches.sh fails when a row is not installed or comes after pi-web-start.sh).
@@ -93,11 +93,21 @@ dir; on Linux read from /proc, elsewhere from `ps`; nothing is printed or kept e
 are some and the patch would write (--check says "needs the patch"), it is NOT applied: the step says so
 and leaves it for the next start, which on Linux follows the host's death (a Pi Web restart stops the host
 with it) and on macOS follows `omnigent host stop` (the host survives a Pi Web restart; docs/OPERATIONS-
-GOTCHAS.md section 5). A patch that has nothing to write is simply run and says "already patched". If the
-platform gives no way to tell, the patch runs. --running-host ignore skips the look: the plugin hook uses it
-right after `uv tool install`, where the venv is new and whatever host ran from the old one is not running
-from these files; --check never defers (it writes nothing); --site-packages is a test/build switch and
-never looks for hosts either.
+GOTCHAS.md section 5). A patch that has nothing to write is simply run and says "already patched".
+
+CANNOT TELL MEANS RUNNING. When the look gives no answer (there is no /proc and no working `ps`, /proc cannot
+be read or does not list this very process, `ps` fails, hangs or does not list it) the step does not guess
+that nothing runs: it treats the Omnigent as running, the rule the plugin's own toolInUse uses (unknown = in
+use). The patch that would write is deferred with one plain line, the summary line says deferred, and
+--strict counts it as a problem. A patch that has nothing to write is still just run. A normal Mac is not
+caught by this: it has no /proc, and `ps` is looked for by its absolute path first (/bin/ps, /usr/bin/ps, then
+the PATH), so a service PATH without those directories does not hide it. Where nothing can tell, the
+patch is written by `--running-host ignore` after the host has been stopped, and by the plugin hook, which
+runs right after its own `uv tool install` (no host runs from a venv that was just built).
+
+--running-host ignore skips the look: the plugin hook uses it right after `uv tool install`, where the venv is
+new and whatever host ran from the old one is not running from these files; --check never defers (it writes
+nothing); --site-packages is a test/build switch and never looks for hosts either.
 
 NO LOCK. Two runs at once (the plugin hook and the start script) cannot corrupt anything: every patch writes
 atomically and every intermediate state imports. A run that loses the race can only leave one patch's piece
@@ -116,7 +126,7 @@ STEP = "omnigent-apply-patches.py"
 
 # (file name, host_loaded, has_check, what it is for) -- applied top to bottom. See "HOW TO ADD THE NEXT PATCH".
 PATCHES = (
-    ("omnigent-model-options-patch.py", False, False,
+    ("omnigent-model-options-patch.py", False, True,
      "Pi: models a gateway declares in models.json (LiteLLM, Ollama, vLLM) appear in Omnigent's picker"),
     ("omnigent-agy-onboarding-patch.py", False, True,
      "Antigravity: an unfinished agy first run no longer stops every conversation at agy's wizard"),
@@ -137,6 +147,12 @@ DEFAULT_ROOTS = (
 
 PATCH_TIMEOUT_S = 25.0   # one patch takes well under a second; this only ends a hung one
 TOTAL_TIMEOUT_S = 90.0   # all of them; the plugin hook gives the whole step 120 s
+PS_TIMEOUT_S = 15.0      # the look at the process list; a `ps` that takes longer is as good as none
+
+# Where `ps` is looked for where there is no /proc (macOS), in this order. The absolute paths come first: a service
+# (launchd) may run the step with a PATH that has neither directory, and a `ps` that is not found would make every
+# start of a normal Mac look like "cannot tell".
+PS_COMMANDS = ("/bin/ps", "/usr/bin/ps", "ps")
 
 
 def log(message: str) -> None:
@@ -180,6 +196,11 @@ def processes_using(roots: list[str], own_names: set[str]) -> list[int] | None:
     on `ps` output, where words cannot be told apart, the whole line), so a program that merely has a path
     from the tool dir among its arguments does not count. This step, its parent and the patches it runs are
     left out. Command lines are read and dropped, never printed.
+
+    None -- "cannot tell" -- is also the answer when the list that was read cannot be the process table of
+    this system: /proc that cannot be listed or does not list this very process, `ps` that is not found, hangs,
+    fails, or does not list this process. A list that leaves out the process that is asking could leave out a
+    host as well, and an empty answer from it would read "no host".
     """
     needles = set()
     for root in roots:
@@ -187,7 +208,8 @@ def processes_using(roots: list[str], own_names: set[str]) -> list[int] | None:
             needles.add(form.rstrip(os.sep) + os.sep)
     if not needles:
         return []
-    skip = {os.getpid(), os.getppid()}
+    mine = os.getpid()
+    skip = {mine, os.getppid()}
 
     def counts(argv: list[str]) -> bool:
         if any(name in " ".join(argv) for name in own_names):
@@ -199,6 +221,8 @@ def processes_using(roots: list[str], own_names: set[str]) -> list[int] | None:
         try:
             names = os.listdir("/proc")
         except OSError:
+            return None
+        if str(mine) not in names:
             return None
         for name in names:
             if not name.isdigit() or int(name) in skip:
@@ -212,16 +236,29 @@ def processes_using(roots: list[str], own_names: set[str]) -> list[int] | None:
             if argv and counts(argv):
                 found.append(int(name))
         return sorted(found)
-    try:
-        listing = subprocess.run(["ps", "-axww", "-o", "pid=,command="], stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15).stdout
-    except (OSError, subprocess.SubprocessError):
+    listing = None
+    for command in PS_COMMANDS:
+        try:
+            done = subprocess.run([command, "-axww", "-o", "pid=,command="], stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=PS_TIMEOUT_S)
+        except OSError:
+            continue  # not there, or not executable: the next place
+        except subprocess.SubprocessError:
+            return None  # hung (the timeout) or broken: asking again would only wait again
+        if done.returncode == 0:
+            listing = done.stdout
+            break
+    if listing is None:
         return None
+    seen_self = False
     for line in listing.decode("utf-8", "replace").splitlines():
         parts = line.strip().split(None, 1)
-        if len(parts) == 2 and parts[0].isdigit() and int(parts[0]) not in skip and counts([parts[1]]):
-            found.append(int(parts[0]))
-    return sorted(found)
+        if len(parts) == 2 and parts[0].isdigit():
+            pid = int(parts[0])
+            seen_self = seen_self or pid == mine
+            if pid not in skip and counts([parts[1]]):
+                found.append(pid)
+    return sorted(found) if seen_self else None
 
 
 def describe(pids: list[int]) -> str:
@@ -241,7 +278,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--strict", action="store_true",
                         help="exit non-zero when a patch is missing, fails, hangs, is deferred or does not apply")
     parser.add_argument("--running-host", choices=("check", "ignore"), default="check",
-                        help="check (default): defer a host_loaded patch while a process of this omnigent runs; "
+                        help="check (default): defer a host_loaded patch while a process of this omnigent runs, or "
+                             "when the process list cannot be read (unknown counts as running); "
                              "ignore: apply it anyway (the plugin hook, on a freshly installed venv)")
     parser.add_argument("--patch-timeout", type=float, default=PATCH_TIMEOUT_S, help="seconds one patch may take")
     parser.add_argument("--total-timeout", type=float, default=TOTAL_TIMEOUT_S, help="seconds all patches may take")
@@ -289,17 +327,24 @@ def main(argv: list[str] | None = None) -> int:
             continue
         timeout = min(args.patch_timeout, left)
 
-        # A host_loaded patch is not written under a running host; one that has nothing to write is just run.
+        # A host_loaded patch is not written under a running host, nor when it cannot be told whether one runs (unknown
+        # counts as running, like the plugin's toolInUse); one that has nothing to write is just run.
         check_first = host_loaded and has_check and not args.check and not args.site_packages \
             and args.running_host == "check"
-        pids = hosts() if check_first else None
-        if pids:
+        pids = hosts() if check_first else []
+        if pids or pids is None:
             code, text = run_patch(path, [*given, "--check", *strict], timeout)
             if code == 0 and "needs the patch" in text:
-                log(f"{name}: NOT applied now -- Omnigent is running from this install ({describe(pids)}). Changing "
-                    "its files under a running host makes the host's runner zygote refuse to fork (docs/"
-                    "OPERATIONS-GOTCHAS.md section 24) and the host would not use the patch before it restarts "
-                    "anyway. It is applied at the next start of Pi Web after the host has been stopped.")
+                if pids is None:
+                    log(f"{name}: NOT applied now -- cannot tell whether Omnigent is running from this install (the "
+                        "process list of this system could not be read), so it is treated as running. It is applied at "
+                        "the next start where the list can be read, or by running this step with --running-host ignore "
+                        "once the host has been stopped (the plugin's own install of Omnigent does that by itself).")
+                else:
+                    log(f"{name}: NOT applied now -- Omnigent is running from this install ({describe(pids)}). Changing "
+                        "its files under a running host makes the host's runner zygote refuse to fork (docs/"
+                        "OPERATIONS-GOTCHAS.md section 24) and the host would not use the patch before it restarts "
+                        "anyway. It is applied at the next start of Pi Web after the host has been stopped.")
                 problems.append(f"{name}: deferred")
                 continue
         else:
