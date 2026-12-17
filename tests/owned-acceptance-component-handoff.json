@@ -1,9 +1,9 @@
 {
   "archive": {
-    "bytes": 226230,
-    "memberCount": 35,
-    "sha256": "e075c1b0757959e2e68f6f29ea503e68415a7cae025da77c38bc36aab3bef3d0",
-    "sourceRowsSha256": "68e57f44c2446b121f947a3f619a64721611906a37367d85f777f2d0cd5d898f"
+    "bytes": 257085,
+    "memberCount": 36,
+    "sha256": "109d71e94e34f5fd7cf22dee00dd95fd930e70dd9e9d647e46dfaa1e14f1a466",
+    "sourceRowsSha256": "1680263286b5690921cdf276b2114933325145d6cbebccc436d93a4886179887"
   },
   "classification": "AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY",
   "closure": [
@@ -34,6 +34,7 @@
     "tests/owned_acceptance_supervisor.py",
     "tests/owned_native_acceptance.py",
     "tests/owned_process_custody.py",
+    "tests/owned_suite_reaper.py",
     "tests/smoke.sh",
     "tests/test_owned_ci_authority.py",
     "tests/test_owned_custody_departure.py",
@@ -43,7 +44,7 @@
     "tests/test_owned_proc_lifecycle.py",
     "tests/test_owned_process_custody.py"
   ],
-  "freezeSha256": "84b1c4f4852d7fb801c3c6509861299c18bcd03cef03d20a797438acf1bae6b9",
+  "freezeSha256": "71d72183f2f9a3a393a8584c9d083b88f5fd54397b8401a09c058510730050b1",
   "invocation": {
     "argv": [
       "{python}",
@@ -102,7 +103,8 @@
       "scripts/owned-ubuntu-acceptance-ci.py"
     ],
     "custodyHelpers": [
-      "tests/owned_process_custody.py"
+      "tests/owned_process_custody.py",
+      "tests/owned_suite_reaper.py"
     ],
     "docs": [
       "docs/NODE-INSTALL-RECOVERY.md",
