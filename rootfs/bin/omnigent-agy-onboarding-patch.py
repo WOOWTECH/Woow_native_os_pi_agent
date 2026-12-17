@@ -84,8 +84,11 @@ OLD_CONDITION = "        if real_onboarding.is_file():"
 NEW_CONDITION = f"        if {HELPER}(real_onboarding):"
 
 # Releases whose code was read (and, for 0.16.0, run) with this patch. The helper only needs the module's
-# own `json`, which the function it replaces already uses.
-EXPECTED_VERSIONS = ["0.16.0", "0.24.0"]
+# own `json`, which the function it replaces already uses. 0.23.0 is the version of the server, so of a host
+# after the upgrade: its function is the very text of 0.16.0's, this patch and omnigent-agy-model-switch-patch.py
+# give the same bridge.py bytes in either order (tests/omnigent-agy-model-switch-patch.sh), and the 0.23.0 test
+# bed of 2026-12-17 ran with it (docs/OMNIGENT-PATCHES.md).
+EXPECTED_VERSIONS = ["0.16.0", "0.23.0", "0.24.0"]
 
 HELPER_SOURCE = '''\
 def _real_agy_onboarding_is_complete(path) -> bool:

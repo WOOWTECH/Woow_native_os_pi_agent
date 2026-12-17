@@ -1,0 +1,824 @@
+#!/usr/bin/env python3
+"""Let the Omnigent web page list and switch the model of an Antigravity conversation.
+
+What is missing upstream. Omnigent 0.23.0 starts an Antigravity conversation with the model chosen on
+the page (`agy --model <id>`), but afterwards neither the host nor the conversation's runner can list
+agy's models or change them: the host answers "model options are unsupported for harness
+'antigravity-native'", and a model change from the page is not forwarded to agy. The page shows "No
+usable models are available for this session" and the label stays at "Loading model...". The only way
+to change the model is `/model` typed into agy's own terminal. Omnigent 0.26.0 does not have it either
+(read in its package), and the page that ships in the 0.23.0 and 0.26.0 packages has no model menu for
+Antigravity at all: a server that offers one carries its own page and its own server routes.
+
+What this patch adds, on the host side only (the page and the server need their own change, see
+docs/OMNIGENT-PATCHES.md):
+
+  * `omnigent/harnesses/antigravity_native/models.py` (new): runs `agy models`, which prints one model
+    per line as "<id><TAB><display name>", and caches the list for 60 seconds;
+  * `omnigent/host/connect.py`: the host's model-options answer for `antigravity-native`;
+  * `omnigent/runner/model_option_routes.py`: `GET /v1/sessions/{id}/antigravity-model-options` and
+    the same list through the generic route;
+  * `omnigent/runner/native_controls.py` and `omnigent/runner/app.py`: a `model_change` for an
+    Antigravity conversation selects the model in agy;
+  * `omnigent/harnesses/antigravity_native/bridge.py`: `inject_model_command`, which types
+    `/model <id>` into agy's terminal only when agy is idle and its input box is empty, waits for agy's
+    own model list to show the requested row before it presses Enter, and accepts the change only when
+    agy answers "Model set to <name>" or "Model already set to <name>". With text in the input box it
+    refuses and leaves the text alone; while agy is working it refuses.
+
+The code was written for Omnigent 0.23.0 on 2026-12-05 and corrected on 2026-12-17: agy hides its idle
+footer while the input box holds text, so a draft used to be reported as "busy" (the draft is now looked
+for first), and choosing the model that was already selected used to be reported as a failure although
+agy had answered "Model already set to ..." (that answer now counts). The 0.23.0 code of 2026-12-05 was
+tried with agy 1.5.25 on a 0.23.0 test server, through the server's own call for a model change
+(PATCH /v1/sessions/<id> with model_override, not through a page that has the menu): switching, a model
+that is not in the list, and the next message, which was delivered and recorded on the new model; the
+two corrections of 2026-12-17 were tried the same way (the same model again, a draft in the input box).
+Not tried: a host installed by this kit, any other agy version, the page. Nobody has read or reviewed
+this code; it was written and checked by AI.
+
+Guards:
+
+  * a version gate -- only the Omnigent releases this was made for (EXPECTED_VERSIONS) are patched;
+    anything else is reported and skipped. A later release that has the feature itself is skipped the
+    same way, so nothing here has to be removed when upstream catches up;
+  * four of the files are patched only when their SHA-256 is exactly that of the release's own file,
+    and the result must have the recorded SHA-256. `bridge.py`, which the onboarding patch
+    (omnigent-agy-onboarding-patch.py) changes too, gets the new function at one exact anchor instead,
+    every name the function uses must exist in that file, and the result must parse; the two patches
+    give the same bytes in either order;
+  * all or nothing: every file is checked before the first one is written, and a file that is neither
+    the release's own nor this patch's result stops the whole patch. The files are written in an order
+    in which every intermediate state imports: models.py, bridge.py, native_controls.py,
+    model_option_routes.py, connect.py, app.py;
+  * the pristine file is kept as `<name>.orig` on the first run. It is created exclusively and from the
+    very bytes that were checked; a name that is already there as a file is kept as it is, and one that
+    is a symlink (dangling or not) makes the patch refuse rather than write through it;
+  * every file goes to a uniquely named temporary file in the same directory (mode copied), is flushed
+    and synced, and is renamed over the old one, so neither a reader nor a concurrent run sees a partial
+    file and a hard link into the package cache is never written through;
+  * a scoped install (PI_AGENT_HOME) never patches an Omnigent outside it. --site-packages names a
+    directory directly and bypasses that guard (tests and build time only).
+
+A running Omnigent host keeps the code it loaded, and its runner zygote fingerprints every `*.py` of the
+package when it starts: changing these files under a running host makes the zygote refuse its next fork
+(docs/OPERATIONS-GOTCHAS.md section 24), and the host itself gets none of this until it is restarted. So
+this runs before a host starts: omnigent-apply-patches.py runs it at every Pi Web start and right after
+the plugin installed Omnigent, and by default skips it while a host of the install is running.
+
+It never fails the service: every abnormal path logs and exits 0 (use --strict to fail a build).
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import builtins
+import glob
+import hashlib
+import os
+import re
+import stat
+import symtable
+import sys
+import tempfile
+
+# The releases this was made for. Adding one means porting the patch to it: new SHA-256 values for the
+# four gated files, a new diff for each, and the anchor of bridge.py read again (docs/OMNIGENT-PATCHES.md).
+EXPECTED_VERSIONS = ["0.23.0"]
+
+ANTIGRAVITY = os.path.join("omnigent", "harnesses", "antigravity_native")
+MODELS_PATH = os.path.join(ANTIGRAVITY, "models.py")
+BRIDGE_PATH = os.path.join(ANTIGRAVITY, "bridge.py")
+BRIDGE_ANCHOR = "\n\n\ndef send_interaction_keys_via_tui("
+BRIDGE_FUNCTION = "inject_model_command"
+
+# Roots to search when --tool-dir is not given: the uv tool install and the native installer's bundled copy.
+DEFAULT_ROOTS = (
+    os.path.expanduser("~/.local/share/uv/tools/omnigent"),
+    os.path.expanduser("~/.local/share/pi-agent/data/omnigent-plugin/uv/tools/omnigent"),
+)
+
+MODELS_SHA256 = 'b27d0ddbdca6008f5790bb31acb5fb516231e0dcb7f0c55b678fb58c6b9332f2'
+
+MODELS_SOURCE = r'''"""Authenticated model discovery from the official Antigravity CLI."""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import threading
+import time
+
+from omnigent.harnesses.antigravity_native.launch import agy_binary_path
+
+_MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]*")
+_ANSI_ESCAPE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+_MODEL_OPTIONS_TTL_S = 60.0
+_MODEL_LIST_TIMEOUT_S = 12.0
+_model_options_cache: dict[str, tuple[float, list[dict[str, object]]]] = {}
+_model_options_lock = threading.Lock()
+
+
+def list_antigravity_cli_model_options(*, now: float | None = None) -> list[dict[str, object]]:
+    """Return agy's authenticated tab-separated catalog, caching successful probes.
+
+    The CLI does not report a default, so every row remains an explicit pick.
+    Errors never become an empty or fabricated catalog.
+    """
+    executable = agy_binary_path()
+    timestamp = time.monotonic() if now is None else now
+    with _model_options_lock:
+        cached = _model_options_cache.get(executable)
+        if cached is not None and timestamp - cached[0] < _MODEL_OPTIONS_TTL_S:
+            return [dict(row) for row in cached[1]]
+        try:
+            result = subprocess.run(
+                [executable, "models"],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=_MODEL_LIST_TIMEOUT_S,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise RuntimeError(
+                "Could not run 'agy models'; check the Antigravity CLI login."
+            ) from exc
+        if result.returncode:
+            raise RuntimeError(
+                f"'agy models' failed with code {result.returncode}; "
+                "check the Antigravity CLI login."
+            )
+        options: dict[str, dict[str, object]] = {}
+        for line in _ANSI_ESCAPE.sub("", result.stdout).splitlines():
+            model_id, separator, display_name = line.partition("\t")
+            model_id, display_name = model_id.strip(), display_name.strip()
+            if not separator or not _MODEL_ID.fullmatch(model_id) or not display_name:
+                continue
+            if any(ord(char) < 32 or ord(char) == 127 for char in display_name):
+                continue
+            options.setdefault(
+                model_id,
+                {
+                    "id": model_id,
+                    "model": model_id,
+                    "displayName": display_name,
+                    "isDefault": False,
+                },
+            )
+        if not options:
+            raise RuntimeError("'agy models' returned no usable model choices.")
+        rows = list(options.values())
+        _model_options_cache[executable] = (timestamp, rows)
+        return [dict(row) for row in rows]
+'''
+
+BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
+    bridge_dir: Path,
+    *,
+    model: str,
+    display_name: str,
+    timeout_s: float = 5.0,
+) -> None:
+    """Select an authenticated catalog model and require agy's confirmation.
+
+    Wait for the exact slash command and matching picker row before Enter so
+    a startup notice cannot consume the slash and turn it into a user message.
+    Busy panes and existing drafts are left untouched.
+    """
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]*", model):
+        raise ValueError("Antigravity requires a model id from its catalog.")
+    if not display_name or any(ord(char) < 32 or ord(char) == 127 for char in display_name):
+        raise ValueError("Antigravity requires a valid model display name.")
+    deadline = time.monotonic() + timeout_s
+    info = _wait_for_tmux_info(bridge_dir, timeout_s=timeout_s)
+    socket_path, target = info["socket_path"], info["tmux_target"]
+    if not _session_alive(socket_path, target):
+        raise RuntimeError("The Antigravity terminal exited; restart the session.")
+    pane = _capture_pane(socket_path, target)
+    if _AGY_ACTIVE_MARKER in pane:
+        raise RuntimeError("Wait until Antigravity is idle before changing its model.")
+    # agy hides its idle footer while the input box holds text, so look for a draft
+    # before judging idleness: otherwise a draft is reported as "busy".
+    draft = _agy_draft_candidate_lines(_agy_input_region(pane))
+    if draft and draft != ["Auto mode: edits & safe commands auto-approved (shift+tab to cycle)"]:
+        raise RuntimeError(
+            "Clear the text in the Antigravity terminal's input box before changing its model."
+        )
+    if _AGY_IDLE_MARKER not in pane:
+        raise RuntimeError("Wait until Antigravity is idle before changing its model.")
+    command = f"/model {model}"
+    _run_tmux(socket_path, "send-keys", "-t", target, "-l", command)
+    while time.monotonic() < deadline:
+        pane = _capture_pane(socket_path, target)
+        if (
+            _agy_draft_candidate_lines(_agy_input_region(pane)) == [command]
+            and any(
+                line.strip().lstrip(">").strip().endswith(model) and display_name in line
+                for line in pane.splitlines()
+            )
+            and "enter Select" in pane
+        ):
+            break
+        time.sleep(_TMUX_POLL_INTERVAL_S)
+    else:
+        raise RuntimeError(
+            "Antigravity did not show the requested model choice; no command was submitted."
+        )
+    # agy answers "Model set to <name>" after a change and "Model already set to <name>"
+    # when the model was already selected; both confirm the requested model.
+    confirmations = (f"Model set to {display_name}", f"Model already set to {display_name}")
+
+    def _confirmed(text: str) -> int:
+        return sum(text.count(confirmation) for confirmation in confirmations)
+
+    baseline_confirmations = _confirmed(pane)
+    _run_tmux(socket_path, "send-keys", "-t", target, "Enter")
+    while time.monotonic() < deadline:
+        pane = _capture_pane(socket_path, target)
+        if (
+            _confirmed(pane) > baseline_confirmations
+            and _AGY_IDLE_MARKER in pane
+            and not _agy_draft_candidate_lines(_agy_input_region(pane))
+        ):
+            return
+        time.sleep(_TMUX_POLL_INTERVAL_S)
+    raise RuntimeError("Antigravity did not confirm the requested model switch.")
+'''
+
+# (path inside site-packages, SHA-256 of the release's own file, SHA-256 after the patch, unified diff),
+# in the order they are written. A diff line that is empty stands for an empty context line.
+GATED = (
+    # the runner's handler for a model change of an Antigravity conversation
+    (os.path.join('omnigent', 'runner', 'native_controls.py'),
+     '3c103ab5861bf4ea27589920f163431e774415ad8ad835b00674d3f2c85a7428',
+     'a3ec9ffa75637d490596fe30ca40032c16f78dcd305fc45f3ee9e081459dd4b1',
+     r'''--- a/omnigent/runner/native_controls.py
++++ b/omnigent/runner/native_controls.py
+@@ -50,6 +50,7 @@
+     _opencode_model_options_from_catalog,
+     _opencode_model_ref,
+     _readvertise_live_claude_tmux_target,
++    _session_labels_for_runner_spawn,
+ )
+ from omnigent.runner.resource_registry import CODEX_NATIVE_TERMINAL_ROLE, SessionResourceRegistry
+ from omnigent.spec.types import AgentSpec
+@@ -303,6 +304,9 @@
+     """Native-harness control handlers the runner app's event dispatch calls."""
+
+     codex_native_model_options: Callable[[str], Coroutine[Any, Any, list[_JsonObject]]]
++    handle_antigravity_native_model_change: Callable[
++        [str, str | None], Coroutine[Any, Any, Response]
++    ]
+     handle_claude_native_btw_dismiss: Callable[[str], Coroutine[Any, Any, Response]]
+     handle_claude_native_clear: Callable[[str], Coroutine[Any, Any, Response]]
+     handle_claude_native_compact: Callable[[str], Coroutine[Any, Any, Response]]
+@@ -1753,6 +1757,79 @@
+             )
+         return Response(status_code=204)
+
++    async def _handle_antigravity_native_model_change(
++        conv_id: str,
++        model: str | None,
++    ) -> Response:
++        from omnigent.harnesses.antigravity_native.bridge import (
++            ANTIGRAVITY_NATIVE_BRIDGE_ID_LABEL_KEY,
++            bridge_dir_for_bridge_id,
++            inject_model_command,
++        )
++        from omnigent.harnesses.antigravity_native.models import list_antigravity_cli_model_options
++
++        if not model or not model.strip():
++            return JSONResponse(
++                status_code=400,
++                content={
++                    "error": "invalid_input",
++                    "detail": "Choose an Antigravity model explicitly.",
++                },
++            )
++        if conv_id in _active_turns or _native_pane_status.get(conv_id) in {"running", "waiting"}:
++            return JSONResponse(
++                status_code=409,
++                content={"error": "session_busy", "detail": "Wait until Antigravity is idle."},
++            )
++        try:
++            options = await asyncio.to_thread(list_antigravity_cli_model_options)
++            selected = next((option for option in options if option["id"] == model.strip()), None)
++            if selected is None:
++                return JSONResponse(
++                    status_code=400,
++                    content={
++                        "error": "invalid_input",
++                        "detail": "Model is not in Antigravity's catalog.",
++                    },
++                )
++            labels = await _session_labels_for_runner_spawn(
++                server_client=server_client, session_id=conv_id
++            )
++            bridge_id = labels.get(ANTIGRAVITY_NATIVE_BRIDGE_ID_LABEL_KEY) or conv_id
++            await asyncio.to_thread(
++                inject_model_command,
++                bridge_dir_for_bridge_id(bridge_id),
++                model=str(selected["id"]),
++                display_name=str(selected["displayName"]),
++                timeout_s=5.0,
++            )
++        except (RuntimeError, ValueError, OSError, httpx.HTTPError) as exc:
++            return JSONResponse(
++                status_code=503,
++                content={
++                    "error": "antigravity_native_model_failed",
++                    "detail": _client_safe_error_detail(
++                        exc, context="antigravity-native model change"
++                    ),
++                },
++            )
++        try:
++            response = await server_client.post(
++                f"/v1/sessions/{urllib.parse.quote(conv_id, safe='')}/events",
++                json={"type": "external_model_change", "data": {"model": selected["id"]}},
++                timeout=5.0,
++            )
++            response.raise_for_status()
++        except (httpx.HTTPError, DatabricksAuthError):
++            # The confirmed CLI change cannot be rolled back by a failed mirror.
++            # Its reader persists the same model when the next turn begins.
++            _logger.warning("Could not persist confirmed Antigravity model for %s", conv_id)
++            _publish_event(
++                conv_id,
++                {"type": "session.model", "conversation_id": conv_id, "model": selected["id"]},
++            )
++        return Response(status_code=204)
++
+     async def _handle_kiro_native_model_change(
+         conv_id: str,
+         model: str | None,
+@@ -2640,6 +2717,7 @@
+         return Response(status_code=204)
+
+     return NativeControls(
++        handle_antigravity_native_model_change=_handle_antigravity_native_model_change,
+         codex_native_model_options=_codex_native_model_options,
+         handle_claude_native_btw_dismiss=_handle_claude_native_btw_dismiss,
+         handle_claude_native_clear=_handle_claude_native_clear,
+'''),
+    # the runner's model list for an Antigravity conversation
+    (os.path.join('omnigent', 'runner', 'model_option_routes.py'),
+     '20e81f8b15ac1f8113320f26d0caa167cb81d94d35444eb3f31875c652712180',
+     '64ae1d5dc49a8c6e18596227ad46a6082d43aea7ed412719338210aab6a9a972',
+     r'''--- a/omnigent/runner/model_option_routes.py
++++ b/omnigent/runner/model_option_routes.py
+@@ -202,6 +202,34 @@
+             )
+         return JSONResponse(status_code=200, content={"models": models})
+
++    @app.get("/v1/sessions/{session_id}/antigravity-model-options")
++    async def get_session_antigravity_model_options(session_id: str) -> JSONResponse:
++        if _session_harness_name(session_id) != "antigravity-native":
++            return JSONResponse(status_code=200, content={"models": []})
++        from omnigent.harnesses.antigravity_native.models import (
++            list_antigravity_cli_model_options,
++        )
++
++        try:
++            models = await asyncio.to_thread(list_antigravity_cli_model_options)
++        except Exception as exc:
++            _logger.warning(
++                "Antigravity-native model discovery failed for session=%s",
++                session_id,
++                exc_info=True,
++                extra={"session_id": session_id},
++            )
++            return JSONResponse(
++                status_code=503,
++                content={
++                    "error": "antigravity_native_model_options_failed",
++                    "detail": _client_safe_error_detail(
++                        exc, context="antigravity-native model options"
++                    ),
++                },
++            )
++        return JSONResponse(status_code=200, content={"models": models})
++
+     @app.get("/v1/sessions/{session_id}/cursor-model-options")
+     async def get_session_cursor_model_options(session_id: str) -> JSONResponse:
+         if _session_harness_name(session_id) != "cursor-native":
+@@ -383,6 +411,8 @@
+             return await get_session_kiro_model_options(session_id)
+         if harness == "devin-native":
+             return await get_session_devin_model_options(session_id)
++        if harness == "antigravity-native":
++            return await get_session_antigravity_model_options(session_id)
+         return JSONResponse(status_code=200, content={"models": []})
+
+     @app.post("/v1/sessions/{session_id}/skills/resolve")
+'''),
+    # the host's model-options answer for antigravity-native
+    (os.path.join('omnigent', 'host', 'connect.py'),
+     'ddb95f53389f934a0da8864e726336fe4dbf305c32c16cc6f15e548b7b64e6e5',
+     'cb6a36cca9f8e65aa25486cfb15945c43dde4c3608b7d1eb02555ec1bb1b6e2c',
+     r'''--- a/omnigent/host/connect.py
++++ b/omnigent/host/connect.py
+@@ -4416,6 +4416,21 @@
+                 models=with_source(pi_models),
+             )
+
++        if harness == "antigravity-native":
++            from omnigent.harnesses.antigravity_native.models import (
++                list_antigravity_cli_model_options,
++            )
++
++            try:
++                models = await asyncio.to_thread(list_antigravity_cli_model_options)
++            except (RuntimeError, ValueError, OSError) as exc:
++                return HostModelOptionsResultFrame(
++                    request_id=frame.request_id, status="failed", error=str(exc)
++                )
++            return HostModelOptionsResultFrame(
++                request_id=frame.request_id, status="ok", models=with_source(models)
++            )
++
+         if harness == "devin-native":
+             # devin authenticates through its own CLI login; the host shells
+             # ``devin models list`` (list_devin_cli_model_options) to preview the
+'''),
+    # the runner's model_change dispatch
+    (os.path.join('omnigent', 'runner', 'app.py'),
+     '17ee2990872e90ddcab355899018aacc20a0a23b7cf85d6382638ac9d9148871',
+     '93ff11daf58d3e48aca97a3df5b3e8a32b4be79d81ae3d5a849f96027c61f6ce',
+     r'''--- a/omnigent/runner/app.py
++++ b/omnigent/runner/app.py
+@@ -8484,6 +8484,7 @@
+         if body_type == "model_change":
+             harness = _session_harness_name(conversation_id)
+             if harness in (
++                "antigravity-native",
+                 "claude-native",
+                 "codex-native",
+                 "cursor-native",
+@@ -8524,6 +8525,11 @@
+                         conversation_id,
+                         model,
+                     )
++                if harness == "antigravity-native":
++                    return await _handle_antigravity_native_model_change(
++                        conversation_id,
++                        model,
++                    )
+                 if harness == "opencode-native":
+                     return await _handle_opencode_native_model_change(
+                         conversation_id,
+@@ -8984,6 +8990,9 @@
+         server_client=server_client,
+     )
+     _codex_native_model_options = _native_controls.codex_native_model_options
++    _handle_antigravity_native_model_change = (
++        _native_controls.handle_antigravity_native_model_change
++    )
+     _handle_claude_native_btw_dismiss = _native_controls.handle_claude_native_btw_dismiss
+     _handle_claude_native_clear = _native_controls.handle_claude_native_clear
+     _handle_claude_native_compact = _native_controls.handle_claude_native_compact
+'''),
+)
+
+
+class Refused(Exception):
+    """The patch cannot be applied safely; nothing more is written."""
+
+
+def log(msg: str) -> None:
+    print(f"[omnigent-agy-model-switch-patch] {msg}", flush=True)
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def find_site_packages(root: str) -> str | None:
+    """Return omnigent's site-packages, whichever CPython built the env."""
+    hits = sorted(glob.glob(os.path.join(root, "lib", "python3.*", "site-packages")))
+    return hits[-1] if hits else None
+
+
+def installed_versions(site_packages: str) -> list[str]:
+    found = []
+    for path in sorted(glob.glob(os.path.join(site_packages, "omnigent-*.dist-info"))):
+        name = os.path.basename(path)
+        found.append(name[len("omnigent-") : -len(".dist-info")])
+    return found
+
+
+_HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+def apply_diff(source: str, diff: str) -> str:
+    """Apply a unified diff strictly: every context and removed line must be where the diff says."""
+    lines = source.splitlines(keepends=True)
+    out: list[str] = []
+    cursor = 0
+    body = diff.splitlines(keepends=True)
+    index = 0
+    while index < len(body) and not body[index].startswith("@@"):
+        index += 1
+    while index < len(body):
+        match = _HUNK.match(body[index])
+        if not match:
+            raise Refused(f"unexpected diff line {body[index]!r}")
+        start = int(match.group(1)) - (0 if match.group(2) == "0" else 1)
+        if start < cursor:
+            raise Refused("overlapping hunks")
+        out.extend(lines[cursor:start])
+        cursor = start
+        index += 1
+        while index < len(body) and not body[index].startswith("@@"):
+            line = body[index]
+            if line.startswith("\\"):
+                index += 1
+                continue
+            tag, text = (line[:1], line[1:]) if line.strip("\r\n") else (" ", "\n")
+            if tag in (" ", "-"):
+                if cursor >= len(lines) or lines[cursor] != text:
+                    raise Refused(f"diff context does not match at line {cursor + 1}")
+                if tag == " ":
+                    out.append(text)
+                cursor += 1
+            elif tag == "+":
+                out.append(text)
+            else:
+                raise Refused(f"unexpected diff line {line!r}")
+            index += 1
+    out.extend(lines[cursor:])
+    return "".join(out)
+
+
+def function_source(source: str, name: str) -> str | None:
+    """The text of the one top-level function `name`; None when there is none, "<duplicate>" for several."""
+    tree = ast.parse(source)
+    found = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name]
+    if len(found) != 1:
+        return None if not found else "<duplicate>"
+    lines = source.splitlines(keepends=True)
+    return "".join(lines[found[0].lineno - 1 : found[0].end_lineno])
+
+
+def module_names(tree: ast.Module) -> set[str]:
+    """Every name the module itself defines at its top level, also inside module-level if/try/with blocks."""
+    names: set[str] = set()
+    stack: list[ast.AST] = list(tree.body)
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            names.update((a.asname or a.name).split(".")[0] for a in node.names)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.For, ast.AsyncFor)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                names.update(n.id for n in ast.walk(target) if isinstance(n, ast.Name))
+            stack.extend(getattr(node, "body", []) + getattr(node, "orelse", []))
+        else:
+            for field in ("body", "orelse", "finalbody", "handlers"):
+                value = getattr(node, field, None)
+                if isinstance(value, list):
+                    stack.extend(value)
+    return names
+
+
+def global_names_used(function_text: str) -> set[str]:
+    """The names a function (and the functions inside it) looks up outside itself."""
+    used: set[str] = set()
+
+    def walk(table: symtable.SymbolTable) -> None:
+        for symbol in table.get_symbols():
+            if symbol.is_global() and symbol.is_referenced():
+                used.add(symbol.get_name())
+        for child in table.get_children():
+            walk(child)
+
+    walk(symtable.symtable(function_text, "<inject_model_command>", "exec"))
+    return used
+
+
+def read(path: str) -> tuple[bytes, os.stat_result]:
+    info = os.lstat(path)
+    if not stat.S_ISREG(info.st_mode):
+        raise Refused(f"{path} is not a regular file")
+    with open(path, "rb") as handle:
+        return handle.read(), info
+
+
+def fsync_directory(directory: str) -> None:
+    """Make the rename durable where the platform lets a directory be synced; never an error."""
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def keep_pristine(backup: str, raw: bytes, info: os.stat_result) -> bool:
+    """Create ``backup`` from the bytes that were checked, unless it is already there.
+
+    Returns True when it was created. The create is exclusive (O_EXCL), so there is no check-then-copy
+    window, and it never follows a name somebody planted: a symlink at ``backup``, dangling or not,
+    makes the patch refuse. A partial copy is removed again.
+    """
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(backup, flags, 0o600)
+    except FileExistsError:
+        try:
+            plain = stat.S_ISREG(os.lstat(backup).st_mode)
+        except OSError:
+            plain = True  # gone again in the meantime: somebody else made it, which is all we wanted
+        if not plain:
+            raise Refused(f"{backup} is there but is not a regular file -- refusing to patch without a real backup")
+        return False
+    done = False
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(raw)
+            handle.flush()
+            os.fchmod(handle.fileno(), stat.S_IMODE(info.st_mode))
+            try:
+                os.fsync(handle.fileno())
+            except OSError:
+                pass
+        os.utime(backup, ns=(info.st_atime_ns, info.st_mtime_ns))
+        done = True
+    finally:
+        if not done:
+            try:
+                os.unlink(backup)
+            except OSError:
+                pass
+    return True
+
+
+def write_atomically(target: str, data: bytes, mode: int) -> None:
+    """Replace ``target`` with ``data`` through a uniquely named file in the same directory."""
+    directory = os.path.dirname(target)
+    fd, temporary = tempfile.mkstemp(prefix="." + os.path.basename(target) + ".",
+                                     suffix=".patch-tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fchmod(handle.fileno(), mode)
+            try:
+                os.fsync(handle.fileno())
+            except OSError:
+                pass
+        os.replace(temporary, target)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+    fsync_directory(directory)
+
+
+def plan(site_packages: str) -> list[tuple[str, bytes | None, bytes, int]]:
+    """Return (target, pristine bytes or None for a new file, new bytes, mode) for every file to write.
+
+    Raises Refused when any file is not what this patch knows; nothing has been written by then.
+    """
+    writes: list[tuple[str, bytes | None, bytes, int]] = []
+
+    bridge = os.path.join(site_packages, BRIDGE_PATH)
+    raw, info = read(bridge)
+    models = os.path.join(site_packages, MODELS_PATH)
+    try:
+        models_raw, _ = read(models)
+    except FileNotFoundError:
+        writes.append((models, None, MODELS_SOURCE.encode("utf-8"), stat.S_IMODE(info.st_mode)))
+    else:
+        if sha256(models_raw) != MODELS_SHA256:
+            raise Refused(f"{MODELS_PATH} exists and is not this patch's file")
+
+    text = raw.decode("utf-8")
+    present = function_source(text, BRIDGE_FUNCTION)
+    if present is None:
+        if text.count(BRIDGE_ANCHOR) != 1:
+            raise Refused(f"{BRIDGE_PATH}: the anchor is not there exactly once")
+        missing = sorted(global_names_used(BRIDGE_FUNCTION_SOURCE) - module_names(ast.parse(text)) - set(dir(builtins)) - {BRIDGE_FUNCTION})
+        if missing:
+            raise Refused(f"{BRIDGE_PATH}: {BRIDGE_FUNCTION} needs {', '.join(missing)}, which this file does not define")
+        patched = text.replace(BRIDGE_ANCHOR, "\n\n\n" + BRIDGE_FUNCTION_SOURCE + BRIDGE_ANCHOR[1:], 1)
+        if function_source(patched, BRIDGE_FUNCTION) != BRIDGE_FUNCTION_SOURCE:
+            raise Refused(f"{BRIDGE_PATH}: the inserted function does not read back")
+        writes.append((bridge, raw, patched.encode("utf-8"), stat.S_IMODE(info.st_mode)))
+    elif present != BRIDGE_FUNCTION_SOURCE:
+        raise Refused(f"{BRIDGE_PATH} already has a different {BRIDGE_FUNCTION}")
+
+    for relative, before, after, diff in GATED:
+        target = os.path.join(site_packages, relative)
+        raw, info = read(target)
+        digest = sha256(raw)
+        if digest == after:
+            continue
+        if digest != before:
+            raise Refused(f"{relative} is neither the release's own file nor this patch's result")
+        patched_bytes = apply_diff(raw.decode("utf-8"), diff).encode("utf-8")
+        if sha256(patched_bytes) != after:
+            raise Refused(f"{relative}: the result does not have the recorded SHA-256")
+        writes.append((target, raw, patched_bytes, stat.S_IMODE(info.st_mode)))
+
+    for target, _, data, _ in writes:
+        ast.parse(data.decode("utf-8"), filename=target)
+    return writes
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--tool-dir", action="append", default=[],
+                        help="omnigent venv root; repeatable. Defaults are searched when omitted or unmatched.")
+    parser.add_argument("--site-packages",
+                        help="patch the omnigent in this site-packages directly (tests, build time); "
+                             "this bypasses the PI_AGENT_HOME scope guard")
+    parser.add_argument("--expected-version", action="append", default=[],
+                        help="only patch these omnigent versions; anything else is reported and skipped")
+    parser.add_argument("--check", action="store_true", help="report the state and change nothing")
+    parser.add_argument("--strict", action="store_true", help="exit non-zero when the patch does not apply (build time)")
+    args = parser.parse_args()
+
+    # At runtime an unapplied patch means the page has no Antigravity model menu, never a dead service, so
+    # every path exits 0. A build must fail loudly instead: --strict.
+    def give_up(message: str) -> int:
+        log(message)
+        return 1 if args.strict else 0
+
+    expected = args.expected_version or EXPECTED_VERSIONS
+
+    if args.site_packages:
+        if not os.path.isdir(args.site_packages):
+            return give_up(f"{args.site_packages} is not a directory -- nothing to patch")
+        site_packages = args.site_packages
+    else:
+        roots = [*args.tool_dir, *DEFAULT_ROOTS]
+        # A scoped install must never wander into the machine owner's own omnigent: DEFAULT_ROOTS includes
+        # ~/.local/share/uv/tools/omnigent, which on a workstation is their live install, not ours. When
+        # PI_AGENT_HOME says we are a scoped install, only roots under it are eligible.
+        scope = os.environ.get("PI_AGENT_HOME")
+        scope = os.path.realpath(scope) if scope else None
+        site_packages = None
+        for root in roots:
+            candidate = find_site_packages(root)
+            if not candidate:
+                continue
+            if scope and not os.path.realpath(candidate).startswith(scope + os.sep):
+                log(f"skipping {root}: outside PI_AGENT_HOME ({scope}) -- refusing to patch another install")
+                continue
+            site_packages = candidate
+            log(f"found omnigent under {root}")
+            break
+        if site_packages is None:
+            return give_up(f"no omnigent install under any of {roots} -- nothing to patch")
+
+    versions = installed_versions(site_packages)
+    if len(versions) > 1:
+        return give_up(f"more than one omnigent-*.dist-info under {site_packages} ({', '.join(versions)}) -- "
+                       "cannot tell which release this is; nothing patched")
+    version = versions[0] if versions else None
+    if version not in expected:
+        return give_up(
+            f"omnigent {version or 'unknown'} is installed but this patch was made for {expected} -- SKIPPING, "
+            f"nothing patched. A newer release needs this patch ported to it first (docs/OMNIGENT-PATCHES.md)."
+        )
+
+    try:
+        writes = plan(site_packages)
+    except (Refused, OSError, UnicodeDecodeError, SyntaxError) as error:
+        return give_up(f"not patched: {error} -- leaving every file alone")
+    if not writes:
+        log(f"omnigent {version}: already patched -- no change")
+        return 0
+    names = ", ".join(os.path.relpath(target, site_packages) for target, _, _, _ in writes)
+    if args.check:
+        log(f"omnigent {version} needs the patch ({len(writes)} files: {names}) -- --check, nothing written")
+        return 0
+
+    written: list[str] = []
+    try:
+        for target, pristine, data, mode in writes:
+            if pristine is not None:
+                if keep_pristine(target + ".orig", pristine, os.lstat(target)):
+                    log(f"kept the pristine file as {os.path.basename(target)}.orig")
+            write_atomically(target, data, mode)
+            written.append(target)
+    except (Refused, OSError) as error:
+        return give_up(f"stopped part way, at {target}: {error}; the {len(written)} files written so far "
+                       "import, and the next run completes the rest")
+    log(f"patched omnigent {version} ({len(writes)} files)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
