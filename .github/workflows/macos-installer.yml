@@ -32,6 +32,17 @@ jobs:
           node --test tests/agy-session-helper.test.mjs
       - name: claude, codex and pi wrapper fixtures
         run: /bin/bash tests/cli-wrappers.sh
+      # The hermetic suites of the new install checks. Nothing here reaches the network or starts a service: a stand-in df and
+      # stand-in tools, planted files, and a planted /proc (the doctor's own folder-only branch is the one every Mac takes).
+      - name: Disk space check before the first stage (macOS system bash, stand-in df and tools)
+        timeout-minutes: 10
+        run: /bin/bash tests/disk-preflight.sh
+      - name: Pi Agent doctor, with and without /proc
+        timeout-minutes: 10
+        run: node --test tests/pi-agent-doctor.test.mjs
+      - name: One Omnigent release in every place that names it
+        timeout-minutes: 10
+        run: /bin/bash tests/omnigent-pin-consistency.sh
       - name: Complete scoped install and credential-free lifecycle
         env:
           NATIVE_MAC_ARCH: ${{ matrix.arch }}

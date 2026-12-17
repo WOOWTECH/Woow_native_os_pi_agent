@@ -2,7 +2,14 @@
 
 `macos-installer.yml` runs the actual installer on macos-15 (arm64) and
 macos-15-intel (x64). Before that it runs the fixture tests of the Node and the
-Antigravity stage under the system's own `/bin/bash`. It builds the bundled tmux,
+Antigravity stage under the system's own `/bin/bash`, and three hermetic suites of
+the install checks: `tests/disk-preflight.sh` (the disk space check, with a
+stand-in `df`; the section that runs the real `install.sh` puts a failing stand-in
+in front of every program a stage would use), `tests/pi-agent-doctor.test.mjs` (the
+doctor, with a planted `/proc` through `PI_AGENT_DOCTOR_PROC_ROOT`, and, on the Mac
+only, its real no-`/proc` branch) and `tests/omnigent-pin-consistency.sh`. They
+were added without a Mac to run them on: the first run of that job on a macOS
+runner is their first run on macOS. It builds the bundled tmux,
 then runs preflight, node, fetch, piweb, clis, shared, antigravity, paseo, omnigent,
 wire and service. All downloads
 and installs use a fresh owned root, account HOME and caches. No brew, sudo,
