@@ -1162,6 +1162,20 @@ otherwise it leaves the old one in place and reports `OMNIGENT_UPGRADE_PENDING`,
   `pi-omnigent repair --update`. The plugin's notes say that its search for a process that runs from the old Omnigent
   and its stop of the host on a Mac have only been exercised with test doubles, never on a real Mac.
 
+**The resume service must not cut that boot short.** On Linux `woow-native-connection.service` runs `pi-omnigent boot`
+(`pi-agent-resume.py`) next to Pi Web's own boot worker, and both start within a second of each other. The plugin
+replaces its Omnigent inside that boot, under the lock that serialises installs, and either of the two can take the
+lock. Until 0.2.18 the service stopped its boot after 180 seconds, which was enough for a boot that took seconds.
+Replacing Omnigent (uv fetches what changed and copies about 565 MB) can take longer, and a boot that is killed in
+the middle leaves uv running on its own and the lock free: the next boot then starts a second install on the same
+folder, and two installs on one folder take the environment away from each other and both fail (section 27).
+So the service lets one boot run as long as its own budget (780 seconds, inside `TimeoutStartSec=900`) while the
+Omnigent the plugin manages is not the release this install pins (read from the name of the `omnigent-*.dist-info`
+folder and from the `omnigent==` line of `omnigent/requirements.lock`; nothing is opened), and keeps 180 seconds
+otherwise, so a boot that hangs is still cut. This comes from reading the plugin's source and is covered by unit
+tests of the limit (`tests/test_local_resume.py`); which of the two boots takes the lock first was not observed on a
+live host. If both fail anyway, `pi-omnigent repair` and, for a half-built folder, section 27 lead out.
+
 **`pi-agent doctor`** is the check that it worked. It only reads, and it never opens `tool_relay.json`, which holds a
 bearer token (it looks at the file's kind, mode, size and time, and from `mcp_startup.json` it takes the status of
 the server named `omnigent` and a count, not the error text). It reports PASS, WARN, FAIL or NOTE for:

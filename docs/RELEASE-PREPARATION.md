@@ -7,10 +7,16 @@ Changes from 0.2.18:
 - **Omnigent 0.16.0 -> 0.23.0**, the release omnigent.woowtech.io runs (`PIN_OMNIGENT_VERSION` in `lib/pins.sh`). The
   hosts follow the server from now on: one pin, one hash lock and the plugin's own pin move together, and
   `tests/omnigent-pin-consistency.sh` (in CI) names the pair that is wrong. The bundled Omnigent plugin must be a
-  build made for 0.23.0, and on this branch it still is the 0.16.0 one: whoever assembles the release swaps it
-  (`PIN_OMNIGENT_PLUGIN_*` in `lib/pins.sh`, `candidate-packages/`, its manifest), and until then that test fails
-  on two checks, on purpose. A plugin pinned to another release cannot be installed against this lock: uv answers
-  "no solution", on every platform.
+  build made for 0.23.0, and it is: `0.3.45-antigravity.0` (`PIN_OMNIGENT_PLUGIN_*` in `lib/pins.sh`,
+  `candidate-packages/`, its manifest; sha256 `916b3f2c...b561`, source commit `beda9dda...` of the branch
+  `wip/omnigent-0.23.0` of the plugin's repository, which is local, not pushed, not merged and not read by a person).
+  It pins Omnigent 0.23.0. It replaces the Omnigent it manages when that is another release and nothing runs from it
+  (`uv tool install --force` in copy mode, at least 1 GiB free); otherwise the old one keeps serving and the plugin
+  reports `OMNIGENT_UPGRADE_PENDING`, which is a notice. `pi-omnigent repair --update` stops the plugin's own host
+  first (SIGTERM, up to 60 s). Its maintenance guard accepts 0.23.0 and, as already guarded, 0.16.0, and it gives
+  the host a real `OMNIGENT_DATA_DIR` (`DATA_DIR_UNSAFE` when it cannot). `tests/omnigent-pin-consistency.sh` passes
+  all its checks again. A plugin pinned to another release cannot be installed against this lock: uv answers "no
+  solution", on every platform.
   - **The lock.** `vendor/omnigent-requirements.lock` is recomputed for 0.23.0. It still has 94 packages (96 pins:
     cryptography and argon2-cffi-bindings are pinned twice, for Intel Macs and for the rest). Four pins change:
     `omnigent`, `omnigent-client` and `omnigent-ui-sdk` to 0.23.0, and `certifi` to 2026.11.20, which uv then
@@ -52,10 +58,40 @@ Changes from 0.2.18:
   and the macOS workflow were not run. The doctor was run on stand-in processes and folders only, never on a
   running host. No host was restarted onto 0.23.0 for this change: what the plugin does at that restart (replacing its
   Omnigent, or reporting the upgrade as pending) is taken from the plugin's source and release notes, not seen.
-- **Not in this entry yet.** The other changes of this release come from other branches and are not described here:
-  the patches for the Antigravity model switch, the connection port and the agent instructions of agy, the Pi model
-  picker, the plugin build for Omnigent 0.23.0 (its version and archive hash in `lib/pins.sh`, `candidate-packages/`,
-  the manifest and the pin chain) and the release tag. Whoever assembles the release adds them to this list.
+- **The kit's patches to Omnigent are applied by one step** (`rootfs/bin/omnigent-apply-patches.py`,
+  `docs/OMNIGENT-PATCHES.md`). The step holds the list and the order. `pi-web-start.sh` (every service start) and the
+  plugin hook (right after the plugin's own install of Omnigent, before a host can start from it, with
+  `--running-host ignore`) both call it; the wire stage installs the files ahead of the start script. The five
+  patches, in this order: Pi model options, Antigravity first run, Antigravity model switch, Antigravity port
+  detection, Antigravity instructions. Each is version-gated, anchored on the SHA-256 of the file it was written
+  against, idempotent and all-or-nothing, and exits 0 with a line that says why when it does not apply: on the real
+  0.16.0 files of a 0.2.18 host the last three print `SKIPPING` and the first two say "already patched". A patch
+  that a running host could not load yet is left for the next start (a Mac, where the host survives Pi Web).
+  - **Antigravity on 0.23.0: three patches.** The *model switch* lists agy's models on the host and switches an
+    Antigravity conversation's model (the host side only: the page and the server routes of a server that offers a
+    model menu are not part of Omnigent 0.23.0). The *port detection* makes a conversation find its own agy instead
+    of scanning the host's loopback listeners too early, 32 at a time and the wrong ones. The *instructions* patch
+    delivers an agent's instructions to agy as an always-on rule file in the conversation's private agy home, as
+    0.24.0 does. Each has fixtures taken from the 0.23.0 wheel (`tests/fixtures/omnigent-0.23.0/`) and its own test.
+    That agy 1.5.25 reads the rule file was not verified.
+  - **The Pi model picker on 0.23.0.** `omnigent-model-options-patch.py` knows 0.16.0 and 0.23.0. On 0.23.0 upstream
+    lists the declared providers that have an `apiKey` itself; the patch only asks `pi --list-models` for the ones it
+    skips, and gives the CLI 9 s (`docs/OPERATIONS-GOTCHAS.md` section 21).
+  - **Two of the patches change the same file, and the first draft of one refused the other's result.** The
+    model-switch patch knew `runner/app.py` only as the release ships it and as its own result; once the
+    instructions patch had changed the file it refused it at every start and failed `--strict`. It knows the file in
+    both states now (`ALSO_GATED`), and `tests/omnigent-patch-composition.sh` runs all five patches on the complete
+    0.23.0 files in eight orders, to the same eleven pinned files, and fails when the two patches stop agreeing.
+- **The resume service no longer cuts the upgrade's boot short.** `woow-native-connection.service` runs
+  `pi-omnigent boot` next to Pi Web's own boot worker and stopped it after 180 s. With plugin 0.3.45 the first boot
+  after the upgrade can replace Omnigent, which takes longer, and a boot killed in the middle leaves uv running with
+  the lock free, so the next boot starts a second install on the same folder (`docs/OPERATIONS-GOTCHAS.md` section
+  27). While the Omnigent the plugin manages is not the release this install pins, the boot may now use the 780 s
+  of the service's budget; otherwise it keeps 180 s (`rootfs/bin/pi-agent-resume.py`, `tests/test_local_resume.py`).
+  Reasoned from the plugin's source; which of the two boots takes the plugin's lock first was not seen on a host.
+- **Not done.** Nothing here was run on a host: every patch was run on the wheels' own files, the plugin on
+  stand-ins, and no host went from 0.16.0 to 0.23.0. The release tag is not made, and the AI reviews of this release
+  that the release route needs are not recorded.
 
 ## 0.2.18
 
