@@ -1050,12 +1050,27 @@ report_omnigent_upgrade() {
     const up = status && status.upgrade;
     if (!up || up.code !== "OMNIGENT_UPGRADE_PENDING") process.exit(0);
     const plain = (text, max) => String(text).replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
-    const release = text => /^[0-9A-Za-z.+-]{1,40}$/.test(String(text)) ? String(text) : "?";
-    const why = status.issue && status.issue.code === "OMNIGENT_UPGRADE_PENDING" && typeof status.issue.message === "string" ? plain(status.issue.message, 400) : "";
-    console.log("Omnigent " + release(up.from) + " is still installed here, and this release expects " + release(up.to) + " (OMNIGENT_UPGRADE_PENDING).");
+    const release = text => typeof text === "string" && /^[0-9A-Za-z.+-]{1,40}$/.test(text) ? text : "?";
+    // What the plugin recorded about why it has not replaced Omnigent. Either a reason of its own (upgrade.reason, or a damaged
+    // copy), which it writes in three languages (hints; `message` is Traditional Chinese, and the English one is for this log),
+    // or an issue that it stored, whose English sentences are its details (the message is Chinese) or, for a plugin that stores
+    // only a message, the message. The issue with derived: true is the generic notice of the plugin, made when it has stored nothing:
+    // that is "has not tried yet", not a reason.
+    const english = node => node.hints && typeof node.hints.en === "string" ? node.hints.en : typeof node.message === "string" ? node.message : "";
+    const said = issue => Array.isArray(issue.details) && issue.details.length && issue.details.every(item => typeof item === "string")
+      ? issue.details.join(" ") : typeof issue.message === "string" ? issue.message : "";
+    const stored = status.issue && status.issue.code === "OMNIGENT_UPGRADE_PENDING" && status.issue.derived !== true ? status.issue : null;
+    const reasoned = (typeof up.reason === "string" && up.reason) || up.damage;
+    const why = plain(reasoned ? english(up) : stored ? said(stored) : "", 400);
+    // `pi-omnigent repair --update` stops the plugin host and replaces; after a replacement that could not be undone or
+    // that is still running, the plugin names `pi-omnigent repair`, which puts the old copy back or finishes the check.
+    const verb = up.command === "pi-omnigent repair" ? "repair" : "repair --update";
+    console.log(up.damage && String(up.from) === String(up.to)
+      ? "The Omnigent installed here (" + release(up.to) + ") is damaged, and the plugin has not reinstalled it (OMNIGENT_UPGRADE_PENDING)."
+      : "Omnigent " + release(up.from) + " is still installed here, and this release expects " + release(up.to) + " (OMNIGENT_UPGRADE_PENDING).");
     console.log(why ? "The plugin said why it has not replaced it: " + why
       : "The plugin has not tried yet. It replaces Omnigent the next time Pi Web starts (conversations that are running then end), and says why in this status when it cannot.");
-    console.log("To do it by hand, when running conversations may end: " + bin + " repair --update");
+    console.log("To do it by hand, when running conversations may end: " + bin + " " + verb);
   ' "$bin" 2>/dev/null)" || return 0
   [ -n "$out" ] || return 0
   while IFS= read -r line; do warn "$line"; done <<< "$out"

@@ -10,7 +10,10 @@
 #   A  the function, against answers of `pi-omnigent status` written by hand: what it says, what it leaves out
 #   B  main(): it is the last thing an install does, and only for runs that can have changed the plugin
 #   C  the REAL plugin (the pinned package), over a stand-in Omnigent 0.16.0 that it manages: its own answer
-#      to `status` is what the function has to understand, before and after the plugin has recorded a reason
+#      to `status` is what the function has to understand, before and after the plugin has recorded a reason. The plugin
+#      makes an issue of its own when it has stored none (issue.derived), writes its sentence in three languages
+#      (hints; `message` is Traditional Chinese) and names the reason of its last attempt in upgrade.reason
+#      (low-disk, in-use, download-failed, ...) with the command that finishes it (upgrade.command).
 #
 #   tests/omnigent-upgrade-report.sh
 #
@@ -70,6 +73,29 @@ case "$out" in *"has not tried yet"*) no "...and not that it has not tried" "$ou
 canned '{"upgrade":{"code":"OMNIGENT_UPGRADE_PENDING","from":"0.16.0","to":"0.23.0"},"issue":{"code":"DEPENDENCIES_MISSING","message":"another problem"}}'
 out="$(run report_omnigent_upgrade)"
 case "$out" in *"another problem"*) no "an issue of another code is not the reason" "$out" ;; *"has not tried yet"*) ok "an issue of another code is not taken for the reason" ;; *) no "another code" "$out" ;; esac
+
+# The plugin that replaces without losing the old copy (0.3.45 as vendored since the second candidate) makes an issue of its own
+# when it has stored none, marks it derived, and writes every sentence in English, Traditional and Simplified Chinese.
+canned '{"phase":"new","upgrade":{"code":"OMNIGENT_UPGRADE_PENDING","message":"目前安裝的 Omnigent 是 0.16.0","hints":{"en":"Omnigent 0.16.0 is installed, but this plugin expects 0.23.0.","zh-TW":"x","zh-CN":"y"},"action":"repair","from":"0.16.0","to":"0.23.0","command":"pi-omnigent repair --update"},"issue":{"code":"OMNIGENT_UPGRADE_PENDING","message":"目前安裝的 Omnigent 是 0.16.0","hints":{"en":"Omnigent 0.16.0 is installed, but this plugin expects 0.23.0."},"derived":true}}'
+out="$(run report_omnigent_upgrade)"
+case "$out" in *"has not tried yet"*) ok "the plugin's own notice (a derived issue, no reason) is not taken for a reason: it has not tried yet" ;; *) no "a derived issue is not a reason" "$out" ;; esac
+case "$out" in *"目前安裝"*|*"but this plugin expects"*) no "...and its generic sentence is not printed as if it were the reason" "$out" ;; *) ok "...and its generic sentence is not printed as if it were the reason" ;; esac
+canned '{"phase":"new","upgrade":{"code":"OMNIGENT_UPGRADE_PENDING","message":"Omnigent 0.16.0 仍在運作中。尚未換成 0.23.0","hints":{"en":"Omnigent 0.16.0 is still installed and working. 0.23.0 was not installed: 1.4 GiB free where the plugin keeps it, about 2.1 GiB needed. Free some space, then run pi-omnigent repair --update.","zh-TW":"Omnigent 0.16.0 仍在運作中。","zh-CN":"x"},"action":"repair","from":"0.16.0","to":"0.23.0","reason":"low-disk","command":"pi-omnigent repair --update","free":1500000000,"needed":2300000000},"issue":{"code":"OMNIGENT_UPGRADE_PENDING","message":"Omnigent 0.16.0 仍在運作中。尚未換成 0.23.0","derived":true}}'
+out="$(run report_omnigent_upgrade)"
+case "$out" in *"The plugin said why it has not replaced it: Omnigent 0.16.0 is still installed and working. 0.23.0 was not installed: 1.4 GiB free"*) ok "a reason of the plugin's own (upgrade.reason, in a derived issue): its English sentence is printed" ;; *) no "the reason in upgrade.reason is printed in English" "$out" ;; esac
+case "$out" in *"has not tried yet"*|*"仍在運作中"*) no "...not 'has not tried yet', not the Chinese one" "$out" ;; *) ok "...not that it has not tried, and not the Chinese sentence" ;; esac
+case "$out" in *"$BIN repair --update"*) ok "...and the command is repair --update" ;; *) no "the command" "$out" ;; esac
+canned '{"upgrade":{"code":"OMNIGENT_UPGRADE_PENDING","message":"x","hints":{"en":"Omnigent could not be put back automatically after a failed replacement (the old copy could not be put back (EBUSY)). The old copy is kept; run pi-omnigent repair, which restores it."},"from":"0.16.0","to":"0.23.0","reason":"rollback-failed","command":"pi-omnigent repair"}}'
+out="$(run report_omnigent_upgrade)"
+case "$out" in *"$BIN repair"*) ;; *) no "rollback-failed: the command is repair" "$out" ;; esac
+case "$out" in *"$BIN repair --update"*) no "rollback-failed: the command is repair, not repair --update" "$out" ;; *"$BIN repair"*) ok "after a replacement that could not be undone the plugin names pi-omnigent repair, and so does the report" ;; esac
+canned '{"upgrade":{"code":"OMNIGENT_UPGRADE_PENDING","message":"x","hints":{"en":"The plugin'"'"'s own copy of Omnigent 0.23.0 is damaged (its core metadata is missing), and its conversation-history protection cannot be verified until it is reinstalled. It is reinstalled at the next start of Pi Web when nothing runs from it, or now with pi-omnigent repair --update."},"from":"0.23.0","to":"0.23.0","damage":"missing-core-distribution","command":"pi-omnigent repair --update"}}'
+out="$(run report_omnigent_upgrade)"
+case "$out" in *"The Omnigent installed here (0.23.0) is damaged, and the plugin has not reinstalled it (OMNIGENT_UPGRADE_PENDING)."*) ok "a damaged copy of the pinned release: said as that, not as a release that differs from itself" ;; *) no "a damaged copy is named" "$out" ;; esac
+case "$out" in *"The plugin said why it has not replaced it: The plugin's own copy of Omnigent 0.23.0 is damaged (its core metadata is missing)"*) ok "...with the plugin's own sentence about the damage" ;; *) no "the damage sentence is printed" "$out" ;; esac
+canned '{"upgrade":{"code":"OMNIGENT_UPGRADE_PENDING"}}'
+out="$(run report_omnigent_upgrade)"
+case "$out" in *"damaged"*) no "a status without from, to and damage is not a damaged copy" "$out" ;; *"Omnigent ? is still installed here, and this release expects ?"*) ok "a status that names no release and no damage is not called a damaged copy" ;; *) no "no release named" "$out" ;; esac
 
 # what comes from the plugin is printed, so it is cleaned of anything that a terminal acts on, and cut
 "$NODE" -e '
@@ -136,12 +162,31 @@ out="$(run report_omnigent_upgrade)"
 case "$out" in *"Omnigent 0.16.0 is still installed here, and this release expects $PLUGIN_PIN (OMNIGENT_UPGRADE_PENDING)."*) ok "the plugin's own status names what it manages (0.16.0) and what it pins ($PLUGIN_PIN): the report reads it" ;; *) no "the report understands the plugin's status" "$out" ;; esac
 case "$out" in *"has not tried yet"*) ok "...before the plugin has recorded a reason: that it has not tried yet" ;; *) no "no reason recorded yet" "$out" ;; esac
 case "$out" in *"$PA/bin/pi-omnigent repair --update"*) ok "...and the command, through the wrapper that this install keeps" ;; *) no "the command" "$out" ;; esac
+# The plugin remembers why its last attempt did not replace Omnigent in replace/attempt.json (and says it in status, in its own
+# three languages): a refusal for the disk, written the way the plugin writes it.
+mkdir -p "$STATE/replace"
+"$NODE" -e '
+  const fs = require("node:fs"); const [file, from, to] = process.argv.slice(1);
+  fs.writeFileSync(file, JSON.stringify({ schema: 1, at: new Date().toISOString(), upgrade: { state: "pending", from, to, reason: "low-disk", free: 1500000000, needed: 2300000000 } }), { mode: 0o600 });' "$STATE/replace/attempt.json" 0.16.0 "$PLUGIN_PIN"
+out="$(run report_omnigent_upgrade)"
+case "$out" in *"The plugin said why it has not replaced it: Omnigent 0.16.0 is still installed and working. $PLUGIN_PIN was not installed: 1.4 GiB free where the plugin keeps it, about 2.1 GiB needed"*) ok "with the plugin's own record of a refusal for the disk (replace/attempt.json): its English sentence, with the free and needed sizes" ;; *) no "the plugin's own reason is printed in English" "$out" ;; esac
+case "$out" in *"has not tried yet"*) no "...and not that it has not tried" "$out" ;; *) ok "...and not that it has not tried" ;; esac
+rm -rf "$STATE/replace"
 "$NODE" -e '
   const fs = require("node:fs"); const file = process.argv[1];
   fs.writeFileSync(file, JSON.stringify({ enabled: true, phase: "needs-login", issue: { code: "OMNIGENT_UPGRADE_PENDING",
     message: "Omnigent 0.16.0 was not replaced because the disk has less than 1 GiB free (OMNIGENT_UPGRADE_PENDING). Free some space, then retry." } }), { mode: 0o600 });' "$STATE/state.json"
 out="$(run report_omnigent_upgrade)"
 case "$out" in *"The plugin said why it has not replaced it: Omnigent 0.16.0 was not replaced because the disk has less than 1 GiB free"*) ok "with the reason in the plugin's state (as its installer writes it for low-disk): the plugin's own sentence is printed" ;; *) no "the recorded reason is printed" "$out" ;; esac
+# `pi-omnigent repair --update` that was refused stores the issue with the Chinese sentence as its message and the English one
+# as its details (src/runtime.mjs, prepareReplacement): the English one is what an install log should say.
+"$NODE" -e '
+  const fs = require("node:fs"); const file = process.argv[1];
+  fs.writeFileSync(file, JSON.stringify({ enabled: true, phase: "error", issue: { code: "OMNIGENT_UPGRADE_PENDING",
+    message: "Omnigent 0.16.0 仍在運作中。請先釋出空間。", details: ["Omnigent 0.16.0 is still installed and working. Free some space, then run pi-omnigent repair --update."] } }), { mode: 0o600 });' "$STATE/state.json"
+out="$(run report_omnigent_upgrade)"
+case "$out" in *"The plugin said why it has not replaced it: Omnigent 0.16.0 is still installed and working. Free some space, then run pi-omnigent repair --update."*) ok "a refusal that the plugin stored (Chinese message, English details): the English details are printed" ;; *) no "the stored English details are printed" "$out" ;; esac
+case "$out" in *"請先釋出空間"*) no "...and not the Chinese message" "$out" ;; *) ok "...and not the Chinese message" ;; esac
 printf '#!/bin/sh\n[ "$1" = --version ] && { echo "omnigent, version %s"; exit 0; }\nexit 1\n' "$PLUGIN_PIN" > "$STATE/bin/omnigent"
 printf '#!/bin/sh\n[ "$1" = --version ] && { echo "omnigent, version %s"; exit 0; }\nexit 1\n' "$PLUGIN_PIN" > "$STATE/uv/tools/omnigent/bin/omnigent"
 out="$(run 'report_omnigent_upgrade; echo "rc=$?"')"
