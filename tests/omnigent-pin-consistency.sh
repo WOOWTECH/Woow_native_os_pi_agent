@@ -15,6 +15,10 @@
 # A plugin build that was made for the previous Omnigent therefore cannot be pinned next to a lock for the
 # new one, and the other way round. This suite says which pair is wrong, in words, before anyone installs.
 #
+# It also holds the three numbers that the kit copies from the plugin's own source to the plugin's: the free space the plugin
+# wants before it replaces its Omnigent (the floor and the estimate of a new copy, src/upgrade.mjs, which lib/common.sh counts
+# in its disk check) and the uv release (src/installer.mjs, which lib/pins.sh pins). Nothing but a comment kept them equal.
+#
 #   tests/omnigent-pin-consistency.sh
 #
 # Hermetic: reads lib/pins.sh, the lock and the pinned plugin tarball (verified against lib/pins.sh).
@@ -99,6 +103,45 @@ n="$(grep -c '^omnigent==' "$LOCK")"
 [ "$n" = 1 ] && ok "exactly one 'omnigent==' line in the lock (the constraint the plugin's requirement is resolved against)" || no "exactly one 'omnigent==' line in the lock" "found $n"
 head1="$(head -1 "$LOCK")"
 case "$head1" in *"Omnigent $KIT runtime"*) ok "the lock's own header says Omnigent $KIT" ;; *) no "the lock's own header says Omnigent $KIT" "first line: $head1" ;; esac
+
+echo "== the numbers that the kit copies from the plugin's own source"
+# The plugin decides whether a replacement of its Omnigent may start (src/upgrade.mjs replacementDisk: the old copy, the
+# larger of the old copy and ENV_ESTIMATE_BYTES, and UPGRADE_MIN_FREE_BYTES, all free before it begins) and which uv it
+# installs with (src/installer.mjs DEPENDENCY_VERSIONS.uv). The kit counts the same room in its disk check before the plugin
+# is ever started (lib/common.sh PA_PLUGIN_FLOOR_MIB and PA_PLUGIN_NEW_ENV_MIB) and pins the same uv (lib/pins.sh PIN_UV_VERSION).
+# A plugin build that moves its floor or its estimate leaves a kit that counts less than the plugin wants (the replacement then
+# waits, OMNIGENT_UPGRADE_PENDING, low-disk); one that moves its uv puts the kit and the plugin on two uv releases.
+is_number() { case "${1:-}" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
+js_number() {  # js_number FILE NAME -> `export const NAME = <numbers, * and **>;` of the file, as a number; nothing when it is not there
+  "$NODE" -e '
+    const m = new RegExp("^export const " + process.argv[2] + " = ([0-9 *]+);", "m").exec(require("fs").readFileSync(process.argv[1], "utf8"));
+    process.stdout.write(m ? String(eval(m[1])) : "");' "$1" "$2"
+}
+sh_number() {  # sh_number NAME -> the number that lib/common.sh assigns to NAME (NAME=1024), nothing when there is none
+  awk -F= -v name="$1" '$1 == name { value = $2; sub(/[^0-9].*$/, "", value); print value; exit }' "$HERE/lib/common.sh"
+}
+MIB=1048576
+KIT_FLOOR="$(sh_number PA_PLUGIN_FLOOR_MIB)"; KIT_ESTIMATE="$(sh_number PA_PLUGIN_NEW_ENV_MIB)"; KIT_ENV="$(sh_number PA_PLUGIN_ENV_MIB)"
+PLUGIN_FLOOR="$(js_number "$PLUGIN/src/upgrade.mjs" UPGRADE_MIN_FREE_BYTES)"; PLUGIN_ESTIMATE="$(js_number "$PLUGIN/src/upgrade.mjs" ENV_ESTIMATE_BYTES)"
+PLUGIN_UV="$(sed -n "s/^  uv: '\\([^']*\\)',\$/\\1/p" "$PLUGIN/src/installer.mjs" | head -1)"
+printf '        lib/common.sh PA_PLUGIN_FLOOR_MIB / PA_PLUGIN_NEW_ENV_MIB / PA_PLUGIN_ENV_MIB   %s / %s / %s MiB\n' "${KIT_FLOOR:-?}" "${KIT_ESTIMATE:-?}" "${KIT_ENV:-?}"
+printf '        plugin src/upgrade.mjs UPGRADE_MIN_FREE_BYTES / ENV_ESTIMATE_BYTES             %s / %s bytes\n' "${PLUGIN_FLOOR:-?}" "${PLUGIN_ESTIMATE:-?}"
+printf '        lib/pins.sh PIN_UV_VERSION / plugin DEPENDENCY_VERSIONS.uv                     %s / %s\n' "$PIN_UV_VERSION" "${PLUGIN_UV:-?}"
+if is_number "$KIT_FLOOR" && is_number "$PLUGIN_FLOOR" && [ "$((KIT_FLOOR * MIB))" = "$PLUGIN_FLOOR" ]; then
+  ok "the floor the kit's disk check keeps free beside the plugin's old and new copy is the plugin's (${KIT_FLOOR} MiB = UPGRADE_MIN_FREE_BYTES)"
+else no "lib/common.sh PA_PLUGIN_FLOOR_MIB is the plugin's UPGRADE_MIN_FREE_BYTES" "the kit says ${KIT_FLOOR:-nothing} MiB, the plugin's src/upgrade.mjs says ${PLUGIN_FLOOR:-nothing} bytes ($(is_number "$PLUGIN_FLOOR" && echo "$((PLUGIN_FLOOR / MIB)) MiB" || echo 'not read')): the kit would count less (or more) room than the plugin wants before it replaces its Omnigent"; fi
+if is_number "$KIT_ESTIMATE" && is_number "$PLUGIN_ESTIMATE" && [ "$((KIT_ESTIMATE * MIB))" = "$PLUGIN_ESTIMATE" ]; then
+  ok "the least that the kit takes a new copy to need is the plugin's (${KIT_ESTIMATE} MiB = ENV_ESTIMATE_BYTES)"
+else no "lib/common.sh PA_PLUGIN_NEW_ENV_MIB is the plugin's ENV_ESTIMATE_BYTES" "the kit says ${KIT_ESTIMATE:-nothing} MiB, the plugin's src/upgrade.mjs says ${PLUGIN_ESTIMATE:-nothing} bytes ($(is_number "$PLUGIN_ESTIMATE" && echo "$((PLUGIN_ESTIMATE / MIB)) MiB" || echo 'not read'))"; fi
+if is_number "$KIT_ENV" && is_number "$KIT_ESTIMATE" && [ "$KIT_ENV" -le "$KIT_ESTIMATE" ]; then
+  ok "what the kit measured for the new environment (${KIT_ENV} MiB) is not above the estimate that the plugin asks room for (${KIT_ESTIMATE} MiB)"
+else no "the new environment as the kit measured it is within the plugin's estimate" "PA_PLUGIN_ENV_MIB ${KIT_ENV:-?} MiB, PA_PLUGIN_NEW_ENV_MIB ${KIT_ESTIMATE:-?} MiB: the plugin would ask for less room than the environment takes"; fi
+# The sum itself: what lib/common.sh pa_disk_plugin_omnigent adds up is the old copy, the larger of that and the estimate, and the floor.
+if grep -q 'const needed = envBytes + Math.max(envBytes, ENV_ESTIMATE_BYTES) + UPGRADE_MIN_FREE_BYTES;' "$PLUGIN/src/upgrade.mjs"; then
+  ok "the plugin's rule is still the old copy, the larger of the old copy and the estimate, and the floor: the sum that pa_disk_plugin_omnigent counts"
+else no "the plugin's disk rule is the sum that lib/common.sh counts" "src/upgrade.mjs replacementDisk no longer has 'needed = envBytes + Math.max(envBytes, ENV_ESTIMATE_BYTES) + UPGRADE_MIN_FREE_BYTES': read it again and change pa_disk_plugin_omnigent (lib/common.sh) to count what it asks"; fi
+if [ -n "$PLUGIN_UV" ] && [ "$PLUGIN_UV" = "$PIN_UV_VERSION" ]; then ok "the uv that the kit pins is the plugin's ($PIN_UV_VERSION)"
+else no "lib/pins.sh PIN_UV_VERSION is the uv that the plugin installs with" "lib/pins.sh pins uv $PIN_UV_VERSION, plugin $PIN_OMNIGENT_PLUGIN_VERSION pins ${PLUGIN_UV:-?} (DEPENDENCY_VERSIONS.uv in its src/installer.mjs)"; fi
 
 echo
 printf 'omnigent pin consistency: %s passed, %s failed\n' "$pass" "$fail"
