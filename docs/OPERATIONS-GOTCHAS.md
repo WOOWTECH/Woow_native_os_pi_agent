@@ -115,13 +115,14 @@ It must print this machine's scoped home.
 
 ## 8. Do not restart or stop the owner's Omnigent daemon
 
-`pid 59067` (`~/.omnigent`, `ai.omnigent.host`) is the owner's own live
-integration, with running sessions and ~1.6 GB of state. It is separate from
-this install's host. Stopping the scoped host (§5) does not touch it — check it
-survived afterwards:
+The daemon that runs from `~/.omnigent` (the `ai.omnigent.host` job on a Mac) is the
+owner's own live integration, with running sessions and a state folder of more than a
+gigabyte where this was seen. It is separate from this install's host. Stopping the
+scoped host (§5) does not touch it — note its pid first, and check that it survived
+afterwards:
 
 ```bash
-ps -p 59067 -o pid=
+ps -p <pid of that daemon> -o pid=
 ```
 
 ## 9. `tr` does not understand `\xNN`
@@ -140,17 +141,16 @@ you hit this, hand the exact command to the owner rather than working around it.
 
 Even measured correctly in the GUI session, `security find-identity -v` lists
 only `Apple Development` and `Apple Distribution` on this Mac. That does **not**
-mean the team has no Developer ID. The *Developer ID Application* certificate
-(G2, serial `470409E7…`, expires 2027-12-02) lives as files in
-`/Users/elmolin/.local/share/woowtech-smart/signing/` — key, `.cer`, and a
-`.p12` whose password is in the same-named `.password` — and is deliberately
-kept out of the login keychain: electron-builder imports it into a throwaway
-keychain via `CSC_LINK` at build time.
+mean the team has no Developer ID. A signing identity (the *Developer ID
+Application* certificate, for one) may exist only as a `.p12` outside every
+keychain, which the maintainer keeps together with the build tooling that uses
+it: electron-builder imports it into a throwaway keychain via `CSC_LINK` at
+build time, and it is deliberately kept out of the login keychain.
 
 Reading `find-identity` as "no certificate" led to a wrong correction here and a
-false request for the owner to go create one. Check the team's signing
-directories (and the memory notes that record them) before concluding a
-certificate is missing.
+false request for the owner to go create one. Ask the maintainer where the
+team's signing material is kept, and read the notes that record it, before
+concluding that a certificate is missing.
 
 Also from that track: `codesign` does not find an identity that lives only in a
 temporary keychain unless that keychain is on the user search list
@@ -200,7 +200,7 @@ verification passed.
 
 Sections 13–16 were added with v0.2.2, after the host-name incident on this Mac
 (2026-11-02/03): this install's scoped host and the owner's own Omnigent host were
-both named `ElmodeMacBook-Air.local`, under one account. `docs/MACOS.md` used to
+both named `Example-MacBook-Air.local`, under one account. `docs/MACOS.md` used to
 call that cosmetic ("a second host with the same display name … nothing
 functional depends on it"). **That was wrong.**
 
@@ -276,7 +276,7 @@ credentials. The plugin CLI's `repair` goes through it when `state.json` has
 `loginConfirmed: true` for the same server:
 
 ```bash
-env -i "$HOME/.local/share/pi-agent/bin/pi-omnigent" repair --server https://omnigent.woowtech.io
+env -i "$HOME/.local/share/pi-agent/bin/pi-omnigent" repair --server <server>
 ```
 
 (your `PI_AGENT_HOME` instead of the default path if you moved it). If it answers
@@ -291,7 +291,7 @@ a coding agent's shell — the rest (`OMNIGENT_RUNNER_*` and friends) come along
 into a daemon that is supposed to be this install's own. `env -i` clears them; the
 wrapper re-establishes `PATH`, `HOME` and the install's variables itself, which is
 why the command uses the absolute path. To take over a host on purpose, add the
-variable after `-i`: `env -i PI_AGENT_TAKEOVER_HOST_ID=2b8a18bc …/pi-omnigent
+variable after `-i`: `env -i PI_AGENT_TAKEOVER_HOST_ID=7c3e91fa …/pi-omnigent
 repair …`.
 
 ## 15. A conversation follows its host binding — and the daemon behind it may have another HOME
@@ -421,10 +421,10 @@ For a Claude session of the Omnigent host that program is the install's own **`n
 (uv's python), so consent given to it does not carry over; a native `codex` binary would
 be a third (not tested).
 
-**Measured 2026-11-03:** elmomac — Documents, Downloads, Desktop already *Allowed (User
+**Measured 2026-11-03:** on the first Mac — Documents, Downloads, Desktop already *Allowed (User
 Consent)* for the install's `node` (the install had been used there before the cutover),
-`AllFiles` *Denied (Service Policy)*, i.e. no Full Disk Access, which is normal. The
-MacBook — all three **not decided**: the first session that goes into one of those
+`AllFiles` *Denied (Service Policy)*, i.e. no Full Disk Access, which is normal. On the
+second Mac — all three **not decided**: the first session that goes into one of those
 folders raises "“node” would like to access files in your Documents folder", on that
 Mac's own screen; with nobody there the session waits. Its 16 conversations all start in
 the home folder, so a prompt comes only when a session goes into Desktop, Documents or
@@ -434,7 +434,7 @@ Downloads.
 `/System/Library/PrivateFrameworks/TCC.framework`) from a process whose *responsible
 program* is the install's node — a one-shot LaunchAgent whose `ProgramArguments` start
 that node, which runs the install's python. 0 granted, 1 denied, 2 not decided. Calibrated
-against the log on elmomac (granted, granted, granted, denied: identical). A terminal is
+against the log on the first Mac (granted, granted, granted, denied: identical). A terminal is
 the wrong place to run it: there the answer is for Terminal.
 
 **Pre-answer once, at the Mac:** in any conversation on that host ask for
@@ -1051,16 +1051,37 @@ interrupted installation leaves.
   commands (measured with uv 0.12.10), and the guard refuses that with
   `unsupported-python-console-script`. The default location is short enough. The installer does not
   check the length.
-- **An install root with a blank** (a space, a tab or a line break) in its path, or in
-  `PI_AGENT_DATA_DIR`. Since 0.2.19 `install.sh` refuses it first of all, for every list of stages,
-  before it changes or downloads anything, and says which variable holds the blank: uv splits the
-  path of a constraints file at the blank (`failed to read from file` followed by the part before it,
-  measured with uv 0.12.10), and the guard refuses the launcher that uv writes in such a folder in any
-  case. Until 0.2.18 the installer did not look at the path, and Omnigent then could not be set up.
-  The cost of refusing a root with a blank early is that a person whose home folder has a blank in its
-  name cannot install at all in the default location, not even the parts that do not need Omnigent:
-  set `PI_AGENT_HOME` (and `PI_AGENT_DATA_DIR`, when it is set too) to a path without one.
-  `tests/disk-preflight.sh` section K runs the refusal.
+- **An install root with a blank** (a space or a tab) in its path, or in `PI_AGENT_DATA_DIR`. Omnigent cannot be
+  set up or run from such a folder, and the other stages can. Since 0.2.19 `install.sh` looks at the stages that a run is
+  about to do, first of all, before it changes or downloads anything. A run that has the stage `omnigent` is refused, and the
+  default list has it: the message names the stage, the variable that holds the blank, the reason, that every other stage
+  works in such a folder, and the same run without `omnigent` as a command to type (the Antigravity that a new installation
+  adds by itself is left out of that list and named under it, because a stage that is named on a command line is
+  required). A run without that stage, `./install.sh wire` for one, goes on and says once that the path has a blank and
+  that Omnigent cannot use it. A line break in either path is refused for every list: it cannot be written into a unit
+  file. The first candidate of 0.2.19 refused every run over such a root, so a person who never uses Omnigent could not
+  update either; `fetch`, `wire` and `service` worked as soon as that check was taken away, and
+  `tests/omnigent-fresh-install.sh` section D runs them. The `service` stage writes the root into its unit files in double
+  quotes when it has a blank, because systemd splits `ExecStart=` and `Environment=` at blanks (`Invalid environment
+  assignment`, `Command ... is not executable`, measured with `systemd-analyze --user verify`); over a root without a blank
+  the files are what they were. Until 0.2.18 the installer did not look at the path, and Omnigent then could not be set up.
+  Why it cannot, measured with uv 0.12.10, the plugin of this release and Omnigent 0.23.0 over a scratch root with a
+  blank, in two ways that are each enough. The plugin runs `uv tool install --constraints
+  <root>/omnigent/requirements.lock omnigent==0.23.0` itself, when Pi Web starts (the kit's patch adds the option and
+  `pi-agent-env.sh` gives it the path), and uv splits the value of `--constraints` (and of `-c` and `UV_CONSTRAINT`) at the
+  blank and looks for the part before it: `File not found`, or `failed to read from file` when that part is a folder.
+  The plugin reports only "Omnigent dependency installation failed". With the constraints left out uv installs
+  Omnigent, but writes its command as a shell script, because a `#!` line cannot hold a path with a blank, and the guard
+  refuses that: `MAINTENANCE_PRESERVATION_REQUIRED`, reason `unsupported-python-console-script`. No stage of the installer
+  passes a constraints file to uv, so there is nothing it could hand over in another way (the stage `omnigent` gives uv the
+  lock as a file name, which uv does not split; with the check taken out that stage ran to the end, but all it leaves is
+  the hand-over to the plugin's own copy, and that copy cannot be installed). A root with a blank and a data directory
+  without one did pass the guard in the same measurement, but only with the constraints left out, and the service units do
+  not carry `PI_AGENT_DATA_DIR` (their `Environment=` holds `PI_AGENT_HOME`), so that combination is not supported.
+  Not run over a root with a blank: the stages `piweb`, `clis`, `shared`, `paseo` and `antigravity`, which download, build
+  and run npm; a static read of `install.sh` found no path that is used without quotes. The Mac package runs the default
+  list and so is refused as the installer is; its default root is under the home folder. `tests/disk-preflight.sh` section K
+  runs the refusal and the warning, and the quoting of the unit files.
 - An install root reached through a symbolic link, for example `~/.local/share/pi-agent` linked to
   another disk. uv writes the path as it is spelled, the plugin finds its Python through the resolved
   path, and the guard refuses the command for the same reason, after the whole download. Install to
@@ -1502,8 +1523,8 @@ already on 0.23.0 included (it reinstalls 0.23.0 and keeps that).
 
 Until the replacement has been accepted, the old copy is the folder `data/omnigent-plugin/uv/tools/omnigent.aside`, and
 a failed or killed replacement puts it back by itself. `tests/upgrade-rehearsal.sh` shows the kept copy after a
-replacement (scenarios A and B) and does not run `--rollback`; that was run in scratch scenarios, which are not in the
-repository (`docs/TESTING.md`, "Integration of review round 3 of 0.2.19").
+replacement (scenarios A and B) and does not run `--rollback`; that was run by hand, and the script's header only
+describes it (`docs/TESTING.md`, "Integration of review round 3 of 0.2.19").
 
 **Route 1, with the kept copy (Linux).** Use it while the plugin still has the copy: `pi-omnigent status` shows
 `previousOmnigent`, or the folder `data/omnigent-plugin/uv/tools/omnigent.previous` exists.

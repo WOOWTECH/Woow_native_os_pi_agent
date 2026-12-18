@@ -43,7 +43,7 @@ need to move.
    final integration and CI receipts are recorded after those locks settle.
 6. Run focused artifact-manifest, overlay, package-member, native installer,
    Linux acceptance-authority and deployment CI checks on this exact local
-   commit. Keep host/provider acceptance separate; do not access aicoder or
+   commit. Keep host/provider acceptance separate; do not access any real host or
    treat source/fixture results as host acceptance. Commit locally with the
    requested Claude Sonnet co-author footer; do not push.
 
