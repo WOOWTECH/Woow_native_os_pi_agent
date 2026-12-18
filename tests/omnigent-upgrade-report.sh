@@ -47,9 +47,10 @@ PA="$W/pa"; mkdir -p "$PA/bin" "$PA/node/bin" "$W/home"
 ln -s "$NODE" "$PA/node/bin/node"
 
 # run FUNCTION-OR-MAIN...: the pieces of install.sh, under the install root PA, with no real stage behind main
+# The system is a Linux unless PA_TEST_OS says otherwise: what the report says on a Mac must not depend on the one that runs this.
 run() {   # run SCRIPT : bash with install.sh sourced; prints what the install logs (stderr), without colours
   env -i HOME="$W/home" PATH=/usr/bin:/bin:/usr/sbin:/sbin PI_AGENT_HOME="$PA" PI_AGENT_MIN_FREE_MB=0 ${PA_ENVX[@]+"${PA_ENVX[@]}"} \
-    /bin/bash -c 'set -euo pipefail; source "$1/install.sh"; shift; eval "$1"' _ "$HERE" "$1" 2>&1 | sed 's/\x1b\[[0-9;]*m//g'
+    /bin/bash -c 'set -euo pipefail; source "$1/install.sh"; pa_os() { echo "${PA_TEST_OS:-linux}"; }; shift; eval "$1"' _ "$HERE" "$1" 2>&1 | sed 's/\x1b\[[0-9;]*m//g'
 }
 PA_ENVX=()
 # canned STATUS-JSON : a pi-omnigent that answers `status` with that text and nothing else
@@ -64,6 +65,26 @@ case "$out" in *"has not tried yet"*"next time Pi Web starts"*) ok "...says that
 case "$out" in *"$BIN repair --update"*) ok "...and gives the command that does it by hand, with the path of this install" ;; *) no "gives the command" "$out" ;; esac
 n="$(printf '%s\n' "$out" | grep -c 'WARN')"
 [ "$n" = 3 ] && ok "...in three lines, each a warning (yellow, on stderr)" || no "three warning lines" "$n: $out"
+case "$out" in *"On a Mac"*) no "on a Linux the report says nothing about stopping a host by hand" "$out" ;; *) ok "...and on a Linux nothing about a Mac" ;; esac
+# On a Mac the plugin cannot find its own host to stop it (its search reads /proc), so `repair --update` leaves the host running
+# and the replacement stays pending: the report says to stop the host by hand first, with the install's own paths.
+PA_ENVX=(PA_TEST_OS=macos)
+out="$(run report_omnigent_upgrade)"
+n="$(printf '%s\n' "$out" | grep -c 'WARN')"
+[ "$n" = 4 ] && ok "on a Mac the same three lines and a fourth, each a warning" || no "four warning lines on a Mac" "$n: $out"
+case "$out" in *"On a Mac the plugin cannot find its own host to stop it (plugin $PIN_OMNIGENT_PLUGIN_VERSION), so the command above leaves the host running and the replacement stays pending: stop the host by hand first, with HOME=\"$PA/home\" OMNIGENT_CONFIG_HOME=\"$PA/home/.omnigent\" \"$PA/data/omnigent-plugin/uv/tools/omnigent/bin/omnigent\" host stop, and then run the command above (docs/OPERATIONS-GOTCHAS.md section 28, \"On a Mac\")."*)
+  ok "...naming the plugin, the host stop of this install (HOME, OMNIGENT_CONFIG_HOME and the Omnigent of the plugin's own folder), the command above and where it is written" ;;
+  *) no "the line for a Mac" "$out" ;; esac
+case "$out" in *"$BIN repair --update"*"On a Mac"*) ok "...after the command it refers to" ;; *) no "the Mac line comes after the command" "$out" ;; esac
+PA_ENVX=(PA_TEST_OS=macos PI_AGENT_DATA_DIR="$W/data-elsewhere")
+out="$(run report_omnigent_upgrade)"
+case "$out" in *"\"$W/data-elsewhere/omnigent-plugin/uv/tools/omnigent/bin/omnigent\" host stop"*) ok "...and where PI_AGENT_DATA_DIR puts the plugin's folder, that one" ;; *) no "the Mac line follows PI_AGENT_DATA_DIR" "$out" ;; esac
+canned '{"phase":"ready","omnigentVersion":"0.23.0"}'
+PA_ENVX=(PA_TEST_OS=macos)
+out="$(run 'report_omnigent_upgrade; echo "rc=$?"')"
+[ "$out" = "rc=0" ] && ok "...and nothing is said on a Mac when nothing is pending" || no "a Mac with nothing pending says nothing" "$out"
+PA_ENVX=()
+canned '{"phase":"new","omnigentVersion":"0.16.0","upgrade":{"code":"OMNIGENT_UPGRADE_PENDING","action":"repair","from":"0.16.0","to":"0.23.0"}}'
 
 canned '{"phase":"needs-login","upgrade":{"code":"OMNIGENT_UPGRADE_PENDING","from":"0.16.0","to":"0.23.0"},"issue":{"code":"OMNIGENT_UPGRADE_PENDING","message":"Omnigent 0.16.0 was not replaced because the disk has less than 1 GiB free (OMNIGENT_UPGRADE_PENDING). Free some space, then retry."}}'
 out="$(run report_omnigent_upgrade)"

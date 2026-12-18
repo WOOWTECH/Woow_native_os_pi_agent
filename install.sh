@@ -1074,6 +1074,12 @@ report_omnigent_upgrade() {
   ' "$bin" 2>/dev/null)" || return 0
   [ -n "$out" ] || return 0
   while IFS= read -r line; do warn "$line"; done <<< "$out"
+  # On a Mac the host outlives Pi Web, and the plugin's own stop of it looks for the process in /proc, which a Mac does not have
+  # (docs/OPERATIONS-GOTCHAS.md section 28, "On a Mac"): the command above cannot stop the host there, so the host is stopped by hand first.
+  # (plugin 0.3.45-antigravity.0): the sentence below depends on how that plugin build finds and stops its host; check it against that build.
+  if [ "$(pa_os)" = macos ]; then
+    warn "On a Mac the plugin cannot find its own host to stop it (plugin $PIN_OMNIGENT_PLUGIN_VERSION), so the command above leaves the host running and the replacement stays pending: stop the host by hand first, with HOME=\"$PA_HOME_DIR\" OMNIGENT_CONFIG_HOME=\"$PA_HOME_DIR/.omnigent\" \"${PI_AGENT_DATA_DIR:-$PA_DATA_DIR}/omnigent-plugin/uv/tools/omnigent/bin/omnigent\" host stop, and then run the command above (docs/OPERATIONS-GOTCHAS.md section 28, \"On a Mac\")."
+  fi
   return 0
 }
 
@@ -1082,6 +1088,9 @@ run_stage() { "stage_$1"; }
 
 main() {
   local stages=("$@") setting="${PI_AGENT_ANTIGRAVITY:-auto}" pending="$PI_AGENT_HOME/.antigravity-default-pending" existing="" optional="" mark="" unmark="" missing="" s rc
+  # First of all, and for every list of stages: a root with a blank in its path is refused with its cause, not left to the
+  # plugin to fail on at its first start (lib/common.sh pa_check_install_root).
+  pa_check_install_root
   case "$setting" in auto|install|skip) ;; *) die "PI_AGENT_ANTIGRAVITY must be auto, install, or skip" ;; esac
   if [ "${#stages[@]}" -eq 0 ]; then
     stages=(preflight node fetch piweb clis shared paseo omnigent wire)

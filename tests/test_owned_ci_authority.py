@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import tracemalloc
 import unittest
 from unittest import mock
@@ -405,7 +406,7 @@ class AuthorityTests(unittest.TestCase):
         with mock.patch.object(controller, 'GIT_OUTPUT_MAXIMUM', written - 1):
             with self.assertRaises(controller.Hold) as caught:
                 controller.git('rev-parse', 'HEAD', source=root)
-        self.assertEqual(str(caught.exception), 'GIT_OUTPUT_TOO_LARGE: `git rev-parse` printed 41 bytes, and this check reads at most 40.')
+        self.assertEqual(str(caught.exception), 'GIT_OUTPUT_TOO_LARGE: `git rev-parse` printed more than 40 bytes; this check accepts at most 40 and stops reading there.')
         # Git failing is still GIT_IDENTITY, whatever it printed, and an answer longer than 4096 bytes is no longer one.
         with self.assertRaises(controller.Hold) as caught:
             controller.git('merge-base', '0' * 40, head, source=root)
@@ -417,7 +418,7 @@ class AuthorityTests(unittest.TestCase):
         with mock.patch.object(controller, 'GIT_OUTPUT_MAXIMUM', 4096):
             with self.assertRaises(controller.Hold) as caught:
                 controller.git('diff', '--cached', '--name-only', source=root)
-        self.assertRegex(str(caught.exception), r'^GIT_OUTPUT_TOO_LARGE: `git diff` printed 6[0-9]{3} bytes, and this check reads at most 4096\.$')
+        self.assertRegex(str(caught.exception), r'^GIT_OUTPUT_TOO_LARGE: `git diff` printed more than 4096 bytes; this check accepts at most 4096 and stops reading there\.$')
 
     def test_release_holds_with_the_code_of_the_bound_when_the_change_list_is_longer_than_it(self):
         """The whole route, `release`, with the bound set below the list: a hold that says what was too long, not GIT_IDENTITY."""
@@ -430,10 +431,71 @@ class AuthorityTests(unittest.TestCase):
         with mock.patch.object(controller, 'SOURCE', self.fixture.root), mock.patch.object(controller, 'GIT_OUTPUT_MAXIMUM', 4096), \
              contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(controller.release(head), 1)
-        self.assertRegex(err.getvalue(), r'^HOLD: release: GIT_OUTPUT_TOO_LARGE: `git diff` printed [0-9]+ bytes, and this check reads at most 4096\.\n$')
+        self.assertRegex(err.getvalue(), r'^HOLD: release: GIT_OUTPUT_TOO_LARGE: `git diff` printed more than 4096 bytes; this check accepts at most 4096 and stops reading there\.\n$')
         with mock.patch.object(controller, 'SOURCE', self.fixture.root), contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(controller.release(head), 1)
         self.assertEqual(err.getvalue(), 'HOLD: release: CHANGED_AFTER_REVIEW\n')
+
+    def test_git_reads_no_more_than_one_byte_past_the_bound_and_leaves_no_git_running(self):
+        """The hold says the check "accepts at most" so many bytes "and stops reading there": it does, and Git is ended."""
+        self.commit()
+        root = self.fixture.root
+        self.fixture.write('big.bin', b'x' * (3 << 20))
+        self.git('add', 'big.bin')
+        real_read, real_popen, started, got = os.read, subprocess.Popen, [], []
+
+        def counting(fd, size):
+            data = real_read(fd, size)
+            if started and fd == started[0].stdout.fileno():
+                got.append(len(data))
+            return data
+
+        def tracking(*args, **kwargs):
+            started.append(real_popen(*args, **kwargs))
+            return started[-1]
+
+        began = time.monotonic()
+        with mock.patch.object(controller, 'GIT_OUTPUT_MAXIMUM', 1000), mock.patch.object(controller.os, 'read', side_effect=counting), \
+             mock.patch.object(controller.subprocess, 'Popen', side_effect=tracking):
+            with self.assertRaises(controller.Hold) as caught:
+                controller.git('cat-file', 'blob', ':big.bin', source=root)
+        self.assertEqual(str(caught.exception), 'GIT_OUTPUT_TOO_LARGE: `git cat-file` printed more than 1000 bytes; this check accepts at most 1000 and stops reading there.')
+        self.assertEqual(sum(got), 1001, 'the bound and one byte, of three MiB that Git was going to print')
+        self.assertIsNotNone(started[0].poll(), 'Git was ended and collected')
+        self.assertLess(time.monotonic() - began, 5)
+        # The same file, with room: all of it is read, and a bound that is exactly the length accepts it.
+        size = 3 << 20
+        with mock.patch.object(controller, 'GIT_OUTPUT_MAXIMUM', size):
+            self.assertEqual(len(controller.git('cat-file', 'blob', ':big.bin', source=root)), size)
+        with mock.patch.object(controller, 'GIT_OUTPUT_MAXIMUM', size - 1):
+            with self.assertRaisesRegex(controller.Hold, 'GIT_OUTPUT_TOO_LARGE'):
+                controller.git('cat-file', 'blob', ':big.bin', source=root)
+
+    def test_a_git_command_that_hangs_is_ended_after_the_time_it_is_given(self):
+        """Not `git` itself, which would leave a child behind: a process that prints one line and then sleeps, standing in for it."""
+        real_popen, started = subprocess.Popen, []
+
+        def hangs(argv, **kwargs):
+            started.append(real_popen([sys.executable, '-I', '-S', '-B', '-c', 'import time; print("started", flush=True); time.sleep(60)'], **kwargs))
+            return started[-1]
+
+        began = time.monotonic()
+        with mock.patch.object(controller, 'GIT_SECONDS', 0.5), mock.patch.object(controller.subprocess, 'Popen', side_effect=hangs):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                controller.git('rev-parse', 'HEAD', source=self.fixture.root)
+        self.assertIsNotNone(started[0].poll(), 'the process was ended and collected')
+        self.assertLess(time.monotonic() - began, 10)
+        # One that has printed everything and does not exit is ended the same way.
+        started.clear()
+
+        def lingers(argv, **kwargs):
+            started.append(real_popen([sys.executable, '-I', '-S', '-B', '-c', 'import sys, time; sys.stdout.write("done\\n"); sys.stdout.close(); time.sleep(60)'], **kwargs))
+            return started[-1]
+
+        with mock.patch.object(controller, 'GIT_SECONDS', 1.5), mock.patch.object(controller.subprocess, 'Popen', side_effect=lingers):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                controller.git('rev-parse', 'HEAD', source=self.fixture.root)
+        self.assertIsNotNone(started[0].poll())
 
     def test_release_wants_the_review_page_to_name_the_version_of_the_release(self):
         """A page left over from the release before must not open a tag: its title and the owner's acceptance name VERSION."""
@@ -459,6 +521,20 @@ class AuthorityTests(unittest.TestCase):
                 self.assertIn(text, output, what)
             if len(says) == 1:
                 self.assertNotIn(title_says if says == (sentence_says,) else sentence_says, output, what)
+        # An acceptance that names another release as well is the acceptance of that release too, however it is put.
+        start = 'Accepted by the repository owner on 2026-12-15: to merge this change and publish it as\n'
+        for what, accepted, other in (
+                ('this release and the one before', start + '%s and %s if every check passes.\n' % (older, version), older),
+                ('the one before, with this one to follow', start + '%s (%s to follow).\n' % (older, version), older),
+                ('this release and the next', start + '%s, then 99.0.0, if every check passes.\n' % version, '99.0.0'),
+                ('this release and its candidate', start + '%s (not %s-rc.1) if every check passes.\n' % (version, version), version + '-rc.1')):
+            self.record(reviewed, accepted=accepted)
+            code, output = self.release_answer()
+            self.assertEqual((code, 'HOLD: release: REVIEW_PAGE_NOT_FOR_THIS_VERSION' in output, 'also names ' + other in output), (1, True, True), (what, output))
+            self.assertNotIn('does not name', output, what)
+        # Other releases are fine anywhere else on the page: what changed since the one before, what a later release replaces.
+        self.record(reviewed, accepted=start + '%s if every check passes.\n\nSince %s this page says more, and %s replaces it.\n' % (version, older, '99.0.0'))
+        self.assertEqual(self.release_answer()[0], 0)
         # The version in the next release's page is not enough either when it is only part of a longer one.
         for other in (version + '0', version + '.1', version + '-rc.1', '1' + version):
             self.record(reviewed, title='# Source authority of %s\n\n' % other)
@@ -495,10 +571,26 @@ class AuthorityTests(unittest.TestCase):
                                                                                                 'passes.\n\nMore words about 0.2.19.'),
                  'its "Accepted by the repository owner on 2026-01-02" sentence does not name 0.2.19'),
                 ('the version in the title only, the sentence for the release before', right.replace('\n0.2.19 if every', '\n0.2.18 if every'),
-                 'its "Accepted by the repository owner on 2026-01-02" sentence does not name 0.2.19')):
+                 'its "Accepted by the repository owner on 2026-01-02" sentence does not name 0.2.19'),
+                ('another release in the same sentence', right.replace('\n0.2.19 if every', '\n0.2.18 and 0.2.19 if every'),
+                 'its "Accepted by the repository owner on 2026-01-02" sentence also names 0.2.18, and it has to be the acceptance of 0.2.19'),
+                ('the release before, this one "to follow"', right.replace('publish it as\n0.2.19 if every', 'publish it as\n0.2.18 (0.2.19 to follow) if every'),
+                 'sentence also names 0.2.18'),
+                ('this release and the next, on the next line', right.replace('\n0.2.19 if every', '\n0.2.19\nand 0.2.20 if every'), 'sentence also names 0.2.20'),
+                ('a longer number that starts like this release, beside it', right.replace('\n0.2.19 if every', '\n0.2.19 and 0.2.19.1 if every'), 'sentence also names 0.2.19.1'),
+                ('a candidate of this release, beside it', right.replace('\n0.2.19 if every', '\n0.2.19 and v0.2.19-rc.1 if every'), 'sentence also names 0.2.19-rc.1'),
+                ('two other releases', right.replace('\n0.2.19 if every', '\n0.2.19, 0.2.18 and 0.2.17 if every'), 'also names 0.2.18 and 0.2.17')):
             with self.subTest(name):
                 problems = controller.review_page_problems(text, '0.2.19')
                 self.assertTrue(any(says in problem for problem in problems), problems)
+        # What is not another release: the date, a commit, and the version again, with or without the v of the tag.
+        self.assertEqual(controller.review_page_problems(right.replace('\n0.2.19 if every', '\nv0.2.19 (0.2.19; commit 0123456789abcdef, 2026-01-02) if every'), '0.2.19'), [])
+        self.assertEqual(controller.releases_named('0.2.18 and v0.2.19, then 0.2.190x, 2026-12-18, 0.12.10-rc.1.'), ['0.2.18', '0.2.19', '0.12.10-rc.1'])
+        self.assertEqual(controller.releases_named('10.2, 1.2, 0.2.19x, a0.2.19 and 2026-12-18 0123456789abcdef'), [])
+        # A release with a suffix is named as a whole, and by that suffix alone it is another one.
+        self.assertEqual(controller.review_page_problems(right.replace('0.2.19', '0.3.0-rc.1'), '0.3.0-rc.1'), [])
+        self.assertEqual(controller.review_page_problems(right.replace('0.2.19', '0.3.0-rc.1').replace('\n0.3.0-rc.1 if', '\n0.3.0-rc.1 and 0.3.0 if'), '0.3.0-rc.1'),
+                         ['its "Accepted by the repository owner on 2026-01-02" sentence also names 0.3.0, and it has to be the acceptance of 0.3.0-rc.1 and of no other release'])
         # A sentence at the end of the page, without a blank line after it, and one that runs on the next line.
         self.assertEqual(controller.review_page_problems('# For 0.2.19\nAccepted by the repository owner on 2026-01-02: yes,\n0.2.19', '0.2.19'), [])
         # Whole words only: a release that merely starts or ends like this one is another release.
