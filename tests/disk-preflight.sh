@@ -15,8 +15,9 @@
 #
 #   tests/disk-preflight.sh
 #
-# The same file holds the check of the install root that comes before it (lib/common.sh pa_check_install_root, section K): a
-# path with a blank in it is refused, with the cause, before the disk is asked about anything and before anything is changed.
+# The same file holds the check of the install root that comes before it (lib/common.sh pa_check_install_root, section K): over a
+# path with a blank in it the stage omnigent, which cannot work there, is refused with the cause before the disk is asked about
+# anything and before anything is changed, and every other stage goes on, with a warning.
 #
 # Hermetic: a stand-in `df` says how much is free, PI_AGENT_HOME is a directory under a temporary one, and no
 # stage is ever run (a refusal happens before the first, and the pass cases end in an unknown stage name).
@@ -359,74 +360,137 @@ venv_release "$PIN_OMNIGENT_VERSION"; plugin_dir "$PIN_OMNIGENT_VERSION"
 need UCUR "${DEFAULT[@]}" service
 [ -z "$(row_of 'the room the plugin wants')" ] && [ "$UCUR" -lt "$U" ] && ok "every Omnigent already at the pinned release: no room row, and the busiest moment is Pi Web's again ($UCUR MiB)" || no "no room row when nothing is replaced" "$UCUR vs $U, $(row_of 'the room the plugin wants')"
 
-echo "== K. an install root with a blank in its path is refused, with its cause, before anything is changed"
-# uv splits `--constraints <file>` (and -c, UV_CONSTRAINT) at blanks, so the plugin's `uv tool install` over a root with a blank
-# ends in "failed to read from file `/first/part`", and the plugin's guard refuses the launcher in such a folder in any case
-# (docs/OPERATIONS-GOTCHAS.md section 27). The installer says so first.
-root_check() {   # root_check HOME [DATA] : pa_check_install_root alone. Sets OUT and RC.
-  OUT="$(env -i PATH="$SAFE_PATH" HOME="$FAKE_HOME" PI_AGENT_HOME="$1" ${2:+PI_AGENT_DATA_DIR="$2"} \
-    bash -c 'set -euo pipefail; . "$1/lib/common.sh"; pa_check_install_root' _ "$HERE" 2>&1)"
+echo "== K. a blank in the install root: only the stage that cannot work there is refused, with its cause, before anything is changed"
+# What a blank means (lib/common.sh pa_check_install_root, docs/OPERATIONS-GOTCHAS.md section 27): uv splits `--constraints <file>`
+# (and -c, UV_CONSTRAINT) at blanks, and the plugin's guard refuses the launcher that uv writes in such a folder, so the Omnigent
+# that the plugin installs for itself cannot run there. Every other stage can (tests/omnigent-fresh-install.sh section D runs
+# fetch, wire and service over a root with a blank). 0.2.19 first refused every run, and a person who never uses Omnigent could
+# not update at all.
+root_check() {   # root_check HOME DATA STAGE... : pa_check_install_root for these stages, with no optional stage; DATA may be empty (not set). Sets OUT and RC.
+  local home="$1" data="$2"; shift 2
+  OUT="$(env -i PATH="$SAFE_PATH" HOME="$FAKE_HOME" PI_AGENT_HOME="$home" ${data:+PI_AGENT_DATA_DIR="$data"} \
+    bash -c 'set -euo pipefail; . "$1/lib/common.sh"; shift; pa_check_install_root "" "$@"' _ "$HERE" "$@" 2>&1)"
   RC=$?
 }
+FULL=(preflight node fetch piweb clis shared paseo omnigent wire service)
+NOOMNI=(preflight node fetch piweb clis shared paseo wire service)
 for root in "$WORK/plain/pi-agent" "$WORK/somebody's-home/pi-agent" "$WORK/測試-ünï/pi-agent" "$WORK/a-b_c.d/pi-agent"; do
-  root_check "$root"
-  [ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "a root without a blank passes, and says nothing: ${root#"$WORK"/}" || no "a root without a blank passes: ${root#"$WORK"/}" "rc=$RC $OUT"
+  root_check "$root" "" "${FULL[@]}"
+  [ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "a root without a blank passes every stage, and says nothing: ${root#"$WORK"/}" || no "a root without a blank passes: ${root#"$WORK"/}" "rc=$RC $OUT"
 done
-root_check "$WORK/plain/pi-agent" "$WORK/plain/data"
+root_check "$WORK/plain/pi-agent" "$WORK/plain/data" "${FULL[@]}"
 [ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "...and so does a data directory without a blank" || no "a data directory without a blank passes" "rc=$RC $OUT"
 tab="$(printf '\t')"; nl="$(printf 'a\nb')"; nl="${nl#a}"; nl="${nl%b}"
-for what in "a space|$WORK/with blank/pi-agent" "a space at the end|$WORK/pi-agent " "a tab|$WORK/with${tab}tab/pi-agent" "a line break|$WORK/with${nl}break/pi-agent"; do
+for what in "a space|$WORK/with blank/pi-agent" "a space at the end|$WORK/pi-agent " "a tab|$WORK/with${tab}tab/pi-agent"; do
   label="${what%%|*}"; root="${what#*|}"
-  root_check "$root"
-  [ "$RC" -ne 0 ] && has "the install location has a blank" && has "PI_AGENT_HOME is '" && ok "a root with $label is refused" || no "a root with $label is refused" "rc=$RC $OUT"
+  root_check "$root" "" "${NOOMNI[@]}"
+  [ "$RC" -eq 0 ] && has "WARN" && has "the install location has a blank" && has "PI_AGENT_HOME is '" && has "Nothing in this run needs a path without one" \
+    && ok "a root with $label, and a run without omnigent: it goes on, with a warning that names the path" || no "a root with $label, no omnigent: warned, not refused" "rc=$RC $OUT"
 done
-root_check "$WORK/with blank/pi-agent"
-has "PI_AGENT_HOME is '$WORK/with blank/pi-agent'" && ok "the refusal names the path that has the blank" || no "the refusal names the path" "$OUT"
+root_check "$WORK/with blank/pi-agent" "" "${NOOMNI[@]}"
+has "Omnigent does: it cannot be set up or run from such a folder" && has "the stage omnigent is refused there" && has "docs/OPERATIONS-GOTCHAS.md section 27" && ok "...the warning says what does not work (Omnigent) and where it is written down" || no "the warning says what does not work" "$OUT"
+bad=""
+for stage in preflight node fetch piweb clis shared paseo wire service antigravity; do
+  root_check "$WORK/with blank/pi-agent" "" "$stage"
+  [ "$RC" -eq 0 ] || bad="$bad $stage(rc=$RC)"
+done
+[ -z "$bad" ] && ok "every stage but omnigent, alone, goes on over a root with a blank (preflight node fetch piweb clis shared paseo wire service antigravity)" || no "every stage but omnigent goes on" "refused:$bad"
+root_check "$WORK/with blank/pi-agent" "" "${FULL[@]}"
+[ "$RC" -ne 0 ] && has "stage omnigent cannot run in this install location" && has "PI_AGENT_HOME is '$WORK/with blank/pi-agent'" \
+  && ok "a list with omnigent over a root with a blank is refused, and the refusal names the stage and the path" || no "a list with omnigent is refused" "rc=$RC $OUT"
 has "Nothing was changed" && ok "...says that nothing was changed" || no "the refusal says that nothing was changed" "$OUT"
-has "Use a path without a blank: PI_AGENT_HOME=/a/folder/without/blanks ./install.sh" && ok "...and what to do instead" || no "the refusal says what to do" "$OUT"
-has "uv splits the path of the constraints file at the blank" && has "docs/OPERATIONS-GOTCHAS.md section 27" && ok "...why, and where it is written down" || no "the refusal says why" "$OUT"
+has "uv splits the path of the constraints file" && has "unsupported-python-console-script" && has "docs/OPERATIONS-GOTCHAS.md section 27" && ok "...why (uv, and the plugin's guard), and where it is written down" || no "the refusal says why" "$OUT"
+has "Every other stage works in such a folder" && has "^    ./install.sh preflight node fetch piweb clis shared paseo wire service\$" \
+  && ok "...that the rest keeps working, and the same run without omnigent, as a command" || no "the refusal gives the run without omnigent" "$OUT"
+has "use a path without a blank: PI_AGENT_HOME=/a/folder/without/blanks ./install.sh" && ok "...and how to have Omnigent as well" || no "the refusal says how to have Omnigent" "$OUT"
 grep -q '^## 27\. ' "$HERE/docs/OPERATIONS-GOTCHAS.md" && grep -q 'a root with a blank' "$HERE/docs/OPERATIONS-GOTCHAS.md" \
-  && ok "section 27 of docs/OPERATIONS-GOTCHAS.md exists and names this refusal" || no "section 27 names the refusal" "$(grep -n '^## 27' "$HERE/docs/OPERATIONS-GOTCHAS.md")"
-root_check "$WORK/plain/pi-agent" "$WORK/other data"
-[ "$RC" -ne 0 ] && has "PI_AGENT_DATA_DIR is '$WORK/other data'" && ! has "PI_AGENT_HOME is" && ok "a data directory with a blank is refused too, and only it is named" || no "a data directory with a blank is refused" "rc=$RC $OUT"
-root_check "$WORK/with blank/pi-agent" "$WORK/other data"
+  && ok "section 27 of docs/OPERATIONS-GOTCHAS.md exists and names this rule" || no "section 27 names the rule" "$(grep -n '^## 27' "$HERE/docs/OPERATIONS-GOTCHAS.md")"
+root_check "$WORK/with blank/pi-agent" "" omnigent
+[ "$RC" -ne 0 ] && has "This run has no other stage" && ! has "^    ./install.sh" && ok "omnigent alone: refused, and it says that there is no other stage to run" || no "omnigent alone" "rc=$RC $OUT"
+root_check "$WORK/with blank/pi-agent" "" wire omnigent
+[ "$RC" -ne 0 ] && has "^    ./install.sh wire\$" && ok "the run without omnigent is the list as it was written, less that stage (wire omnigent: ./install.sh wire)" || no "the run without omnigent" "rc=$RC $OUT"
+# The stage that the run added by itself (the automatic Antigravity of a new installation) is not in the list that is suggested: named
+# on a command line a stage is required, and in the run it was optional.
+OUT="$(env -i PATH="$SAFE_PATH" HOME="$FAKE_HOME" PI_AGENT_HOME="$WORK/with blank/pi-agent" bash -c 'set -euo pipefail; . "$1/lib/common.sh"; shift; pa_check_install_root antigravity "$@"' _ "$HERE" preflight omnigent wire antigravity service 2>&1)" && RC=0 || RC=$?
+[ "$RC" -ne 0 ] && has "^    ./install.sh preflight wire service\$" && has "antigravity, which this run would have added by itself, is not in that list: ./install.sh antigravity installs it" \
+  && ok "an optional stage is left out of the suggested list, and the refusal says how to get it" || no "the optional stage is left out of the suggestion" "rc=$RC $OUT"
+OUT="$(env -i PATH="$SAFE_PATH" HOME="$FAKE_HOME" PI_AGENT_HOME="$WORK/with blank/pi-agent" bash -c 'set -euo pipefail; . "$1/lib/common.sh"; shift; pa_check_install_root "" "$@"' _ "$HERE" preflight omnigent wire antigravity service 2>&1)" && RC=0 || RC=$?
+[ "$RC" -ne 0 ] && has "^    ./install.sh preflight wire antigravity service\$" && ! has "would have added by itself" \
+  && ok "...and one that was asked for (PI_AGENT_ANTIGRAVITY=install, or named on the command line) stays in it" || no "a stage that was asked for stays in the suggestion" "rc=$RC $OUT"
+root_check "$WORK/plain/pi-agent" "$WORK/other data" "${FULL[@]}"
+[ "$RC" -ne 0 ] && has "PI_AGENT_DATA_DIR is '$WORK/other data'" && ! has "PI_AGENT_HOME is" && ok "a data directory with a blank is refused for omnigent too, and only it is named" || no "a data directory with a blank is refused" "rc=$RC $OUT"
+root_check "$WORK/plain/pi-agent" "$WORK/other data" "${NOOMNI[@]}"
+[ "$RC" -eq 0 ] && has "PI_AGENT_DATA_DIR is '$WORK/other data'" && ! has "PI_AGENT_HOME is" && ok "...and warned about, not refused, for the other stages" || no "a data directory with a blank, no omnigent" "rc=$RC $OUT"
+root_check "$WORK/with blank/pi-agent" "$WORK/other data" "${FULL[@]}"
 [ "$RC" -ne 0 ] && has "PI_AGENT_HOME is '$WORK/with blank/pi-agent', and PI_AGENT_DATA_DIR is '$WORK/other data'" && ok "both with a blank: both are named, in one refusal" || no "both are named" "rc=$RC $OUT"
 # The data directory that is not set is the one inside the root, so it is not asked about separately.
-root_check "$WORK/plain/pi-agent" ""
-[ "$RC" -eq 0 ] && ok "a data directory that is set to nothing is not a blank" || no "an empty PI_AGENT_DATA_DIR" "rc=$RC $OUT"
+root_check "$WORK/plain/pi-agent" "" "${FULL[@]}"
+[ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "a data directory that is set to nothing is not a blank" || no "an empty PI_AGENT_DATA_DIR" "rc=$RC $OUT"
+for what in "the root|$WORK/with${nl}break/pi-agent|" "the data directory|$WORK/plain/pi-agent|$WORK/data${nl}x"; do
+  label="${what%%|*}"; rest="${what#*|}"; root="${rest%%|*}"; data="${rest#*|}"
+  bad=""
+  for stages in "wire" "omnigent" "${FULL[*]}"; do
+    # shellcheck disable=SC2086
+    root_check "$root" "$data" $stages
+    { [ "$RC" -ne 0 ] && has "has a line break in its path" && has "Nothing was changed"; } || bad="$bad [$stages: rc=$RC]"
+  done
+  [ -z "$bad" ] && ok "a line break in $label is refused for every list of stages, wire alone included" || no "a line break in $label is refused" "$bad"
+done
 
-# In install.sh: first of all, for every list of steps, whatever the disk says, and with nothing created.
+# The unit files of the service stage: a path with a blank is quoted, one without is written as it always was.
+unit_check() {   # unit_check FUNCTION ARG... : the output of lib/common.sh's function, exactly
+  env -i PATH="$SAFE_PATH" HOME="$FAKE_HOME" bash -c 'set -euo pipefail; . "$1/lib/common.sh"; shift; "$@"' _ "$HERE" "$@"
+}
+[ "$(unit_check pa_unit_exec /a/b/pi-web-start.sh)" = "/a/b/pi-web-start.sh" ] && [ "$(unit_check pa_unit_env PI_AGENT_HOME /a/b)" = "PI_AGENT_HOME=/a/b" ] \
+  && ok "a path without a blank is written into a unit file as it always was (no quotes)" || no "unit words without a blank" "$(unit_check pa_unit_exec /a/b) $(unit_check pa_unit_env PI_AGENT_HOME /a/b)"
+[ "$(unit_check pa_unit_exec '/a b/c')" = '"/a b/c"' ] && [ "$(unit_check pa_unit_env PI_AGENT_HOME '/a b/c')" = '"PI_AGENT_HOME=/a b/c"' ] \
+  && ok "a path with a space is quoted: ExecStart=\"/a b/c\" and Environment=\"PI_AGENT_HOME=/a b/c\"" || no "unit words with a space" "$(unit_check pa_unit_exec '/a b/c') $(unit_check pa_unit_env PI_AGENT_HOME '/a b/c')"
+[ "$(unit_check pa_unit_exec "/a${tab}b/c")" = "\"/a${tab}b/c\"" ] && ok "...and a path with a tab" || no "a unit word with a tab" "$(unit_check pa_unit_exec "/a${tab}b/c")"
+[ "$(unit_check pa_unit_exec '/a b/c"d\e%f$g')" = '"/a b/c\"d\\e%%f$$g"' ] && [ "$(unit_check pa_unit_env PI_AGENT_HOME '/a b/c"d\e%f$g')" = '"PI_AGENT_HOME=/a b/c\"d\\e%%f$g"' ] \
+  && ok "...with the characters that quotes do not protect written the way systemd reads them (a backslash, a quote, % doubled, and in ExecStart= $ doubled)" \
+  || no "unit words with characters that systemd reads" "$(unit_check pa_unit_exec '/a b/c"d\e%f$g') $(unit_check pa_unit_env PI_AGENT_HOME '/a b/c"d\e%f$g')"
+
+# In install.sh: the list that is about to run is looked at, whatever the disk says, and nothing is created by a refusal.
 rm -rf "$PA" "$WORK/with blank"
 BLANK="$WORK/with blank/pi-agent"
 run_install 100000 "PI_AGENT_HOME=$BLANK" --
-[ "$RC" -ne 0 ] && has "the install location has a blank" && has "PI_AGENT_HOME is '$BLANK'" && ok "install.sh with no arguments over a root with a blank, and plenty of disk: refused" || no "install.sh refuses a root with a blank" "rc=$RC $OUT"
+[ "$RC" -ne 0 ] && has "stage omnigent cannot run in this install location" && has "PI_AGENT_HOME is '$BLANK'" && ok "install.sh with no arguments over a root with a blank, and plenty of disk: refused for its stage omnigent" || no "install.sh refuses the default list over a root with a blank" "rc=$RC $OUT"
+has "^    ./install.sh preflight node fetch piweb clis shared paseo wire service\$" && has "antigravity, which this run would have added by itself, is not in that list" \
+  && ok "...with the list that this run was about to run, less omnigent and less the Antigravity that a new installation adds by itself (it is optional there)" || no "the default list less omnigent" "$OUT"
 [ ! -e "$WORK/with blank" ] && ok "...before a single thing was created: no root, no marker" || no "nothing is created by the refusal" "$(ls -laR "$WORK/with blank" 2>&1 | head -5)"
 has "stage preflight" && no "no stage started" "$OUT" || ok "...and no stage started"
+run_install 100000 "PI_AGENT_HOME=$BLANK" PI_AGENT_ANTIGRAVITY=skip --
+[ "$RC" -ne 0 ] && has "^    ./install.sh preflight node fetch piweb clis shared paseo wire service\$" && ! has "would have added by itself" && ok "with PI_AGENT_ANTIGRAVITY=skip the list it gives has no Antigravity, and no sentence about it" || no "the list it gives follows PI_AGENT_ANTIGRAVITY" "rc=$RC $OUT"
+run_install 100000 "PI_AGENT_HOME=$BLANK" PI_AGENT_ANTIGRAVITY=install --
+[ "$RC" -ne 0 ] && has "^    ./install.sh preflight node fetch piweb clis shared paseo wire antigravity service\$" && ! has "would have added by itself" && ok "with PI_AGENT_ANTIGRAVITY=install it is in the list: it was asked for, so it is required" || no "PI_AGENT_ANTIGRAVITY=install stays in the list" "rc=$RC $OUT"
 run_install 100 "PI_AGENT_HOME=$BLANK" --
-[ "$RC" -ne 0 ] && has "the install location has a blank" && ! has "not enough free disk space" && ok "with too little disk as well, the blank is what it says: that check comes first" || no "the root check comes before the disk check" "rc=$RC $OUT"
-run_install 100000 "PI_AGENT_HOME=$BLANK" -- wire
-[ "$RC" -ne 0 ] && has "the install location has a blank" && ok "an explicit step list is refused too (./install.sh wire)" || no "an explicit list is refused" "rc=$RC $OUT"
+[ "$RC" -ne 0 ] && has "stage omnigent cannot run in this install location" && ! has "not enough free disk space" && ok "with too little disk as well, the blank is what it says: that check comes first" || no "the root check comes before the disk check" "rc=$RC $OUT"
 run_install 100000 "PI_AGENT_HOME=$BLANK" PI_AGENT_MIN_FREE_MB=0 -- omnigent
-[ "$RC" -ne 0 ] && has "the install location has a blank" && ok "PI_AGENT_MIN_FREE_MB=0 (no disk check) does not skip it" || no "the disk override does not skip the root check" "rc=$RC $OUT"
+[ "$RC" -ne 0 ] && has "stage omnigent cannot run in this install location" && has "This run has no other stage" && ok "an explicit ./install.sh omnigent is refused, and PI_AGENT_MIN_FREE_MB=0 (no disk check) does not skip that" || no "an explicit omnigent is refused" "rc=$RC $OUT"
+run_install 100000 "PI_AGENT_HOME=$BLANK" -- bogus-stage wire
+[ "$RC" -ne 0 ] && has "WARN" && has "the install location has a blank" && has "unknown stage: bogus-stage" && ! has "cannot run in this install location" && ok "a list without omnigent is let through (here it stops at an unknown stage name), with the warning" || no "a list without omnigent goes on" "rc=$RC $OUT"
+[ ! -e "$WORK/with blank" ] && ok "...and that created nothing either" || no "nothing created" "$(ls -laR "$WORK/with blank" 2>&1 | head -5)"
 run_install 100000 "PI_AGENT_DATA_DIR=$WORK/other data" --
-[ "$RC" -ne 0 ] && has "PI_AGENT_DATA_DIR is '$WORK/other data'" && [ ! -e "$PA" ] && ok "a data directory with a blank is refused by install.sh as well, with nothing created" || no "install.sh refuses a data directory with a blank" "rc=$RC $OUT"
+[ "$RC" -ne 0 ] && has "PI_AGENT_DATA_DIR is '$WORK/other data'" && [ ! -e "$PA" ] && ok "a data directory with a blank is refused by install.sh for omnigent as well, with nothing created" || no "install.sh refuses a data directory with a blank" "rc=$RC $OUT"
 run_install 100 PI_AGENT_MIN_FREE_MB=50 -- bogus-stage
 [ "$RC" -ne 0 ] && has "unknown stage: bogus-stage" && ! has "has a blank" && ok "a root without a blank goes on to the disk check and the stages as before" || no "a root without a blank is not stopped" "rc=$RC $OUT"
 [ "$STARTED" = 0 ] && ok "in none of the $RUNS runs of install.sh above and here did a stage start a program (no stand-in was ever called)" || no "no stage started in any run" "$STARTED of $RUNS runs called a stand-in"
-pos_root="$(grep -n '^  pa_check_install_root$' "$HERE/install.sh" | head -1 | cut -d: -f1)"
 pos_main="$(grep -n '^main() {' "$HERE/install.sh" | head -1 | cut -d: -f1)"
+pos_root="$(grep -n '^  pa_check_install_root "$optional" "${stages\[@\]}"$' "$HERE/install.sh" | head -1 | cut -d: -f1)"
 pos_setting="$(grep -n 'PI_AGENT_ANTIGRAVITY must be auto, install, or skip' "$HERE/install.sh" | head -1 | cut -d: -f1)"
-[ -n "$pos_root" ] && [ "$pos_main" -lt "$pos_root" ] && [ "$pos_root" -lt "$pos_setting" ] && [ "$pos_root" -lt "$pos_check" ] \
-  && ok "main() asks first: the root check is above the other checks and above the disk check (install.sh lines $pos_main, $pos_root, $pos_setting, $pos_check)" \
-  || no "order in main(): the root check, then the rest" "lines main=$pos_main root=$pos_root setting=$pos_setting disk=$pos_check"
-func="$(sed -n '/^pa_check_install_root() {/,/^}/p' "$HERE/lib/common.sh")"
-[ -n "$func" ] || no "found pa_check_install_root in lib/common.sh" ""
-bad="$(printf '%s\n' "$func" | grep -n -E 'mapfile|readarray|declare -A|local -A|\$\{[A-Za-z_]+(,,|\^\^)\}|\$\{!|\|&|&>>|coproc|\[\[ ' || true)"
-[ -z "$bad" ] && ok "the function is bash 3.2 (macOS) clean: no mapfile, associative arrays, case changes, indirect expansion, |&, [[ ]]" || no "bash 3.2 clean" "$bad"
+pos_list="$(grep -n '^    stages+=(service)$' "$HERE/install.sh" | head -1 | cut -d: -f1)"
+[ "$(grep -c 'pa_check_install_root "' "$HERE/install.sh")" = 1 ] && [ -n "$pos_root" ] && [ "$pos_main" -lt "$pos_list" ] && [ "$pos_list" -lt "$pos_root" ] && [ "$pos_root" -lt "$pos_check" ] && [ "$pos_root" -lt "$pos_mark" ] \
+  && ok "main() asks once, for the list it is about to run: after the list is made, before the disk check and before the Antigravity marker (install.sh lines $pos_main, $pos_list, $pos_root, $pos_check, $pos_mark)" \
+  || no "order in main(): the list, the root check, the disk check, the marker" "lines main=$pos_main list=$pos_list root=$pos_root disk=$pos_check marker=$pos_mark setting=$pos_setting"
+funcs="$(sed -n '/^pa_check_install_root() {/,/^}/p;/^pa_unit_exec() {/,/^}/p;/^pa_unit_env() {/,/^}/p' "$HERE/lib/common.sh")"
+[ -n "$funcs" ] || no "found pa_check_install_root and the unit functions in lib/common.sh" ""
+bad="$(printf '%s\n' "$funcs" | grep -n -E 'mapfile|readarray|declare -A|local -A|\$\{[A-Za-z_]+(,,|\^\^)\}|\$\{!|\|&|&>>|coproc|\[\[ ' || true)"
+[ -z "$bad" ] && ok "the three functions are bash 3.2 (macOS) clean: no mapfile, associative arrays, case changes, indirect expansion, |&, [[ ]]" || no "bash 3.2 clean" "$bad"
 # Under the macOS bash, where there is one (the CI runs this file there as well).
 if [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo ${BASH_VERSINFO[0]}')" = 3 ]; then
-  out="$(env -i PATH="$SAFE_PATH" HOME="$FAKE_HOME" PI_AGENT_HOME="$WORK/with blank/pi-agent" /bin/bash -c 'set -euo pipefail; . "$1/lib/common.sh"; pa_check_install_root' _ "$HERE" 2>&1)" && rc=0 || rc=$?
-  [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'the install location has a blank' && ok "bash 3.2 itself refuses a root with a blank" || no "bash 3.2 refuses a root with a blank" "rc=$rc $out"
+  out="$(env -i PATH="$SAFE_PATH" HOME="$FAKE_HOME" PI_AGENT_HOME="$WORK/with blank/pi-agent" /bin/bash -c 'set -euo pipefail; . "$1/lib/common.sh"; pa_check_install_root "" preflight omnigent wire' _ "$HERE" 2>&1)" && rc=0 || rc=$?
+  [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'stage omnigent cannot run in this install location' && printf '%s' "$out" | grep -q '^    ./install.sh preflight wire$' && ok "bash 3.2 itself refuses omnigent over a root with a blank, and names the rest" || no "bash 3.2 refuses omnigent over a root with a blank" "rc=$rc $out"
+  [ "$(env -i PATH="$SAFE_PATH" HOME="$FAKE_HOME" /bin/bash -c '. "$1/lib/common.sh"; pa_unit_exec "/a b/c"' _ "$HERE")" = '"/a b/c"' ] && ok "...and quotes a unit path" || no "bash 3.2 quotes a unit path" ""
 fi
 
 printf '\ndisk-preflight: %s passed, %s failed\n' "$pass" "$fail"

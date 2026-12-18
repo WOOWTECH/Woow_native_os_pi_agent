@@ -149,18 +149,71 @@ pa_arch() {
   esac
 }
 
-# pa_check_install_root -- stop, before anything is changed, when the install root (PI_AGENT_HOME) or the data directory (the
-# PI_AGENT_DATA_DIR that the caller set) has a blank in its path. The Omnigent that the plugin installs for itself cannot run
-# there, whatever the installer does, and the way it fails does not name the cause: uv splits the value of --constraints
-# (and of -c and UV_CONSTRAINT) at blanks, so the plugin's `uv tool install --constraints <root>/omnigent/requirements.lock`
-# ends with "failed to read from file `<the part before the first blank>`", and the Omnigent plugin refuses the launcher that
-# uv writes for the Omnigent command in such a folder (it is a shell script whose first line cannot hold the path:
-# docs/OPERATIONS-GOTCHAS.md section 27, "Not covered"). A path that is too long for that line is not checked here.
+# pa_check_install_root OPTIONAL STAGE... -- what a blank in the install location means for the stages of this run, said before
+# anything is changed. A blank is a space or a tab in PI_AGENT_HOME, or in the PI_AGENT_DATA_DIR that the caller set. OPTIONAL is
+# the stage that the run added by itself and goes on without when it fails (the automatic Antigravity of a new installation; empty
+# when there is none): it is left out of the list that a refusal suggests, because named on a command line a stage is not optional.
+#
+# Only the Omnigent that the plugin installs for itself cannot run in such a folder, whatever the installer does, so only the
+# stage `omnigent` is refused for it; a run without that stage goes on, with a warning (an earlier candidate of 0.2.19 refused
+# every run, and a person who never uses Omnigent could not update at all). Why Omnigent cannot, measured with the pinned uv 0.12.10 and the plugin
+# of this release over a scratch root with a blank (docs/OPERATIONS-GOTCHAS.md section 27), two ways, each one enough:
+#   * uv splits the value of --constraints (and of -c and UV_CONSTRAINT) at blanks, so the plugin's `uv tool install
+#     --constraints <root>/omnigent/requirements.lock` ends with "File not found" (or "failed to read from file", when that part
+#     is a folder) for the part before the first blank, and the plugin says only "Omnigent dependency installation failed".
+#     No stage of the installer passes that option to uv (the omnigent stage hands the lock over as a file name, which uv does
+#     not split), so there is nothing here to hand over another way: the plugin runs that command by itself, when Pi Web starts;
+#   * without the constraints, uv writes the Omnigent command as a shell script whose first line is /bin/sh, because a #! line
+#     cannot hold a path with a blank, and the plugin's guard refuses it: MAINTENANCE_PRESERVATION_REQUIRED, reason
+#     unsupported-python-console-script. That one is the plugin's, and it cannot be undone from here.
+# A line break in a path is refused for every stage: no unit file holds one, and no stage is written for it. A path that is too
+# long for the #! line is not checked here.
 pa_check_install_root() {
-  local bad="" nl=$'\n'
-  case "$PI_AGENT_HOME" in *[[:space:]]*) bad="PI_AGENT_HOME is '$PI_AGENT_HOME'" ;; esac
-  case "${PI_AGENT_DATA_DIR-}" in *[[:space:]]*) bad="${bad:+$bad, and }PI_AGENT_DATA_DIR is '$PI_AGENT_DATA_DIR'" ;; esac
-  [ -z "$bad" ] || die "the install location has a blank (a space, a tab or a line break) in its path: $bad. Nothing was changed.$nl  Omnigent cannot run in such a folder: uv splits the path of the constraints file at the blank, and the Omnigent plugin refuses the launcher that uv writes there (docs/OPERATIONS-GOTCHAS.md section 27).$nl  Use a path without a blank: PI_AGENT_HOME=/a/folder/without/blanks ./install.sh (and PI_AGENT_DATA_DIR the same way, when you set it)."
+  local optional="$1" where="" nl=$'\n' s rest="" has_omnigent="" msg
+  shift
+  case "$PI_AGENT_HOME" in *[[:space:]]*) where="PI_AGENT_HOME is '$PI_AGENT_HOME'" ;; esac
+  case "${PI_AGENT_DATA_DIR-}" in *[[:space:]]*) where="${where:+$where, and }PI_AGENT_DATA_DIR is '$PI_AGENT_DATA_DIR'" ;; esac
+  [ -n "$where" ] || return 0
+  case "$PI_AGENT_HOME${PI_AGENT_DATA_DIR-}" in
+    *"$nl"*) die "the install location has a line break in its path: $where. Nothing was changed.$nl  No stage of the installer is written for that: a path is one line in a unit file and in a log, and the programs that the stages start read it that way.$nl  Use a path without a blank: PI_AGENT_HOME=/a/folder/without/blanks ./install.sh (and PI_AGENT_DATA_DIR the same way, when you set it)." ;;
+  esac
+  for s in "$@"; do
+    case "$s" in
+      omnigent) has_omnigent=1 ;;
+      *) if [ "$s" != "$optional" ]; then rest="$rest $s"; fi ;;
+    esac
+  done
+  if [ -z "$has_omnigent" ]; then
+    warn "the install location has a blank (a space or a tab) in its path: $where. Nothing in this run needs a path without one. Omnigent does: it cannot be set up or run from such a folder, and the stage omnigent is refused there (docs/OPERATIONS-GOTCHAS.md section 27)."
+    return 0
+  fi
+  msg="stage omnigent cannot run in this install location: $where. Nothing was changed."
+  msg="$msg$nl  Why: in a path with a blank uv splits the path of the constraints file and cannot read it, and the launcher that it writes is refused by the Omnigent plugin (MAINTENANCE_PRESERVATION_REQUIRED, unsupported-python-console-script); either one stops Omnigent. docs/OPERATIONS-GOTCHAS.md section 27."
+  if [ -n "$rest" ]; then
+    msg="$msg$nl  Every other stage works in such a folder. To install everything but Omnigent, run this again with the same environment and without that stage:$nl    ./install.sh$rest"
+    if [ -n "$optional" ]; then msg="$msg$nl  ($optional, which this run would have added by itself, is not in that list: ./install.sh $optional installs it.)"; fi
+  else
+    msg="$msg$nl  This run has no other stage. Every other stage works in such a folder."
+  fi
+  die "$msg$nl  To have Omnigent as well, use a path without a blank: PI_AGENT_HOME=/a/folder/without/blanks ./install.sh (and PI_AGENT_DATA_DIR the same way, when you set it)."
+}
+
+# pa_unit_exec WORD and pa_unit_env NAME VALUE -- a path the way a systemd unit file needs it (the service stage). systemd splits
+# ExecStart= and Environment= at blanks, so a root with a blank used to give a service that did not start (measured with
+# systemd-analyze verify). A path without a blank is written as it always was; one with a blank in double quotes, with the
+# characters that quotes do not protect written as systemd.syntax(7) reads them: a backslash and a double quote with a backslash,
+# % (a specifier) doubled, and in ExecStart= $ (a variable) doubled.
+pa_unit_exec() {
+  case "$1" in
+    *[[:space:]]*) printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g' -e 's/\$/$$/g')" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+pa_unit_env() {
+  case "$2" in
+    *[[:space:]]*) printf '"%s=%s"' "$1" "$(printf '%s' "$2" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g')" ;;
+    *) printf '%s=%s' "$1" "$2" ;;
+  esac
 }
 
 # ----------------------------------------------------------------- disk space ---

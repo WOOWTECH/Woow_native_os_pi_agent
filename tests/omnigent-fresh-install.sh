@@ -13,13 +13,15 @@
 #   B  the REAL plugin, under the PATH of the real pi-agent-env.sh: it installs its own copy and has that one
 #      checked -- and, as the control, with the command that uv writes it does what it did up to 0.2.17
 #   C  the REAL lookup of Agent Connect still finds the Python next to that command
+#   D  a root with a blank in its path: the stage omnigent is refused there, before anything is created, and the REAL stages
+#      fetch, wire and service run (service writes quoted unit files; systemd-analyze reads them where it is at hand)
 #
 #   tests/omnigent-fresh-install.sh
 #
-# Hermetic: temp directories, the pinned plugin packages (verified against lib/pins.sh) and a stand-in for uv.
+# Hermetic: temp directories, the pinned plugin packages (verified against lib/pins.sh) and stand-ins for uv, systemctl and loginctl.
 # The real Omnigent and the plugin's real guard run in tests/macos-installer.mjs and in the Ubuntu acceptance
-# (there the path of the install root must be short and without a space: section 27 again; install.sh refuses a root with a
-# blank, tests/disk-preflight.sh section K).
+# (there the path of the install root must be short and without a space: section 27 again; install.sh refuses the stage omnigent
+# over a root with a blank, tests/disk-preflight.sh section K, and section D below runs the stages that go on there).
 #
 # Environment (optional):
 #   PA_TEST_NODE          node to use (default: node on PATH, else the install's scoped node)
@@ -30,6 +32,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 pass=0; fail=0
 ok()  { printf '  PASS  %s\n' "$1"; pass=$((pass + 1)); }
 no()  { printf '  FAIL  %s\n        %s\n' "$1" "${2:-}"; fail=$((fail + 1)); }
+skip() { printf '  SKIP  %s\n' "$1"; }
 die() { printf 'omnigent fresh install tests: %s\n' "$*" >&2; exit 2; }
 sha256_file() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
@@ -44,8 +47,9 @@ NODE="${PA_TEST_NODE:-$(command -v node || true)}"
 W="$(mktemp -d "${TMPDIR:-/tmp}/pa-fresh.XXXXXX")" || die "cannot create a work directory"
 W="$(cd "$W" && pwd -P)"
 trap 'rm -rf "${W:?}"' EXIT
-# The path of an install root is the user's choice: one with a quote. (Not one with a blank: install.sh refuses it before it
-# changes anything, tests/disk-preflight.sh section K, because the Omnigent that the plugin installs cannot run there.)
+# The path of an install root is the user's choice: one with a quote. (Sections A to C do not take one with a blank, because the
+# Omnigent that the plugin installs cannot run there: install.sh refuses the stage omnigent over such a root, tests/disk-preflight.sh
+# section K. Section D is the one for a root with a blank, and for the stages that work in it.)
 PA="$W/somebody's-home"; VENV="$PA/omnigent/venv/bin"; OWN="$PA/data/omnigent-plugin/bin/omnigent"
 mkdir -p "$PA/bin" "$PA/plugins" "$W/home"
 cp "$HERE/rootfs/bin/pi-agent-env.sh" "$PA/bin/"
@@ -162,6 +166,82 @@ mkdir -p "$PA/home/.omnigent"; echo 'server: https://example.invalid' > "$PA/hom
 gateway() { in_env "$NODE" "$W/gateway.mjs" "$PA/plugins/pi-paseo-plugin/src/claude-gateway.mjs" 2>&1; }
 expect "before the plugin has its own copy" "$(gateway)" "o.gateway === null && o.asked.join() === venv.replace(/omnigent\$/, 'python')"
 expect "...and with it" "$(drive > /dev/null; [ -x "$OWN" ] && gateway)" "o.gateway === null && o.asked.join() === venv.replace(/omnigent\$/, 'python')"
+
+echo "== D. a root with a blank in its path: everything but Omnigent works there"
+# The Omnigent that the plugin installs cannot run in such a folder (uv splits the constraints path at the blank, and the plugin
+# refuses the launcher that uv writes there: docs/OPERATIONS-GOTCHAS.md section 27), so install.sh refuses the stage omnigent over
+# it, before it creates anything, and no other stage. The first candidate of this release refused every run over such a root, and
+# a person who never uses Omnigent could not update at all. The stages below are the real ones, over the real plugin packages;
+# systemctl and loginctl are stand-ins that only log. (Linux: the service stage writes launchd files on a Mac.)
+BL="$W/with a blank/pi-agent"; BH="$W/blank-home"; SB="$W/sbin"
+bl_stage() {   # bl_stage ROOT STAGE... : the real install.sh over ROOT, under env -i; what it printed is in $W/blank.log
+  local root="$1"; shift
+  env -i HOME="$BH" USER=blanktest LOGNAME=blanktest PATH="$SB:/usr/bin:/bin:/usr/sbin:/sbin" STUB_LOG="$W/stub.log" \
+    PI_AGENT_HOME="$root" PI_AGENT_MIN_FREE_MB=0 /bin/bash "$HERE/install.sh" "$@" > "$W/blank.log" 2>&1
+}
+brief() { tail -4 "$W/blank.log" | tr '\n' ' ' | cut -c1-300; }
+mkdir -p "$BH" "$SB"
+bl_stage "$BL" omnigent; rc=$?
+{ [ "$rc" -ne 0 ] && grep -q 'stage omnigent cannot run in this install location' "$W/blank.log" && [ ! -e "$W/with a blank" ]; } \
+  && ok "the stage omnigent over that root is refused, and nothing is created (not even the root)" || no "the stage omnigent over a root with a blank is refused" "rc=$rc $(brief)"
+grep -q "PI_AGENT_HOME is '$BL'" "$W/blank.log" && grep -q 'This run has no other stage' "$W/blank.log" \
+  && ok "...naming the path, and that this run has nothing else to run" || no "the refusal names the path" "$(brief)"
+if [ "$(uname -s)" != Linux ]; then
+  skip "fetch, wire and service over a root with a blank (they are run on Linux: the service stage writes launchd files on a Mac)"
+else
+  mkdir -p "$BL/node/bin" "$W/plain-root/node/bin" "$W/plain-home"
+  ln -s "$NODE" "$BL/node/bin/node"; ln -s "$NODE" "$W/plain-root/node/bin/node"      # the scoped Node that the stages run their helpers with
+  printf '#!/bin/sh\necho "systemctl $*" >> "${STUB_LOG:?}"\ncase "$*" in *is-active*) exit 3 ;; esac\nexit 0\n' > "$SB/systemctl"
+  printf '#!/bin/sh\necho "loginctl $*" >> "${STUB_LOG:?}"\nexit 0\n' > "$SB/loginctl"
+  chmod 755 "$SB/systemctl" "$SB/loginctl"; : > "$W/stub.log"
+  if bl_stage "$BL" fetch; then
+    if [ -f "$BL/plugins/pi-omnigent-plugin/package.json" ] && [ -f "$BL/plugins/pi-paseo-plugin/package.json" ] \
+       && [ -f "$BL/plugins/pi-omnigent-plugin/integrations/pi-web/combined.adapter.patch" ]; then
+      ok "fetch: both plugin packages are in place, verified against their sha256 (the stage exits 0)"
+    else no "fetch over a root with a blank puts the plugins in place" "$(ls "$BL/plugins" 2>&1 | tr '\n' ' ')"; fi
+  else no "fetch over a root with a blank exits 0" "$(brief)"; fi
+  grep -q 'WARN.*the install location has a blank' "$W/blank.log" && ok "...with a warning that the install location has a blank" || no "fetch warns about the blank" "$(head -3 "$W/blank.log" | cut -c1-200)"
+  if bl_stage "$BL" wire; then
+    if [ -x "$BL/bin/pi-agent-env.sh" ] && [ -x "$BL/bin/pi-omnigent" ] && [ -x "$BL/bin/pi-web-start.sh" ] && [ -x "$BL/bin/pi-agent-resume.py" ]; then
+      ok "wire: the scripts are in place and the stage exits 0 (the root check ended it with exit 1 on every root with a blank in the first candidate of 0.2.19)"
+    else no "wire over a root with a blank puts its scripts in place" "$(ls "$BL/bin" 2>&1 | head -5 | tr '\n' ' ')"; fi
+  else no "wire over a root with a blank exits 0" "$(brief)"; fi
+  env -i HOME="$BH" PATH=/usr/bin:/bin PI_AGENT_HOME="$BL" /bin/bash -c '. "$PI_AGENT_HOME/bin/pi-agent-env.sh"; [ "$PI_AGENT_HOME" = "$1" ] && [ -z "${PI_OMNIGENT_UV_CONSTRAINTS-}" ]' _ "$BL" \
+    && ok "...and pi-agent-env.sh over it sources, and has no constraints file to hand to uv (the stage omnigent never ran)" || no "pi-agent-env.sh over a root with a blank" ""
+  if bl_stage "$BL" service; then ok "service: exits 0 over the same root"; else no "service over a root with a blank exits 0" "$(brief)"; fi
+  UNITS="$BH/.config/systemd/user"
+  want_env="Environment=\"PI_AGENT_HOME=$BL\""
+  if grep -q -x "$want_env" "$UNITS/pi-web.service" && grep -q -x "$want_env" "$UNITS/woow-native-connection.service" \
+     && grep -q -x "ExecStart=\"$BL/bin/pi-web-start.sh\"" "$UNITS/pi-web.service" \
+     && grep -q -x "ExecStart=/usr/bin/python3 \"$BL/bin/pi-agent-resume.py\"" "$UNITS/woow-native-connection.service"; then
+    ok "...and its unit files hold the root in quotes, which systemd needs: it splits ExecStart= and Environment= at blanks"
+  else no "the unit files quote the root" "$(grep -h -E '^(Environment|ExecStart)=' "$UNITS"/*.service 2>&1 | tr '\n' '|')"; fi
+  grep -q 'systemctl --user enable --now pi-web.service' "$W/stub.log" && ok "...and the service is enabled and started as it is over any root" || no "the service is enabled and started" "$(tr '\n' '|' < "$W/stub.log")"
+  if command -v systemd-analyze > /dev/null 2>&1; then
+    vcheck() { env -i HOME="$BH" PATH=/usr/bin:/bin XDG_RUNTIME_DIR="$W" systemd-analyze --user verify "$@" 2>&1; }
+    complaint='Invalid environment assignment|is not executable|Neither a valid executable name|Failed to parse|is not absolute'
+    mkdir -p "$W/unquoted"
+    for unit in pi-web woow-native-connection; do   # the same files, as they were written before this change: no quotes
+      sed -e 's/^Environment="\(.*\)"$/Environment=\1/' -e 's/^ExecStart="\(.*\)"$/ExecStart=\1/' -e 's#^\(ExecStart=/usr/bin/python3 \)"\(.*\)"$#\1\2#' "$UNITS/$unit.service" > "$W/unquoted/$unit.service"
+    done
+    # (read into variables, not piped to grep -q: with pipefail an early exit of grep ends systemd-analyze with SIGPIPE)
+    out_unquoted="$(vcheck "$W/unquoted/pi-web.service" "$W/unquoted/woow-native-connection.service")"
+    out_quoted="$(vcheck "$UNITS/pi-web.service" "$UNITS/woow-native-connection.service")"
+    if grep -q -E "$complaint" <<< "$out_unquoted"; then
+      if grep -q -E "$complaint" <<< "$out_quoted"; then no "systemd-analyze reads the quoted unit files with no complaint about a path" "$(printf '%s' "$out_quoted" | head -3 | tr '\n' '|')"
+      else ok "...and systemd-analyze reads them with no complaint about a path (the same files without the quotes it does complain about: the control)"; fi
+    else skip "systemd-analyze reads the unit files of a root with a blank (here it does not complain about the unquoted ones either, so it proves nothing)"; fi
+  else skip "systemd-analyze reads the unit files of a root with a blank (no systemd-analyze here)"; fi
+  # the control: over a root without a blank the unit files are what they always were
+  if env -i HOME="$W/plain-home" USER=blanktest LOGNAME=blanktest PATH="$SB:/usr/bin:/bin:/usr/sbin:/sbin" STUB_LOG="$W/stub.log" PI_AGENT_HOME="$W/plain-root" PI_AGENT_MIN_FREE_MB=0 \
+       /bin/bash "$HERE/install.sh" service > "$W/blank.log" 2>&1 \
+     && grep -q -x "Environment=PI_AGENT_HOME=$W/plain-root" "$W/plain-home/.config/systemd/user/pi-web.service" \
+     && grep -q -x "ExecStart=$W/plain-root/bin/pi-web-start.sh" "$W/plain-home/.config/systemd/user/pi-web.service" \
+     && grep -q -x "ExecStart=/usr/bin/python3 $W/plain-root/bin/pi-agent-resume.py" "$W/plain-home/.config/systemd/user/woow-native-connection.service" \
+     && ! grep -q 'the install location has a blank' "$W/blank.log"; then
+    ok "the control: over a root without a blank the unit files have no quotes, as in every release before, and there is no warning"
+  else no "the control: the unit files over a root without a blank" "$(grep -h -E '^(Environment|ExecStart)=' "$W/plain-home/.config/systemd/user/"*.service 2>&1 | tr '\n' '|') $(brief)"; fi
+fi
 
 echo
 printf 'omnigent fresh install: %s passed, %s failed\n' "$pass" "$fail"
