@@ -1540,7 +1540,7 @@ HOLD: release: REVIEW_PAGE_NOT_FOR_THIS_VERSION: docs/OWNED-DRAFT-AUTHORITY-REVI
 
 the same text, byte for byte, as in the earlier rounds: the review record is written at release time, not by a fix.
 
-**The heads these runs were made at.** The matrix and the six owned suites ran on `f551499`, the first refresh of the pin chain; the commits that follow it change this file and the four files that the second refresh rebuilds (the freeze, its archive, the handoff and the CI lock), and `git diff --stat f551499 HEAD` shows no other file. The matrix, the six owned suites and the release check were run again on the head that ends the series, with the counts above. The load average of those runs and the exact heads are in the report of this round and not in this file, which a hash binds.
+**The heads these runs were made at.** The matrix and the six owned suites ran on `f551499`, the first refresh of the pin chain; the commits that follow it change `docs/OMNIGENT-PATCHES.md` (two table rows and one sentence of the fourth real run's text; no hash binds it), this file and, after the last change to this file, the four files that the second refresh rebuilds (the freeze, its archive, the handoff and the CI lock), and `git diff --stat f551499 HEAD` shows no other file. The matrix, the six owned suites and the release check were run again on the head that ends the series, with the counts above. The load average of those runs and the exact heads are in the report of this round and not in this file, which a hash binds.
 
 **Not run.**
 - **A real browser, a Mac**, and a real Omnigent server: the page's calls were replayed over HTTP against a loopback copy of a server's code.
