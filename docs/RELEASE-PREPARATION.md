@@ -20,8 +20,13 @@ Changes from 0.2.18:
   then.** It is renamed to `uv/tools/omnigent.previous` and kept as the way back until a host that the plugin started
   has connected from the new copy (at the connect and at the resume from the receipts), for 7 days at most (checked at
   every start), or until the next replacement is accepted; meanwhile it costs one more environment on the disk, about
-  565 MiB. `pi-omnigent repair --rollback` puts it back (it takes no other argument; see the way back, below), and a
-  host that does not come up from the new copy says so in its error. Every failure of a replacement puts the old copy
+  565 MiB. `pi-omnigent repair --rollback` puts it back (it takes no other argument; see the way back, below; it writes
+  its request, the hold of the newer release, before the first copy moves, so that a rollback that is cut short is
+  never undone by the next start), and a host that does not come up from the new copy says so in its error. A copy
+  that an explicit `--update` replaced by the same release is deleted instead, and the older copy that is the way back
+  stays as it was, with its record and its 7 days. An old copy that could not be kept (the new one is accepted all
+  the same) is reported, with a warning and a failed `keep` step, and until the next start or `pi-omnigent repair`
+  has finished it, `--rollback` and an explicit `--update` answer that an earlier replacement is not finished. Every failure of a replacement puts the old copy
   back, and a replacement that was killed half way is finished or undone at the next start, also while the killed
   command is still a defunct process that its parent has not collected (the plugin's operation lock, the UI installer's
   lock and the host receipt count such an owner as gone; an earlier build (source commit `0aac1050...`) answered
@@ -59,8 +64,10 @@ Changes from 0.2.18:
     one host at a time, because the restart ends the conversations that are running on it: on Linux `pi-agent restart`
     in a terminal on that machine; on a Mac stop the host by hand first, once (a host that the plugin of 0.2.18 started
     left a receipt without a start time, because a Mac has no `/proc`, and the new plugin signals only a process that it
-    can prove is its own host, so `pi-omnigent repair --update` alone answers `HOST_PROCESS_MISMATCH`: `docs/OPERATIONS-GOTCHAS.md`
-    section 28, "The one restart", "Mac"; not run on a Mac) and then run `pi-omnigent repair --update`; then `pi-agent doctor`.
+    can prove is its own host, so `pi-omnigent repair --update` alone answers `OMNIGENT_UPGRADE_PENDING` with the reason
+    `quit-by-hand`, which says to quit the `omnigent host` process by hand once and to run the same command again, and
+    changes nothing: `docs/OPERATIONS-GOTCHAS.md` section 28, "The one restart", "Mac"; not run on a Mac) and then run
+    `pi-omnigent repair --update`; then `pi-agent doctor`.
     Pi Web's own restart after the upgrade is as in 0.2.18.
 - **`pi-agent doctor`.** A read-only check that the Omnigent host of this install builds its conversation folders in
   a real directory (`OMNIGENT_DATA_DIR`), that it started after the Omnigent that is installed now, and that the
@@ -98,8 +105,10 @@ Changes from 0.2.18:
   `--rollback` were run later, with the plugin of this release (`docs/TESTING.md`, "Integration of review round 3 of
   0.2.19"; since review round 4 `tests/upgrade-rehearsal.sh` has the kept copy in A and B and the network cut, the two kills, the
   vanishing index and the zombie lock owner as the scenarios G1 to G4 and K, which a person selects with `UPGRADE_SCENARIOS`
-  and which CI does not run; `--rollback` and the connect of a host, M and N, were run by hand and are only described in its
-  header). Not run: the
+  and which CI does not run; the way back and the copy that cannot be kept are the scenarios R1 to R3 there: R1 kills `--rollback`
+  before each of its 34 changes to the plugin's state and lets the next start follow, R2 makes the old copy impossible to keep after the
+  new one was accepted, R3 runs an explicit `--update` on an install that is on 0.23.0 already; the connect of a host (N) was run by
+  hand and is only described in its header). Not run: the
   0.2.18 installer over 0.2.19, a Mac, a server of yours, and whether a 0.16.0 host continues a conversation that a
   0.23.0 host wrote.
 - **What removes the folders of Codex, Pi and Antigravity conversations is stated correctly.** Besides Omnigent's idle
@@ -207,7 +216,8 @@ Changes from 0.2.18:
   own `pi-omnigent install-dependencies` command, with the real uv and the real network, in a scratch folder and with
   no Omnigent server (`tests/upgrade-rehearsal.sh`, and the by-hand runs in `docs/TESTING.md`): the replacement of a
   0.16.0 that the 0.3.44 plugin installed, a download that fails, a command killed half way, the copy that the
-  plugin keeps and `pi-omnigent repair --rollback`; and once, in a scratch folder, the plugin's own host started from
+  plugin keeps and `pi-omnigent repair --rollback` (killed at each of its changes, too), a copy that cannot be kept
+  and an explicit `--update` on the release that is installed; and once, in a scratch folder, the plugin's own host started from
   the new copy against a real Omnigent 0.23.0 server on the loopback interface. Not seen: a Pi Web that starts the
   plugin, a host of 0.2.18 that is replaced while it runs, the maintenance of a running host, a Mac.
 - **The kit's patches to Omnigent are applied by one step** (`rootfs/bin/omnigent-apply-patches.py`,
