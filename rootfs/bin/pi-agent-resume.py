@@ -86,8 +86,9 @@ def reachable(address):
 
 
 def pinned_omnigent(root):
-    """The release this install pins: the `omnigent==` line of the hash-locked requirements the omnigent stage of
-    install.sh keeps (the plugin installs its own copy constrained by them), or None."""
+    """The release this install pins: the `omnigent==` line of the requirements lock that the omnigent stage of
+    install.sh keeps (the plugin installs its own copy with those versions as constraints, which checks no hash),
+    or None."""
     try:
         text = (root / 'omnigent/requirements.lock').read_text(encoding='utf-8', errors='replace')
     except OSError:

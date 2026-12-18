@@ -58,8 +58,9 @@
  * that moment: releases nobody has run together with this Omnigent, and on an Intel Mac some that publish no
  * x86_64 wheel (docs/MACOS.md). The edit adds `--constraints $PI_OMNIGENT_UV_CONSTRAINTS` to that command
  * when the variable is set; pi-agent-env.sh sets it, on every platform, to vendor/omnigent-requirements.lock
- * as the omnigent stage kept it -- the hash-locked pins of exactly the Omnigent that install.sh proved
- * installable. It used to be an edit of the darwin patch alone (Intel Macs only). The text is the same in both
+ * as the omnigent stage kept it -- the pins of exactly the Omnigent that install.sh proved installable (the
+ * lock has hashes, but as constraints uv uses its versions only and checks no hash: `uv tool install` has no
+ * --require-hashes). It used to be an edit of the darwin patch alone (Intel Macs only). The text is the same in both
  * and they share a marker, so on a Mac whichever runs first does it and the other one finds it done. The
  * constraints name omnigent itself, so the plugin's pin and the lock must be the same release: otherwise uv
  * answers "no solution" and the install fails (tests/omnigent-pin-consistency.sh checks it).
@@ -165,9 +166,9 @@ ${REBUILD_JUDGE}`;
 const UV_MARKER = 'uv-constraints (Woow native installer)';
 const UV_OLD = "if (action === 'update') args.push('--force');";
 const UV_NEW = `if (action === 'update') args.push('--force');
-      // ${UV_MARKER}: pi-agent-env.sh sets this, on every platform, to the hash-locked
-      // requirements the omnigent stage installed from. Resolved afresh, the install would take
-      // the newest release of every dependency, and on an Intel Mac some with no x86_64 wheel.
+      // ${UV_MARKER}: pi-agent-env.sh sets this, on every platform, to the kit's requirements lock (the file
+      // the omnigent stage installed from). As constraints it pins versions and checks no hash. Resolved afresh,
+      // the install would take the newest release of every dependency, and on an Intel Mac some with no x86_64 wheel.
       if (env.PI_OMNIGENT_UV_CONSTRAINTS) args.push('--constraints', env.PI_OMNIGENT_UV_CONSTRAINTS);`;
 
 const log = (m) => console.log(`[omnigent-plugin-model-options-hook-patch] ${m}`);
