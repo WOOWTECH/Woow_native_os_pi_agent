@@ -10,8 +10,12 @@ import { expectedManifest, receiptName, verifyManifest, writeManifest } from '..
 
 const repo = path.resolve(import.meta.dirname, '..');
 const pins = Object.fromEntries(execFileSync('bash', ['-c',
-  '. "$1/lib/pins.sh"; printf "%s\\n" "$PIN_PI_WEB_VERSION" "$PIN_PI_WEB_REF" "$PIN_OMNIGENT_UI_SHA256"', '_', repo],
-{ encoding: 'utf8' }).trim().split('\n').map((value, i) => [['version', 'ref', 'adapter'][i], value]));
+  '. "$1/lib/pins.sh"; printf "%s\\n" "$PIN_PI_WEB_VERSION" "$PIN_PI_WEB_REF" "$PIN_OMNIGENT_UI_SHA256" "$PIN_OMNIGENT_PLUGIN_VERSION" "$PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT"', '_', repo],
+{ encoding: 'utf8' }).trim().split('\n').map((value, i) => [['version', 'ref', 'adapter', 'pluginVersion', 'pluginCommit'][i], value]));
+// The Omnigent plugin that is bundled: the package, and the commit of the plugin's repository that it was built from, are the ones that
+// lib/pins.sh pins. The manifest has to agree with them (it is the other place that names them, so a build vendored again by changing one
+// and not the other fails here); neither is written out in this file.
+const pluginFile = `woowtech-pi-omnigent-plugin-${pins.pluginVersion}.tgz`;
 const expected = () => expectedManifest(repo, 'linux', 'x64', pins.version, pins.ref, pins.adapter);
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-artifact-'));
@@ -85,8 +89,8 @@ test('every frozen candidate binds the source commit it was packed from', () => 
   }
   // Candidate source, not yet reviewed (docs/OWNED-DRAFT-AUTHORITY-REVIEW.md records no review of this commit): the
   // archive was reproduced from it by hand with git archive and npm pack, and this test does not repeat that.
-  assert.equal(expected().packages.find(x => x.file.includes('omnigent-plugin-0.3.45-antigravity.0')).sourceCommit,
-    'd23a1eb29954ff3b9d9160717de0db0897718389');
+  assert.match(pins.pluginCommit, /^[a-f0-9]{40}$/, 'PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT in lib/pins.sh');
+  assert.equal(expected().packages.find(x => x.file === pluginFile).sourceCommit, pins.pluginCommit);
 });
 // A reviewed candidate frozen before it had a commit (as 0.3.35 was) keeps its
 // freeze and handoff identity instead; never both kinds of provenance.
@@ -98,13 +102,13 @@ function withPluginRow(t, mutate) {
   fs.cpSync(path.join(repo,'candidate-packages'),path.join(dir,'candidate-packages'),{recursive:true});
   const file=path.join(dir,'candidate-packages/manifest.json');
   const value=JSON.parse(fs.readFileSync(file));
-  mutate(value.artifacts.find(x => x.file.includes('omnigent-plugin-0.3.45-antigravity.0')));
+  mutate(value.artifacts.find(x => x.file === pluginFile));
   fs.writeFileSync(file,JSON.stringify(value));
   return dir;
 }
 test('a pre-commit candidate retains exact freeze and handoff provenance', t => {
   const dir = withPluginRow(t, freezeOnly);
-  const row = expectedManifest(dir,'linux','x64',pins.version,pins.ref,pins.adapter).packages.find(x => x.file.includes('omnigent-plugin-0.3.45-antigravity.0'));
+  const row = expectedManifest(dir,'linux','x64',pins.version,pins.ref,pins.adapter).packages.find(x => x.file === pluginFile);
   assert.equal(row.sourceCommit, undefined);
   assert.equal(row.sourceFreezeSha256, 'b'.repeat(64));
   assert.equal(row.releaseHandoffSha256, 'c'.repeat(64));
@@ -123,11 +127,11 @@ for (const [label, mutate] of [
 test('paired archives bind exact source and runtime provenance', () => {
   const rows = JSON.parse(fs.readFileSync(path.join(repo, 'candidate-packages/manifest.json'))).artifacts;
   const paseo = rows.find(x => x.file === 'woowtech-pi-paseo-0.1.29-antigravity.0.tgz');
-  const omni = rows.find(x => x.file === 'woowtech-pi-omnigent-plugin-0.3.45-antigravity.0.tgz');
+  const omni = rows.find(x => x.file === pluginFile);
   assert.equal(paseo.sourceCommit, 'cd886928263d9065f2d31de3f5a4c3789eb1b0fa');
   assert.equal(paseo.runtimeRevision, '0.18.1-r1-0eab31a359a7');
   assert.equal(paseo.runtimeLockSha256, '0eab31a359a7707f1162d2a328371876ba89346b39c1cc20c25e0c898d529c6a');
-  assert.equal(omni.sourceCommit, 'd23a1eb29954ff3b9d9160717de0db0897718389');
+  assert.equal(omni.sourceCommit, pins.pluginCommit);
   for (const row of [paseo, omni]) {
     assert.match(row.status, /not released separately/);
     assert.equal(row.releaseURL, undefined);

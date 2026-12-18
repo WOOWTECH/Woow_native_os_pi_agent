@@ -947,9 +947,9 @@ After=network-online.target
 
 [Service]
 Type=simple
-Environment=PI_AGENT_HOME=$PI_AGENT_HOME
+Environment=$(pa_unit_env PI_AGENT_HOME "$PI_AGENT_HOME")
 Environment=PI_WEB_PORT=$PIN_PI_WEB_PORT
-ExecStart=$PA_BIN_DIR/pi-web-start.sh
+ExecStart=$(pa_unit_exec "$PA_BIN_DIR/pi-web-start.sh")
 Restart=on-failure
 RestartSec=3
 
@@ -966,8 +966,8 @@ PartOf=pi-web.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-Environment=PI_AGENT_HOME=$PI_AGENT_HOME
-ExecStart=/usr/bin/python3 $PA_BIN_DIR/pi-agent-resume.py
+Environment=$(pa_unit_env PI_AGENT_HOME "$PI_AGENT_HOME")
+ExecStart=/usr/bin/python3 $(pa_unit_exec "$PA_BIN_DIR/pi-agent-resume.py")
 TimeoutStartSec=900
 Restart=on-failure
 RestartSec=30
@@ -1077,9 +1077,9 @@ report_omnigent_upgrade() {
   # On a Mac the host outlives Pi Web, and the plugin of this release stops a host only when it can prove from the receipt that the
   # process is its own (a start time). The host that is running now was started by the plugin of 0.2.18, which wrote no start time on a
   # Mac (it read it from /proc, which a Mac does not have), so the command above would answer HOST_PROCESS_MISMATCH and change nothing:
-  # the host is stopped by hand first, once (docs/OPERATIONS-GOTCHAS.md section 28, "On a Mac"; read against plugin d23a1eb, not run on a Mac).
+  # the host is stopped by hand first, once (docs/OPERATIONS-GOTCHAS.md section 28, "The one restart", Mac; read against plugin d23a1eb, not run on a Mac).
   if [ "$(pa_os)" = macos ]; then
-    warn "On a Mac a host that the plugin of 0.2.18 started cannot be proven to be the plugin's own (its receipt has no start time, because a Mac has no /proc), so the command above refuses to stop it (HOST_PROCESS_MISMATCH) and changes nothing: stop the host by hand first, with HOME=\"$PA_HOME_DIR\" OMNIGENT_CONFIG_HOME=\"$PA_HOME_DIR/.omnigent\" \"${PI_AGENT_DATA_DIR:-$PA_DATA_DIR}/omnigent-plugin/uv/tools/omnigent/bin/omnigent\" host stop, and then run the command above (docs/OPERATIONS-GOTCHAS.md section 28, \"On a Mac\")."
+    warn "On a Mac a host that the plugin of 0.2.18 started cannot be proven to be the plugin's own (its receipt has no start time, because a Mac has no /proc), so the command above refuses to stop it (HOST_PROCESS_MISMATCH) and changes nothing: stop the host by hand first, with HOME=\"$PA_HOME_DIR\" OMNIGENT_CONFIG_HOME=\"$PA_HOME_DIR/.omnigent\" \"${PI_AGENT_DATA_DIR:-$PA_DATA_DIR}/omnigent-plugin/uv/tools/omnigent/bin/omnigent\" host stop, and then run the command above (docs/OPERATIONS-GOTCHAS.md section 28, \"The one restart\", Mac)."
   fi
   return 0
 }
@@ -1089,9 +1089,6 @@ run_stage() { "stage_$1"; }
 
 main() {
   local stages=("$@") setting="${PI_AGENT_ANTIGRAVITY:-auto}" pending="$PI_AGENT_HOME/.antigravity-default-pending" existing="" optional="" mark="" unmark="" missing="" s rc
-  # First of all, and for every list of stages: a root with a blank in its path is refused with its cause, not left to the
-  # plugin to fail on at its first start (lib/common.sh pa_check_install_root).
-  pa_check_install_root
   case "$setting" in auto|install|skip) ;; *) die "PI_AGENT_ANTIGRAVITY must be auto, install, or skip" ;; esac
   if [ "${#stages[@]}" -eq 0 ]; then
     stages=(preflight node fetch piweb clis shared paseo omnigent wire)
@@ -1112,7 +1109,10 @@ main() {
     esac
     stages+=(service)
   fi
-  # Before anything is written or removed, the Antigravity marker included: a refusal leaves the machine as it was.
+  # Before anything is written or removed, the Antigravity marker included: a refusal leaves the machine as it was. A blank in the
+  # install location is looked at first, for the list that is about to run: only the stage omnigent is refused for it, and its
+  # cause is said now, not left to the plugin to fail on at its first start (lib/common.sh pa_check_install_root).
+  pa_check_install_root "$optional" "${stages[@]}"
   pa_check_disk "${stages[@]}"
   if [ -n "$mark" ]; then mkdir -p "$PI_AGENT_HOME"; : > "$pending"; fi
   if [ -n "$unmark" ] && [ -f "$pending" ]; then rm -f "$pending"; fi

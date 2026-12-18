@@ -73,7 +73,7 @@ PA_ENVX=(PA_TEST_OS=macos)
 out="$(run report_omnigent_upgrade)"
 n="$(printf '%s\n' "$out" | grep -c 'WARN')"
 [ "$n" = 4 ] && ok "on a Mac the same three lines and a fourth, each a warning" || no "four warning lines on a Mac" "$n: $out"
-case "$out" in *"On a Mac a host that the plugin of 0.2.18 started cannot be proven to be the plugin's own (its receipt has no start time, because a Mac has no /proc), so the command above refuses to stop it (HOST_PROCESS_MISMATCH) and changes nothing: stop the host by hand first, with HOME=\"$PA/home\" OMNIGENT_CONFIG_HOME=\"$PA/home/.omnigent\" \"$PA/data/omnigent-plugin/uv/tools/omnigent/bin/omnigent\" host stop, and then run the command above (docs/OPERATIONS-GOTCHAS.md section 28, \"On a Mac\")."*)
+case "$out" in *"On a Mac a host that the plugin of 0.2.18 started cannot be proven to be the plugin's own (its receipt has no start time, because a Mac has no /proc), so the command above refuses to stop it (HOST_PROCESS_MISMATCH) and changes nothing: stop the host by hand first, with HOME=\"$PA/home\" OMNIGENT_CONFIG_HOME=\"$PA/home/.omnigent\" \"$PA/data/omnigent-plugin/uv/tools/omnigent/bin/omnigent\" host stop, and then run the command above (docs/OPERATIONS-GOTCHAS.md section 28, \"The one restart\", Mac)."*)
   ok "...naming why the command alone does not stop it (HOST_PROCESS_MISMATCH), the host stop of this install (HOME, OMNIGENT_CONFIG_HOME and the Omnigent of the plugin's own folder), the command above and where it is written" ;;
   *) no "the line for a Mac" "$out" ;; esac
 case "$out" in *"$BIN repair --update"*"On a Mac"*) ok "...after the command it refers to" ;; *) no "the Mac line comes after the command" "$out" ;; esac

@@ -59,12 +59,12 @@ Verified
     tests/host-name.sh                 138 passed, 0 failed
     tests/pi-wrapper-session-home.sh   12 passed, 0 failed (4 fail against v0.2.2's wrapper)
   On the maintainer's two Macs, each time with the server as the evidence
-    woowtech MacBook   16 conversations: same host row (created_at unchanged), same name,
+    first Mac          16 conversations: same host row (created_at unchanged), same name,
                        online; all 16 still bound.
-    elmomac            39 conversations: same, all 39 still bound; the conversation that
+    second Mac         39 conversations: same, all 39 still bound; the conversation that
                        typed the command came back after reopening.
     Claude verified on both through `pi-omnigent verify`; Pi verified through the user's
-    LiteLLM gateway on the MacBook. Codex, and Pi on the ChatGPT-subscription route, were
+    LiteLLM gateway on the first Mac. Codex, and Pi on the ChatGPT-subscription route, were
     answered by the provider's weekly usage limit that day -- the request reached the
     provider; not a defect of this release.
   The signed and notarized v0.2.2 .pkg was installed on the MacBook: the first end-to-end
