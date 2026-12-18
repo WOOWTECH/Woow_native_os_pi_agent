@@ -490,9 +490,9 @@ class ScenarioTests(unittest.TestCase):
 
         def finalize(run, source):
             mod.finalize_installed_sources(run, source)
-            # 45 is len(lock['installedLinuxPluginMembers']): the installed overlay inventory that
+            # 46 is len(lock['installedLinuxPluginMembers']): the installed overlay inventory that
             # docs/OWNED-DRAFT-AUTHORITY-REVIEW.md counts. The label only marks the order of the steps here.
-            events.append('all45-bound')
+            events.append('all46-bound')
 
         def owned_web_fixture(run, port):
             case.assertIn('fixture-own-omnigent', events)
@@ -524,7 +524,7 @@ class ScenarioTests(unittest.TestCase):
             try:
                 namespace['acceptance_pipeline'](run, HERE.parent, path, mod.digest(path.read_bytes()))
                 self.assertEqual(events[:9], ['root-checked', *('fixture-install-' + s for s in mod.INSTALL_STAGES)])
-                self.assertEqual(events[9:14], ['static-overlay'] * 3 + ['all45-bound', 'fixture-own-omnigent'])
+                self.assertEqual(events[9:14], ['static-overlay'] * 3 + ['all46-bound', 'fixture-own-omnigent'])
                 self.assertEqual(events.count('owned-loopback-web-fixture'), 2)
                 self.assertEqual(run.ws.read('source/VERSION')[0].strip(), RELEASE.encode())
             except BaseException as error:
@@ -632,11 +632,11 @@ class ScenarioTests(unittest.TestCase):
                 mod.finalize_installed_sources(run, HERE.parent)
                 lock = mod.verify_source(HERE.parent)
                 expected = lock['installedLinuxPluginMembers']
-                self.assertEqual(len(expected), 45)
+                self.assertEqual(len(expected), 46)
                 for name, row in expected.items():
                     data, mode = run.ws.read('install/plugins/pi-omnigent-plugin/' + name)
                     self.assertEqual((mod.digest(data), len(data), mode), (row['sha256'], row['bytes'], row['mode']))
-                # The original archive has 42 files; overlays add three .orig
+                # The original archive has 43 files; overlays add three .orig
                 # files. Changing one of those must be rejected by the driver.
                 extra = 'install/plugins/pi-omnigent-plugin/src/installer.mjs.orig'
                 original = run.ws.read(extra)
