@@ -102,7 +102,7 @@ Changes from 0.2.18:
   on top (the host stopped by hand). Run
   with the real plugins and uv: 0.3.44 refuses the 0.23.0 environment, `pi-omnigent install-dependencies --update` puts
   0.16.0 back, and moving only the tool folder away fails because its two links stay. The kept copy and
-  `--rollback` were run later, with the plugin of this release (`docs/TESTING.md`, "Integration of review round 3 of
+  `--rollback` were run later, with the plugin of source commit d23a1eb (`docs/TESTING.md`, "Integration of review round 3 of
   0.2.19"; since review round 4 `tests/upgrade-rehearsal.sh` has the kept copy in A and B and the network cut, the two kills, the
   vanishing index and the zombie lock owner as the scenarios G1 to G4 and K, which a person selects with `UPGRADE_SCENARIOS`
   and which CI does not run; the way back and the copy that cannot be kept are the scenarios R1 to R3 there: R1 kills `--rollback`
@@ -186,9 +186,10 @@ Changes from 0.2.18:
     0.2.18.
   - "CI and real hosts exercised them" and "agy is exercised on real hosts" (the conditions): no host was restarted onto
     Omnigent 0.23.0, no Mac was used, the plugin's repository has no CI run for the bundled commit, and the real agy was run
-    once, in a scratch environment, on the text of the model switch before the later changes (12 of 13 cases; the case that
-    failed, a pick right after the conversation was woken, failed three times, was then changed and was not run on a real agy
-    again).
+    twice, in a scratch environment, on the text of the model switch before the later changes (12 of 13 cases the first
+    time, the case that failed being a pick right after the conversation was woken, 3 times out of 3; the second time the picks,
+    the refusals and a pick racing a message passed and the same wake case failed 5 times out of 5); the text that answers
+    that failure, a pair of keystrokes that makes agy read its empty list again, was not run on a real agy.
   - "The controller binds 91 files" and "the 51 installer inputs, the 36 component rows, the installed Linux Omnigent overlay
     inventory (45 members)" are counts to be made again at the tagged commit: the controller binds the installer rows, the
     freeze rows and four more (84 = 45 + 35 + 4 for 0.2.18, 91 = 51 + 36 + 4 when this was written), and the overlay inventory
@@ -205,8 +206,8 @@ Changes from 0.2.18:
     stages go on, and a path of more than 74 characters and a symbolic link are still not looked at); and the dependency audit
     is dated 2026-12-15 and has to be run again for the lock and the Pi Web of the tagged commit, or say that it is older.
     "What changed since 0.2.17" becomes "since 0.2.18", from the 0.2.19 section of this page.
-  - What the page has to name as limits of 0.2.19: agy was run only on stand-ins and, in 12 of 13 cases, on a real agy
-    before the later changes; no Mac was used; no host was restarted onto 0.23.0, and the way back was rehearsed in part;
+  - What the page has to name as limits of 0.2.19: agy was run only on stand-ins and, twice, on a real agy (12 of 13 cases the first time; the second time
+    the wake case failed 5 times out of 5) before the later changes, which have not met a real agy; no Mac was used; no host was restarted onto 0.23.0, and the way back was rehearsed in part;
     the plugin's first installation on a machine without an Omnigent checks no hash; the plugin's own tests are not run by
     this repository's CI; and the owned suites depend on the load of the machine and on the size of `/proc/net/tcp`
     (`docs/TESTING.md`, "Re-run policy for the owned suites").
@@ -243,8 +244,9 @@ Changes from 0.2.18:
     delivers an agent's instructions to agy as an always-on rule file in the conversation's private agy home, as
     0.24.0 does. Each has fixtures taken from the 0.23.0 wheel (`tests/fixtures/omnigent-0.23.0/`) and its own test.
     That agy 1.5.25 reads the rule file was not verified. The model switch, in its text of 2026-12-18 before the
-    changes above that belong to the wait and the message, was run once against a real agy 1.5.25 (12 of 13 cases; the
-    one that failed is what the wait is for); those changes were run only with fakes (`docs/TESTING.md`).
+    changes above that belong to the wait and the message, was run against a real agy 1.5.25 twice (12 of 13 cases the first time, the one that failed being what the wait is for; the
+    second time the wake case failed 5 times out of 5, which the pair of keystrokes answers); those changes were run only with fakes
+    (`docs/TESTING.md`).
   - **The Pi model picker on 0.23.0.** `omnigent-model-options-patch.py` knows 0.16.0 and 0.23.0. On 0.23.0 upstream
     lists the declared providers that have an `apiKey` itself; the patch only asks `pi --list-models` for the ones it
     skips, and gives the CLI 9 s (`docs/OPERATIONS-GOTCHAS.md` section 21).
@@ -294,7 +296,8 @@ Changes from 0.2.18:
   set `PI_AGENT_HOME` to another path; the Mac package runs the default list and is refused in the same way. A path of more
   than 74 characters is not checked.
 - **Not done.** Nothing here was run on a host that `install.sh` installed: every patch was run on the wheels' own
-  files, the model switch of the morning of 2026-12-18 also once against a real agy in a scratch environment, the
+  files, the model switch of 2026-12-18 also twice against a real agy in a scratch environment (the changes after the second run
+  not at all), the
   plugin on stand-ins and, for the replacement of Omnigent, in a scratch folder with the real uv, and no host went
   from 0.16.0 to 0.23.0. Whether the release is tagged, and whether the AI reviews that the release route needs are recorded, is
   shown by the tag and by the review page of the tagged commit (above), not by this page.

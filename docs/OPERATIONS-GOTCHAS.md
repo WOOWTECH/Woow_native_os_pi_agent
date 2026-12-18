@@ -1271,9 +1271,10 @@ held the lock until the parent did, and the next command answered `OPERATION_BUS
   build (python.org, Homebrew, the Xcode tools) starts again as `.../Python.app/Contents/MacOS/Python`, so that its line begins
   with that path. A tool path that is only a later argument (`vim <tool>/x`, `python -m pip install -r <tool>/x`) never counts. uv
   is not pinned to a managed Python by the plugin: it passes `--python 3.12` and a folder for the Pythons that it manages
-  (`<state>/python`), so uv's own default applies (read from `uv help tool install` of uv 0.12.10: it prefers a Python that it
-  manages and uses a system Python 3.12 when none is installed); on a Mac with a system or framework Python 3.12 and none in
-  `<state>/python` the tool therefore runs from that interpreter, which is the case that the scan now sees.) The plugin's own notes say that all of
+  (`<state>/python`), so uv's own default applies (measured with uv 0.12.10 and `uv python find 3.12`: a Python that uv manages in
+  such a folder wins over the system's, and with none there it answers the system's Python 3.12); on a Mac with a system or
+  framework Python 3.12 and none in `<state>/python` the tool therefore runs from that interpreter, which is the case that the
+  scan now sees.) The plugin's own notes say that all of
   this was run against the `ps` of a Linux machine and test doubles that print the Mac spellings, and that the BSD `ps`
   flags and the format of `lstart` were read from its manual: never on a real Mac. `A` is the install root,
   `$PI_AGENT_HOME`. **None of these steps has been run on a Mac.**
@@ -1521,7 +1522,8 @@ connected; once a host has connected from the new copy, Route 2 below is the way
 doctor` shows it on its `omnigent` line as information, not as a warning.
 
 `pi-omnigent repair --rollback` takes no other argument. It refuses with `ROLLBACK_UNAVAILABLE` when nothing is kept, and
-when a replacement is running or was interrupted (`pi-omnigent repair` finishes that); before it stops anything it makes
+with `OMNIGENT_UPGRADE_PENDING` (reason `replacing`) when a replacement is running or was interrupted (`pi-omnigent repair`, or
+the next start, finishes that); before it stops anything it makes
 the two checks of `repair --update` (something besides the plugin's own host would keep the copy in use; it is typed inside
 a conversation of that host), so a refusal stops nothing. Then it stops the plugin's own host if one runs, waits for what
 the host left behind, swaps the two folders with the journal of a replacement (an interruption is finished by the next
@@ -1618,8 +1620,8 @@ Not run in that run: the installer of 0.2.18 over an installation of 0.2.19, a h
 Web, a Mac (the Mac steps above are reasoned from the plugin's source and from sections 5, 6 and 21, not run), route 1
 (the kept copy and `pi-omnigent repair --rollback`), and putting back a copy that you kept yourself.
 
-The kept copy and `--rollback` were run later, with the plugin of this release, against the real uv and PyPI in scratch
-folders (`docs/TESTING.md`, "Integration of review round 3 of 0.2.19"): after a replacement the old copy is kept, file
+The kept copy and `--rollback` were run later, with the plugin of source commit d23a1eb, against the real uv and PyPI in
+scratch folders (`docs/TESTING.md`, "Integration of review round 3 of 0.2.19"): after a replacement the old copy is kept, file
 for file as the old environment was (7,993 entries), with its record and the `previousOmnigent` of `pi-omnigent status`;
 `--rollback` refuses while a process runs from the new copy and changes nothing, and otherwise puts back a working 0.16.0
 (it imports, the guard passes, the launcher reports it) in about 4 seconds, holds the newer release (a plain
@@ -1633,7 +1635,9 @@ plugin of source commit d23a1eb, showed that any later accepted replacement lets
 0.23.0 (a whole replacement, `"changed": true`, no `upgrade` in the answer), kept *that* copy, and the way back to 0.16.0 was
 gone. The plugin that this release bundles (source commit bf82010) does not: the same command reinstalls 0.23.0, deletes the
 copy that it replaced and leaves the kept 0.16.0 copy, its record and its window as they were (scenario R3 of
-`tests/upgrade-rehearsal.sh`, "Integration of review round 4 of 0.2.19" in `docs/TESTING.md`). Still not run: a copy kept by hand, a host
+`tests/upgrade-rehearsal.sh`, "Integration of review round 4 of 0.2.19" in `docs/TESTING.md`, where `--rollback` killed at each of
+its changes and a copy that cannot be kept were run as well, scenarios R1 and R2). The release of the kept copy by the connect of a
+host was run with d23a1eb only. Still not run: a copy kept by hand, a host
 that the plugin of 0.2.18 started and that the new plugin then replaced (the host of these runs started from the new
 copy), the resume of a host from its receipts, a server of yours, Pi Web and a Mac.
 
