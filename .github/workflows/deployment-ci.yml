@@ -55,10 +55,12 @@ jobs:
       - name: Owned native acceptance safety fixtures and workflow contract
         timeout-minutes: 5
         run: python3 -B tests/test_owned_native_acceptance.py
-      - name: Owned CI authority metadata, drift and receipt boundaries
-        timeout-minutes: 5
-        run: python3 -B tests/test_owned_ci_authority.py
+      # The steps from here to the end of the job carry `if: ${{ !cancelled() }}`: one red step (a load-sensitive owned suite that
+      # ran out of a time budget, a step that needs the network) must not hide the result of the others, and a re-run of the job
+      # then costs one run, not one per step. The owned native acceptance suite above and the authority suite at the end of
+      # the job stay unconditional (tests/test_owned_native_acceptance.py and tests/test_owned_ci_authority.py pin that).
       - name: Owned process custody and lifecycle regressions
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: |
           python3 -B -m unittest discover -s tests -p 'test_owned_process_custody.py' -v
@@ -68,9 +70,11 @@ jobs:
       # cancelled run) used to leave them running. This ends throwaway suites of the same shape every way a run can end and looks
       # for what is left (tests/owned_suite_reaper.py, installed by the six owned suites).
       - name: Owned suites leave no process behind when a run is interrupted
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: python3 -B tests/test_owned_suite_reaper.py
       - name: Shared runtime archive and migration contracts
+        if: ${{ !cancelled() }}
         timeout-minutes: 20
         run: |
           . lib/pins.sh
@@ -97,6 +101,7 @@ jobs:
           PI_SHARED_SDK_ROOT="$RUNNER_TEMP/pi-web-sdk" node --test "$RUNNER_TEMP/shared-runtime/tests/antigravity.test.mjs"
           node --check rootfs/bin/pi-agent-shared-session.mjs
       - name: Pinned plugin patch composition and installer lifecycle
+        if: ${{ !cancelled() }}
         timeout-minutes: 30
         run: |
           # Layer G of test_omnigent_model_options_patch.py wants the real Pi CLI: the one in the Pi Web tree built above.
@@ -124,17 +129,24 @@ jobs:
           bash tests/agy-wrapper-argv0.sh
           node --test tests/agy-session-helper.test.mjs
           bash tests/pi-wrapper-session-home.sh
+      # Last on purpose, and without a condition. Its test of the review page (the page must be about the version in VERSION, see
+      # docs/RELEASE-PREPARATION.md) fails on every commit whose page is not written yet; when it fails it must not be the reason
+      # that any other step of this job did not run. It runs only when every step before it passed.
+      - name: Owned CI authority metadata, drift and receipt boundaries
+        timeout-minutes: 5
+        run: python3 -B tests/test_owned_ci_authority.py
 
-  # The replacement of the plugin's own Omnigent, 0.16.0 -> 0.23.0, with the real uv and no Omnigent server (review upgrade-path M3:
-  # until now it was only ever run with fakes). tests/upgrade-rehearsal.sh builds what a host of v0.2.18 has (that release's plugin
+  # The replacement of the plugin's own Omnigent, 0.16.0 -> 0.23.0, with the real uv and no Omnigent server (the other tests of
+  # that step run with fakes). tests/upgrade-rehearsal.sh builds what a host of v0.2.18 has (that release's plugin
   # 0.3.44 installs its Omnigent 0.16.0 with the pinned uv), then runs this checkout's kit and plugin over it with
   # `pi-omnigent install-dependencies --update`. Its own job: it needs the whole history (the 0.2.18 commit), about 2.5 GB of disk and
   # some minutes, and it can be run by hand on a Linux machine the same way (see docs/TESTING.md).
   # Scenario A (the clean replacement) is expected to pass. Scenario B (the download of the new Omnigent fails after uv has resolved
-  # it) is expected to pass with the plugin pinned now, 0.3.45-antigravity.0 as built from source commit c8213d3: it downloads first,
-  # installs offline and puts the old environment back when that fails. It fails against a plugin that replaces with
-  # `uv tool install --force`, which removes the working environment before it downloads (review upgrade-path F1): the plugin 0.3.44,
-  # and the first candidate of 0.3.45 (source commit beda9dd); the run labels a failure with 0.3.44 as that known gap.
+  # it) is expected to pass with the plugin that lib/pins.sh pins (0.3.45-antigravity.0; its source commit is in
+  # candidate-packages/manifest.json): it downloads first, installs offline and puts the old environment back when that fails. It
+  # fails against a plugin that replaces with `uv tool install --force`, which removes the working environment before it downloads:
+  # the plugin 0.3.44, and the first candidate of 0.3.45 (source commit beda9dd); the run labels a failure with 0.3.44 as that
+  # known gap.
   upgrade-rehearsal:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
