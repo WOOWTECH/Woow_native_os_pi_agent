@@ -1185,8 +1185,8 @@ plugin's own uv cache (with `--require-hashes` against the kit's lock when that 
 so that those downloads are checked against its hashes; with `--constraints` otherwise). Then it renames the old tool
 folder to `uv/tools/omnigent.aside` (a rename, no copy), runs `uv tool install --force` offline from that cache
 (`UV_OFFLINE=1`, `UV_LINK_MODE=copy`), runs the maintenance guard on the new copy and deletes the old one only when
-the guard passes and the launcher reports the pinned version (plugin 0.3.45-antigravity.0; **The way back to 0.2.18**,
-below, says what the plugin keeps of the old copy after that). A failed download changes nothing; a failure after the
+the guard passes and the launcher reports the pinned version (plugin 0.3.45-antigravity.0). **The way back to 0.2.18**,
+below, says what the plugin keeps of the old copy after that. A failed download changes nothing; a failure after the
 set-aside puts the old folder and its two launcher links back; a process that was killed in between is finished or
 undone by the next start, under the plugin's operation lock and after it has waited for uv's own lock.
 `pi-omnigent install-dependencies` takes that lock too and can answer `OPERATION_BUSY`. The lock of a command that was
@@ -1211,8 +1211,8 @@ held the lock until the parent did, and the next command answered `OPERATION_BUS
   files must not be replaced under a running host (its zygote then refuses new conversations, section 24). Do not
   count on `pi-omnigent repair --update` to stop it: the plugin confirms and stops its host through `/proc/<pid>`,
   which a Mac does not have (section 6), and its notes say that its search for a process that runs from the old
-  Omnigent and its stop of the host on a Mac have only been exercised with test doubles, never on a real Mac (plugin
-  0.3.45-antigravity.0). So the host is stopped by hand first, in a terminal on that Mac and not in a conversation that
+  Omnigent and its stop of the host on a Mac have only been exercised with test doubles, never on a real Mac
+  (plugin 0.3.45-antigravity.0). So the host is stopped by hand first, in a terminal on that Mac and not in a conversation that
   runs on it, one host at a time (the conversations on it end). `A` is the install root, `$PI_AGENT_HOME`. **None of
   these steps has been run on a Mac.**
   1. `pi-agent stop`: Pi Web stops, and the host stays (section 21).
@@ -1435,9 +1435,10 @@ what a Mac needs on top of them. The second route needs nothing from the plugin 
 the first is shorter and depends on a copy that the plugin keeps.
 
 *The kept copy, and `pi-omnigent repair --rollback` (plugin 0.3.45-antigravity.0).* The plugin keeps the Omnigent that
-it replaced (plugin 0.3.45-antigravity.0), and `pi-omnigent repair --rollback` puts that copy back (plugin
-0.3.45-antigravity.0). Where the copy is kept, for how long, what the command does to the host and when it refuses are
-in the plugin's own notes (its `docs/maintenance-preservation.md`) and not repeated here (plugin 0.3.45-antigravity.0).
+it replaced (plugin 0.3.45-antigravity.0), and `pi-omnigent repair --rollback` puts that copy back
+(plugin 0.3.45-antigravity.0). Where the copy is kept, for how long, what the command does to the host and when it
+refuses are in the plugin's own notes (its `docs/maintenance-preservation.md`) and not repeated here
+(plugin 0.3.45-antigravity.0).
 Until the replacement has passed the guard, the old copy is the folder `data/omnigent-plugin/uv/tools/omnigent.aside`
 and a failed or killed replacement puts it back by itself (plugin 0.3.45-antigravity.0). This route is not exercised
 by `tests/upgrade-rehearsal.sh`.
@@ -1498,7 +1499,7 @@ nothing. The times and sizes come from a fast connection and a cache that alread
 prediction.
 Not run: the installer of 0.2.18 over an installation of 0.2.19, a host that is connected to a server, Pi Web, a Mac
 (the Mac steps above are reasoned from the plugin's source and from sections 5, 6 and 21, not run), route 1 (the kept
-copy and `pi-omnigent repair --rollback`, plugin 0.3.45-antigravity.0), and putting back a copy that you kept yourself.
+copy and `pi-omnigent repair --rollback`) (plugin 0.3.45-antigravity.0), and putting back a copy that you kept yourself.
 
 What a 0.16.0 host does with what a 0.23.0 host wrote could not be tested: no server was run. Read in the two packages
 (and the plugins): the folders of the three engines have the same root and names. 0.16.0 builds them under

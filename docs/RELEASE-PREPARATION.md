@@ -14,8 +14,8 @@ Changes from 0.2.18:
   the room is there (the old copy, a new copy and 1 GiB free): it first downloads the new release against the lock,
   with its hashes, into a scratch folder of its own state directory, sets the old copy aside, installs the new one
   from that download without the network (`uv tool install --force` in copy mode), and deletes the old copy only when
-  its maintenance guard accepts the new one (plugin 0.3.45-antigravity.0; the way back, below, says what the plugin keeps
-  of the old copy after that); every failure puts the old copy back, and a replacement that was killed
+  its maintenance guard accepts the new one (plugin 0.3.45-antigravity.0). The way back, below, says what the plugin
+  keeps of the old copy after that. Every failure puts the old copy back, and a replacement that was killed
   half way is finished or undone at the next start, also while the killed command is still a defunct process that its
   parent has not collected (the plugin's operation lock, the UI installer's lock and the host receipt count such an
   owner as gone; an earlier build (source commit `0aac1050...`) answered `OPERATION_BUSY` for as long as the parent
@@ -73,8 +73,8 @@ Changes from 0.2.18:
   (`tests/omnigent-upgrade-report.sh`). The resume service reads a boot's failure reason from every place the plugin
   puts it and retries a busy or unfinished installation (`tests/test_local_resume.py`).
 - **The way back is written down, and was rehearsed in part.** `docs/OPERATIONS-GOTCHAS.md` section 28, "The way back
-  to 0.2.18", has a route for Linux that uses the copy the plugin keeps and `pi-omnigent repair --rollback` (plugin
-  0.3.45-antigravity.0), a route for Linux that needs neither, and what a Mac needs on top (the host stopped by hand). Run
+  to 0.2.18", has a route for Linux that uses the copy the plugin keeps and `pi-omnigent repair --rollback`
+  (plugin 0.3.45-antigravity.0), a route for Linux that needs neither, and what a Mac needs on top (the host stopped by hand). Run
   with the real plugins and uv: 0.3.44 refuses the 0.23.0 environment, `pi-omnigent install-dependencies --update` puts
   0.16.0 back, and moving only the tool folder away fails because its two links stay. Not run: the 0.2.18 installer over
   0.2.19, the kept copy and `--rollback`, a Mac, and whether a 0.16.0 host continues a conversation that a 0.23.0 host
