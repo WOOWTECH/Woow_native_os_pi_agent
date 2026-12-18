@@ -162,7 +162,7 @@ server routes.
 |---|---|
 | `harnesses/antigravity_native/models.py` (new) | runs `agy models` (one `<id><TAB><display name>` per line), strips escape codes, skips rows without a tab, with an invalid id or with control characters, keeps the first of duplicates. A process keeps **one catalog for 300 s** (a failure is never cached), starts **one run of `agy models`** for any number of callers that ask while it runs, and lets a caller that is short of time stop waiting, with an error that says so, while the run goes on and fills the cache ("The catalog", below) |
 | `harnesses/antigravity_native/bridge.py` | `inject_model_command`, inserted before `send_interaction_keys_via_tui` (one function; its helpers are nested in it) |
-| `runner/native_controls.py`, `runner/app.py` | a `model_change` for an `antigravity-native` conversation selects the model in agy, within one deadline of 14 s ("Time", below); the answer does not wait for the server to be told the model; two changes of one conversation never run at once, and none starts while a message of Omnigent is being delivered to the terminal or waits for agy to turn idle (409, below); labels of the session that the server did not give are an answer of their own ("the server did not answer", at once, nothing typed), not a guess at the terminal; the handler returns the reason, status and code of a refusal (below) |
+| `runner/native_controls.py`, `runner/app.py` | a `model_change` for an `antigravity-native` conversation selects the model in agy, within one deadline of 13 s ("Time", below); the answer does not wait for the server to be told the model; two changes of one conversation never run at once, and none starts while a message of Omnigent is being delivered to the terminal or waits for agy to turn idle (409; the thread that types asks the runner again, "A message that is being delivered", below); labels of the session that the server did not give are an answer of their own ("the server did not answer", at once, nothing typed), not a guess at the terminal; the handler returns the reason, status and code of a refusal (below) |
 | `runner/model_option_routes.py` | `GET /v1/sessions/{id}/antigravity-model-options`, and the same list through the generic route |
 | `host/connect.py` | the host's model-options answer for `antigravity-native` |
 
@@ -176,9 +176,10 @@ deadline; the runner gives it one, and each wait is then also cut to the time th
    busy: it refuses with "Wait until Antigravity is idle before changing its model." A terminal that has just started (a
    conversation that was asleep and is woken by the pick) shows a blank pane, then its header, then the input box, and
    **its idle footer ("? for shortcuts") last**; that is not busy. With neither marker on the screen it **waits for the
-   footer**, looking every 0.2 s, up to `ready_timeout_s` (10 s) and never longer than the time that the list, agy's
-   answer and the taking out still need (5.5 s before the deadline: with the runner's 14 s, up to 8.5 s from the request,
-   less what the model list and the labels have used). When it does not come: "Antigravity is still starting: its prompt
+   footer**: the idle footer, with the composer drawn above it and empty (or holding only agy's own hint); a box without
+   its footer is not enough, and neither is a header. It looks every 0.2 s, up to `ready_timeout_s` (10 s) and never
+   longer than the time that the list, agy's answer and the taking out still need (5.5 s before the deadline: with the
+   runner's 13 s, up to 7.5 s from the request, less what the model list and the labels have used). When it does not come: "Antigravity is still starting: its prompt
    was not ready after <N> s, so nothing was typed into the terminal. Try again in a moment." (503,
    `antigravity_native_not_ready`, reason `starting`). During the wait the working marker means busy at once, text in
    the box means item 3 at once, an exited terminal is "The Antigravity terminal exited; restart the session.", and
@@ -194,9 +195,14 @@ deadline; the runner gives it one, and each wait is then also cut to the time th
    somebody's text (a paste placeholder such as `[Pasted text #1 +12 lines]` included, and text that only starts like a
    hint, ends like one, or has a hint inside it). It refuses and leaves the text alone: "Clear the text in the
    Antigravity terminal's input box before changing its model." agy hides its idle footer while the box holds text, so
-   the box is looked at before the footer, otherwise a draft is reported as "busy". The box is judged only once both
-   of its rules, or the idle footer, are on the screen: the header of a terminal that is starting is not taken for text
-   in it.
+   the box is looked at before the footer, otherwise a draft is reported as "busy". **The box is found where agy draws
+   it**: its input row (it starts with `>`, or is a paste placeholder) between the two lowest rule rows of the pane,
+   directly above the list or the footer. It is judged only once that row, or the idle footer, is on the screen: the
+   header of a terminal that is starting is not taken for text in it, and neither are the borders of a table or a code
+   block that agy replays above a box that is not drawn yet (rule-like rows too: the text before this change took any
+   two of them for the box, and refused the pick as text in it). Known limit: a replayed block whose own lowest two
+   rules enclose a row that starts with `>` (a quotation between two horizontal rules, say) is taken for the box; the
+   pick is then refused as text in it (fail closed, nothing typed).
 4. **The list.** It types the command and waits up to `timeout_s` (5 s, counted from the typing) until the box holds
    exactly the command, agy's list shows a row of the requested model (the row ends with the id, at a token boundary,
    and carries the display name), "enter Select" is on the screen, **and that row is the highlighted one** (the only
@@ -213,15 +219,38 @@ deadline; the runner gives it one, and each wait is then also cut to the time th
    not highlight <name>, so Enter was not pressed and no command was submitted."). It never moves the highlight with
    the arrow keys. A model whose id is the start of another model's id can therefore not be switched when agy
    highlights the other row first.
+
+   **A list that is empty after a wake.** agy 1.5.25 loads its model catalog a while after it has drawn its prompt (in the
+   second real run it had loaded it at the latest 1.0 s and 2.5 s after the empty list was drawn, in the two attempts in which a key
+   was sent by hand; in one of eight unaided attempts the list refreshed on its own, 5.6 s after the pane appeared). A list that agy draws for `/model <id>`
+   before that reads "No matches" (then a blank row, the key hint and the footer) and **stays so, however long it is
+   waited for**: agy reads its list again only when a key arrives (a wait of 9 s instead of 5 failed three wakes out of
+   three; one extra pair of keystrokes made the same pick succeed). So while the box reads exactly the command, agy's
+   list is open ("enter Select" is on the screen) and no row of the id is in it, about every 0.8 s (the first 0.8 s
+   after the typing, the last at least 0.3 s before the wait ends) it sends a pair of keystrokes, `BSpace` and then the
+   last character of the id (two `send-keys`, the second with `-l`). The text of the box is the same afterwards, and
+   agy reads its list again. After each pair it looks until the box reads exactly the command (agy has 0.6 s to draw
+   it); a box that reads anything else is taken out, Enter is not pressed and the pick is refused: 503
+   `antigravity_native_input_changed` ("The input box of Antigravity did not read the command after agy was made to
+   read its list again, so Enter was not pressed and no command was submitted. Try again."), or, when the runner says
+   that a message is being delivered, the pending-message answer, with the box left alone if the delivery has taken it
+   over. No pair is sent when the box does not read the command (somebody typed into it), when no list is open, or when
+   a row of the id is already shown. Enter is pressed under the same rule as before, and only for a row that is shown:
+   the pair does not make Enter any more likely. A catalog that needs more than the 5 s of the wait after the typing
+   still ends with "did not show" (the next pick works: the catalog is loaded by then).
 5. **Enter and the answer.** After Enter it waits up to `confirm_timeout_s` (5 s, counted from Enter, so a list that
    took 4 s does not shorten the answer's wait) for a new "Model set to <name>" or "Model already set to <name>" row.
    What is new is found by comparing the answers on the screen before Enter with those after it (older ones scroll
    off the top), and the last new one decides. It succeeds only when that name **is the requested display name** (exactly,
    or followed by ":" and agy's own detail; a name that merely starts with it, or is the start of it, is another model),
-   agy is idle again, and the box is empty or shows agy's hint (if agy draws its hint again after a switch, that is not
-   a draft; the text of 2026-12-17 counted it as one). If agy named **another model**, it does not report success: the
-   detail says which model the terminal is now on. A long name that agy wrapped over two rows is read from both rows;
-   the message names the first row only.
+   and then **as soon as that row is on the screen, whole, and new since Enter**: agy does not have to be idle, and the
+   box is not looked at. (A message that is sent right after the pick keeps agy busy for as long as its turn runs; the
+   text before this change took the answer only when agy was idle again or after the 5 s, and in the second real run
+   four of the five picks that won the race against a message were answered after 3.04, 3.99, 4.14 and 5.37 s, and the
+   fifth after 0.58 s, which is what a pick on an idle agy takes.) A row that was on the screen before Enter, such as the answer of an earlier switch, **never counts**,
+   whatever it says. If the last new row names **another model**, it does not report success: it waits until agy is idle
+   again or the 5 s are over, and the detail says which model the terminal is now on. A long name that agy wrapped over
+   two rows is read from both rows; the message names the first row only.
 6. **Taking out what it typed.** On every failure after the typing and before Enter, and after Enter when the command
    is still in the box (Enter was lost), it sends Home and kill-to-end (`C-a`, `C-k`, the pair Omnigent's own delivery
    clears a draft with) as two separate `send-keys`, looks again until the box is empty or shows agy's hint and no list
@@ -251,28 +280,30 @@ capture; the binary also has `Model set to <name>: <detail>`), the paste placeho
 The captures from the test bed are not kept in the repository because they contain an account address; the
 fake terminal of the tests is built from their layout and uses made-up names.
 
-**What was assumed, not seen.** agy draws the list for `/model <id>` like the slash menu in the capture: below the input
-box, the highlighted row marked with `> `, the others indented, then a blank row and the key hint; a list above the box is
-accepted through its `>` marker only. The real run of 2026-12-18 (below) recognised that list and switched picks with the
-text of that morning, which read the rows next to the requested one, but kept no capture of it, so it is still not seen
-verbatim: the text of 2026-12-17 looked for a row anywhere on the screen that ends with the id and carries the display
-name, and worked on the test bed, so such a row exists; what the list looks like around it was not recorded. **The strict
-reading of this change, every row under the box, has only met the fake terminal.** If the real list has a blank row
-between its rows, every pick is refused with "did not highlight" (nothing submitted, the typed text taken out). If it has
-a row under the box that is neither a row of the list nor the key hint nor the footer (a heading, say), a pick is refused
-whenever the requested row does not carry the `>` marker, which the text of the morning would have accepted for a list of
-one row; in either case the layout would have to be read from a capture. Also not seen: **agy while it starts**: no
-capture of a booting pane exists. The fake shows a blank pane, only the header, the header and one rule, and a box without
-its footer; what the real run recorded is only that a pane existed with neither marker on it and that the idle footer was
-on the screen 0.7 s later (it is not known whether the box was drawn in that time). **Whether agy takes `/model` typed in
-the first seconds after its footer shows**: the stock bridge notes that agy's account check is not settled for about 7 to
-9 s after the launch and that a message typed into that window is swallowed; the real run only shows that a pick sent
-again a moment after the wake was accepted. If agy does not take the command, the call ends with "did not show the
-requested model choice" (nothing submitted, the text removed). Also not seen: agy cutting or wrapping a long row (a row
-that does not fit on one row of the pane is not recognised, so a pane narrower than about 50 columns cannot switch the
-models of the default catalog: it fails with "did not show"), a selection that is shown by colour only, how agy reacts to
-`C-a`, `C-k` and `Escape` (the first two are what Omnigent's own delivery sends it), and a hint that really wraps in a
-narrow pane (no capture of one exists; the tests wrap it themselves, at spaces and in the middle of words).
+**What was assumed, not seen.** The list for `/model <id>` was assumed to look like the slash menu in the capture of the
+test bed. The first real run (below) kept no capture of it; **the second one did** (2026-12-18, "A second real run"): the
+list sits directly under the box's lower rule with no heading, `> ` marks the highlighted row and the others are
+indented, the model names are padded to one column, the rows are contiguous, then one blank row after the last row, the key
+hint and a footer that holds only the model (no "? for shortcuts" and no "esc to cancel" while a list is open). That is
+what steps 3 and 4 read, the fake terminal draws it, and a scenario compares the fake's four screens with the capture.
+**Still not seen**: a blank row between two rows, or a row under the box that is neither a row, the key hint nor the footer
+(a heading, say): agy drew neither, so the branches that refuse them (every pick refused with "did not highlight") have only
+met the fake terminal; a list above the box (accepted through its `>` marker only); **agy while it starts**: no capture of a
+booting pane exists. The fake shows a blank pane, only the header, the header and one rule, a box without its footer, and the
+rule-like borders of a table or a code block above a box that is not drawn yet (what agy replays while it starts is itself an
+assumption); the real runs recorded only that a pane existed with neither marker on it and that the idle footer was on the
+screen 0.55 to 0.7 s later (it is not known whether the box was drawn in that time). **Whether agy takes `/model` typed in the
+first seconds after its footer shows**: the stock bridge notes that agy's account check is not settled for about 7 to 9 s after
+the launch and that a message typed into that window is swallowed; the second run typed the command 0.33 s after the footer;
+agy drew its list for it (empty at first, step 4), and the two picks that were given a key by hand were taken, 5.6 s and 7.3 s
+after the `PATCH` (a wake takes about 4 s of that). So the swallowing that the note describes was not seen in those two, and it is
+not shown that it never happens. If agy does not take the command, the call ends
+with "did not show the requested model choice" (nothing submitted, the text removed). Also not seen: agy cutting or wrapping a
+long row (a row that does not fit on one row of the pane is not recognised, so a pane narrower than about 50 columns cannot
+switch the models of the default catalog: it fails with "did not show"), a selection that is shown by colour only, how agy
+reacts to `Escape` (`C-a` and `C-k`, the keys of Omnigent's own delivery, cleared the box and closed the list in the second
+run, sent as two separate `send-keys`), and a hint that really wraps in a narrow pane (no capture of one exists; the tests
+wrap it themselves, at spaces and in the middle of words).
 
 **What the person gets back.** Every failure is a `RuntimeError` that carries the reason, the HTTP status and the error
 code, and the runner's handler returns them, so a server's notice can show a specific detail instead of "Request failed
@@ -286,6 +317,7 @@ on the runner":
 | the terminal exited | 503 | `antigravity_native_terminal_exited` | The Antigravity terminal exited; restart the session. | no |
 | agy is still starting (no idle footer, no working marker, within the time the deadline leaves) | 503 | `antigravity_native_not_ready` | Antigravity is still starting: its prompt was not ready after <N> s, so nothing was typed into the terminal. Try again in a moment. | no |
 | the list did not show the model | 503 | `antigravity_native_picker_not_shown` | Antigravity did not show the requested model choice within <N> s; no command was submitted. | no |
+| the box did not read the command after agy was made to read its list again (the pair of keystrokes of step 4) | 503 | `antigravity_native_input_changed` | The input box of Antigravity did not read the command after agy was made to read its list again, so Enter was not pressed and no command was submitted. Try again. | no |
 | the row is not the highlighted one | 503 | `antigravity_native_model_not_selected` | Antigravity's list did not highlight <name> within <N> s, so Enter was not pressed and no command was submitted. | no |
 | Enter was lost | 503 | `antigravity_native_model_unconfirmed` | Antigravity did not take the command; it was removed from the input box. Try again. | no |
 | no answer | 503 | `antigravity_native_model_unconfirmed` | Antigravity did not confirm the switch to <name> within <N> s. The command was submitted, so it may still apply; check the model shown in the terminal before trying again. | no |
@@ -295,11 +327,11 @@ on the runner":
 | the time ran out at Enter | 503 | `antigravity_native_model_timeout` | The Antigravity terminal did not answer in time after Enter. The command may have been submitted, so it may still apply; check the model shown in the terminal before trying again. | no |
 | the runner's last resort: the call did not return | 503 | `antigravity_native_model_timeout` | Antigravity's terminal did not finish the model change in time. The command may still be applied; check the model shown in the terminal before trying again. | no |
 | another change of this conversation is still running in its terminal | 409 | `antigravity_native_model_change_in_progress` | Another model change of this conversation is still running in its terminal; wait until it is over. | no |
-| a message is being delivered to the terminal, or waits for agy to turn idle (the runner's queue holds one, or one has a place in its ingest line that is not served yet; looked at when the request comes and again right before the thread starts) | 409 | `antigravity_native_message_pending` | A message for this conversation is being delivered to Antigravity or is waiting for it to turn idle. Change the model once it has been delivered; nothing was typed into the terminal. | no |
+| a message is being delivered to the terminal, or waits for agy to turn idle (the runner's queue holds one, or one has a place in its ingest line that is not served yet; looked at when the request comes, again right before the thread starts, and by the thread that types: right before it types, at every look at the list, before every pair of keystrokes and right before Enter) | 409 | `antigravity_native_message_pending` | A message for this conversation is being delivered to Antigravity or is waiting for it to turn idle. Change the model once it has been delivered; nothing was typed into the terminal. (Found after the command was typed: "... once it has been delivered: Enter was not pressed and no command was submitted.", with the command taken out of the box first; when the box no longer held the command because the delivery had taken it over, it is left alone and the detail adds "The input box no longer held the command, so it was left alone.") | no |
 | `agy models` is too slow | 503 | `antigravity_native_model_list_timeout` | 'agy models' did not answer within <N> s; it is still running, so try again in a moment. (When the run itself was given up on after 12 s: "'agy models' did not answer within 12 s.") | no |
 | `agy models` fails | 503 | `antigravity_native_model_list_failed` | 'agy models' failed with code <N>; check the Antigravity CLI login. / Could not run 'agy models'; check the Antigravity CLI login. / 'agy models' returned no usable model choices. / Could not start 'agy models' (no thread was available). / Could not read the answer of 'agy models'; check the Antigravity CLI login. | no |
 | no model chosen, or one that is not in the catalog | 400 | `invalid_input` | Choose an Antigravity model explicitly. / Model is not in Antigravity's catalog. | no |
-| a turn is running, or the pane's status says running or waiting (the handler's own check, made again right before the thread starts) | 409 | `session_busy` | Wait until Antigravity is idle. | no |
+| a turn is running, or the pane's status says running or waiting (the handler's own check, made again right before the thread starts and asked again by the thread that types, as above) | 409 | `session_busy` | Wait until Antigravity is idle. (From the thread, after the command was typed: "Wait until Antigravity is idle before changing its model: Enter was not pressed and no command was submitted.") | no |
 | tmux fails, any other error | 503 | `antigravity_native_model_failed` | the generic "Request failed on the runner; see the runner log for details: ..." (the raw text stays in the log) | no |
 
 The handler takes the status, code and detail from the error only when the error carries a dict with a status of 409 or
@@ -318,14 +350,17 @@ calls replayed over HTTP: the `PATCH` answered 503 with the generic sentence and
 detail, as the table says; **no real browser and no real server** were involved, and the page of a server that has its own
 model menu was not read here and may differ. The page is not part of this kit. The case that matters is a conversation that is bound to a host (`host_id` set) and has a native terminal,
 which an Antigravity conversation of this kit's host is. The server forwards the pick to the runner as a `model_change`
-event and waits up to 20 s (`_TUI_INJECT_FORWARD_TIMEOUT_S`) for the answer.
+event and waits up to 20 s (`_TUI_INJECT_FORWARD_TIMEOUT_S`) for the answer. A conversation that is asleep is woken by the
+pick and takes about 4 s to be up before the runner sees the request (the second real run: 3.99 s from the `PATCH` to the
+runner; 5 s are allowed for), and the 20 s run from the `PATCH`: 5 s and the runner's 14 s at the worst are 19 s, inside the
+wait ("Time", below).
 
 | the runner answers | what the 0.23.0 server does | what the person sees |
 |---|---|---|
 | 204 (the model is switched) | keeps the new selection; no notice. The runner tells the server the model (`external_model_change`, which the server keeps as the model the terminal reported) after it has answered, and publishes a `session.model` event to the page itself when that report fails; the `PATCH` waits for neither | the new model, without a notice |
 | 400, 409 or 503 with a `detail` (every row of the table above) | shows the page a live error "The terminal was not switched to <model>: the runner returned status <N> (<detail>). It is still running on its previous model." (code `model_change_not_applied`) and writes the whole answer, code included, to its own log; for a conversation bound to a host it also puts the previous selection back, and the `PATCH` answers 503 "The terminal did not apply the model change. Please check the current selection and try again." (for one with no host it does so only when the session has its own inference setup; otherwise the notice stays and the new selection with it) | the status and the detail, inside that sentence, and, for a conversation bound to a host, the previous model selected again. **Our error code is not part of that text**, so every detail is written to be understood alone. The server's last sentence is its own and is **not true** when agy applied another model or the command may still apply (`antigravity_native_wrong_model`, no answer, the time ran out at Enter, the call did not return): the detail says so in the sentence before it |
 | the same, with `waiting_on_person` (text in the input box) | the same sentence, kept in the conversation as an `info` item and not shown as an error; the selection is put back as above | a notice, not an error |
-| no answer at all (the runner, or its connection to the server, is gone) | no notice (it logs that no runner was reached); for a conversation bound to a host the previous selection is put back and the same generic 503 answers | only the generic sentence. The runner is built to answer within 15 s (shown with fakes only), so this means a lost runner or connection and not a slow one |
+| no answer at all (the runner, or its connection to the server, is gone) | no notice (it logs that no runner was reached); for a conversation bound to a host the previous selection is put back and the same generic 503 answers | only the generic sentence. The runner is built to answer within 14 s (shown with fakes only), so this means a lost runner or connection and not a slow one |
 | a body that is not JSON or has no `detail` | the same notice with the status only: "the runner returned status <N>" | the status and nothing about the cause |
 
 The server uses a refusal's `detail` and `waiting_on_person` and nothing else of it (not the status, which it only
@@ -337,18 +372,20 @@ The package's own Claude handler keeps to 18 s of the 20 (`_CLAUDE_CONTROL_BUDGE
 transport neither the 20 s of the forward nor the 5 s of the runner's report of the model are enforced, so the runner
 keeps its own deadlines and does not rely on them.
 
-**Time.** The runner answers the page's model pick within **one deadline of 14 s from the request**, and by 15 s at the
-very worst (the server asks 20 s). Every step shares that one deadline and gets the smaller of its own limit and the
-time that is left:
+**Time.** The runner answers the page's model pick within **one deadline of 13 s from the request**, and by 14 s at the
+very worst. The server asks 20 s from the `PATCH`, and a conversation that was asleep spends about 4 s waking up before the
+runner sees the request (3.99 s in the second real run; 5 s are allowed for): 5 + 14 = 19 s, inside the wait. (The text before
+this change had 14 s and 15 at the worst: 5 + 15 = 20 s left nothing, so a slow wake could be answered into a request that the
+server had given up on.) Every step shares that one deadline and gets the smaller of its own limit and the time that is left:
 
 | step | limit |
 |---|---|
-| the catalog | at once when a catalog younger than 300 s is known (the page's model menu has, as a rule, just read it); otherwise `agy models` runs with the deadline less the 6 s the switch needs (8 s at the start), and one run is itself given up on after 12 s. A run that is not over then goes on in its thread and fills the cache for the next try |
+| the catalog | at once when a catalog younger than 300 s is known (the page's model menu has, as a rule, just read it); otherwise `agy models` runs with the deadline less the 6 s the switch needs (7 s at the start), and one run is itself given up on after 12 s. A run that is not over then goes on in its thread and fills the cache for the next try |
 | the session's labels (the server is asked which bridge the conversation uses) | at most 2 s, then "nothing was typed". An error, a refusal or a body that is not the labels is the same answer at once; a session that has no labels (an empty mapping, no `labels` key or `null`) is not an error: the conversation's own id then names the terminal |
 | finding the terminal | `timeout_s` (5 s) or the time that is left |
-| agy's prompt (a terminal that has just started) | the idle footer is waited for, looking every 0.2 s, up to `ready_timeout_s` (10 s) and never past the time that leaves 5.5 s for the rest (the list, the answer, the taking out): with the runner's 14 s up to 8.5 s from the request, less what the model list and the labels took; then 503 "still starting". A terminal that is ready costs nothing |
+| agy's prompt (a terminal that has just started) | the idle footer is waited for, looking every 0.2 s, up to `ready_timeout_s` (10 s) and never past the time that leaves 5.5 s for the rest (the list, the answer, the taking out): with the runner's 13 s up to 7.5 s from the request, less what the model list and the labels took; then 503 "still starting". A terminal that is ready costs nothing |
 | typing | only when at least 5.5 s are left (1 s for the list, 2 s for agy's answer, 2.5 s for taking the text out), otherwise "Only <N> s were left ... nothing was typed" |
-| the list | 5 s from the typing, or the time that is left less 2 s for the answer and 2.5 s for taking the text out |
+| the list | 5 s from the typing, or the time that is left less 2 s for the answer and 2.5 s for taking the text out; the pairs of keystrokes of step 4 are inside it (a pair sent at the end of it is looked at for up to 0.6 s, so the wait can run 0.3 s past it) |
 | Enter | only when at least 4.5 s are left (2 s for the answer, 2.5 s for taking the text out), otherwise the text is taken out and "Enter was not pressed" |
 | agy's answer | 5 s from Enter, or the time that is left less 2.5 s |
 | taking out what was typed | about 2.5 s, never past the deadline (a call that is cut says that the text could not be removed) |
@@ -362,18 +399,19 @@ conversation's marker until that thread is over, so a second request is refused 
 `antigravity_native_model_change_in_progress` and never types into the terminal a second time (a request that is
 cancelled while its thread runs keeps the marker the same way). The server is told the model after the person has been
 answered, in the background; a failure of that report publishes the model to the page directly, as before. **When the
-person was answered without the switch** (the last resort at 15 s, or the request was cancelled) **and the thread then
+person was answered without the switch** (the last resort at 14 s, or the request was cancelled) **and the thread then
 ends with agy's confirmation** ("Model set to <name>"), the server is told the model all the same, once, when the
 thread ends, so the page does not keep showing the model that the server put back. A thread that ends without the
 confirmation (not confirmed, another model applied, an error) tells the server nothing: after "may still apply" the page
 can show the previous model until the next turn (whose reader records the model that agy then runs) although agy may
 already run the new one; that is as disclosed in the answer's own words. The worst case
-is the deadline plus the grace, 15 s; each part is shown with fakes in section H of
+is the deadline plus the grace, 14 s; each part is shown with fakes in section H of
 `tests/omnigent-agy-model-switch-patch.sh` (a slow `agy models`, a slow terminal, a slow answer, a call that does not
 return, every combination of a sweep of deadlines and terminal speeds), and the whole chain with the shipped constants
-runs in real time there (a call that does not return is answered at 15 s, a slow list and a terminal that does not
-answer end at 14 s, a terminal that never gets its idle footer is answered "still starting" at 8.5 s, and one that gets it
-after 2.5 s is switched). The text of 2026-12-17 shared one 5 s deadline across all three waits, and listed the models with up
+runs in real time there (a call that does not return is answered at 14 s, a slow list and a terminal that does not
+answer end at 13 s, a terminal that never gets its idle footer is answered "still starting" at 7.5 s, one that gets it
+after 2.5 s is switched, and a wake whose catalog is not loaded when the list is first drawn is switched after about 2.5 s,
+by the pairs of keystrokes). The text of 2026-12-17 shared one 5 s deadline across all three waits, and listed the models with up
 to 12 s before it started, so a cold list plus a slow switch could run past the server's 20 s.
 
 **The catalog.** `models.py` keeps one catalog for 300 s per process, keyed by the agy binary, and hands out copies.
@@ -389,8 +427,8 @@ again. The host's own answer (the frame that `connect.py` handles) is another pr
 **Upgrading a host that has the earlier text.** A `bridge.py` that already holds a different `inject_model_command`
 is refused ("already has a different inject_model_command"), as before, and so is a `models.py` that is not this
 patch's ("models.py exists and is not this patch's file") and any of the other four files that is neither the release's
-own nor this patch's result. No release of the kit has carried an earlier text (0.2.19, which is not released yet, is
-the first with this patch). A host that a pre-release build or the test bed patched with one is brought up to date in
+own nor this patch's result. No release of the kit has carried an earlier text (0.2.19 is the first release with this
+patch). A host that a pre-release build or the test bed patched with one is brought up to date in
 one of two ways, depending on how its files got into that state. Do it before the host starts (see "A running host").
 
 - **Patched by a pre-release build of this patch** (a step that wrote the files and kept the `.orig` files itself): every
@@ -420,12 +458,12 @@ native_controls.py, model_option_routes.py, connect.py, app.py.
 
 | file (0.23.0) | release's own SHA-256 | patched SHA-256 |
 |---|---|---|
-| `runner/native_controls.py` | `3c103ab5861bf4ea27589920f163431e774415ad8ad835b00674d3f2c85a7428` | `c431f5eb5a0bb8d98455d4092d99d0c2900edee85babfff1ccef0cb7ee5cec96` |
+| `runner/native_controls.py` | `3c103ab5861bf4ea27589920f163431e774415ad8ad835b00674d3f2c85a7428` | `11adbe738486ca896d9d3813404daf53927804b7f5d936a1792923f9c9db7971` |
 | `runner/model_option_routes.py` | `20e81f8b15ac1f8113320f26d0caa167cb81d94d35444eb3f31875c652712180` | `64ae1d5dc49a8c6e18596227ad46a6082d43aea7ed412719338210aab6a9a972` |
 | `host/connect.py` | `ddb95f53389f934a0da8864e726336fe4dbf305c32c16cc6f15e548b7b64e6e5` | `cb6a36cca9f8e65aa25486cfb15945c43dde4c3608b7d1eb02555ec1bb1b6e2c` |
 | `runner/app.py` | `17ee2990872e90ddcab355899018aacc20a0a23b7cf85d6382638ac9d9148871` | `93ff11daf58d3e48aca97a3df5b3e8a32b4be79d81ae3d5a849f96027c61f6ce` |
 | `harnesses/antigravity_native/models.py` | (new file) | `50b86826bcee1db7ee4e3636f5a10f03287d840d94bbe600adb73ceb02aa1082` |
-| `harnesses/antigravity_native/bridge.py` | `44995e47f0e39b4a83249cf9ab3c99c553d1eaea9add67e381c4aa162c41bd54` | `45cf3acf15b6ad7319da7069c807b43146392b28bd23ecbffe67d050553636cd` (this patch alone), `2f8a851b3bee14aa69cc5e48fc9033c2be0568024dcc5f4df3f06fd68baa849a` (with the onboarding patch, in either order) |
+| `harnesses/antigravity_native/bridge.py` | `44995e47f0e39b4a83249cf9ab3c99c553d1eaea9add67e381c4aa162c41bd54` | `4fe84db1ace9644835086689addd772baa9271fa5a9b9aefd663efebb13ba6ef` (this patch alone), `0c05d9969ca7e7f492ce089c885bbb37652281bdbfd31d1092deb8a516084b40` (with the onboarding patch, in either order) |
 
 `runner/app.py` is also accepted in a second state, the one the instructions patch leaves (`c0cce42f...`, which becomes `eef84a68...`
 with this patch's change as well), and `eef84a68...` counts as already patched ("Patches that change the same file" below).
@@ -493,30 +531,95 @@ after its terminal started, before agy had drawn its footer (in the third run: t
 11:26:16.012, the refusal came at 16.143, the idle footer at 16.717 and "Native input ready" at 16.925); the same pick
 sent again a moment later: HTTP 200 in 0.729 s. That is what the wait for the prompt (step 2 above) is for.
 
-What that run does **not** show: the layout of agy's list for `/model <id>` was not kept verbatim, so the stricter reading
-of this change (every row under the box) has not met a real list; how agy takes `/model` in the first seconds after its
-footer shows (see "What was assumed, not seen"); a real browser; a Mac; another agy version.
+What that run did **not** show: the layout of agy's list for `/model <id>` was not kept verbatim (the second run below
+kept it); how agy takes `/model` in the first seconds after its footer shows (see "What was assumed, not seen"); a real
+browser; a Mac; another agy version.
 
-**This change** (2026-12-18, after the real run; AI-written, not human-reviewed) adds the wait for the prompt, the
-refusal while a message is being delivered, the failed labels lookup as an answer of its own, the mirroring of a switch
-that was confirmed after the request had been answered, and the reading of every row under the box. It has been run
-**only against fakes** and the real package's code, not against a real agy, a real tmux server, a test bed, a server or a
-Mac, and the wake case that failed was not repeated on a real agy. The section H of
-`tests/omnigent-agy-model-switch-patch.sh` drives it: the function on a fake clock (169 scenarios, among them a terminal
-that is slow to advertise, a terminal that is still starting (a blank pane, only the header, the header and one rule, the
-box without its footer, the footer after 0.7, 1.2, 2.5, 8 and 9 s), a list and an answer that come late, a tmux call that
-hangs at the first call, at the typing, at Enter and at every look, lists with blank rows, headings and doubled rows, and a
-sweep of 3240 combinations of deadline, terminal, footer delay and tmux speed, none of which may end after the deadline,
-give a reason that is not true of what was typed, or leave the command in the box without saying so; the text of
-2026-12-17 is caught by 101 of the 169 and by the sweep); the handler (183 answers in 64 scenarios and four whole-chain
-runs: the handler together with the real function on fake terminals, with the shipped constants, and with a terminal
-that starts after 2.5 s or never; in section I the same on the real 0.23.0 package); `models.py` against a fake
-`agy models` (the 300 s catalog, single flight with five callers, a caller that runs out of time while the run goes on, a
-failure shared by three callers and not cached, a stale run, no thread). The recovery for a host that was patched by
-hand (below) is built and followed in section D of the same script.
+**A second real run, 2026-12-18** (kit commit 4d3f10d, the text that the first change after the first run produced; AI agent,
+not human-reviewed): the same arrangement as the first (a scratch tree, real agy 1.5.25 in real tmux, a host started the way
+the plugin starts it with the kit's five patches, a local copy of a 0.23.0 server's code on the loopback interface, the page's
+calls replayed over HTTP; no real browser, no Mac, no real server). It passed a conversation started and a short turn
+answered; picks of Low, Medium and XHigh on an idle agy (HTTP 200 in 0.57 to 1.2 s, the stricter reading of the list accepted
+the real list every time, the next turn ran on the new model); a pick while a turn runs (the runner answered 409 `session_busy`,
+the page got the server's 503 and a notice after 0.06 s, nothing was typed, the turn finished, the server's model was rolled
+back); a pick with unsent text in the box (the runner answered 409 `antigravity_native_input_not_empty`, the page got the
+server's 503 after 1.2 s, the text was there once, neither lost nor sent, no `/model` typed); a pick and a message sent at almost the same time, 7 rounds at offsets of 0 to 300 ms
+(every message arrived once and was answered, the box was empty and no list open afterwards, every 200 was a real switch and
+every refusal left the old model on both sides; **7 rounds are not exhaustive**); and the way back to the starting model.
+**It failed on a pick on a conversation that was asleep, 0 of 5**: the runner had the request 3.99 s after the `PATCH`
+(the wake), agy's idle footer was seen 0.55 s later, the command was typed 0.33 s after that and agy's list read "No
+matches", unchanged for 4.9 s; the runner answered 503 `antigravity_native_picker_not_shown` (the box
+was cleaned, nothing submitted) and the page got the server's generic 503, 8.7 to 9.9 s after the `PATCH` (five times: two
+host restarts, three stopped conversations); the same pick repeated right after was answered 200 in 0.58 s, and once 51 s
+later in 0.63 s. Of eight unaided attempts
+the list refreshed on its own once, 0.1 to 0.2 s too late. Two experiments in scratch copies (not this code): a list wait
+of 9 s instead of 5 failed 3 of 3, and one extra pair of keystrokes (Backspace and the id's last character, sent by hand
+through a separate tmux socket) 1.0 s or 2.5 s after the empty list appeared made the same pick succeed 2 of 2, answered
+0.4 s after the keys: agy had loaded its catalog by then and reads its list again only on a key. That is what step 4's pair
+of keystrokes is for. The run also **captured the list** for `/model <id>` (layouts below; `[rule x80]` is a row of 80
+rule glyphs), which is what the fake terminal is built from:
 
-By hand, in scratch trees, not part of CI: the new scenarios were run over the function and the handler of the candidate
-before this change (commit 4177797) and fail there: 28 scenarios of the function (the footer that comes late is refused as
+```
+A  typed "/model gemini-4-hyd"
+   [rule x80]
+   > /model gemini-4-hyd
+   [rule x80]
+   > Gemini 4 Hydrogen (High)    gemini-4-hydrogen-high
+     Gemini 4 Hydrogen (XHigh)   gemini-4-hydrogen-xhigh
+     Gemini 4 Hydrogen (Medium)  gemini-4-hydrogen-medium
+     Gemini 4 Hydrogen (Low)     gemini-4-hydrogen-low
+   (blank row)
+     ↑/↓ Navigate · enter Select · tab Complete
+   (footer: only "Gemini 4 Hydrogen · high", at the right; no "? for shortcuts" while a list is open)
+B  typed "/model gemini-4-hydrogen-low": the same, with the box "> /model gemini-4-hydrogen-low" and one row,
+   "> Gemini 4 Hydrogen (Low)     gemini-4-hydrogen-low", then the blank row, the key hint and the footer
+C  after Home and kill-to-end: [rule x80] / ">" / [rule x80] / "? for shortcuts ... Gemini 4 Hydrogen · high"
+D  right after a wake, typed "/model gemini-4-hydrogen-medium":
+   [rule x80]
+   > /model gemini-4-hydrogen-medium
+   [rule x80]
+      No matches
+   (blank row)
+     ↑/↓ Navigate · enter Select · tab Complete
+   (the footer with only the model)
+E  typed "/mod": the first-level slash menu, "> /model   Set a model, or run a single prompt on ano..." and the other slash rows
+```
+Escape was not needed to close the list in the capture run: after Home and kill-to-end (two separate `send-keys`) no "enter Select"
+was left on the screen.
+
+**The changes since the first real run** (2026-12-18; AI-written, not human-reviewed). After the first run: the wait for the
+prompt, the refusal while a message is being delivered, the failed labels lookup as an answer of its own, the mirroring of a
+switch that was confirmed after the request had been answered, and the reading of every row under the box. After the second:
+the pair of keystrokes that makes agy read an empty list again, agy's own answer taken as soon as it is seen, the box found at
+the composer, the runner asked again by the thread that types (right before the typing, at every look at the list, before every
+pair and right before Enter), and the runner's deadline of 13 s instead of 14. All of it has been run **only against fakes** and
+the real package's code, not against a real agy, a test bed, a server or a Mac, and the wake case that failed was not repeated
+on a real agy with this code. Section H of `tests/omnigent-agy-model-switch-patch.sh` drives it: the function on a fake clock
+(222 scenarios, among them a terminal that is slow to advertise, a terminal that is still starting (a blank pane, only the
+header, the header and one rule, the box without its footer, the footer after 0.7, 1.2, 2.5, 7 and 8 s), a list and an answer
+that come late, a tmux call that hangs at the first call, at the typing, at Enter and at every look, lists with blank rows,
+headings and doubled rows; screens drawn from the captured layouts, a list that reads "No matches" until a key arrives (the
+catalog loads after 0.5 to 4 s, or never), a pair of keystrokes that goes wrong (the character lost, another one, Backspace
+deleting two, a character that arrives 0.3 or 1 s late); an answer that is taken while agy stays busy, and a stale one that
+never is; the borders of a table or a code block above a box that is not drawn yet; a runner that finds a message or a turn
+before the typing, while the list is waited for, before a pair and before Enter, a box that a delivery has taken over, and a
+check that raises; a sweep of 3240 combinations of deadline, terminal, footer delay and tmux speed, and a sweep of 7200
+combinations of deadline, footer, catalog, keystroke faults, tmux speed and a runner that finds a message or a turn at some
+moment (the keys must be the command, whole pairs, then Enter or the clean-up and nothing else; Enter only with the command in
+the box and the requested row highlighted; the runner looked at right before every pair and before Enter), none of which may
+end after the deadline, give a reason that is not true of what was typed, or leave text in the box without saying so; the text
+of 2026-12-17 is caught by 140 of the 222 and by the sweep); the handler (194 answers in 67 scenarios and four
+whole-chain runs: the handler together with the real function on fake terminals, with the shipped constants, with a terminal
+that starts after 2.5 s or never, with a wake whose catalog is not loaded, and with a message that comes in after the command
+was typed; in section I the same on the real 0.23.0 package); `models.py` against a fake `agy models` (the 300 s catalog, single
+flight with five callers, a caller that runs out of time while the run goes on, a failure shared by three callers and not
+cached, a stale run, no thread). The recovery for a host that was patched by hand (below) is built and followed in section D
+of the same script. The pair of keystrokes was also run against a real tmux 3.4 (a scratch server, bash standing in for agy's
+box, ids that end in a letter, a digit, `.`, `_`, `:`, `/` and `-`): the text was the same afterwards in every case. That says
+nothing about agy.
+
+By hand, in scratch trees, not part of CI: the scenarios of the first of those changes were run over the function and the handler of the
+candidate before it (commit 4177797) and fail there: 28 scenarios of the function (the footer that comes late is refused as
 busy, the list with a blank row after each row gets Enter pressed and the fake agy applies the other model, a heading or
 a doubled row is accepted), and 57 failed checks of the handler's run (a failed labels lookup answered with a guess at the
 terminal, a message that is waiting not refused, a switch that was confirmed after the request ended never mirrored).
@@ -525,23 +628,40 @@ Earlier, when the tests were written: 20 deliberate changes to the function and 
 a terminal), 13 to the handler (13 caught) and 12 to `models.py` (12 caught, after two checks were added for a cache hit
 that handed out the cached rows themselves and for an `agy models` limit of 60 s instead of 12 s, which the first run did
 not catch; one more for the function, typing allowed to use the 2.5 s kept for taking the text out, was added the same
-way). The changes of this round were not mutated one by one.
+way). For the changes after the second run, 16 deliberate changes to the new text of the function were run in scratch copies (the pair never sent; sent without looking at the box afterwards; sent while no list is open; sent while the box does not read the command; sent at every look instead of every 0.8 s; the old search for the box, any two rule-like rows; no look of the runner before the typing, at the top of each look, before a pair, before Enter, or after a box that did not settle; a box that a delivery has taken over cleared all the same; agy's answer waited for until agy is idle again; an answer from before Enter counted; a turn reported as a message; a garbled box not cleaned) and all 16 were caught, 14 by the scenarios alone and 2 (the pair at every look, the garbled box left in place) also by the sweep of 7200 combinations; 5 to the handler (the runner's check not handed to the function, handed over as a constant, the budget back at 14 s, a turn told as a message, a waiting message not seen) and all 5 were caught. The changes of this round were not otherwise mutated one by one.
 
 **A message that is being delivered.** Omnigent types every message into the same terminal, under its own lock in the
-harness process, which the runner's handler does not share. The handler therefore refuses with 409
-`antigravity_native_message_pending` when the runner's queue for the conversation holds a message or a message has a
-place in the ingest line that is not served yet (which is also true while the message is being typed), and looks again
-right before the thread that types starts. What is left: a message that reaches the ingest line **after** that last look,
-while the 0.3 to 3 s of the switch run, can still be pasted while `/model` is typed or the list is open; its paste and the
-switch's clearing (C-a, C-k) can then spoil each other, so that the switch ends with "did not show" or a message is
-lost. Closing that would mean holding the ingest line for the length of a switch, which this patch does not do. It is
-rare, not measured, and not reproduced. Do not change the model while a message is being sent.
+harness process, which the runner's handler does not share. A message takes a place in the runner's ingest line first (so
+the runner counts as busy from that moment, through the delivery), and then Omnigent clears the box (`C-a`, `C-k`), pastes the
+text and presses Enter. The handler therefore refuses with 409 `antigravity_native_message_pending` when the runner's queue for
+the conversation holds a message or a message has a place in the ingest line that is not served yet (which is also true while
+the message is being typed), and looks again right before the thread that types starts. The thread then **asks the runner
+again itself** (`idle_check`, a read of the runner's tables): right before it types the command, at every look at the list
+(every 0.2 s), right before every pair of keystrokes of step 4, and right before Enter. A message found at any of those
+moments is answered 409 `antigravity_native_message_pending` (a turn: `session_busy`), nothing typed if it was before the
+typing, and otherwise with Enter not pressed and the command taken out of the box first; when the box no longer holds the
+command (a delivery has cleared it and filled it), that box is not ours and is **left alone**, and the answer says so. What
+is left, the real window: a message whose place in the ingest line is taken in the milliseconds between a look of the runner
+and the keystroke it guards (one tmux call), so that its paste and the switch's keys can still spoil each other: the switch
+then ends with "did not show" or "did not read the command", or a message is delivered with a stray character (the last
+character of the id) in front of or inside it; a delivery that pastes while the switch is taking its command out (two keys,
+then a look for up to 1.5 s, and a second go when the box is not empty, which would clear the pasted message as well); and
+anything that does not go through the runner's ingest line, such as a person typing into the terminal or another delivery
+path. Omnigent's own delivery clears a leftover draft before it
+pastes, so a command that is still in the box when a message arrives is cleared by it, not pasted into. It is rare, not
+measured, and was not reproduced: the second real run fired 7 rounds of a pick and a message at offsets of 0 to 300 ms, none of
+which lost a message or left stray text (7 rounds are not exhaustive, and that was the text before the thread asked again).
+Closing the window completely would mean holding the ingest line for the length of a switch, which this patch does not do.
+Do not change the model while a message is being sent.
 
 **Not done.** A real browser and a Mac (the page's calls were replayed over HTTP, so the picker's own state and the
-notice were read from the page's code and not seen); the list for `/model <id>` as agy draws it, captured verbatim;
-this change on a real agy, in particular the wake case again and a pick in the first seconds after agy's footer shows;
-a real agy that is slow to start (the wait is at most 8.5 s from the request with the runner's 14 s, and a slower start
-ends with "still starting"); other agy versions; a host that `install.sh` installed (the real run applied the patches
+notice were read from the page's code and not seen); the changes since the second real run on a real agy, in particular
+**the wake case again with this code** (the pair of keystrokes was tried by hand on a separate tmux socket, 2 of 2, and against
+a real tmux with bash standing in for agy; the code that sends it, the early acceptance of agy's answer, the search for the
+composer and the runner's look before every key that matters have never met a real agy), a catalog that takes longer than
+the 5 s of the wait to load, and a pick in the first seconds after agy's footer shows (the two picks of the second run that were taken that early were
+given their key by hand, not by this code); a real agy that is slow to start (the
+wait is at most 7.5 s from the request with the runner's 13 s, and a slower start ends with "still starting"); other agy versions; a host that `install.sh` installed (the real run applied the patches
 to a scratch environment). The web page: no Omnigent page has a model menu for Antigravity in the packages read, so the
 list and the switch are reachable only through a server that adds its own page and routes (the model-options route and
 `PATCH /v1/sessions/<id>`), not through the page that ships; how a server shows the details above was read in the 0.23.0
@@ -628,7 +748,7 @@ does, give an agent instructions that contain a random word, start a conversatio
 
 | file | changed by | states it can be in |
 |---|---|---|
-| `harnesses/antigravity_native/bridge.py` | onboarding, model-switch, instructions | the release's own; any subset of the three. The function the model-switch patch adds and the one the instructions patch adds go in at different anchors, the onboarding patch changes a helper and a condition: any order ends in `24a4886b...` |
+| `harnesses/antigravity_native/bridge.py` | onboarding, model-switch, instructions | the release's own; any subset of the three. The function the model-switch patch adds and the one the instructions patch adds go in at different anchors, the onboarding patch changes a helper and a condition: any order ends in `4ba10adb...` |
 | `runner/app.py` | model-switch, instructions | stock `17ee2990...`; model-switch only `93ff11da...`; instructions only `c0cce42f...`; both `eef84a68...` |
 
 Both patches that gate `app.py` by its SHA-256 know all four states: the instructions patch maps `17ee2990 -> c0cce42f` and
@@ -669,7 +789,7 @@ RECORD.
 
 | test (all in CI; the layers on the real package need `tests/ci-real-environment.sh`, which CI runs) | what it covers |
 |---|---|
-| `tests/omnigent-agy-model-switch-patch.sh` | the fixtures and the patch's tables · the apply (six files, `.orig`, modes, hard links, `--check`, idempotence) · both application orders with the onboarding patch · every guard (changed files, foreign `models.py`, another `inject_model_command`, anchor, missing helper, other versions) and the recovery of a host that was patched by hand (the state of the 0.23.0 test bed of 2026-12-17: refused, and patched after the steps of "Upgrading a host that has the earlier text") · write failures and planted names · concurrent runs · the scope guard · `inject_model_command` against a fake agy terminal on a fake clock (the box before the command with hints wrapped over rows and text, a terminal that is still starting (the wait for the idle footer), the highlighted row and the reading of every row under the box, the model named in agy's answer, the waits, the deadline (a slow terminal, a slow list, a slow answer, a hung tmux, a sweep of 3240 combinations), clearing on every failure; the text of 2026-12-17, kept in `tests/fixtures/agy-inject-model-command.2026-12-17.py`, is the control) · the runner's handler (the one deadline, the shared catalog, the labels lookup that fails or is empty, the refusal while a message is being delivered, the answer before the server is told and the mirroring of a switch that was confirmed late, one change at a time, reason, status, code, `waiting_on_person`, the generic answer for everything else, and with the real function on fake terminals on the real clock) · `models.py` against a fake `agy models` (the 300 s catalog, single flight, a caller that runs out of time, failures). With `PA_TEST_OMNIGENT_PYTHON` (a python that has Omnigent 0.23.0): the patched real package imports, and the same scenarios run on the real bridge module and in the namespace of the real `native_controls` (CI sets that variable from `tests/ci-real-environment.sh`; where `PA_TEST_REQUIRE_REAL` or `CI` asks for it, the layer fails instead of being skipped when it cannot run) |
+| `tests/omnigent-agy-model-switch-patch.sh` | the fixtures and the patch's tables · the apply (six files, `.orig`, modes, hard links, `--check`, idempotence) · both application orders with the onboarding patch · every guard (changed files, foreign `models.py`, another `inject_model_command`, anchor, missing helper, other versions) and the recovery of a host that was patched by hand (the state of the 0.23.0 test bed of 2026-12-17: refused, and patched after the steps of "Upgrading a host that has the earlier text") · write failures and planted names · concurrent runs · the scope guard · `inject_model_command` against a fake agy terminal on a fake clock (the box before the command with hints wrapped over rows and text, a terminal that is still starting (the wait for the idle footer), the highlighted row and the reading of every row under the box, the model named in agy's answer, the waits, the deadline (a slow terminal, a slow list, a slow answer, a hung tmux, a sweep of 3240 combinations), the list that is empty after a wake and the pair of keystrokes that makes agy read it again (and what goes wrong with it), agy's answer taken as soon as it is seen, the box found at the composer, the runner asked again before every key that matters (with a sweep of 7200 combinations over those), clearing on every failure; the text of 2026-12-17, kept in `tests/fixtures/agy-inject-model-command.2026-12-17.py`, is the control) · the runner's handler (the one deadline, the shared catalog, the labels lookup that fails or is empty, the refusal while a message is being delivered (also by the thread that types), the answer before the server is told and the mirroring of a switch that was confirmed late, one change at a time, reason, status, code, `waiting_on_person`, the generic answer for everything else, and with the real function on fake terminals on the real clock) · `models.py` against a fake `agy models` (the 300 s catalog, single flight, a caller that runs out of time, failures). With `PA_TEST_OMNIGENT_PYTHON` (a python that has Omnigent 0.23.0): the patched real package imports, and the same scenarios run on the real bridge module and in the namespace of the real `native_controls` (CI sets that variable from `tests/ci-real-environment.sh`; where `PA_TEST_REQUIRE_REAL` or `CI` asks for it, the layer fails instead of being skipped when it cannot run) |
 | `tests/omnigent-apply-patches.sh` | the table and the contract of every row · the step with fake patches (order, arguments, failures, hangs, timeouts, `--strict`) · a running host (deferral, `--running-host ignore`, the step is not mistaken for a host, the `ps` branch) · the real patches through the step on a 0.23.0 tree, and on a 0.16.0 tree (the first start after an upgrade from 0.2.18: the two patches that know 0.16.0 apply, the other three say SKIPPING, nothing else is written, exit 0, with or without a host running) · the wiring (start script, hook, `install.sh`) |
 | `tests/omnigent-agy-onboarding-patch.sh` | the onboarding patch, now also on 0.23.0 (its function text is the same as 0.16.0's); with an installed Omnigent 0.23.0, the patch applied to the real `bridge.py` |
 | `tests/omnigent-agy-rpc-port-patch.sh`, `tests/omnigent_agy_rpc_port_behaviour_test.py` | the rpc-port patch: apply, idempotence, every guard, concurrent runs, and the patched logic against the original on a fake `/proc/net/tcp` and a fake clock; with a python that has psutil and httpx, and with an installed Omnigent, the same on the real library and the real package |
