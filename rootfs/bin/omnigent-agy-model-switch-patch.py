@@ -120,9 +120,11 @@ agy's own answer as soon as it is seen, the way the box is found, the runner's l
 and right before Enter, and the 13 seconds are the changes made after those runs. Everything changed
 after the first real run has been run only against fakes (a fake agy terminal on a fake clock and on the
 real clock, whose screens are built from the captured layouts, a fake `agy models`, stand-ins for the
-server) and the import of the real package, not against a real agy, a real tmux, a test bed or a server.
-Not tried at all: a real browser, a Mac, a host installed by this kit, any other agy version, `/model`
-typed in the first seconds after agy's footer shows, the pair of keystrokes on a real agy. See
+server) and the import of the real package; the pair of keystrokes was also run against a real tmux, with
+a shell standing in for agy's box (the text of the box was the same afterwards), but not against a real
+agy, a test bed or a server. Not tried at all: a real browser, a Mac, a host installed by this kit, any
+other agy version, the pair of keystrokes sent by this code on a real agy (a pair sent by hand made two
+picks succeed in the second run), and a catalog that loads later than the 5 seconds that the list is waited for. See
 docs/OMNIGENT-PATCHES.md ("What was checked"). Nobody has read or reviewed this code; it was written and
 checked by AI.
 

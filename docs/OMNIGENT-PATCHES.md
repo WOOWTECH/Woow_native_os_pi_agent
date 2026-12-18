@@ -295,7 +295,9 @@ assumption); the real runs recorded only that a pane existed with neither marker
 screen 0.55 to 0.7 s later (it is not known whether the box was drawn in that time). **Whether agy takes `/model` typed in the
 first seconds after its footer shows**: the stock bridge notes that agy's account check is not settled for about 7 to 9 s after
 the launch and that a message typed into that window is swallowed; the second run typed the command 0.33 s after the footer;
-agy drew its list for it (empty at first, step 4) and took the command as soon as it was made to read its list again. If agy does not take the command, the call ends
+agy drew its list for it (empty at first, step 4), and the two picks that were given a key by hand were taken, 5.6 s and 7.3 s
+after the `PATCH` (a wake takes about 4 s of that). So the swallowing that the note describes was not seen in those two, and it is
+not shown that it never happens. If agy does not take the command, the call ends
 with "did not show the requested model choice" (nothing submitted, the text removed). Also not seen: agy cutting or wrapping a
 long row (a row that does not fit on one row of the pane is not recognised, so a pane narrower than about 50 columns cannot
 switch the models of the default catalog: it fails with "did not show"), a selection that is shown by colour only, how agy
@@ -657,7 +659,8 @@ notice were read from the page's code and not seen); the changes since the secon
 **the wake case again with this code** (the pair of keystrokes was tried by hand on a separate tmux socket, 2 of 2, and against
 a real tmux with bash standing in for agy; the code that sends it, the early acceptance of agy's answer, the search for the
 composer and the runner's look before every key that matters have never met a real agy), a catalog that takes longer than
-the 5 s of the wait to load, and a pick in the first seconds after agy's footer shows; a real agy that is slow to start (the
+the 5 s of the wait to load, and a pick in the first seconds after agy's footer shows (the two picks of the second run that were taken that early were
+given their key by hand, not by this code); a real agy that is slow to start (the
 wait is at most 7.5 s from the request with the runner's 13 s, and a slower start ends with "still starting"); other agy versions; a host that `install.sh` installed (the real run applied the patches
 to a scratch environment). The web page: no Omnigent page has a model menu for Antigravity in the packages read, so the
 list and the switch are reachable only through a server that adds its own page and routes (the model-options route and
