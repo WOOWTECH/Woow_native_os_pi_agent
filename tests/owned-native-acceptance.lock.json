@@ -151,10 +151,10 @@
     },
     {
       "path": "rootfs/bin/omnigent-agy-model-switch-patch.py",
-      "bytes": 103500,
+      "bytes": 109274,
       "mode": 493,
-      "sha256": "bb5be65cae6c595a3db248166fc1bdbf3a1df66947f1a3ed886c664d0523b157",
-      "gitBlob": "748289a1bfcec0ddfa3e84a169aeece8ea60fad5"
+      "sha256": "daf1fa8312be91b68a0b8fc47dbfdb9eab72aeff69e2c8d3e4dfd91d2e607343",
+      "gitBlob": "e7cbcc5cd77b785ab643630dc1b41abbb827793b"
     },
     {
       "path": "rootfs/bin/omnigent-agy-onboarding-patch.py",

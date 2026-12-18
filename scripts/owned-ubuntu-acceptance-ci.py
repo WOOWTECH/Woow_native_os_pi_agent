@@ -36,7 +36,7 @@ HANDOFF = 'tests/owned-acceptance-component-handoff.json'
 # The page that records the review, and the only files that may change between the last reviewed commit and a release.
 REVIEW = 'docs/OWNED-DRAFT-AUTHORITY-REVIEW.md'
 REVIEW_FILES = {REVIEW, LOCK, FREEZE, HANDOFF, 'tests/owned-acceptance-component-source.tar.gz'}
-INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': '2609aedfd7c4bd372d133f142c54d4e4bff2bfe710623589a8fcedf9cf92a11c', 'count': 51, 'bytes': 20704}
+INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': 'da25d0f2c97bab509fb15e7c89f99405504e6568b15ea66769b2e804ff6dad8b', 'count': 51, 'bytes': 20704}
 PLUGIN_SHA = '9dedec54d9709ee0426a4cb30c66afdaecd0d3e29040cada19e2de4ca82334d2'
 PACKAGER = {'path': 'scripts/build-piweb-artifact.sh',
             'sha256': '157eae7044a6dcb641f60306fb60cf1e2d024be9c64130ca714a170648ad0263',
