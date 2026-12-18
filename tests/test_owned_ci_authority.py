@@ -350,6 +350,91 @@ class AuthorityTests(unittest.TestCase):
         self.record(reviewed)
         answer(controller.OPERATIONAL[1])
 
+    def many_files(self, count=116):
+        """Paths of 53 bytes: 116 of them, with the NUL after each, are 6264 bytes of `git diff -z --name-only` (git() once took 4096)."""
+        return ['scripts/unbound-%03d-%s.py' % (number, 'x' * 30) for number in range(count)]
+
+    def test_release_names_the_cause_when_more_files_changed_than_4096_bytes_of_names(self):
+        """The release candidate of 0.2.19 changed 116 files since the last review. The hold read GIT_IDENTITY, not CHANGED_AFTER_REVIEW."""
+        self.classify(controller.OPERATIONAL[1])
+        reviewed = self.commit()
+        self.record(reviewed)
+        self.assertEqual(self.release_answer()[0], 0, 'only the record of the review changed')
+        names = self.many_files()
+        for name in names:
+            self.fixture.write(name, b'# changed after the review\n')
+        code, output = self.release_answer()
+        listing = self.git('diff', '-z', '--name-only', '--no-renames', reviewed, 'HEAD')
+        self.assertGreater(len(listing), 4096, 'the list that Git printed is longer than the old limit')
+        self.assertEqual(listing.count('\0'), len(names) + 1)
+        self.assertEqual((code, 'HOLD: release: CHANGED_AFTER_REVIEW' in output, 'GIT_IDENTITY' in output), (1, True, False), output)
+        # With the other files of the record changed as well, the answer is the same: the files outside the record decide.
+        self.classify(controller.OPERATIONAL[0])
+        self.fixture.write('tests/owned-acceptance-component-source.tar.gz', b'the archive of the release')
+        code, output = self.release_answer()
+        self.assertEqual((code, 'HOLD: release: CHANGED_AFTER_REVIEW' in output, 'GIT_IDENTITY' in output), (1, True, False), output)
+        # One file that is not in the record is enough, and when the long list is gone only the record has changed.
+        for name in names[1:]:
+            (self.fixture.root / name).unlink()
+        code, output = self.release_answer()
+        self.assertEqual((code, 'HOLD: release: CHANGED_AFTER_REVIEW' in output), (1, True), output)
+        (self.fixture.root / names[0]).unlink()
+        code, output = self.release_answer()
+        self.assertEqual((code, output.startswith('release: ' + controller.OPERATIONAL[0] + ' ')), (0, True), output)
+
+    def test_a_long_list_of_dirty_files_is_a_dirty_checkout(self):
+        """`git status --porcelain` is as long as the number of files: the cause is DIRTY_CHECKOUT, whatever its size."""
+        self.classify(controller.OPERATIONAL[1])
+        head = self.commit()
+        for name in self.many_files():
+            self.fixture.write(name, b'# not committed\n')
+        status = self.git('status', '--porcelain', '--untracked-files=normal')
+        self.assertGreater(len(status), 4096)
+        result = subprocess.run(['/usr/bin/python3', '-I', '-S', '-B', 'scripts/owned-ubuntu-acceptance-ci.py', 'release', head],
+                                cwd=self.fixture.root, capture_output=True, text=True)
+        self.assertEqual((result.returncode, 'HOLD: release: DIRTY_CHECKOUT' in result.stderr, 'GIT_IDENTITY' in result.stderr), (1, True, False), result.stderr)
+
+    def test_git_is_read_up_to_the_bound_and_a_longer_answer_is_a_hold_of_its_own(self):
+        head = self.commit()
+        root = self.fixture.root
+        self.assertGreaterEqual(controller.GIT_OUTPUT_MAXIMUM, 1 << 20, 'a few MiB, not the 4 KiB of before')
+        self.assertLessEqual(controller.GIT_OUTPUT_MAXIMUM, 16 << 20, 'still a bound')
+        written = len(head) + 1  # `git rev-parse HEAD` prints the name and a newline
+        with mock.patch.object(controller, 'GIT_OUTPUT_MAXIMUM', written):
+            self.assertEqual(controller.git('rev-parse', 'HEAD', source=root), head, 'exactly the bound is accepted')
+        with mock.patch.object(controller, 'GIT_OUTPUT_MAXIMUM', written - 1):
+            with self.assertRaises(controller.Hold) as caught:
+                controller.git('rev-parse', 'HEAD', source=root)
+        self.assertEqual(str(caught.exception), 'GIT_OUTPUT_TOO_LARGE: `git rev-parse` printed 41 bytes, and this check reads at most 40.')
+        # Git failing is still GIT_IDENTITY, whatever it printed, and an answer longer than 4096 bytes is no longer one.
+        with self.assertRaises(controller.Hold) as caught:
+            controller.git('merge-base', '0' * 40, head, source=root)
+        self.assertEqual(str(caught.exception), 'GIT_IDENTITY')
+        for name in self.many_files():
+            self.fixture.write(name, b'x\n')
+        self.git('add', '-A')
+        self.assertGreater(len(controller.git('diff', '--cached', '--name-only', source=root)), 4096)
+        with mock.patch.object(controller, 'GIT_OUTPUT_MAXIMUM', 4096):
+            with self.assertRaises(controller.Hold) as caught:
+                controller.git('diff', '--cached', '--name-only', source=root)
+        self.assertRegex(str(caught.exception), r'^GIT_OUTPUT_TOO_LARGE: `git diff` printed 6[0-9]{3} bytes, and this check reads at most 4096\.$')
+
+    def test_release_holds_with_the_code_of_the_bound_when_the_change_list_is_longer_than_it(self):
+        """The whole route, `release`, with the bound set below the list: a hold that says what was too long, not GIT_IDENTITY."""
+        self.classify(controller.OPERATIONAL[1])
+        reviewed = self.commit()
+        self.record(reviewed)
+        for name in self.many_files():
+            self.fixture.write(name, b'# changed after the review\n')
+        head = self.commit()
+        with mock.patch.object(controller, 'SOURCE', self.fixture.root), mock.patch.object(controller, 'GIT_OUTPUT_MAXIMUM', 4096), \
+             contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(controller.release(head), 1)
+        self.assertRegex(err.getvalue(), r'^HOLD: release: GIT_OUTPUT_TOO_LARGE: `git diff` printed [0-9]+ bytes, and this check reads at most 4096\.\n$')
+        with mock.patch.object(controller, 'SOURCE', self.fixture.root), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(controller.release(head), 1)
+        self.assertEqual(err.getvalue(), 'HOLD: release: CHANGED_AFTER_REVIEW\n')
+
     def test_release_wants_the_review_page_to_name_the_version_of_the_release(self):
         """A page left over from the release before must not open a tag: its title and the owner's acceptance name VERSION."""
         version = (self.fixture.root / 'VERSION').read_text().strip()

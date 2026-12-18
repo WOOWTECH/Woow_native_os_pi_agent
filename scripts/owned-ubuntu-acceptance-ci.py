@@ -383,11 +383,21 @@ def save(directory, name, value):
         os.fsync(out.fileno())
 
 
+# The most that git() accepts from one Git command. The longest answer it is asked for is the list of files that
+# changed between the last reviewed commit and a release (`git diff -z --name-only`): one path for each file. For
+# 0.2.19 that was 116 files and 4,330 bytes when this was written, just over the old limit of 4096 bytes, and the
+# release then held with GIT_IDENTITY, which names neither the files nor the cause (CHANGED_AFTER_REVIEW). Four MiB is
+# room for tens of thousands of paths; an answer beyond it is a hold of its own, GIT_OUTPUT_TOO_LARGE.
+GIT_OUTPUT_MAXIMUM = 4 * 1024 * 1024
+
+
 def git(*args, source=None):
     result = subprocess.run(['/usr/bin/git', '-C', str(SOURCE if source is None else source), *args],
                             env=MINIMAL, stdin=subprocess.DEVNULL,
                             capture_output=True, timeout=10, check=False)
-    need(result.returncode == 0 and len(result.stdout) <= 4096, 'GIT_IDENTITY')
+    need(result.returncode == 0, 'GIT_IDENTITY')
+    need(len(result.stdout) <= GIT_OUTPUT_MAXIMUM,
+         'GIT_OUTPUT_TOO_LARGE: `git %s` printed %d bytes, and this check reads at most %d.' % (args[0], len(result.stdout), GIT_OUTPUT_MAXIMUM))
     return result.stdout.decode().rstrip('\n')
 
 
