@@ -83,15 +83,24 @@ docs/OMNIGENT-PATCHES.md):
     replays while it starts are rule-like rows too and are not taken for it. The function waits for
     agy's own model list to show the requested row as the highlighted row (or the only row of the whole
     list: every row under the input box is looked at, and a blank row between two rows is not trusted)
-    before it presses Enter. After a wake agy's catalog is not loaded yet: the list for the command reads
+    before it presses Enter. A row is the requested model's row by its ID: its last field is exactly the
+    requested id (a longer id that starts with it, or one that ends with it, is another row's id). The name
+    in front of the id is not compared: agy's list and `agy models` do not always spell one model's name
+    alike (a real agy 1.5.25 printed "Gemini 4 Hydrogen (High)" in its list while `agy models` said "Gemini
+    Hydrogen (High)", and a row that was highlighted and right was refused for its name). Whatever agy draws
+    under the input box is its list, so a row of the transcript that ends with the id is never taken for it.
+    When the wait ends and a row of exactly this id is on the screen, the answer says what kept Enter from
+    being pressed (the box did not read the command; the key hint of an open list is missing; another row
+    is highlighted), and not that the list was not shown. After a wake agy's catalog is not loaded yet: the list for the command reads
     "No matches", and agy reads the list again only when a key arrives, however long it is waited for. So
     while the open list offers no row of the requested id, about every 0.8 seconds a pair of keystrokes
     (Backspace, then the id's last character) is sent that leaves the box as it was; the box is looked at
     again (it must read exactly the command, else the command is taken out and the answer is "the input
     box changed", 503, and Enter is not pressed), and then the list. The function accepts the change only
     when agy answers "Model set to <name>" or "Model already set to <name>" with the requested model's
-    name, as soon as that row is on the screen, whole, and new since Enter (a row of an earlier switch
-    never counts); a pick that is followed by a message keeps agy busy, and used to be answered only
+    name (the catalog's, or the name that agy's list printed on the row that was highlighted before Enter),
+    as soon as that row is on the screen, whole, and new since Enter (a row of an earlier switch never
+    counts); a pick that is followed by a message keeps agy busy, and used to be answered only
     after the 5 seconds of the wait. If agy named another model it says which one is now active. The list
     and the answer have their own waits, and whatever it typed is taken out of the input box again on
     every failure. With text in the input box it refuses and leaves the text alone; only agy's working
@@ -166,9 +175,21 @@ had ended. 9 picks 50 to 150 ms after the first message of a new conversation we
 (503 within 0.18 s, nothing typed, the old model on the server and in the terminal), 5 of them after the
 runner had waited 0.05 to 0.06 s for the harness; the text before it answered 2 of 6 such picks with 200
 and nothing typed. Not tried: a real browser, a Mac, a host installed by this kit, any other agy version,
-a turn that really runs on a model, and the replay of a long history while the command is typed. See
-docs/OMNIGENT-PATCHES.md ("What was checked"). Nobody has read or reviewed this code; it was written and
-checked by AI.
+a turn that really runs on a model, and the replay of a long history while the command is typed.
+A fifth real run followed the same day (the same arrangement, the quota still used up; the text of the change
+that makes the model's id the key of a row). 27 picks were all answered 200, with the command typed once and
+Enter pressed once (7 of them needed the one pair of keystrokes of the empty list, as above): 17 with agy's
+own names, 10 with the output of `agy models` made to spell the names otherwise by a wrapper of the test bed
+(the ids, agy's own list and agy's answers were not touched). 22 of them were the first action on a
+conversation that had a history, after `stop_session` or a restart of the host (4.0 to 5.2 s from the request,
+the wake included), 16 on the Hydrogen models and 6 on the Helium ones; 5 were picks on an idle agy (0.6 s,
+the first 2.2 s with the catalog cold). In the 17 picks with agy's own names its list and `agy models` both
+spelled the models "Gemini Hydrogen (X)" and "Gemini Helium (X)" (the earlier captures had "Gemini 4
+Hydrogen (X)"), and in all 27 agy's answer used the spelling of its list. The text of the round before, put
+back as a control with the catalog spelled "Gemini 4 Hydrogen (X)" while agy's list said "Gemini Hydrogen
+(X)", failed 3 picks out of 3 (503 after 8.6 to 12.6 s, five pairs of keystrokes each, nothing submitted).
+See docs/OMNIGENT-PATCHES.md ("What was checked", "A fifth real run"). Nobody has read or reviewed this code;
+it was written and checked by AI.
 
 Guards:
 
@@ -471,9 +492,14 @@ BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
     or only one of agy's own mode hints, wrapped over several rows or not), and Enter is
     pressed only when agy's list shows the requested model as the highlighted row or as
     the only row of the whole list, so a startup notice cannot consume the slash and
-    another row cannot be picked. Success needs agy's own answer, "Model set to <name>"
-    or "Model already set to <name>", to name the requested model. The answer counts as
-    soon as it is on the screen and new since Enter: one that was on the screen before
+    another row cannot be picked. A row is the requested model's row by its ID: its last
+    field is exactly the requested id (another id that starts or ends with it is another
+    last field). The name in front of the id is not compared: agy's list and `agy models`
+    do not always spell one model's name alike, and the id is the stable key. Success needs
+    agy's own answer, "Model set to <name>" or "Model already set to <name>", to name the
+    requested model: by the catalog's display name or by the name that agy's list printed
+    on the highlighted row (agy answers in the spelling of its own list). The answer counts
+    as soon as it is on the screen and new since Enter: one that was on the screen before
     Enter (the answer of an earlier switch) never counts, and one that names another
     model is waited out (agy idle, or the end of the wait) before it is reported.
 
@@ -619,14 +645,22 @@ BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
         )
 
     def is_requested_row(text):
+        # A row of agy's list reads "<name>  <id>" (the highlighted one starts with "> "). It is the
+        # requested row when its LAST FIELD is exactly the requested id: the id is the stable key. The name
+        # in front of it is not compared, because agy's list and `agy models` do not always spell one model's
+        # name alike ("Gemini 4 Hydrogen (High)" in the list, "Gemini Hydrogen (High)" from `agy models`; a
+        # real agy 1.5.25, 2026-12-19), and a row that was rejected for its name, highlighted and correct,
+        # ended the pick as "not shown". Bounded by the field: another id that starts with the requested one
+        # ("m-high-fast" for "m-high"), or ends with it ("x-m-high"), is another last field. Something has to
+        # stand in front of the id (the name): a line that holds only the id is the end of a row that a narrow
+        # pane wrapped, not a row. The box row ("> /model <id>") is not a row of the list.
         body = text.lstrip(">").strip()
-        head = body[: len(body) - len(model)]
-        return (
-            not body.startswith("/")
-            and body.endswith(model)
-            and display_name in body
-            and (not head or re.fullmatch(r"[A-Za-z0-9._:/-]", head[-1]) is None)
-        )
+        fields = body.split()
+        return not body.startswith("/") and len(fields) > 1 and fields[-1] == model
+
+    def row_name(text):
+        # What the row calls the model: the row without its last field, the id (the name agy's own list prints).
+        return " ".join(text.lstrip(">").split()[:-1])
 
     def mounted(pane_text):
         # agy has drawn its input box: between the two lowest rule rows of the screen there is its
@@ -663,9 +697,13 @@ BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
         #            box's lower rule and the key hint (or the footer), and nothing else counts;
         #   "split"  the same, but a blank row sits between two of the rows: a layout that nobody
         #            has seen, so nothing is concluded from the rows (not "only", not "highlighted");
-        #   "near"   the requested row is not under the box (a list above it is assumed to be
-        #            possible): the rows next to it, up to a blank row, a rule, the key hint or the
-        #            footer. That cannot be the whole list, so only a highlight can pick it.
+        #   "near"   nothing is drawn under the box, and the requested row is somewhere else (a list
+        #            above the box is assumed to be possible): the rows next to it, up to a blank row,
+        #            a rule, the key hint or the footer. That cannot be the whole list, so only a
+        #            highlight can pick it.
+        # Whatever agy draws under the box IS its list, whether or not the requested id is in it ("No
+        # matches" before the catalog is loaded, other models): a row of the id elsewhere on the screen,
+        # a transcript row that ends with the id, say, is then not taken for it.
         lines = [line.strip() for line in pane_text.splitlines()]
         bottom = box_bottom(lines)
         if bottom is not None:
@@ -675,7 +713,7 @@ BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
                     break
                 area.append(text)
             filled = [index for index, text in enumerate(area) if text]
-            if any(is_requested_row(area[index]) for index in filled):
+            if filled:
                 whole = all(area[index] for index in range(filled[0], filled[-1] + 1))
                 return [area[index] for index in filled], "whole" if whole else "split"
         for index in range(len(lines) - 1, -1, -1):
@@ -689,15 +727,18 @@ BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
         return [], "near"
 
     def picker(pane_text):
-        # (the command is in the box, agy lists the requested model, that row is the highlighted
-        # one or the only one of the whole list, and agy offers Enter)
+        # (the command is in the box, agy lists a row of the requested id, that row is the highlighted
+        # one or the only one of the whole list, agy offers Enter, and the name that row carries)
         rows, shape = list_rows(pane_text)
         mine = [text for text in rows if is_requested_row(text)]
         marked = [text for text in rows if text.startswith(">")]
         selected = len(mine) == 1 and shape != "split" and (
             (len(marked) == 1 and marked[0] == mine[0]) or (shape == "whole" and len(rows) == 1)
         )
-        return box(pane_text) == wanted, bool(mine), selected, "enter Select" in pane_text
+        return (
+            box(pane_text) == wanted, bool(mine), selected, "enter Select" in pane_text,
+            row_name(mine[0]) if selected else "",
+        )
 
     def answers(pane_text):
         # Every "Model set to <name>" / "Model already set to <name>" row of the screen, with
@@ -710,10 +751,16 @@ BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
                 found.append((match.group(1), lines[index + 1].strip() if index + 1 < len(lines) else ""))
         return found
 
+    # The names that agy's answer ("Model set to <name>") may carry for the requested model: the catalog's
+    # (`agy models`) and, once the highlighted row is seen, the one agy's list prints for it. Both come
+    # from agy and may be spelled differently ("Gemini 4 Hydrogen (High)", "Gemini Hydrogen (High)"); a
+    # real agy answered in the spelling of its own list.
+    answer_names = {squash(display_name)}
+
     def names_requested(answer):
-        want = squash(display_name)
         return any(
             text == want or text.startswith(want + ":")
+            for want in answer_names
             for text in (squash(answer[0]), squash(answer[0] + answer[1]))
         )
 
@@ -897,8 +944,12 @@ BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
         while True:
             check_free(typed=True)
             pane = capture(work_end)
-            in_box, listed, selected, offered = picker(pane)
+            in_box, listed, selected, offered, listed_name = picker(pane)
             if in_box and listed and selected and offered:
+                # The row of the id is the highlighted (or the only) one: whatever name agy's list gives it,
+                # agy's answer may use that spelling as well as the catalog's.
+                if listed_name:
+                    answer_names.add(squash(listed_name))
                 break
             now = time.monotonic()
             if in_box and offered and not listed and now - tried >= refresh_s and wait_end - now >= refresh_floor_s:
@@ -926,7 +977,21 @@ BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
                     nap(settle_end)
                 continue
             if time.monotonic() >= wait_end:
-                if in_box and listed and offered and not selected:
+                if listed:
+                    # A row of exactly this id is on the screen, so it is not "not shown": say what kept
+                    # Enter from being pressed.
+                    if not in_box:
+                        raise give_up(
+                            "input_changed", 503, "antigravity_native_input_changed",
+                            f"Antigravity's list shows a row for {model}, but the input box did not read the command, "
+                            "so Enter was not pressed and no command was submitted. Try again.",
+                        )
+                    if not offered:
+                        raise give_up(
+                            "list_not_open", 503, "antigravity_native_list_not_open",
+                            f"Antigravity shows a row for {model}, but not the key hint 'enter Select' of an open list, "
+                            "so Enter was not pressed and no command was submitted.",
+                        )
                     raise give_up(
                         "row_not_selected", 503, "antigravity_native_model_not_selected",
                         f"Antigravity's list did not highlight {display_name} within {seconds(wait_end - started)} s, "

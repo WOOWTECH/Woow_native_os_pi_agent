@@ -81,7 +81,17 @@
 #      is taken in) while a message or a turn is in flight waits for the harness, at most 3 s and inside the same 13 s, and
 #      then goes on or is answered 503 `session_not_ready` (the server takes a 2xx for "applied" and a 503 for "not applied");
 #      with nothing in flight the release's own 204 stays; the dispatch in app.py (the `model_change` branch, cut out of the
-#      patched file) is run with the function and the handler. models.py against a fake `agy models` (tabs, escape codes, duplicates, errors, the 300 s catalog, one run
+#      patched file) is run with the function and the handler.
+#      F4 (round 6 of 0.2.19): the model's ID is the key of a row of agy's list, not its display name. A row is the requested one
+#      when its last field is exactly the id, so a list that spells the name otherwise than `agy models` ("Gemini 4 Hydrogen (High)"
+#      against "Gemini Hydrogen (High)", the reverse, or another name altogether) still switches; an id that is the start of another
+#      id or its end, a row with something after the id and a line that holds only the id (the end of a wrapped row) are not the
+#      row; whatever agy draws under the box is its list (a transcript row that ends with the id is not); agy's answer counts in the
+#      catalog's spelling and in the spelling of the row that was highlighted when Enter was pressed (never a stale row, never the
+#      name of a row that was not selected); and a wait that ends with a row of exactly the id on the screen says what kept Enter
+#      from being pressed (the box did not read the command, no key hint of an open list, another row highlighted), "did not show"
+#      only when no such row is there.
+#      models.py against a fake `agy models` (tabs, escape codes, duplicates, errors, the 300 s catalog, one run
 #      of `agy models` for any number of callers, a caller that runs out of time while the run goes on, failures shared and
 #      never cached)
 #   I  with PA_TEST_OMNIGENT_PYTHON (a python that has Omnigent 0.23.0 and its dependencies): the patched copy of the real
@@ -152,14 +162,14 @@ SIX="$ANT/models.py $ANT/bridge.py runner/native_controls.py runner/model_option
 FIVE="$ANT/bridge.py runner/native_controls.py runner/model_option_routes.py host/connect.py runner/app.py"
 golden() { case "$1" in
   "$ANT/models.py")                  echo 50b86826bcee1db7ee4e3636f5a10f03287d840d94bbe600adb73ceb02aa1082;;
-  "$ANT/bridge.py")                  echo 4fe84db1ace9644835086689addd772baa9271fa5a9b9aefd663efebb13ba6ef;;
+  "$ANT/bridge.py")                  echo cff87c745a54eeb24b099958ae235e1ec119d101c72331e3676f181655d50579;;
   runner/native_controls.py)         echo 474d7c26c048efa5d1bc4633f4ceff2e4d6241d5a9c075e0a5e897c766c71f16;;
   runner/model_option_routes.py)     echo 64ae1d5dc49a8c6e18596227ad46a6082d43aea7ed412719338210aab6a9a972;;
   host/connect.py)                   echo cb6a36cca9f8e65aa25486cfb15945c43dde4c3608b7d1eb02555ec1bb1b6e2c;;
   runner/app.py)                     echo 4691e67fc7f54be559b5bb5bc5c6fb731034010fd8fe9b53bb237ef33fb6ac49;;
 esac; }
 # bridge.py after BOTH patches (either order), and after the onboarding patch alone
-BRIDGE_BOTH=0c05d9969ca7e7f492ce089c885bbb37652281bdbfd31d1092deb8a516084b40
+BRIDGE_BOTH=a5b60825ddd17c9372743a5139cca6edefa246582301d4b2a52e066c016fe685
 BRIDGE_ONBOARDING_ONLY=66ab6d9a1b316828dc0ebc8afa14b341a803d11f69882b123ea6bf17ae1690e0
 
 # mktree <dir> [omnigent version] -> prints the site-packages path of a throwaway copy of the stock 0.23.0 files
@@ -1244,7 +1254,9 @@ def cases(ns):
     c("... and the hint wrapped over rows comes back", "clear", {"menu_delay": 99.0, "hint": HINTS["auto"], "hint_after_clear": True, "width": 60}, reason="picker_not_shown", keys=[TYPED, *CLEAR], box="")
     c("the list is open and has no row of this model (rows of other models): agy is made to read it again every 0.8 s (a pair of keystrokes), and the same give-up", "clear",
       {"menu_models": [HIGH, HELIUM], "filter_menu": False}, reason="picker_not_shown", refresh=dict(lo=4, hi=6, tail=CLEAR), box="", applied=[])
-    c("the key hint 'enter Select' is missing", "clear", {"show_hint_line": False}, reason="picker_not_shown", keys=[TYPED, *CLEAR], box="")
+    c("the key hint 'enter Select' is missing: the row of the id is on the screen but nothing says that the list is open for Enter, so Enter is not pressed, and the answer says that (not 'not shown')", "clear",
+      {"show_hint_line": False}, reason="list_not_open", status=503, code="antigravity_native_list_not_open",
+      words=["shows a row for " + MODEL, "'enter Select'", "Enter was not pressed", "no command was submitted"], notwords=["did not show"], keys=[TYPED, *CLEAR], box="")
     c("the list comes slowly (4.4 s), inside the wait", "deadline", {"menu_delay": 4.4}, ok=True, keys=[TYPED, ENTER])
     c("ANOTHER row is highlighted: Enter is not pressed, the command is taken out", "wrong-row", {"menu_models": [HIGH, LOW], "filter_menu": False, "selected": 0},
       reason="row_not_selected", status=503, code="antigravity_native_model_not_selected", words=[DISPLAY, "no command was submitted"], keys=[TYPED, *CLEAR], box="", max_took=5.0 + 2.8)
@@ -1428,6 +1440,61 @@ def cases(ns):
       keys=[RTYPED, *CLEAR], box="", words=["can't find pane"])
     c("tmux fails at the character after the Backspace: the generic error goes on, and the box (one character short) is taken out", "generic",
       {**cold, "fail_on": lambda args: "-l" in args and len(args[-1]) == 1}, RCALL, keys=[RTYPED, BSPACE, *CLEAR], box="", words=["can't find pane"])
+
+    # ---- the id is the key of a row, the name is not (F4 of the fourth real run, 2026-12-19). agy's list and `agy models` did not always spell one model's name
+    # alike ("Gemini 4 Hydrogen (High)" in the list, "Gemini Hydrogen (High)" from `agy models`, which is what the host passes as the display name), and the right
+    # row, highlighted, was refused for its name: 3 of 8 first picks of a Hydrogen model ended as "not shown" with the row on the screen. A row is the requested
+    # one when its last field is exactly the id; agy's answer may carry the name of its own list as well as the catalog's.
+    plain = lambda name: name.replace("Gemini 4 Hydrogen", "Gemini Hydrogen")                # the other spelling of the same name
+    LOW_PLAIN, RPLAIN = plain(DISPLAY), plain(RDISPLAY)
+    in_list_plain = [(model_id, plain(name)) for model_id, name in MODELS]
+    c("the list names the model 'Gemini 4 Hydrogen (Low)' and `agy models` 'Gemini Hydrogen (Low)': the row is the id's, Enter is pressed, and agy's answer (the list's spelling) is the model", "row-id",
+      {}, {"display": LOW_PLAIN}, ok=True, keys=[TYPED, ENTER], applied=[DISPLAY])
+    c("... the other way round: the list says 'Gemini Hydrogen (Low)' and `agy models` 'Gemini 4 Hydrogen (Low)'", "row-id",
+      {"menu_models": in_list_plain}, {"display": DISPLAY}, ok=True, keys=[TYPED, ENTER], applied=[LOW_PLAIN])
+    c("... agy answers in the spelling of `agy models` although its list used the other one: that is the model as well", "row-id",
+      {"applies": LOW_PLAIN}, {"display": LOW_PLAIN}, ok=True, keys=[TYPED, ENTER], applied=[LOW_PLAIN])
+    c("... 'Model already set to' in the list's spelling (the model was the active one)", "row-id", {"current": DISPLAY}, {"display": LOW_PLAIN}, ok=True, keys=[TYPED, ENTER], applied=[DISPLAY])
+    c("... 'Model already set to' in the spelling of `agy models`", "row-id", {"applies": LOW_PLAIN, "current": LOW_PLAIN}, {"display": LOW_PLAIN}, ok=True, keys=[TYPED, ENTER], applied=[LOW_PLAIN])
+    c("... agy's longer answer 'Model set to X: ...' in the list's spelling", "row-id", {"answer_text": f"Model set to {DISPLAY}: planner, Gemini 4 Helium executes"}, {"display": LOW_PLAIN},
+      ok=True, keys=[TYPED, ENTER])
+    c("... a name that agy wrapped onto a second row (38 columns), the list's spelling against another one of `agy models`", "row-id", {"width": 38, "menu_models": [wide]},
+      {"model": wide[0], "display": LOW_PLAIN}, ok=True, keys=[("text", "/model g4-low"), ENTER], applied=[DISPLAY])
+    c("... a third spelling is another model: not a success, and the message names it", "row-id", {"applies": "Gemini 5 Hydrogen (Low)"}, {"display": LOW_PLAIN},
+      reason="wrong_model", status=503, code="antigravity_native_wrong_model", words=["Gemini 5 Hydrogen (Low)", LOW_PLAIN], keys=[TYPED, ENTER])
+    c("... and another tier is another model, whatever the spelling", "row-id", {"applies": plain(HIGH[1])}, {"display": LOW_PLAIN}, reason="wrong_model", words=[plain(HIGH[1])], keys=[TYPED, ENTER])
+    c("... the name of a row that was NOT the highlighted one is not the model (the list's name is the one of the row that Enter was pressed on)", "row-id",
+      {"menu_models": [HIGH, LOW], "filter_menu": False, "selected": 1, "applies": HIGH[1]}, {"display": LOW_PLAIN}, reason="wrong_model", words=[HIGH[1]], keys=[TYPED, ENTER])
+    c("the name of the row is not compared at all: a row that agy names in some other way is the id's row, and its own name is the one that its answer carries", "row-id",
+      {"menu_models": [(MODEL, "Something Else Entirely")]}, {"display": LOW_PLAIN}, ok=True, keys=[TYPED, ENTER], applied=["Something Else Entirely"])
+    c("the real layout (the row padded to a column) with `agy models` spelling the name the other way", "row-id", REAL, {**RCALL, "display": RPLAIN}, ok=True, keys=[RTYPED, ENTER], applied=[RDISPLAY])
+    c("... after a wake: the list reads 'No matches', the pair of keystrokes makes agy read it again, and Enter is pressed for the row", "row-id", cold, {**RCALL, "display": RPLAIN, "deadline_s": 13.0},
+      ok=True, applied=[RDISPLAY], refresh=dict(lo=3, hi=5, tail=[ENTER], typed=RTYPED, pair=RPAIR), min_took=2.5, max_took=4.5)
+    # the id has to be the whole last field: a longer id that starts with it, or one that ends with it, is another model's row (whatever its name says)
+    c("a row whose id only STARTS with the requested id (the same name) is not the row: no Enter, the pairs of keystrokes, the command taken out", "row-id",
+      {"menu_models": [(MODEL + "-fast", DISPLAY)]}, reason="picker_not_shown", refresh=dict(lo=4, hi=6, tail=CLEAR), box="", applied=[])
+    c("a row whose id only ENDS with the requested id (the same name) is not the row either", "row-id", {"menu_models": [("x-" + MODEL, DISPLAY)]},
+      reason="picker_not_shown", refresh=dict(lo=4, hi=6, tail=CLEAR), box="", applied=[])
+    c("... nor a row that carries something after the id", "row-id", {"menu_models": [(MODEL + " (current)", DISPLAY)], "filter_menu": False},
+      reason="picker_not_shown", refresh=dict(lo=4, hi=6, tail=CLEAR), box="", applied=[])
+    c("the requested model's NAME on the row of another id (the right name, the wrong id): not the row", "row-id", {"menu_models": [(HIGH[0], DISPLAY)], "filter_menu": False},
+      reason="picker_not_shown", refresh=dict(lo=4, hi=6, tail=CLEAR), box="", applied=[])
+    c("the row of the id is there but another row is highlighted, the names spelled both ways: Enter is not pressed", "row-id", {"menu_models": [HIGH, LOW], "filter_menu": False, "selected": 0},
+      {"display": LOW_PLAIN}, reason="row_not_selected", status=503, code="antigravity_native_model_not_selected", words=[LOW_PLAIN, "no command was submitted"], keys=[TYPED, *CLEAR], box="", applied=[])
+    c("a row of the id and nothing that marks one of two: not the only row, so Enter is not pressed", "row-id", {"menu_models": [HIGH, LOW], "filter_menu": False, "marker": False},
+      {"display": LOW_PLAIN}, reason="row_not_selected", keys=[TYPED, *CLEAR], box="", applied=[])
+    # a row of the id on the screen that is not the list: a message of the person in the transcript that ends with the id looks like the highlighted row of a list ("> ...")
+    c("a message of the transcript that ends with the id, while the list reads 'No matches': that row is not agy's list, so Enter is not pressed (the pairs of keystrokes go on)", "row-id",
+      {**REAL, "catalog_delay": 1e9, "history": ["> please use " + RMODEL]}, RCALL, reason="picker_not_shown", status=503, code="antigravity_native_picker_not_shown",
+      refresh=dict(lo=4, hi=6, tail=CLEAR, typed=RTYPED, pair=RPAIR), box="", applied=[])
+    c("... the same row of the transcript, the list drawn: the list is what counts", "row-id", {**REAL, "history": ["> please use " + RMODEL]}, {**RCALL, "display": RPLAIN},
+      ok=True, keys=[RTYPED, ENTER], applied=[RDISPLAY])
+    # what is said when the wait ends and a row of exactly this id is on the screen: not "not shown"
+    c("the row of the id is on the screen, highlighted, but the box does not read the command (somebody's keystrokes came right after it): Enter is not pressed, and the answer says the box did not read the command", "row-id",
+      {"menu_models": [LOW], "filter_menu": False, "hooks": [when_keys(1, lambda agy: agy.insert("zz"))]}, reason="input_changed", status=503, code="antigravity_native_input_changed",
+      words=["shows a row for " + MODEL, "did not read the command", "Enter was not pressed", "no command was submitted"], notwords=["did not show"], keys=[TYPED, *CLEAR], box="", applied=[])
+    c("the same with the names spelled differently (the list's and the catalog's): the answer is still that the list is not open", "row-id", {"show_hint_line": False},
+      {"display": LOW_PLAIN}, reason="list_not_open", code="antigravity_native_list_not_open", words=["shows a row for " + MODEL], keys=[TYPED, *CLEAR], box="", applied=[])
 
     # ---- the box is looked for where agy draws it (R3K-2): a replayed table or code block above a box that is not drawn yet is not the box
     for screen_name, what in (("table", "the borders of a table"), ("code", "the borders of a code block")):

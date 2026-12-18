@@ -597,7 +597,7 @@ d="$WORK/d"; pah="$d/pah"; tool="$pah/data/omnigent-plugin/uv/tools/omnigent"; m
 ANT=harnesses/antigravity_native
 # What each of the eleven files the five patches change is after all of them (the same bytes tests/omnigent-patch-composition.sh
 # pins, and the tests of the single patches record for their own files), and bridge.py after the onboarding patch alone.
-FINAL="$ANT/bridge.py:4ba10adb09359a73d7f7015d21541c0a54cec6df79609b4c51981811fee0b6fd
+FINAL="$ANT/bridge.py:fcaa6885ed9ddf13a6107cc19541e16493a0ded52603c948400401aa4263269a
 $ANT/models.py:50b86826bcee1db7ee4e3636f5a10f03287d840d94bbe600adb73ceb02aa1082
 $ANT/rpc.py:d709fa95cb01ad1574c6012c7f390d3294fe4e91022cb0e38fe1161317d50797
 harness_plugins.py:162208ab1802c363f94c0e7adbe411536d3589e0f7d32ef1ef215aaf3d239f7b
