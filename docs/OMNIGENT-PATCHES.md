@@ -672,9 +672,8 @@ failed at once with the quota error, and the history of a conversation here is t
 | | text before 2026-12-19 (the control: the earlier files put back, host restarted) | this text |
 |---|---|---|
 | the first pick right after a turn that failed (agy idle, the runner's status table at `running`) | **refused: 503 after 0.14 s, nothing typed** | switched: 200 in 1.03 s |
-| a wake after `stop_session`, the conversation resumed (its own history; 3 turns of an older real conversation) | switched 2 of 2 (4.07 and 5.22 s after the request) | switched 2 of 2 (6.25 and 6.83 s) |
-| a wake after `stop_session` that started afresh (the 20 s wait for a catalog) | switched 3 of 3 (22.91 to 24.19 s) | switched 1 of 1 (23.49 s) |
-| a wake after a restart of the host, the conversation resumed | not run | switched 2 of 2 (5.52 and 5.72 s) |
+| a wake that resumed the conversation (its own history, or an older real conversation of 3 turns copied in) | switched 2 of 2 (4.07 and 5.22 s after the request) | switched 4 of 4 (6.25 and 6.83 s after `stop_session`; 5.52 and 5.72 s after a restart of the host) |
+| a wake that started afresh (the 20 s wait for a catalog) | switched 3 of 3 (22.91 to 24.19 s) | switched 1 of 1 (23.49 s, after `stop_session`) |
 | the wake and the pick of a conversation with a history, in all | 5 of 5 switched (the replay did not get in the way of the typing) | 5 of 5 switched, and 6 of 6 with the pick after a failed turn |
 | a pick while agy ran a command of its own (agy's bash mode, typed by hand: the runner's tables know nothing of it) | not run | refused 3 of 3 (503 after 0.1, 0.1 and 1.46 s, nothing typed, the box left alone, footer and server unchanged); the same pick once agy was idle again (25 s after the command was started): switched, 200 in 0.63 s |
 | a pick 50 to 150 ms after the first message of a new conversation (9 picks) | 6 picks: **2 answered 200 in 0.15 s with nothing typed**, the server's selection changed and the footer did not; the 4 others refused honestly | **9 of 9 refused honestly**: 503 after 0.08 to 0.16 s, nothing typed, the old model in the footer and on the server, the notice carrying the runner's text; in 5 of the 9 the runner waited 0.05 to 0.06 s for the harness and went on |
@@ -739,7 +738,7 @@ terminal's reported status (`_native_pane_status`: `running` or `waiting`), whic
 table is written by the conversation's reader, and it is wrong for this purpose in two ways. After a conversation is woken the reader
 replays its history and publishes a `running` and an `idle` edge for every turn that history holds, and a replayed edge looks like a
 live one: the third real run had the first pick on a woken conversation that had a history refused as busy 11 times out of 12
-(the refusal came at once, nothing was typed, and the same pick sent again was taken). And a turn that fails (agy answers with an
+(the refusal came at once and nothing was typed). And a turn that fails (agy answers with an
 error and is idle again) can leave the status at `running` for as long as the runner lives: the fourth real run's control, the text
 before this change on a real agy, refused a pick right after such a turn in 0.14 s with nothing typed, although agy was idle.
 Whether agy works **now** is on its screen, and `inject_model_command` reads it: the working marker ("esc to cancel") anywhere on the pane
