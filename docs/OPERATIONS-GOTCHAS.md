@@ -1047,9 +1047,20 @@ interrupted installation leaves.
 
 **Not covered here.**
 
-- An install root with a space in its path, or with more than 74 characters. uv then puts a shell
-  script in front of its Python commands (measured with uv 0.12.10), and the guard refuses that with
-  `unsupported-python-console-script`. The default location is short enough.
+- An install root with more than 74 characters. uv then puts a shell script in front of its Python
+  commands (measured with uv 0.12.10), and the guard refuses that with
+  `unsupported-python-console-script`. The default location is short enough. The installer does not
+  check the length.
+- **An install root with a blank** (a space, a tab or a line break) in its path, or in
+  `PI_AGENT_DATA_DIR`. Since 0.2.19 `install.sh` refuses it first of all, for every list of stages,
+  before it changes or downloads anything, and says which variable holds the blank: uv splits the
+  path of a constraints file at the blank (`failed to read from file` followed by the part before it,
+  measured with uv 0.12.10), and the guard refuses the launcher that uv writes in such a folder in any
+  case. Until 0.2.18 the installer did not look at the path, and Omnigent then could not be set up.
+  The cost of refusing a root with a blank early is that a person whose home folder has a blank in its
+  name cannot install at all in the default location, not even the parts that do not need Omnigent:
+  set `PI_AGENT_HOME` (and `PI_AGENT_DATA_DIR`, when it is set too) to a path without one.
+  `tests/disk-preflight.sh` section K runs the refusal.
 - An install root reached through a symbolic link, for example `~/.local/share/pi-agent` linked to
   another disk. uv writes the path as it is spelled, the plugin finds its Python through the resolved
   path, and the guard refuses the command for the same reason, after the whole download. Install to

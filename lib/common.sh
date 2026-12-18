@@ -149,6 +149,20 @@ pa_arch() {
   esac
 }
 
+# pa_check_install_root -- stop, before anything is changed, when the install root (PI_AGENT_HOME) or the data directory (the
+# PI_AGENT_DATA_DIR that the caller set) has a blank in its path. The Omnigent that the plugin installs for itself cannot run
+# there, whatever the installer does, and the way it fails does not name the cause: uv splits the value of --constraints
+# (and of -c and UV_CONSTRAINT) at blanks, so the plugin's `uv tool install --constraints <root>/omnigent/requirements.lock`
+# ends with "failed to read from file `<the part before the first blank>`", and the Omnigent plugin refuses the launcher that
+# uv writes for the Omnigent command in such a folder (it is a shell script whose first line cannot hold the path:
+# docs/OPERATIONS-GOTCHAS.md section 27, "Not covered"). A path that is too long for that line is not checked here.
+pa_check_install_root() {
+  local bad="" nl=$'\n'
+  case "$PI_AGENT_HOME" in *[[:space:]]*) bad="PI_AGENT_HOME is '$PI_AGENT_HOME'" ;; esac
+  case "${PI_AGENT_DATA_DIR-}" in *[[:space:]]*) bad="${bad:+$bad, and }PI_AGENT_DATA_DIR is '$PI_AGENT_DATA_DIR'" ;; esac
+  [ -z "$bad" ] || die "the install location has a blank (a space, a tab or a line break) in its path: $bad. Nothing was changed.$nl  Omnigent cannot run in such a folder: uv splits the path of the constraints file at the blank, and the Omnigent plugin refuses the launcher that uv writes there (docs/OPERATIONS-GOTCHAS.md section 27).$nl  Use a path without a blank: PI_AGENT_HOME=/a/folder/without/blanks ./install.sh (and PI_AGENT_DATA_DIR the same way, when you set it)."
+}
+
 # ----------------------------------------------------------------- disk space ---
 # Whether the disk can hold an install, asked before anything is changed (docs/OPERATIONS-GOTCHAS.md section 28).
 #

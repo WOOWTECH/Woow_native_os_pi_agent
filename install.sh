@@ -1082,6 +1082,9 @@ run_stage() { "stage_$1"; }
 
 main() {
   local stages=("$@") setting="${PI_AGENT_ANTIGRAVITY:-auto}" pending="$PI_AGENT_HOME/.antigravity-default-pending" existing="" optional="" mark="" unmark="" missing="" s rc
+  # First of all, and for every list of stages: a root with a blank in its path is refused with its cause, not left to the
+  # plugin to fail on at its first start (lib/common.sh pa_check_install_root).
+  pa_check_install_root
   case "$setting" in auto|install|skip) ;; *) die "PI_AGENT_ANTIGRAVITY must be auto, install, or skip" ;; esac
   if [ "${#stages[@]}" -eq 0 ]; then
     stages=(preflight node fetch piweb clis shared paseo omnigent wire)

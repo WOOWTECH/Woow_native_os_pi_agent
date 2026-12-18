@@ -18,7 +18,8 @@
 #
 # Hermetic: temp directories, the pinned plugin packages (verified against lib/pins.sh) and a stand-in for uv.
 # The real Omnigent and the plugin's real guard run in tests/macos-installer.mjs and in the Ubuntu acceptance
-# (there the path of the install root must be short and without a space: section 27 again).
+# (there the path of the install root must be short and without a space: section 27 again; install.sh refuses a root with a
+# blank, tests/disk-preflight.sh section K).
 #
 # Environment (optional):
 #   PA_TEST_NODE          node to use (default: node on PATH, else the install's scoped node)
@@ -43,8 +44,9 @@ NODE="${PA_TEST_NODE:-$(command -v node || true)}"
 W="$(mktemp -d "${TMPDIR:-/tmp}/pa-fresh.XXXXXX")" || die "cannot create a work directory"
 W="$(cd "$W" && pwd -P)"
 trap 'rm -rf "${W:?}"' EXIT
-# The path of an install root is the user's choice: one with a space and a quote.
-PA="$W/somebody's home"; VENV="$PA/omnigent/venv/bin"; OWN="$PA/data/omnigent-plugin/bin/omnigent"
+# The path of an install root is the user's choice: one with a quote. (Not one with a blank: install.sh refuses it before it
+# changes anything, tests/disk-preflight.sh section K, because the Omnigent that the plugin installs cannot run there.)
+PA="$W/somebody's-home"; VENV="$PA/omnigent/venv/bin"; OWN="$PA/data/omnigent-plugin/bin/omnigent"
 mkdir -p "$PA/bin" "$PA/plugins" "$W/home"
 cp "$HERE/rootfs/bin/pi-agent-env.sh" "$PA/bin/"
 unpack() {   # unpack URL SHA256 DIRECTORY
@@ -114,12 +116,12 @@ want="$(printf "the plugin's omnigent:\n<x>")"
 ln -s "$VENV/omnigent" "$W/elsewhere"
 out="$("$W/elsewhere" x 2>&1)"
 [ "$out" = "$want" ] && ok "...also through a link in another directory, without the environment of Pi Agent" || no "...also through a link in another directory, without the environment of Pi Agent" "$out"
-rm -rf "$PA/data/omnigent-plugin"; own_copy "$W/other data"
-out="$(DATA="$W/other data" in_env omnigent x 2>&1)"
+rm -rf "$PA/data/omnigent-plugin"; own_copy "$W/other-data"
+out="$(DATA="$W/other-data" in_env omnigent x 2>&1)"
 [ "$out" = "$want" ] && ok "...and where PI_AGENT_DATA_DIR puts the plugin's folder" || no "...and where PI_AGENT_DATA_DIR puts the plugin's folder" "$out"
 in_env omnigent x > "$W/out" 2>&1; rc=$?
 [ "$rc" = 69 ] && ok "...but not from a folder that this installation does not use" || no "...but not from a folder that this installation does not use" "rc=$rc $(cat "$W/out")"
-rm -rf "$W/other data"
+rm -rf "$W/other-data"
 if stage && ! in_env omnigent --version > /dev/null 2>&1; then ok "the stage run again leaves the same command"; else no "the stage run again leaves the same command" "$(tail -3 "$W/stage.log" | tr '\n' ' ' | cut -c1-240)"; fi
 
 echo "== B. the plugin, on a new installation"

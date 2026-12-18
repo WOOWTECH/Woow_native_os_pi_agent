@@ -15,6 +15,9 @@
 #
 #   tests/disk-preflight.sh
 #
+# The same file holds the check of the install root that comes before it (lib/common.sh pa_check_install_root, section K): a
+# path with a blank in it is refused, with the cause, before the disk is asked about anything and before anything is changed.
+#
 # Hermetic: a stand-in `df` says how much is free, PI_AGENT_HOME is a directory under a temporary one, and no
 # stage is ever run (a refusal happens before the first, and the pass cases end in an unknown stage name).
 # Section H runs the real install.sh, and that is safe only while the check under test does refuse. So every
@@ -323,6 +326,76 @@ ENVX=(PI_AGENT_PIWEB_ARTIFACT=/x/pi-web-linux-x64.tar.gz); need UART "${DEFAULT[
 venv_release "$PIN_OMNIGENT_VERSION"; plugin_dir "$PIN_OMNIGENT_VERSION"
 need UCUR "${DEFAULT[@]}" service
 [ -z "$(row_of 'the room the plugin wants')" ] && [ "$UCUR" -lt "$U" ] && ok "every Omnigent already at the pinned release: no room row, and the busiest moment is Pi Web's again ($UCUR MiB)" || no "no room row when nothing is replaced" "$UCUR vs $U, $(row_of 'the room the plugin wants')"
+
+echo "== K. an install root with a blank in its path is refused, with its cause, before anything is changed"
+# uv splits `--constraints <file>` (and -c, UV_CONSTRAINT) at blanks, so the plugin's `uv tool install` over a root with a blank
+# ends in "failed to read from file `/first/part`", and the plugin's guard refuses the launcher in such a folder in any case
+# (docs/OPERATIONS-GOTCHAS.md section 27). The installer says so first.
+root_check() {   # root_check HOME [DATA] : pa_check_install_root alone. Sets OUT and RC.
+  OUT="$(env -i PATH="$SAFE_PATH" HOME="$FAKE_HOME" PI_AGENT_HOME="$1" ${2:+PI_AGENT_DATA_DIR="$2"} \
+    bash -c 'set -euo pipefail; . "$1/lib/common.sh"; pa_check_install_root' _ "$HERE" 2>&1)"
+  RC=$?
+}
+for root in "$WORK/plain/pi-agent" "$WORK/somebody's-home/pi-agent" "$WORK/測試-ünï/pi-agent" "$WORK/a-b_c.d/pi-agent"; do
+  root_check "$root"
+  [ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "a root without a blank passes, and says nothing: ${root#"$WORK"/}" || no "a root without a blank passes: ${root#"$WORK"/}" "rc=$RC $OUT"
+done
+root_check "$WORK/plain/pi-agent" "$WORK/plain/data"
+[ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "...and so does a data directory without a blank" || no "a data directory without a blank passes" "rc=$RC $OUT"
+tab="$(printf '\t')"; nl="$(printf 'a\nb')"; nl="${nl#a}"; nl="${nl%b}"
+for what in "a space|$WORK/with blank/pi-agent" "a space at the end|$WORK/pi-agent " "a tab|$WORK/with${tab}tab/pi-agent" "a line break|$WORK/with${nl}break/pi-agent"; do
+  label="${what%%|*}"; root="${what#*|}"
+  root_check "$root"
+  [ "$RC" -ne 0 ] && has "the install location has a blank" && has "PI_AGENT_HOME is '" && ok "a root with $label is refused" || no "a root with $label is refused" "rc=$RC $OUT"
+done
+root_check "$WORK/with blank/pi-agent"
+has "PI_AGENT_HOME is '$WORK/with blank/pi-agent'" && ok "the refusal names the path that has the blank" || no "the refusal names the path" "$OUT"
+has "Nothing was changed" && ok "...says that nothing was changed" || no "the refusal says that nothing was changed" "$OUT"
+has "Use a path without a blank: PI_AGENT_HOME=/a/folder/without/blanks ./install.sh" && ok "...and what to do instead" || no "the refusal says what to do" "$OUT"
+has "uv splits the path of the constraints file at the blank" && has "docs/OPERATIONS-GOTCHAS.md section 27" && ok "...why, and where it is written down" || no "the refusal says why" "$OUT"
+grep -q '^## 27\. ' "$HERE/docs/OPERATIONS-GOTCHAS.md" && grep -q 'a root with a blank' "$HERE/docs/OPERATIONS-GOTCHAS.md" \
+  && ok "section 27 of docs/OPERATIONS-GOTCHAS.md exists and names this refusal" || no "section 27 names the refusal" "$(grep -n '^## 27' "$HERE/docs/OPERATIONS-GOTCHAS.md")"
+root_check "$WORK/plain/pi-agent" "$WORK/other data"
+[ "$RC" -ne 0 ] && has "PI_AGENT_DATA_DIR is '$WORK/other data'" && ! has "PI_AGENT_HOME is" && ok "a data directory with a blank is refused too, and only it is named" || no "a data directory with a blank is refused" "rc=$RC $OUT"
+root_check "$WORK/with blank/pi-agent" "$WORK/other data"
+[ "$RC" -ne 0 ] && has "PI_AGENT_HOME is '$WORK/with blank/pi-agent', and PI_AGENT_DATA_DIR is '$WORK/other data'" && ok "both with a blank: both are named, in one refusal" || no "both are named" "rc=$RC $OUT"
+# The data directory that is not set is the one inside the root, so it is not asked about separately.
+root_check "$WORK/plain/pi-agent" ""
+[ "$RC" -eq 0 ] && ok "a data directory that is set to nothing is not a blank" || no "an empty PI_AGENT_DATA_DIR" "rc=$RC $OUT"
+
+# In install.sh: first of all, for every list of steps, whatever the disk says, and with nothing created.
+rm -rf "$PA" "$WORK/with blank"
+BLANK="$WORK/with blank/pi-agent"
+run_install 100000 "PI_AGENT_HOME=$BLANK" --
+[ "$RC" -ne 0 ] && has "the install location has a blank" && has "PI_AGENT_HOME is '$BLANK'" && ok "install.sh with no arguments over a root with a blank, and plenty of disk: refused" || no "install.sh refuses a root with a blank" "rc=$RC $OUT"
+[ ! -e "$WORK/with blank" ] && ok "...before a single thing was created: no root, no marker" || no "nothing is created by the refusal" "$(ls -laR "$WORK/with blank" 2>&1 | head -5)"
+has "stage preflight" && no "no stage started" "$OUT" || ok "...and no stage started"
+run_install 100 "PI_AGENT_HOME=$BLANK" --
+[ "$RC" -ne 0 ] && has "the install location has a blank" && ! has "not enough free disk space" && ok "with too little disk as well, the blank is what it says: that check comes first" || no "the root check comes before the disk check" "rc=$RC $OUT"
+run_install 100000 "PI_AGENT_HOME=$BLANK" -- wire
+[ "$RC" -ne 0 ] && has "the install location has a blank" && ok "an explicit step list is refused too (./install.sh wire)" || no "an explicit list is refused" "rc=$RC $OUT"
+run_install 100000 "PI_AGENT_HOME=$BLANK" PI_AGENT_MIN_FREE_MB=0 -- omnigent
+[ "$RC" -ne 0 ] && has "the install location has a blank" && ok "PI_AGENT_MIN_FREE_MB=0 (no disk check) does not skip it" || no "the disk override does not skip the root check" "rc=$RC $OUT"
+run_install 100000 "PI_AGENT_DATA_DIR=$WORK/other data" --
+[ "$RC" -ne 0 ] && has "PI_AGENT_DATA_DIR is '$WORK/other data'" && [ ! -e "$PA" ] && ok "a data directory with a blank is refused by install.sh as well, with nothing created" || no "install.sh refuses a data directory with a blank" "rc=$RC $OUT"
+run_install 100 PI_AGENT_MIN_FREE_MB=50 -- bogus-stage
+[ "$RC" -ne 0 ] && has "unknown stage: bogus-stage" && ! has "has a blank" && ok "a root without a blank goes on to the disk check and the stages as before" || no "a root without a blank is not stopped" "rc=$RC $OUT"
+[ "$STARTED" = 0 ] && ok "in none of the $RUNS runs of install.sh above and here did a stage start a program (no stand-in was ever called)" || no "no stage started in any run" "$STARTED of $RUNS runs called a stand-in"
+pos_root="$(grep -n '^  pa_check_install_root$' "$HERE/install.sh" | head -1 | cut -d: -f1)"
+pos_main="$(grep -n '^main() {' "$HERE/install.sh" | head -1 | cut -d: -f1)"
+pos_setting="$(grep -n 'PI_AGENT_ANTIGRAVITY must be auto, install, or skip' "$HERE/install.sh" | head -1 | cut -d: -f1)"
+[ -n "$pos_root" ] && [ "$pos_main" -lt "$pos_root" ] && [ "$pos_root" -lt "$pos_setting" ] && [ "$pos_root" -lt "$pos_check" ] \
+  && ok "main() asks first: the root check is above the other checks and above the disk check (install.sh lines $pos_main, $pos_root, $pos_setting, $pos_check)" \
+  || no "order in main(): the root check, then the rest" "lines main=$pos_main root=$pos_root setting=$pos_setting disk=$pos_check"
+func="$(sed -n '/^pa_check_install_root() {/,/^}/p' "$HERE/lib/common.sh")"
+[ -n "$func" ] || no "found pa_check_install_root in lib/common.sh" ""
+bad="$(printf '%s\n' "$func" | grep -n -E 'mapfile|readarray|declare -A|local -A|\$\{[A-Za-z_]+(,,|\^\^)\}|\$\{!|\|&|&>>|coproc|\[\[ ' || true)"
+[ -z "$bad" ] && ok "the function is bash 3.2 (macOS) clean: no mapfile, associative arrays, case changes, indirect expansion, |&, [[ ]]" || no "bash 3.2 clean" "$bad"
+# Under the macOS bash, where there is one (the CI runs this file there as well).
+if [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo ${BASH_VERSINFO[0]}')" = 3 ]; then
+  out="$(env -i PATH="$SAFE_PATH" HOME="$FAKE_HOME" PI_AGENT_HOME="$WORK/with blank/pi-agent" /bin/bash -c 'set -euo pipefail; . "$1/lib/common.sh"; pa_check_install_root' _ "$HERE" 2>&1)" && rc=0 || rc=$?
+  [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'the install location has a blank' && ok "bash 3.2 itself refuses a root with a blank" || no "bash 3.2 refuses a root with a blank" "rc=$rc $out"
+fi
 
 printf '\ndisk-preflight: %s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
