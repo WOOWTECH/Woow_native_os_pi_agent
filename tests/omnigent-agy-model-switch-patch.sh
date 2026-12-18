@@ -24,7 +24,8 @@
 #      somebody planted are not followed, concurrent runs always end in the tested bytes and readers never see a partial file
 #   F  the scope: --tool-dir, PI_AGENT_HOME, the default roots
 #   G  the wiring that the patch adds: every name the lazily imported statements need is defined, the function's own names
-#      resolve (checked with ast, independently of the patch's own check)
+#      resolve (checked with ast, independently of the patch's own check), and the dispatch in app.py reaches the two names that
+#      the patch adds to create_runner_app() (a symtable check)
 #   H  the behaviour. inject_model_command driven against a fake agy terminal on a fake clock (a screen built from what was
 #      captured from agy 1.5.25 and from the strings of its binary; the screens of a terminal that is still starting and
 #      the layouts of the list under the box other than the adjacent rows are ASSUMPTIONS, nothing of them was captured;
@@ -69,7 +70,18 @@
 #      that waits for the person says so, every other error keeps the generic answer; and, together with the real
 #      inject_model_command on fake terminals on the real clock, the whole chain (also a terminal that starts after 2.5 s,
 #      one that never gets its footer, a wake whose catalog is not loaded when the list is first drawn, and a message that
-#      comes in after the command was typed). models.py against a fake `agy models` (tabs, escape codes, duplicates, errors, the 300 s catalog, one run
+#      comes in after the command was typed).
+#      F1 (round 5 of 0.2.19): the runner's table of the terminal's status is NOT read as "a turn is running": the reader
+#      of a woken conversation replays its history into it (a running and an idle edge for every turn it ever had), and a
+#      replayed edge looks like a live one; scenarios in which the table says running, waiting or idle before the request
+#      and flips while the thread types (also on a fake terminal on the real clock, together with the real function: the
+#      first pick switches), and in which a turn that the runner drives, a message that is queued or holds a place in the
+#      ingest line, and agy's own working marker still refuse, with nothing typed or the box cleaned and Enter not pressed.
+#      F2: a model change that finds no harness (the runner drops the agent's spec when the first message of a conversation
+#      is taken in) while a message or a turn is in flight waits for the harness, at most 3 s and inside the same 13 s, and
+#      then goes on or is answered 503 `session_not_ready` (the server takes a 2xx for "applied" and a 503 for "not applied");
+#      with nothing in flight the release's own 204 stays; the dispatch in app.py (the `model_change` branch, cut out of the
+#      patched file) is run with the function and the handler. models.py against a fake `agy models` (tabs, escape codes, duplicates, errors, the 300 s catalog, one run
 #      of `agy models` for any number of callers, a caller that runs out of time while the run goes on, failures shared and
 #      never cached)
 #   I  with PA_TEST_OMNIGENT_PYTHON (a python that has Omnigent 0.23.0 and its dependencies): the patched copy of the real
@@ -141,10 +153,10 @@ FIVE="$ANT/bridge.py runner/native_controls.py runner/model_option_routes.py hos
 golden() { case "$1" in
   "$ANT/models.py")                  echo 50b86826bcee1db7ee4e3636f5a10f03287d840d94bbe600adb73ceb02aa1082;;
   "$ANT/bridge.py")                  echo 4fe84db1ace9644835086689addd772baa9271fa5a9b9aefd663efebb13ba6ef;;
-  runner/native_controls.py)         echo 11adbe738486ca896d9d3813404daf53927804b7f5d936a1792923f9c9db7971;;
+  runner/native_controls.py)         echo 474d7c26c048efa5d1bc4633f4ceff2e4d6241d5a9c075e0a5e897c766c71f16;;
   runner/model_option_routes.py)     echo 64ae1d5dc49a8c6e18596227ad46a6082d43aea7ed412719338210aab6a9a972;;
   host/connect.py)                   echo cb6a36cca9f8e65aa25486cfb15945c43dde4c3608b7d1eb02555ec1bb1b6e2c;;
-  runner/app.py)                     echo 93ff11daf58d3e48aca97a3df5b3e8a32b4be79d81ae3d5a849f96027c61f6ce;;
+  runner/app.py)                     echo 4691e67fc7f54be559b5bb5bc5c6fb731034010fd8fe9b53bb237ef33fb6ac49;;
 esac; }
 # bridge.py after BOTH patches (either order), and after the onboarding patch alone
 BRIDGE_BOTH=0c05d9969ca7e7f492ce089c885bbb37652281bdbfd31d1092deb8a516084b40
@@ -524,17 +536,25 @@ def walk(table, enclosing, fn, seen):
         walk(child, enclosing | own, fn, seen)
     return glob
 globs = {}
-for fn in ("_record_antigravity_native_model", "_handle_antigravity_native_model_change"):
+for fn in ("_record_antigravity_native_model", "_antigravity_harness_for_model_change", "_handle_antigravity_native_model_change"):
     table = find(build, fn)
     assert table is not None, fn
     seen = []
     globs[fn] = walk(table, build_names, fn, seen)
     free = {s.get_name() for s in table.get_symbols() if s.is_free()}
+    if fn == "_antigravity_harness_for_model_change":
+        # what a model change that finds no harness looks at: the harness itself, and the runner's tables of what is in flight
+        want = {"_session_harness_name", "_active_turns", "_session_message_buffers", "_ingest_next_seq", "_ingest_now_serving"}
+        assert want <= free, f"the function that waits for the harness should use {sorted(want - free)}"
+        assert {"_ANTIGRAVITY_HARNESS_WAIT_S", "_ANTIGRAVITY_HARNESS_POLL_S", "asyncio", "time", "JSONResponse", "_logger"} <= globs[fn], sorted(globs[fn])
     if fn == "_handle_antigravity_native_model_change":
         for inner in ("_not_idle", "_session_labels", "_mirror_once", "_injection_ended"):
             assert inner in seen, f"the handler has no function {inner}: {seen}"
-        want = {"_active_turns", "_background_tasks", "_native_pane_status", "server_client", "_record_antigravity_native_model", "_session_message_buffers", "_ingest_next_seq", "_ingest_now_serving"}
+        want = {"_active_turns", "_background_tasks", "server_client", "_record_antigravity_native_model", "_session_message_buffers", "_ingest_next_seq", "_ingest_now_serving"}
         assert want <= free, f"the handler should use {sorted(want - free)}"
+        # F1: the terminal's status table is the reader's, and a woken conversation's reader replays its whole history into it; a replayed
+        # edge is not a live one, so the handler must not read it (agy's own screen says whether it works now)
+        assert "_native_pane_status" not in free, "the handler reads the runner's table of the terminal's status, which a replay of the history fills"
         assert {"_antigravity_model_changes", "_ANTIGRAVITY_MODEL_CHANGE_BUDGET_S", "_ANTIGRAVITY_MODEL_CHANGE_SWITCH_S", "_ANTIGRAVITY_LABELS_WAIT_S", "_ANTIGRAVITY_MODEL_CHANGE_GRACE_S"} <= globs[fn], sorted(globs[fn])
         # the lookup of the labels is its own (the runner's stock helper returns {} for a failed lookup, which is not the same as no labels)
         assert "_session_labels_for_runner_spawn" not in src[src.index("async def _handle_antigravity_native_model_change"):src.index("async def _handle_kiro_native_model_change")], "the handler still uses the stock helper that hides a failed lookup"
@@ -549,8 +569,29 @@ for fn in ("_record_antigravity_native_model", "_handle_antigravity_native_model
 PYEOF
 text="$(cat "$sp/omnigent/runner/app.py" "$sp/omnigent/runner/native_controls.py" "$sp/omnigent/runner/model_option_routes.py" "$sp/omnigent/host/connect.py")"
 n1="$(grep -c 'handle_antigravity_native_model_change' "$sp/omnigent/runner/native_controls.py")"; n2="$(grep -c '_handle_antigravity_native_model_change' "$sp/omnigent/runner/app.py")"
+n5="$(grep -c 'antigravity_harness_for_model_change' "$sp/omnigent/runner/native_controls.py")"; n6="$(grep -c '_antigravity_harness_for_model_change' "$sp/omnigent/runner/app.py")"
 n3="$(grep -c 'antigravity-model-options' "$sp/omnigent/runner/model_option_routes.py")"; n4="$(grep -c 'harness == "antigravity-native"' "$sp/omnigent/host/connect.py")"
-[ "$n1" -ge 3 ] && [ "$n2" -ge 2 ] && [ "$n3" -ge 1 ] && [ "$n4" -ge 1 ] && ok "the four wiring points are there: the runner's handler and its dispatch, the model-options route, the host's answer" || no "wiring points" "$n1 $n2 $n3 $n4"
+[ "$n1" -ge 3 ] && [ "$n2" -ge 2 ] && [ "$n3" -ge 1 ] && [ "$n4" -ge 1 ] && [ "$n5" -ge 3 ] && [ "$n6" -ge 2 ] && ok "the wiring points are there: the runner's handler and its dispatch, the function that waits for the harness (its definition, its place in the controls, its call and its unpacking in app.py), the model-options route, the host's answer" || no "wiring points" "$n1 $n2 $n3 $n4 $n5 $n6"
+pyt "$sp/omnigent/runner/app.py" <<'PYEOF2' && ok "app.py: the dispatch of a model change reaches the two names this patch adds (the function that waits for the harness, and the handler) as names of create_runner_app() that post_session_events() takes from it, and a name it assigns itself (a symtable check)" || no "the dispatch in app.py does not reach its names" "$(pyt_err)"
+import symtable, sys
+top = symtable.symtable(open(sys.argv[1], encoding="utf-8").read(), "app.py", "exec")
+def find(table, name):
+    for child in table.get_children():
+        if child.get_name() == name:
+            return child
+        found = find(child, name)
+        if found is not None:
+            return found
+app = next(c for c in top.get_children() if c.get_name() == "create_runner_app")
+post = find(app, "post_session_events")
+assert post is not None
+for name in ("_antigravity_harness_for_model_change", "_handle_antigravity_native_model_change"):
+    mine, theirs = app.lookup(name), post.lookup(name)
+    assert mine.is_assigned() and mine.is_local(), f"create_runner_app does not assign {name}"
+    assert theirs.is_free(), f"post_session_events does not take {name} from create_runner_app (it is {'global' if theirs.is_global() else 'local'} there)"
+for name in ("_model_change_began", "_harness_refusal"):
+    assert post.lookup(name).is_local(), name
+PYEOF2
 
 echo "H. the behaviour of inject_model_command, the runner's handler and models.py"
 # The fake terminal that the function-level script and the handler script share.
@@ -1639,7 +1680,7 @@ OLDFN="$HERE/tests/fixtures/agy-inject-model-command.2026-12-17.py"
 out="$("$PY" -I -B "$WORK/behave_inject.py" ast "$sp/omnigent/$ANT/bridge.py" "$OLDFN" 2>&1)" && ok "inject_model_command (cut out of the patched bridge.py, fake agy terminal on a fake clock): the box before the command, a terminal that is still starting (the idle footer is waited for, only the working marker is busy), the row that is highlighted and every row under the box, the answer that names the model, the waits, the ONE deadline (a slow terminal, a late footer, a slow list, a slow answer, a hung tmux, every combination of a sweep), the clearing of what was typed -- and the text of 2026-12-17 as the control: $out" || no "inject_model_command behaviour" "$out"
 cat > "$WORK/behave_handler.py" <<'PYEOF'
 """The runner's handler for a model change of an Antigravity conversation (native_controls.py, patched).
-Usage: behave_handler.py ast <native_controls.py> <bridge.py> | module <native_controls.py of the real package> <bridge.py>
+Usage: behave_handler.py ast <native_controls.py> <bridge.py> <app.py> | module <native_controls.py of the real package> <bridge.py> <app.py>
 
 The handler is a function inside build_native_controls(). It is cut out of the patched file with ast, together with the function that
 tells the server the model and the module-level names it uses, and run here with its closure names supplied: `ast` gives it stand-ins
@@ -1652,7 +1693,15 @@ httpx, asyncio, logger) with only inject_model_command, the model list and the s
   - pass the reason, the status and the code that inject_model_command and the model list carry on to the caller (the server shows the
     detail to the person), mark a refusal that waits for the person, and keep the generic answer for every other error;
   - answer BEFORE the server is told the model (the mirror runs on in the background, and the fallback publish stays);
-  - never type into one terminal from two requests at once, also when a request was given up while its thread still runs.
+  - never type into one terminal from two requests at once, also when a request was given up while its thread still runs;
+  - F1: never take the runner's table of the terminal's status (`_native_pane_status`) for a busy terminal. The reader of a woken conversation
+    replays its history into that table (a running and an idle edge for every turn it ever had), and a replayed edge looks like a live one.
+    A turn that the runner drives, a message that is being delivered or waits, and agy's own working marker (the function reads the screen)
+    still refuse, and none of them is weakened by it;
+  - F2: a model change that reaches the runner while the session's agent is being synced (the first message of a conversation was just taken in,
+    the runner cannot name the harness) waits for the harness, at most a few seconds and inside the same deadline, and then goes on; a harness
+    that stays unknown while a message or a turn is in flight is a 503 that the server takes as "not applied", never a 2xx; with nothing in
+    flight the answer stays the release's own (no harness: 204, nothing to ask).
 The last part runs the handler and the real inject_model_command together on the real clock, with a fake terminal, to show the
 whole chain answering by the deadline."""
 import os, sys
@@ -1663,7 +1712,7 @@ import agyfake
 mode, path, bridge_path = sys.argv[1], sys.argv[2], sys.argv[3]
 source = open(path, encoding="utf-8").read()
 tree = ast.parse(source)
-WANTED = ("_record_antigravity_native_model", "_handle_antigravity_native_model_change")
+WANTED = ("_record_antigravity_native_model", "_antigravity_harness_for_model_change", "_handle_antigravity_native_model_change")
 nodes = sorted((n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef) and n.name in WANTED), key=lambda n: n.lineno)
 assert [n.name for n in nodes] == list(WANTED), [n.name for n in nodes]
 lines = source.splitlines(keepends=True)
@@ -1671,7 +1720,7 @@ text = "\n".join(textwrap.dedent("".join(lines[n.lineno - 1:n.end_lineno])) for 
 assert "deadline=deadline" in text and "agy_model_switch" in text, "the patched handler does not carry the new code"
 constants = [n for n in tree.body if isinstance(n, (ast.Assign, ast.AnnAssign))
              and any(isinstance(t, ast.Name) and t.id.lower().startswith("_antigravity_") for t in (n.targets if isinstance(n, ast.Assign) else [n.target]))]
-assert len(constants) == 5, [ast.get_source_segment(source, n) for n in constants]
+assert len(constants) == 7, [ast.get_source_segment(source, n) for n in constants]
 
 # The namespace of the real bridge module (`module`), or a cut-out of bridge.py (`ast`). It is taken now, before the stand-ins that the
 # scenarios put into sys.modules, which would otherwise be what `import ...bridge` returns later.
@@ -1692,10 +1741,41 @@ else:
     ns = {"asyncio": asyncio, "urllib": urllib, "time": time, "JSONResponse": FakeResponse, "Response": FakeResponse, "httpx": types.SimpleNamespace(HTTPError=HTTPError),
           "DatabricksAuthError": AuthError, "_logger": logging.getLogger(logger_name)}
     exec(compile(ast.Module(body=constants, type_ignores=[]), path, "exec"), ns)
-DEFAULTS = {name: ns[name] for name in ("_ANTIGRAVITY_MODEL_CHANGE_BUDGET_S", "_ANTIGRAVITY_MODEL_CHANGE_SWITCH_S", "_ANTIGRAVITY_LABELS_WAIT_S", "_ANTIGRAVITY_MODEL_CHANGE_GRACE_S")}
-assert DEFAULTS == {"_ANTIGRAVITY_MODEL_CHANGE_BUDGET_S": 13.0, "_ANTIGRAVITY_MODEL_CHANGE_SWITCH_S": 6.0, "_ANTIGRAVITY_LABELS_WAIT_S": 2.0, "_ANTIGRAVITY_MODEL_CHANGE_GRACE_S": 1.0}, DEFAULTS
+DEFAULTS = {name: ns[name] for name in ("_ANTIGRAVITY_MODEL_CHANGE_BUDGET_S", "_ANTIGRAVITY_MODEL_CHANGE_SWITCH_S", "_ANTIGRAVITY_LABELS_WAIT_S", "_ANTIGRAVITY_MODEL_CHANGE_GRACE_S",
+                                   "_ANTIGRAVITY_HARNESS_WAIT_S", "_ANTIGRAVITY_HARNESS_POLL_S")}
+assert DEFAULTS == {"_ANTIGRAVITY_MODEL_CHANGE_BUDGET_S": 13.0, "_ANTIGRAVITY_MODEL_CHANGE_SWITCH_S": 6.0, "_ANTIGRAVITY_LABELS_WAIT_S": 2.0, "_ANTIGRAVITY_MODEL_CHANGE_GRACE_S": 1.0,
+                    "_ANTIGRAVITY_HARNESS_WAIT_S": 3.0, "_ANTIGRAVITY_HARNESS_POLL_S": 0.05}, DEFAULTS
 exec(compile(text, path + "#handler", "exec"), ns)
 handler = ns["_handle_antigravity_native_model_change"]
+harness_for = ns["_antigravity_harness_for_model_change"]
+
+# The dispatch of a model change in the runner (app.py): the branch `if body_type == "model_change":` of post_session_events, cut out of the patched file
+# and wrapped in a function. It is run here with the function above and the handler above, and a stand-in for every other native handler of the
+# release (each says who was called).
+HANDLED = []
+def other_handler(name):
+    async def handled(conversation_id, model, *args, **kwargs):
+        HANDLED.append((name, conversation_id, model, args, kwargs))
+        return JSONResponse(status_code=200, content={"handled_by": name})
+    return handled
+app_path = sys.argv[4]
+app_source = open(app_path, encoding="utf-8").read()
+def is_model_change_branch(node):
+    test = getattr(node, "test", None)
+    return (isinstance(node, ast.If) and isinstance(test, ast.Compare) and isinstance(test.left, ast.Name) and test.left.id == "body_type" and len(test.ops) == 1
+            and isinstance(test.ops[0], ast.Eq) and isinstance(test.comparators[0], ast.Constant) and test.comparators[0].value == "model_change")
+branches = [n for n in ast.walk(ast.parse(app_source)) if is_model_change_branch(n)]
+assert len(branches) == 1, f"{len(branches)} branches for a model change in app.py"
+branch_text = textwrap.dedent("".join(app_source.splitlines(keepends=True)[branches[0].lineno - 1:branches[0].end_lineno]))
+assert "_antigravity_harness_for_model_change" in branch_text and "started=_model_change_began" in branch_text and '"antigravity-native",' in branch_text, "the patched dispatch does not carry the new code"
+DISPATCH_NS = {"time": time, "JSONResponse": JSONResponse, "Response": Response}
+exec(compile("async def _model_change_branch(conversation_id, body, body_type):\n" + textwrap.indent(branch_text, "    "), app_path + "#dispatch", "exec"), DISPATCH_NS)
+DISPATCH = DISPATCH_NS["_model_change_branch"]
+for handler_name, harness_name in {"_handle_cursor_native_model_change": "cursor-native", "_handle_opencode_native_model_change": "opencode-native",
+                                   "_handle_kiro_native_model_change": "kiro-native", "_handle_devin_native_model_change": "devin-native",
+                                   "_handle_pi_native_model_change": "pi-native", "_handle_claude_native_model_change": "claude-native",
+                                   "_handle_codex_native_settings_update": "codex-native"}.items():
+    DISPATCH_NS[handler_name] = other_handler(harness_name)
 
 records = []
 class Capture(logging.Handler):
@@ -1731,6 +1811,7 @@ class Env:
         self.labels_status, self.labels_body, self.labels_error, self.get_calls = 200, "labels", None, []
         self.post_gate, self.post_error, self.post_status_error = None, None, None
         self.turns, self.pane = (), None
+        self.harness, self.harness_visible = "antigravity-native", True    # what the runner can name (it cannot, while the agent of a session is being synced)
         self.buffers, self.next_seq, self.now_serving = {}, {}, {}      # the runner's queue of messages and its ingest tickets
         self.__dict__.update(kw)
 
@@ -1800,6 +1881,7 @@ class Env:
             sys.modules.setdefault(package, types.ModuleType(package))
         sys.modules[bridge_name], sys.modules[models_name] = bridge, models
         ns.update({"_active_turns": {t: 1 for t in self.turns}, "_native_pane_status": ({"conv_1": self.pane} if self.pane else {}), "server_client": Client(),
+                   "_session_harness_name": lambda conv: self.harness if self.harness_visible else None,
                    "_publish_event": lambda conv, event: self.published.append((conv, dict(event))), "_background_tasks": set(),
                    "_session_message_buffers": self.buffers, "_ingest_next_seq": self.next_seq, "_ingest_now_serving": self.now_serving,
                    "_client_safe_error_detail": lambda exc, *, context: f"Request failed on the runner; see the runner log for details: ~/log ({context})"})
@@ -1888,8 +1970,8 @@ async def the_thread_can_ask_the_runner_again(env):
         ns["_active_turns"]["conv_1"] = 1; env.next_seq["conv_1"] = 4; seen.append(("a turn and a message: the turn", ask_again()))
     env.inject_inner = inner
     expect_answer("the thread is run, and the switch is answered", await ask(env), 204, None)
-    expect("idle_check reports what the runner sees when it is asked: None while free, 'turn' for a turn, 'message' for a message (queued or holding a place), per conversation",
-           seen == [("free", None), ("a turn is active", "turn"), ("the pane says running", "turn"), ("the pane says waiting", "turn"), ("a message waits", "message"),
+    expect("idle_check reports what the runner itself knows when it is asked: None while free, 'turn' for a turn that the runner drives, 'message' for a message (queued or holding a place), per conversation -- and NOT the terminal's status table (F1: a replay of the history fills it): a pane that 'says running' or 'says waiting' is free",
+           seen == [("free", None), ("a turn is active", "turn"), ("the pane says running", None), ("the pane says waiting", None), ("a message waits", "message"),
                     ("a message holds a place", "message"), ("... and was served", None), ("a message of another conversation", None), ("a turn and a message: the turn", "turn")], str(seen))
     await settle()
 
@@ -2198,11 +2280,52 @@ async def checks_before_the_terminal(env):
     expect_answer("no model: 400", await ask(env, model=""), 400, {"error": "invalid_input", "detail": "Choose an Antigravity model explicitly."})
     env.turns = ("conv_1",); env.install()
     expect_answer("a running turn: 409", await ask(env), 409, {"error": "session_busy", "detail": "Wait until Antigravity is idle."})
-    env.turns, env.pane = (), "running"; env.install()
-    expect_answer("a pane that is running: 409", await ask(env), 409, {"error": "session_busy", "detail": "Wait until Antigravity is idle."})
-    env.pane = None; env.install()
+    expect("... and the terminal was not touched", env.calls == [], str(env.calls))
+    env.turns = (); env.install()
     expect_answer("a model that is not in the catalog: 400", await ask(env, model="nope"), 400, {"error": "invalid_input", "detail": "Model is not in Antigravity's catalog."})
     expect("... and the terminal was not touched, and the list was not asked for (it was fresh)", env.calls == [] and env.list_calls == [], f"{env.calls} {env.list_calls}")
+
+# F1. The reader of a conversation that was woken replays its whole history when it binds, about half a second after the command is typed, and
+# publishes a running and an idle edge for every turn it ever had, which fill the runner's table of the terminal's status. A replayed edge
+# looks like a live one. The handler used to read that table as "a turn is running" and refused the first pick of a woken conversation that
+# had history (1 of 12 passed on a real agy); it must not read it at all, and the terminal's own screen says whether agy works.
+@sc(pane="running")
+async def a_replayed_running_edge_is_not_a_turn(env):
+    expect_answer("the status table says 'running' (a replayed edge) and the runner drives no turn: the switch goes on, 204", await ask(env), 204, None)
+    expect("... the terminal was asked, and was free for the thread's own looks as well", len(env.calls) == 1, str(env.calls))
+    await settle()
+
+@sc(pane="waiting")
+async def a_replayed_waiting_edge_is_not_a_turn(env):
+    expect_answer("the status table says 'waiting': the same", await ask(env), 204, None)
+    await settle()
+
+@sc()
+async def a_replay_that_flips_the_status_while_the_thread_types(env):
+    looks = []
+    def inner(bridge_dir, **kwargs):
+        ask_again = kwargs["idle_check"]
+        table = ns["_native_pane_status"]
+        for status in ("running", "idle", "running", "waiting", "idle", "running", "idle", None):    # the replay of four turns, edge by edge, with a look at each
+            if status is None:
+                table.pop("conv_1", None)
+            else:
+                table["conv_1"] = status
+            looks.append((status, ask_again()))
+    env.inject_inner = inner
+    expect_answer("a replay that flips the status running, idle, waiting while the thread asks again: 204, never refused", await ask(env), 204, None)
+    expect("... every look of the thread found the terminal free", looks and all(answer is None for _, answer in looks) and len(looks) == 8, str(looks))
+    await settle()
+
+@sc(turns=("conv_1",), pane="idle")
+async def a_turn_of_the_runner_is_still_busy_whatever_the_status_says(env):
+    expect_answer("a turn that the runner drives is refused as busy also when the status table says idle", await ask(env), 409, {"error": "session_busy", "detail": "Wait until Antigravity is idle."})
+    untouched("a turn of the runner", env)
+
+@sc(pane="running", buffers={"conv_1": [{"type": "message"}]})
+async def a_message_is_still_pending_whatever_the_status_says(env):
+    expect_answer("a message that waits is refused with its own code also when the status table says running", await ask(env), 409, **PENDING)
+    untouched("a queued message, status running", env)
 
 # Omnigent delivers a message into the same input box (it clears the box, pastes, presses Enter), so a command must not be typed while
 # a message is being delivered or waits for agy to turn idle (MS-B). What the runner can see of that: the message that waits in its
@@ -2260,6 +2383,191 @@ async def a_pending_message_is_checked_after_the_model(env):
     expect_answer("an empty model is still a 400 first (the person gets the more useful answer)", await ask(env, model=""), 400, {"error": "invalid_input", "detail": "Choose an Antigravity model explicitly."})
 
 
+# ---- F2: a model change that comes in while the agent of the session is being synced ---------------------------------------------------------------
+# The first message of a conversation makes the runner drop what it knows of the session's agent and read the spec again; until it has, the runner
+# cannot name the session's harness, and a model change that came in that moment fell through the release's dispatch to a bodyless 204 (the server takes
+# any 2xx for "applied") with the terminal never asked: a real agy answered 200 in 0.16 s with the footer unchanged, three times in three. The function
+# that is tested here (a closure of build_native_controls) is what the dispatch asks first when it finds no harness.
+async def wait_for_harness(env, conv="conv_1"):
+    t0 = time.monotonic()
+    harness, refusal = await harness_for(conv)
+    return harness, (parse(refusal) if refusal is not None else None), time.monotonic() - t0
+def appears_after(env, seconds, what="antigravity-native"):
+    def show():
+        env.harness, env.harness_visible = what, True
+    asyncio.get_running_loop().call_later(seconds, show)
+NOT_READY = dict(words=["session_not_ready", "still being set up", "nothing was applied", "Try again"], notwords=["Request failed on the runner", "session_busy"])
+
+@sc()
+async def the_harness_is_known(env):
+    env.turns = ("conv_1",); env.install()
+    harness, refusal, took = await wait_for_harness(env)
+    expect("F2: a harness that is known is returned at once, also with a turn in flight (the handler then says busy)", harness == "antigravity-native" and refusal is None and took < 0.04, f"{harness} {refusal} {took:.3f} s")
+
+@sc(harness_visible=False)
+async def no_harness_and_nothing_in_flight(env):
+    harness, refusal, took = await wait_for_harness(env)
+    expect("F2: no harness and nothing in flight (no turn, no queued message, no place in the ingest line): (None, None) at once -- the release's own answer, no wait", harness is None and refusal is None and took < 0.04, f"{harness} {refusal} {took:.3f} s")
+    env.next_seq["conv_1"] = 3; env.now_serving["conv_1"] = 3; env.buffers["conv_1"] = []
+    harness, refusal, took = await wait_for_harness(env)
+    expect("... also with every place served and an empty queue", harness is None and refusal is None and took < 0.04, f"{harness} {refusal} {took:.3f} s")
+    env.turns = ("conv_2",); env.install(); env.buffers["conv_2"] = [{"type": "message"}]; env.next_seq["conv_2"] = 5
+    harness, refusal, took = await wait_for_harness(env)
+    expect("... and whatever is in flight in ANOTHER conversation", harness is None and refusal is None and took < 0.04, f"{harness} {refusal} {took:.3f} s")
+
+for label, args in (("a turn that the runner has taken in (the first message's slot)", dict(turns=("conv_1",))),
+                    ("a message in the queue", dict(buffers={"conv_1": [{"type": "message"}]})),
+                    ("a message that holds a place in the ingest line", dict(next_seq={"conv_1": 1}, now_serving={}))):
+    @sc("F2, in flight: " + label, harness_visible=False, **args)
+    async def waits_for_the_harness(env, label=label):
+        appears_after(env, 0.3)
+        harness, refusal, took = await wait_for_harness(env)
+        expect(f"F2: {label}: the harness is waited for and returned when it appears (after about 0.3 s, within a poll), no refusal", harness == "antigravity-native" and refusal is None and 0.25 < took < 0.55, f"{harness} {refusal} {took:.3f} s")
+
+@sc(harness_visible=False, turns=("conv_1",))
+async def the_harness_appears_at_once(env):
+    appears_after(env, 0.01)
+    harness, refusal, took = await wait_for_harness(env)
+    expect("F2: a harness that appears within a poll is returned after one poll (0.05 s), not after the wait", harness == "antigravity-native" and refusal is None and took < 0.2, f"{harness} {refusal} {took:.3f} s")
+
+@sc(harness_visible=False, turns=("conv_1",))
+async def another_harness_is_returned_as_it_is(env):
+    appears_after(env, 0.1, what="claude-native")
+    harness, refusal, took = await wait_for_harness(env)
+    expect("F2: the harness that appears is returned whatever it is (the dispatch then goes to its own handler)", harness == "claude-native" and refusal is None, f"{harness} {refusal}")
+
+@sc(harness_visible=False, turns=("conv_1",))
+async def the_harness_never_appears(env):
+    ns.update(_ANTIGRAVITY_HARNESS_WAIT_S=0.4)
+    harness, refusal, took = await wait_for_harness(env)
+    expect("F2: a harness that stays unknown while a turn is in flight: no harness, and a refusal after the wait (0.4 s here)", harness is None and refusal is not None and 0.35 < took < 0.9, f"{harness} {refusal} {took:.3f} s")
+    expect_answer("... 503, the code session_not_ready and words that say nothing was applied and to try again (the server rolls back and tells the page); never a 2xx", refusal, 503, **NOT_READY)
+    expect("... and it is logged", any("still unknown" in line and "conv_1" in line for line in records), str(records))
+    expect("... the terminal, the catalog, the labels and the server were not touched", env.calls == [] and env.list_calls == [] and env.get_calls == [] and env.posts == [], f"{env.calls} {env.list_calls} {env.get_calls} {env.posts}")
+
+@sc(harness_visible=False, turns=("conv_1",))
+async def the_turn_ends_and_the_harness_stays_unknown(env):
+    ns.update(_ANTIGRAVITY_HARNESS_WAIT_S=0.4)
+    asyncio.get_running_loop().call_later(0.1, lambda: ns["_active_turns"].pop("conv_1", None))
+    harness, refusal, took = await wait_for_harness(env)
+    expect("F2: the turn that was in flight ends and the harness is still unknown: still a refusal after the wait, never 'nothing to ask'", harness is None and refusal is not None and 0.35 < took < 0.9, f"{harness} {refusal} {took:.3f} s")
+    expect_answer("... 503, session_not_ready", refusal, 503, **NOT_READY)
+
+@sc(harness_visible=False, next_seq={"conv_1": 1}, now_serving={})
+async def the_wait_is_for_the_harness_only(env):
+    ns.update(_ANTIGRAVITY_HARNESS_WAIT_S=0.3)
+    asyncio.get_running_loop().call_later(0.1, lambda: env.now_serving.__setitem__("conv_1", 1))    # the message is served, and the harness is not there
+    harness, refusal, took = await wait_for_harness(env)
+    expect("F2: a message that is served while the harness is waited for does not end the wait early", harness is None and refusal is not None and took > 0.25, f"{harness} {refusal} {took:.3f} s")
+
+# the deadline: the wait for the harness is part of the 13 s, not in front of it
+@sc()
+async def started_is_when_the_runner_took_the_request_in(env):
+    began = time.monotonic() - 2.0
+    t0 = time.monotonic(); got = parse(await handler("conv_1", ROW["id"], started=began)); t1 = time.monotonic()
+    expect_answer("F2: a request that waited 2 s for the harness is handled like any other", got, 204, None)
+    deadline = env.calls[0][1]["deadline"]
+    expect("... and its ONE deadline counts from when the runner took it in (13 s after `started`), not from when the handler began", began + 13.0 - 0.001 <= deadline <= began + 13.0 + 0.001, f"{deadline - began:.3f} s after started")
+    await settle()
+
+@sc()
+async def started_in_the_future_is_clamped(env):
+    t0 = time.monotonic(); got = parse(await handler("conv_1", ROW["id"], started=time.monotonic() + 100.0)); t1 = time.monotonic()
+    expect_answer("F2: a `started` that lies ahead (a caller that is wrong) is answered like any other", got, 204, None)
+    deadline = env.calls[0][1]["deadline"]
+    expect("... and never lengthens the deadline: at most 13 s from the handler's own start", deadline <= t1 + 13.0, f"{deadline - t0:.3f} s after the start")
+    await settle()
+
+@sc()
+async def started_that_is_none_is_the_old_call(env):
+    t0 = time.monotonic(); got = parse(await handler("conv_1", ROW["id"], None)); t1 = time.monotonic()
+    expect_answer("F2: without `started` (the handler called as before) the deadline is 13 s from the start of the handler", got, 204, None)
+    expect("...", t0 + 13.0 <= env.calls[0][1]["deadline"] <= t1 + 13.0, str(env.calls[0][1]["deadline"] - t0))
+    await settle()
+
+# ---- F2, the dispatch in app.py (the `model_change` branch, cut out of the patched app.py) with the function and the handler above ---------------------
+# What the branch does with a model change: look up the harness; when there is none, ask the function above (which waits while something is in
+# flight), refuse with its 503 if it says so, and otherwise go on with the harness it found; hand an Antigravity session's change to the handler together
+# with the time the runner took the request in; answer 204 for a session that has no harness and nothing in flight, as the release does.
+async def dispatch(conv="conv_1", model=ROW["id"]):
+    return parse(await DISPATCH(conv, {"type": "model_change", "model": model}, "model_change"))
+def install_dispatch(env, **overrides):
+    """The names the branch uses: the function and the handler under test, the release's other handlers (stand-ins that say who was called)."""
+    del HANDLED[:]
+    DISPATCH_NS.update(_session_harness_name=ns["_session_harness_name"], _antigravity_harness_for_model_change=ns["_antigravity_harness_for_model_change"])
+    async def antigravity(conv, model, started=None):
+        HANDLED.append(("antigravity-native", conv, model, started))
+        return await handler(conv, model, started=started) if overrides.get("real_handler") else JSONResponse(status_code=200, content={"handled_by": "antigravity-native"})
+    DISPATCH_NS["_handle_antigravity_native_model_change"] = antigravity
+
+@sc(harness="antigravity-native")
+async def dispatch_known_harness(env):
+    install_dispatch(env)
+    t0 = time.monotonic(); got = await dispatch(); took = time.monotonic() - t0
+    expect_answer("F2 dispatch: a known harness goes straight to the handler of Antigravity", got, 200, {"handled_by": "antigravity-native"})
+    expect("... with the model and the time the runner took the request in (`started`, which is now)", len(HANDLED) == 1 and HANDLED[0][:3] == ("antigravity-native", "conv_1", ROW["id"]) and t0 - 0.01 <= HANDLED[0][3] <= time.monotonic(), str(HANDLED))
+    expect("... without a wait", took < 0.04, f"{took:.3f} s")
+
+@sc(harness_visible=False, turns=("conv_1",))
+async def dispatch_waits_then_hands_over(env):
+    install_dispatch(env); appears_after(env, 0.3)
+    t0 = time.monotonic(); got = await dispatch(); took = time.monotonic() - t0
+    expect_answer("F2 dispatch: the harness is unknown while the first message is in flight, and appears after 0.3 s: the handler of Antigravity is asked", got, 200, {"handled_by": "antigravity-native"})
+    expect("... after the wait, with `started` at the beginning of the wait (so the handler's 13 s include it)", len(HANDLED) == 1 and 0.25 < took < 0.6 and abs(HANDLED[0][3] - t0) < 0.05, f"{took:.3f} s {HANDLED}")
+
+@sc(harness_visible=False, turns=("conv_1",))
+async def dispatch_refuses_when_the_harness_stays_unknown(env):
+    install_dispatch(env); ns.update(_ANTIGRAVITY_HARNESS_WAIT_S=0.4)
+    t0 = time.monotonic(); got = await dispatch(); took = time.monotonic() - t0
+    expect_answer("F2 dispatch: the harness stays unknown while a turn is in flight: 503 session_not_ready, never a 2xx and never the bodyless 204 of the release", got, 503, **NOT_READY)
+    expect("... after the wait, and no handler was called", 0.35 < took < 0.9 and HANDLED == [], f"{took:.3f} s {HANDLED}")
+
+@sc(harness_visible=False)
+async def dispatch_nothing_in_flight_is_the_releases_answer(env):
+    install_dispatch(env)
+    t0 = time.monotonic(); got = await dispatch(); took = time.monotonic() - t0
+    expect("F2 dispatch: no harness and nothing in flight: the release's own answer, 204 with no body, no wait, no handler (the launch reads the model from the row)", got == (204, None) and took < 0.04 and HANDLED == [], f"{got} {took:.3f} s {HANDLED}")
+
+@sc(harness_visible=False, next_seq={"conv_1": 1}, now_serving={})
+async def dispatch_a_message_in_the_ingest_line(env):
+    install_dispatch(env); appears_after(env, 0.2, what="claude-native")
+    got = await dispatch()
+    expect("F2 dispatch: the harness that appears is another native one of the release: its own handler is called (a stand-in here), and the handler of Antigravity is not",
+           got == (200, {"handled_by": "claude-native"}) and [h[0] for h in HANDLED] == ["claude-native"], f"{got} {HANDLED}")
+
+@sc(harness="omnigent")
+async def dispatch_a_harness_without_a_terminal(env):
+    install_dispatch(env)
+    got = await dispatch()
+    expect("F2 dispatch: a session whose harness has no terminal is answered 204, as the release does (the harness is known: no wait)", got == (204, None) and HANDLED == [], f"{got} {HANDLED}")
+
+@sc(harness_visible=False, turns=("conv_1",))
+async def dispatch_whole_chain_busy_after_the_wait(env):
+    # the real handler behind the dispatch: the harness appears, the runner is still driving the first message's turn: 409 session_busy, nothing typed
+    install_dispatch(env, real_handler=True); appears_after(env, 0.2)
+    got = await dispatch()
+    expect_answer("F2 dispatch, with the real handler: the harness appears while the first message's turn is still driven: refused as busy, 409", got, 409, {"error": "session_busy", "detail": "Wait until Antigravity is idle."})
+    expect("... and the terminal was not touched", env.calls == [], str(env.calls))
+
+@sc(harness_visible=False, buffers={"conv_1": [{"type": "message"}]})
+async def dispatch_whole_chain_message_pending_after_the_wait(env):
+    install_dispatch(env, real_handler=True); appears_after(env, 0.2)
+    got = await dispatch()
+    expect_answer("F2 dispatch, with the real handler: the harness appears while the first message waits: refused, 409 with the code of a pending message", got, 409, **PENDING)
+    expect("... and the terminal was not touched", env.calls == [], str(env.calls))
+
+@sc(harness_visible=False, turns=("conv_1",))
+async def dispatch_whole_chain_types_when_the_turn_is_over(env):
+    # The first message's turn is over (0.05 s) before the harness is known (0.1 s): the handler finds the runner free and types. A turn that is
+    # still in flight when the harness appears is refused (the test above); the handler does not wait for a turn to end.
+    install_dispatch(env, real_handler=True)
+    appears_after(env, 0.1)
+    asyncio.get_running_loop().call_later(0.05, lambda: ns["_active_turns"].pop("conv_1", None))    # the turn is over before the harness is known
+    got = await dispatch()
+    expect_answer("F2 dispatch, with the real handler: the turn is over by the time the harness is known: the model is typed, 204", got, 204, None)
+    expect("... once, with a deadline that counts from the start of the wait", len(env.calls) == 1 and env.calls[0][1]["deadline"] <= time.monotonic() + 13.0, str(env.calls))
+    await settle()
+
 # ---- the handler and the real inject_model_command together, on the real clock, each with a fake terminal of its own
 async def whole_chain():
     asyncio.get_running_loop().set_default_executor(concurrent.futures.ThreadPoolExecutor(max_workers=32))   # one thread per terminal, whatever the machine's core count
@@ -2270,12 +2578,30 @@ async def whole_chain():
             # a terminal that has just started: a blank pane for 0.8 s; a box that has no idle footer for 0.8 s; a box that never gets one
             "b_blank": agyfake.FakeAgy(clock, boot_delay=0.8), "b_wake": agyfake.FakeAgy(clock, footer_delay=0.8), "b_starting": agyfake.FakeAgy(clock, footer_delay=1e9),
             # a message takes its place in the runner's ingest line right after the command was typed (the list never shows, so the call is still waiting)
-            "b_message": agyfake.FakeAgy(clock, menu_delay=1e9, hooks=[agyfake.after_captures(1, lambda agy: env.next_seq.__setitem__("c_message", 1))])}
+            "b_message": agyfake.FakeAgy(clock, menu_delay=1e9, hooks=[agyfake.after_captures(1, lambda agy: env.next_seq.__setitem__("c_message", 1))]),
+            # F1: the reader of a woken conversation replays its history: the status table flips running, idle, waiting while the command is typed and the
+            # list is looked at (b_replay: and it said 'running' before the request, too); the terminal itself is idle and the runner drives nothing
+            "b_replay": agyfake.FakeAgy(clock, hooks=[lambda agy, args: replay("c_replay")]),
+            # ... the same replay, and a real message that is being delivered right after the command was typed: still refused, and Enter is not pressed
+            "b_replay_message": agyfake.FakeAgy(clock, menu_delay=1e9, hooks=[lambda agy, args: replay("c_replay_message"),
+                                                                            agyfake.after_captures(1, lambda agy: env.next_seq.__setitem__("c_replay_message", 1))]),
+            # ... a turn that the runner starts to drive right after the command was typed
+            "b_replay_turn": agyfake.FakeAgy(clock, menu_delay=1e9, hooks=[lambda agy, args: replay("c_replay_turn"),
+                                                                         agyfake.after_captures(1, lambda agy: ns["_active_turns"].__setitem__("c_replay_turn", 1))]),
+            # ... a turn that is real and that only agy's screen shows (a turn that was started in the terminal itself, or one that Omnigent's delivery began
+            # and the runner no longer drives): the status table says idle, nothing is in the runner's tables: the function reads the working marker and refuses
+            "b_working": agyfake.FakeAgy(clock, busy=True)}
     saved = {name: bridge_ns[name] for name in agyfake.SEAMS if name in bridge_ns}
     agyfake.install_many(bridge_ns, agys, clock)
+    flips = {}
+    def replay(conv):
+        """The reader's replay of a history, one edge for every look at the terminal: running, idle, running, waiting, idle, ..."""
+        flips[conv] = flips.get(conv, 0) + 1
+        ns["_native_pane_status"][conv] = ("running", "idle", "running", "waiting", "idle")[flips[conv] % 5]
     try:
         env = Env(bridges={f"c_{name[2:]}": name for name in agys}, inject_inner=bridge_ns["inject_model_command"])
         env.install()
+        ns["_native_pane_status"].update({"c_replay": "running", "c_working": "idle"})
         ns.update(_ANTIGRAVITY_MODEL_CHANGE_BUDGET_S=7.0)
         started = time.monotonic()
         async def one(name):
@@ -2293,7 +2619,20 @@ async def whole_chain():
     answer = lambda name: results[name][0]
     took = lambda name: results[name][1]
     expect("whole chain, a normal switch: 204 at once", answer("b_ok") == (204, None) and took("b_ok") < 2.0, f"{answer('b_ok')} {took('b_ok'):.2f} s")
-    expect("... and the server is told (for the three that switched)", sorted(url for url, _ in env.posts) == ["/v1/sessions/c_blank/events", "/v1/sessions/c_ok/events", "/v1/sessions/c_wake/events"], str(env.posts))
+    expect("... and the server is told (for the four that switched)", sorted(url for url, _ in env.posts) == ["/v1/sessions/c_blank/events", "/v1/sessions/c_ok/events", "/v1/sessions/c_replay/events", "/v1/sessions/c_wake/events"], str(env.posts))
+    expect_answer("F1, whole chain, a conversation whose history is replayed (the status table says running before the request and flips running, idle, waiting while the command is typed and the list is looked at): the FIRST pick switches, 204",
+                  answer("b_replay"), 204, None)
+    expect("... the command was typed once and Enter pressed once, and the box is empty", agys["b_replay"].keys == [agyfake.TYPED, agyfake.ENTER] and agys["b_replay"].box == "" and agys["b_replay"].applied != [], f"keys {agys['b_replay'].keys} box {agys['b_replay'].box!r}")
+    expect("... and the table did flip (the replay was there to be mistaken for a turn)", flips.get("c_replay", 0) >= 3, str(flips))
+    expect_answer("F1, whole chain, the same replay and a message that is being delivered right after the command was typed: still refused for the message (R3K-3), not for the status",
+                  answer("b_replay_message"), 409, words=["antigravity_native_message_pending", "Enter was not pressed", "no command was submitted"], notwords=["session_busy"])
+    expect("... Enter was not pressed, and the box is empty", agys["b_replay_message"].keys == [agyfake.TYPED, *agyfake.CLEAR] and agys["b_replay_message"].box == "", f"keys {agys['b_replay_message'].keys}")
+    expect_answer("F1, whole chain, the same replay and a turn that the runner starts to drive right after the command was typed: refused as busy, Enter not pressed",
+                  answer("b_replay_turn"), 409, words=["session_busy", "no command was submitted"])
+    expect("... and the box is empty", agys["b_replay_turn"].keys == [agyfake.TYPED, *agyfake.CLEAR] and agys["b_replay_turn"].box == "", f"keys {agys['b_replay_turn'].keys}")
+    expect_answer("F1, whole chain, agy works and only its screen shows it (nothing in the runner's tables, the status table says idle): refused as busy by the function's own look, nothing typed",
+                  answer("b_working"), 409, words=["session_busy"], notwords=["Request failed on the runner"])
+    expect("... nothing reached the terminal", agys["b_working"].keys == [], f"keys {agys['b_working'].keys}")
     expect_answer("whole chain, a terminal that was asleep (a blank pane for 0.8 s, then the box): waited for, then switched", answer("b_blank"), 204, None)
     expect_answer("whole chain, a box without its idle footer for 0.8 s: waited for, then switched, and not refused as busy", answer("b_wake"), 204, None)
     expect("... after about 0.8 s, not at once and not after seconds", 0.7 < took("b_blank") < 2.5 and 0.7 < took("b_wake") < 2.5, f"{took('b_blank'):.2f} s {took('b_wake'):.2f} s")
@@ -2416,7 +2755,7 @@ if problems:
     print("\n".join(problems)); sys.exit(1)
 print(f"ok ({checked[0]} answers checked in {len(SCENARIOS)} scenarios and four whole-chain runs on the real clock)")
 PYEOF
-out="$("$PY" -I -B "$WORK/behave_handler.py" ast "$sp/omnigent/runner/native_controls.py" "$sp/omnigent/$ANT/bridge.py" 2>&1)" && ok "the runner's handler (cut out of the patched native_controls.py, stand-ins for what it uses, and together with the real inject_model_command on a fake terminal on the real clock): the one deadline, the shared catalog, a labels lookup that fails or is empty, no change while a message is being delivered, the answer before the server is told (also for a switch that was confirmed late), one change at a time, the reason, status and code of a refusal, the generic answer for everything else: $out" || no "the runner's handler" "$out"
+out="$("$PY" -I -B "$WORK/behave_handler.py" ast "$sp/omnigent/runner/native_controls.py" "$sp/omnigent/$ANT/bridge.py" "$sp/omnigent/runner/app.py" 2>&1)" && ok "the runner's handler (cut out of the patched native_controls.py, stand-ins for what it uses, and together with the real inject_model_command on a fake terminal on the real clock): the one deadline, the shared catalog, a labels lookup that fails or is empty, no change while a message is being delivered, the answer before the server is told (also for a switch that was confirmed late), one change at a time, the reason, status and code of a refusal, the generic answer for everything else: $out" || no "the runner's handler" "$out"
 cat > "$WORK/behave_models.py" <<'PYEOF'
 """models.py against a fake `agy models`. Usage: behave_models.py <models.py> <work dir> [module]
 
@@ -2691,7 +3030,7 @@ assert callable(bridge.inject_model_command) and callable(models.list_antigravit
 print("imports", len(sys.modules))' "$r" 2>&1)"
     case "$out" in imports*) ok "the patched copy of the real omnigent 0.23.0 imports (runner.app, host.connect, native_controls, model_option_routes, bridge, models)";; *) no "the patched real package does not import" "$out";; esac
     out="$(cd / && PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$r" "$RPY" -B "$WORK/behave_inject.py" module x "$OLDFN" 2>&1)" && ok "inject_model_command on the REAL module: the same scenarios and the control: $out" || no "inject_model_command on the real module" "$out"
-    out="$(cd / && PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$r" "$RPY" -B "$WORK/behave_handler.py" module "$r/omnigent/runner/native_controls.py" "$r/omnigent/$ANT/bridge.py" 2>&1)" && ok "the runner's handler in the namespace of the REAL native_controls (real JSONResponse, Response, httpx, asyncio, logger): $out" || no "the runner's handler on the real module" "$out"
+    out="$(cd / && PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$r" "$RPY" -B "$WORK/behave_handler.py" module "$r/omnigent/runner/native_controls.py" "$r/omnigent/$ANT/bridge.py" "$r/omnigent/runner/app.py" 2>&1)" && ok "the runner's handler in the namespace of the REAL native_controls (real JSONResponse, Response, httpx, asyncio, logger): $out" || no "the runner's handler on the real module" "$out"
     mkdir -p "$WORK/i-models"
     out="$(cd / && PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$r" "$RPY" -B "$WORK/behave_models.py" x "$WORK/i-models" module 2>&1)" && ok "models.py on the real package (only agy_binary_path replaced)" || no "models.py on the real package" "$out"
   fi

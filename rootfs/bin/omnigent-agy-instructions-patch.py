@@ -77,7 +77,7 @@ exposes no hook for it. A running host keeps the code it loaded and changing ins
 makes its zygote refuse new conversations (docs/OPERATIONS-GOTCHAS.md section 24), so run this BEFORE
 the host starts. Run it AFTER omnigent-agy-model-switch-patch.py, which SHA-gates runner/app.py and
 changes it by line number: that patch cannot apply to the app.py this one leaves, and, run on every start,
-it must know this patch's app.py results (c0cce42f... and eef84a68...) or it reports app.py as unknown on
+it must know this patch's app.py results (c0cce42f... and c1ae1039...) or it reports app.py as unknown on
 every later start. tests/fixtures/omnigent-0.23.0/app.py.model-switch.after-instructions.diff is its
 diff for the second state.
 
@@ -434,8 +434,8 @@ GATED = [
         os.path.join("omnigent", "runner", "app.py"),
         {"17ee2990872e90ddcab355899018aacc20a0a23b7cf85d6382638ac9d9148871":
          "c0cce42f5c1af54f787818c6892d63c7c186086ce846507da798cd798bcfadc9",
-         "93ff11daf58d3e48aca97a3df5b3e8a32b4be79d81ae3d5a849f96027c61f6ce":
-         "eef84a68a1050fb11a11523736f044166f3d3de6ebc29a9020a1a12a45d89343"},
+         "4691e67fc7f54be559b5bb5bc5c6fb731034010fd8fe9b53bb237ef33fb6ac49":
+         "c1ae1039ae368640de13bc8f949c0bdce4a7a32530d43dacb08691d63fbc1690"},
         APP_EDITS,
     ),
     (

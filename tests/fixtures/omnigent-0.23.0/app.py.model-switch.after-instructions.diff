@@ -1,14 +1,22 @@
 --- a/omnigent/runner/app.py
 +++ b/omnigent/runner/app.py
-@@ -8498,6 +8498,7 @@
+@@ -8497,7 +8497,15 @@
+
          if body_type == "model_change":
              harness = _session_harness_name(conversation_id)
++            _model_change_began = time.monotonic()
++            if harness is None:
++                harness, _harness_refusal = await _antigravity_harness_for_model_change(
++                    conversation_id
++                )
++                if _harness_refusal is not None:
++                    return _harness_refusal
              if harness in (
 +                "antigravity-native",
                  "claude-native",
                  "codex-native",
                  "cursor-native",
-@@ -8538,6 +8539,11 @@
+@@ -8538,6 +8546,12 @@
                          conversation_id,
                          model,
                      )
@@ -16,14 +24,18 @@
 +                    return await _handle_antigravity_native_model_change(
 +                        conversation_id,
 +                        model,
++                        started=_model_change_began,
 +                    )
                  if harness == "opencode-native":
                      return await _handle_opencode_native_model_change(
                          conversation_id,
-@@ -8998,6 +9004,9 @@
+@@ -8998,6 +9012,12 @@
          server_client=server_client,
      )
      _codex_native_model_options = _native_controls.codex_native_model_options
++    _antigravity_harness_for_model_change = (
++        _native_controls.antigravity_harness_for_model_change
++    )
 +    _handle_antigravity_native_model_change = (
 +        _native_controls.handle_antigravity_native_model_change
 +    )

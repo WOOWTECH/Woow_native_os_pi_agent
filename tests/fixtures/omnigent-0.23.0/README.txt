@@ -32,17 +32,17 @@ What the flat set is
 
 The two diffs
   app.py.model-switch.diff
-      The runner/app.py part of omnigent-agy-model-switch-patch.py (pristine app.py -> 93ff11da..., the "model-switch
+      The runner/app.py part of omnigent-agy-model-switch-patch.py (pristine app.py -> 4691e67f..., the "model-switch
       state"). The instructions patch also changes runner/app.py and accepts both states; the test applies this diff to
       build the second one. If that patch changes its app.py result, this file and the SHA-256 table in
       omnigent-agy-instructions-patch.py have to follow.
   app.py.model-switch.after-instructions.diff
       The same change, regenerated against the app.py that omnigent-agy-instructions-patch.py leaves (c0cce42f... ->
-      eef84a68...). The model-switch patch applies diffs by line number, so it cannot take the first one once the
-      instructions patch has run. With this diff as a second accepted state (c0cce42f... -> eef84a68...) and
-      eef84a68... recognised as "already patched", the order would not matter, and the patch would stop reporting
+      c1ae1039...). The model-switch patch applies diffs by line number, so it cannot take the first one once the
+      instructions patch has run. With this diff as a second accepted state (c0cce42f... -> c1ae1039...) and
+      c1ae1039... recognised as "already patched", the order would not matter, and the patch would stop reporting
       app.py as unknown on every start after the instructions patch has run. (Checked: this diff applies with that
-      patch's own apply_diff and gives eef84a68....)
+      patch's own apply_diff and gives c1ae1039....)
 
 Updating for a new Omnigent release
   Put the new originals here, update SHA256SUMS.flat, the pinned SHA-256 values and expected versions in the two patch

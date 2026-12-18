@@ -34,13 +34,25 @@ docs/OMNIGENT-PATCHES.md):
     answer does not wait for the server to be told the model (that goes on in the background, with the old
     fallback publish). Two requests of one conversation never type at once, also when one was given up
     while its thread still runs, and none starts while a message of Omnigent is being delivered to the
-    terminal or waits for agy to turn idle (409). That is looked at when the request comes and right before
-    the thread starts, and then by the thread itself with the runner's own look (`idle_check`, which the
-    handler gives it): right before it types, at every look at the list, right before every pair of
-    keystrokes that makes agy read its list again, and right before Enter. What can still collide is only a
-    message whose place in the runner's line is taken in the milliseconds between such a look and the
-    keystroke it guards, and a person typing in the terminal or anything else that does not go through the
-    runner's line. The labels of the session
+    terminal or waits for agy to turn idle (409), or while the runner is driving a turn of the conversation
+    (409). That is looked at when the request comes and right before the thread starts, and then by the
+    thread itself with the runner's own look (`idle_check`, which the handler gives it): right before it
+    types, at every look at the list, right before every pair of keystrokes that makes agy read its list
+    again, and right before Enter. What can still collide is only a message whose place in the runner's line
+    is taken in the milliseconds between such a look and the keystroke it guards, and a person typing in the
+    terminal or anything else that does not go through the runner's line.
+    The runner's look reads only the runner's own tables of what it is doing: a turn that it drives, the
+    messages that wait, the line in which messages are delivered. It does NOT read the table of the status
+    that the terminal's reader reports ("running", "waiting", "idle"): the reader of a conversation that was
+    woken replays the whole history when it starts and publishes a running and an idle edge for every turn
+    that conversation ever had, a replayed edge looks like a live one, and a turn that ended in an error
+    never publishes its idle edge, so that table can say "running" for an agy that sits idle at its prompt.
+    A real agy refused the first pick on a conversation with history 11 times out of 12 for that reason.
+    Whether agy is working is read from agy's own screen, by `inject_model_command` (its working marker is
+    refused as busy before anything is typed), and a message that is being delivered is covered by the
+    delivery line, the runner's turn slot or the waiting messages, which are set before the line is released
+    and cleared only when the delivery is over.
+    The labels of the session
     are read by the handler itself, so that a reading that failed (no answer, an error, a refusal, a body
     that is not the labels) is an answer of its own (503, nothing typed, at once) and not a guess at the
     terminal that spends the 5 seconds of the terminal wait; a session without labels is not an error. A
@@ -49,6 +61,20 @@ docs/OMNIGENT-PATCHES.md):
     `inject_model_command` or the model list gives (busy, a message pending, still starting, text in the
     input box, the list did not show, the input box changed, not confirmed, another model applied, out of
     time) instead of one generic 503;
+  * `omnigent/runner/native_controls.py` and `omnigent/runner/app.py`, a second change in the same two
+    places: the runner reads a conversation's harness from the agent's spec, drops that spec when the first
+    message of a conversation brings the agent's revision, and until it has read the spec again (a fraction
+    of a second) the release's own dispatch of a `model_change` finds no harness and answers 204, with
+    nothing typed, which the server takes as "applied" (a pick a tenth of a second after the first message of
+    a new conversation was answered 200 and nothing was typed). `_antigravity_harness_for_model_change` (new)
+    now waits for the harness, polling every 0.05 seconds for at most 3 seconds, but only while a turn of
+    the conversation, a waiting message or a place in the delivery line shows that its first message is in
+    flight; with nothing in flight the release's own answer stays. A harness that is still unknown after the
+    3 seconds is answered 503 `session_not_ready`, with a sentence that says that nothing was applied (the
+    server then puts the old model back and tells the page). The 13 seconds of the one deadline run from
+    the moment the dispatch saw the request (the handler's `started` argument), so the wait is part of the
+    deadline and not an addition to it. A 2xx is never given for a request in which nothing was asked of
+    the terminal;
   * `omnigent/harnesses/antigravity_native/bridge.py`: `inject_model_command`, which types
     `/model <id>` into agy's terminal only when agy is idle and its input box is empty (nothing in it,
     or only one of agy's own mode hints, also when a narrow pane wraps the hint over rows). The box is
@@ -112,19 +138,35 @@ failed labels lookup, the mirroring of a late confirmed switch and the reading o
 are the changes made after that run. A second real run of the same day (the same arrangement) captured
 the list for `/model <id>` verbatim (the list directly under the box with the highlighted row first, the
 key hint, and a footer that holds only the model; after a wake the same list reads "No matches") and
-showed the first pick on a sleeping conversation failing 0 times in 5: the catalog was not loaded when
+showed the first pick on a sleeping conversation failing 5 times out of 5: the catalog was not loaded when
 the list was drawn, and agy reads the list again only on a key (a longer wait alone did not help; one
 extra pair of keystrokes, Backspace and the id's last character, 1.0 or 2.5 seconds after the empty list,
 made the pick succeed in 2 of 2 tries by hand). The pair of keystrokes of this code, the acceptance of
 agy's own answer as soon as it is seen, the way the box is found, the runner's look right before typing
-and right before Enter, and the 13 seconds are the changes made after those runs. Everything changed
-after the first real run has been run only against fakes (a fake agy terminal on a fake clock and on the
-real clock, whose screens are built from the captured layouts, a fake `agy models`, stand-ins for the
-server) and the import of the real package; the pair of keystrokes was also run against a real tmux, with
-a shell standing in for agy's box (the text of the box was the same afterwards), but not against a real
-agy, a test bed or a server. Not tried at all: a real browser, a Mac, a host installed by this kit, any
-other agy version, the pair of keystrokes sent by this code on a real agy (a pair sent by hand made two
-picks succeed in the second run), and a catalog that loads later than the 5 seconds that the list is waited for. See
+and right before Enter, and the 13 seconds are the changes made after those runs. A third real run (the
+text of those changes, the same arrangement, 2026-12-18 into 19) showed the pair of keystrokes working on
+a real agy and found two faults, which this text corrects: the first pick on a conversation that was woken
+and had a history was refused 11 times out of 12 (the runner's table of the terminal's status said
+"running"; see "the runner's look" above), and a pick sent about a tenth of a second after the first
+message of a new conversation was answered 200 with nothing typed (3 times: for a moment the runner could
+not name the conversation's harness).
+This text was run on a real agy again on 2026-12-19 (agy 1.5.25 in real tmux, a host started the way the
+plugin starts it with this kit's five patches, a local copy of a 0.23.0 server's code with the routes of
+the model menu on the loopback interface, the page's calls replayed over HTTP; no real browser, no Mac, no
+real server). With agy's quota used up no turn could be answered, so the history of a conversation was
+that of a turn that failed with the quota error. The pick on a conversation with such a history passed on
+the first try 6 times out of 6 (right after the failed turn; two wakes after `stop_session` that resumed
+the conversation; one wake after `stop_session` that started afresh; two wakes after a restart of the
+host that resumed it), where the text before it refused the pick right after a failed turn (503 after
+0.14 s) and passed its 5 wake cases: the overlap of the reader's replay with the typing, which the third
+run met, did not happen in this arrangement, so the replay itself is shown by fakes and the stale table by
+the failed turn. A pick while agy ran a command of its own, which only agy's screen knows (agy's bash
+mode, typed by hand), was refused 3 times out of 3 with nothing typed and was accepted once the command
+had ended. 9 picks 50 to 150 ms after the first message of a new conversation were all refused honestly
+(503 within 0.18 s, nothing typed, the old model on the server and in the terminal), 5 of them after the
+runner had waited 0.05 to 0.06 s for the harness; the text before it answered 2 of 6 such picks with 200
+and nothing typed. Not tried: a real browser, a Mac, a host installed by this kit, any other agy version,
+a turn that really runs on a model, and the replay of a long history while the command is typed. See
 docs/OMNIGENT-PATCHES.md ("What was checked"). Nobody has read or reviewed this code; it was written and
 checked by AI.
 
@@ -977,10 +1019,10 @@ GATED = (
     # the runner's handler for a model change of an Antigravity conversation
     (os.path.join('omnigent', 'runner', 'native_controls.py'),
      '3c103ab5861bf4ea27589920f163431e774415ad8ad835b00674d3f2c85a7428',
-     '11adbe738486ca896d9d3813404daf53927804b7f5d936a1792923f9c9db7971',
+     '474d7c26c048efa5d1bc4633f4ceff2e4d6241d5a9c075e0a5e897c766c71f16',
      r'''--- a/omnigent/runner/native_controls.py
 +++ b/omnigent/runner/native_controls.py
-@@ -90,6 +90,33 @@
+@@ -90,6 +90,42 @@
  _CLAUDE_CONTROL_BUDGET_S = 18.0
 
 
@@ -1007,6 +1049,15 @@ GATED = (
 +_ANTIGRAVITY_MODEL_CHANGE_GRACE_S = 1.0
 +
 +
++# A session whose agent is being synced (its first message was just taken in) has no harness the
++# runner can name until the spec is read again. A model change that comes in that moment waits for it
++# at most this long, and is answered 503 (not applied) when it is still unknown.
++_ANTIGRAVITY_HARNESS_WAIT_S = 3.0
++
++# How often the harness is looked at again during that wait.
++_ANTIGRAVITY_HARNESS_POLL_S = 0.05
++
++
 +# Conversations whose terminal a model change is typing into right now.
 +_antigravity_model_changes: set[str] = set()
 +
@@ -1014,17 +1065,18 @@ GATED = (
  class _ClaudeControlDeadline(threading.Event):
      """A ``cancellable_injection`` flag that sets itself once the control's budget is spent.
 
-@@ -303,6 +330,9 @@
+@@ -303,6 +339,10 @@
      """Native-harness control handlers the runner app's event dispatch calls."""
 
      codex_native_model_options: Callable[[str], Coroutine[Any, Any, list[_JsonObject]]]
-+    handle_antigravity_native_model_change: Callable[
-+        [str, str | None], Coroutine[Any, Any, Response]
++    antigravity_harness_for_model_change: Callable[
++        [str], Coroutine[Any, Any, tuple[str | None, Response | None]]
 +    ]
++    handle_antigravity_native_model_change: Callable[..., Coroutine[Any, Any, Response]]
      handle_claude_native_btw_dismiss: Callable[[str], Coroutine[Any, Any, Response]]
      handle_claude_native_clear: Callable[[str], Coroutine[Any, Any, Response]]
      handle_claude_native_compact: Callable[[str], Coroutine[Any, Any, Response]]
-@@ -1753,6 +1783,290 @@
+@@ -1753,6 +1793,352 @@
              )
          return Response(status_code=204)
 
@@ -1046,9 +1098,63 @@ GATED = (
 +                {"type": "session.model", "conversation_id": conv_id, "model": model_id},
 +            )
 +
++    async def _antigravity_harness_for_model_change(
++        conv_id: str,
++    ) -> tuple[str | None, Response | None]:
++        """The harness of a session whose model is to change, or the refusal to give instead.
++
++        The runner reads a session's harness from the agent's spec, and drops that spec when the
++        first message of a conversation brings the agent's revision; until the spec is read again
++        it cannot name the harness, and a model change that came in that moment was answered 204 --
++        "applied" -- with the terminal never asked. While a message or a turn of the session is in
++        flight the harness is waited for, at most ``_ANTIGRAVITY_HARNESS_WAIT_S``, and the caller
++        goes on with it; a harness that is still unknown after that is a 503, which the server
++        takes as "not applied" (it puts the old model back and tells the page). With nothing in
++        flight the answer is the release's own: no harness, nothing to ask (None, None)."""
++        harness = _session_harness_name(conv_id)
++        if harness is not None:
++            return harness, None
++        if (
++            conv_id not in _active_turns
++            and not _session_message_buffers.get(conv_id)
++            and _ingest_next_seq.get(conv_id, 0) <= _ingest_now_serving.get(conv_id, 0)
++        ):
++            return None, None
++        waited_since = time.monotonic()
++        give_up_at = waited_since + _ANTIGRAVITY_HARNESS_WAIT_S
++        while time.monotonic() < give_up_at:
++            await asyncio.sleep(_ANTIGRAVITY_HARNESS_POLL_S)
++            harness = _session_harness_name(conv_id)
++            if harness is not None:
++                _logger.info(
++                    "model change for session=%s: waited %.2f s for the session's harness "
++                    "(its agent was being set up), then went on",
++                    conv_id,
++                    time.monotonic() - waited_since,
++                )
++                return harness, None
++        _logger.warning(
++            "model change for session=%s: the session's harness is still unknown after %.1f s "
++            "(its agent is being set up); nothing was asked of the terminal",
++            conv_id,
++            _ANTIGRAVITY_HARNESS_WAIT_S,
++        )
++        return None, JSONResponse(
++            status_code=503,
++            content={
++                "error": "session_not_ready",
++                "detail": (
++                    "The conversation's agent is still being set up (its first message was just "
++                    "sent), so the terminal was not asked to change its model and nothing was "
++                    "applied. Try again in a moment."
++                ),
++            },
++        )
++
 +    async def _handle_antigravity_native_model_change(
 +        conv_id: str,
 +        model: str | None,
++        started: float | None = None,
 +    ) -> Response:
 +        from omnigent.harnesses.antigravity_native.bridge import (
 +            ANTIGRAVITY_NATIVE_BRIDGE_ID_LABEL_KEY,
@@ -1061,14 +1167,20 @@ GATED = (
 +        )
 +
 +        def _not_free() -> str | None:
-+            """Why the terminal is not free to type into: "turn" (a turn is running), "message" (a
-+            message is being delivered to the terminal, or waits for the running turn to end), or None
-+            when it is free. Only reads of the runner's tables, so the thread that types can ask too
-+            (inject_model_command's idle_check): it sees the same state, at the moment it asks."""
-+            if conv_id in _active_turns or _native_pane_status.get(conv_id) in {
-+                "running",
-+                "waiting",
-+            }:
++            """Why the terminal is not free to type into, as far as the runner itself knows: "turn"
++            (the runner is driving a turn of this conversation), "message" (a message is being
++            delivered to the terminal, or waits for the running turn to end), or None. Only reads of
++            the runner's tables, so the thread that types can ask too (inject_model_command's
++            idle_check): it sees the same state, at the moment it asks.
++
++            What is NOT asked is the table of the terminal's status (``_native_pane_status``): the
++            reader of a conversation that was woken replays the whole history on its first read and
++            publishes a running and an idle edge for every turn it ever had, and a replayed edge looks
++            like a live one -- a pick on a conversation with history was refused for as long as the
++            replay lasted (1 of 12 passed on a real agy). Whether agy is working right now is read
++            from its screen by inject_model_command itself (the working marker is refused as busy
++            before anything is typed)."""
++            if conv_id in _active_turns:
 +                return "turn"
 +            # A message that Omnigent is delivering to the terminal (taken in, not yet a turn) or
 +            # that waits for the running turn to end is pasted into the same input box, so the
@@ -1126,9 +1238,11 @@ GATED = (
 +                return None
 +            return {str(key): str(value) for key, value in labels.items()}
 +
-+        # One deadline from here to the answer: every wait below gets what is left of it, and
-+        # inject_model_command stops by it.
-+        deadline = time.monotonic() + _ANTIGRAVITY_MODEL_CHANGE_BUDGET_S
++        # One deadline from the request to the answer: every wait below gets what is left of it,
++        # and inject_model_command stops by it. ``started`` is when the runner took the request in
++        # (the dispatch may have waited for the session's harness first); never later than now.
++        began = time.monotonic() if started is None else min(started, time.monotonic())
++        deadline = began + _ANTIGRAVITY_MODEL_CHANGE_BUDGET_S
 +        if not model or not model.strip():
 +            return JSONResponse(
 +                status_code=400,
@@ -1315,10 +1429,11 @@ GATED = (
      async def _handle_kiro_native_model_change(
          conv_id: str,
          model: str | None,
-@@ -2640,6 +2954,7 @@
+@@ -2640,6 +3026,8 @@
          return Response(status_code=204)
 
      return NativeControls(
++        antigravity_harness_for_model_change=_antigravity_harness_for_model_change,
 +        handle_antigravity_native_model_change=_handle_antigravity_native_model_change,
          codex_native_model_options=_codex_native_model_options,
          handle_claude_native_btw_dismiss=_handle_claude_native_btw_dismiss,
@@ -1407,18 +1522,26 @@ GATED = (
     # the runner's model_change dispatch
     (os.path.join('omnigent', 'runner', 'app.py'),
      '17ee2990872e90ddcab355899018aacc20a0a23b7cf85d6382638ac9d9148871',
-     '93ff11daf58d3e48aca97a3df5b3e8a32b4be79d81ae3d5a849f96027c61f6ce',
+     '4691e67fc7f54be559b5bb5bc5c6fb731034010fd8fe9b53bb237ef33fb6ac49',
      r'''--- a/omnigent/runner/app.py
 +++ b/omnigent/runner/app.py
-@@ -8484,6 +8484,7 @@
+@@ -8483,7 +8483,15 @@
+
          if body_type == "model_change":
              harness = _session_harness_name(conversation_id)
++            _model_change_began = time.monotonic()
++            if harness is None:
++                harness, _harness_refusal = await _antigravity_harness_for_model_change(
++                    conversation_id
++                )
++                if _harness_refusal is not None:
++                    return _harness_refusal
              if harness in (
 +                "antigravity-native",
                  "claude-native",
                  "codex-native",
                  "cursor-native",
-@@ -8524,6 +8525,11 @@
+@@ -8524,6 +8532,12 @@
                          conversation_id,
                          model,
                      )
@@ -1426,14 +1549,18 @@ GATED = (
 +                    return await _handle_antigravity_native_model_change(
 +                        conversation_id,
 +                        model,
++                        started=_model_change_began,
 +                    )
                  if harness == "opencode-native":
                      return await _handle_opencode_native_model_change(
                          conversation_id,
-@@ -8984,6 +8990,9 @@
+@@ -8984,6 +8998,12 @@
          server_client=server_client,
      )
      _codex_native_model_options = _native_controls.codex_native_model_options
++    _antigravity_harness_for_model_change = (
++        _native_controls.antigravity_harness_for_model_change
++    )
 +    _handle_antigravity_native_model_change = (
 +        _native_controls.handle_antigravity_native_model_change
 +    )
@@ -1449,24 +1576,32 @@ GATED = (
 # patch has to know the app.py that one leaves, or it reports the file as unknown at every start after both ran). The
 # columns are those of GATED; a row is tried when the file is not in the state of the GATED row of the same path.
 #   c0cce42f...  what the instructions patch makes of the release's own app.py (this patch has not run yet)
-#   eef84a68...  the same file with this patch's change as well: the result of either order, and "already patched" here
+#   c1ae1039...  the same file with this patch's change as well: the result of either order, and "already patched" here
 # The diff is the one of GATED, with the line numbers of the c0cce42f... text
 # (tests/fixtures/omnigent-0.23.0/app.py.model-switch.after-instructions.diff is the same bytes; a test compares them).
 ALSO_GATED = (
     (os.path.join('omnigent', 'runner', 'app.py'),
      'c0cce42f5c1af54f787818c6892d63c7c186086ce846507da798cd798bcfadc9',
-     'eef84a68a1050fb11a11523736f044166f3d3de6ebc29a9020a1a12a45d89343',
+     'c1ae1039ae368640de13bc8f949c0bdce4a7a32530d43dacb08691d63fbc1690',
      r'''--- a/omnigent/runner/app.py
 +++ b/omnigent/runner/app.py
-@@ -8498,6 +8498,7 @@
+@@ -8497,7 +8497,15 @@
+
          if body_type == "model_change":
              harness = _session_harness_name(conversation_id)
++            _model_change_began = time.monotonic()
++            if harness is None:
++                harness, _harness_refusal = await _antigravity_harness_for_model_change(
++                    conversation_id
++                )
++                if _harness_refusal is not None:
++                    return _harness_refusal
              if harness in (
 +                "antigravity-native",
                  "claude-native",
                  "codex-native",
                  "cursor-native",
-@@ -8538,6 +8539,11 @@
+@@ -8538,6 +8546,12 @@
                          conversation_id,
                          model,
                      )
@@ -1474,14 +1609,18 @@ ALSO_GATED = (
 +                    return await _handle_antigravity_native_model_change(
 +                        conversation_id,
 +                        model,
++                        started=_model_change_began,
 +                    )
                  if harness == "opencode-native":
                      return await _handle_opencode_native_model_change(
                          conversation_id,
-@@ -8998,6 +9004,9 @@
+@@ -8998,6 +9012,12 @@
          server_client=server_client,
      )
      _codex_native_model_options = _native_controls.codex_native_model_options
++    _antigravity_harness_for_model_change = (
++        _native_controls.antigravity_harness_for_model_change
++    )
 +    _handle_antigravity_native_model_change = (
 +        _native_controls.handle_antigravity_native_model_change
 +    )
