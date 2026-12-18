@@ -3,10 +3,10 @@
   "baseTree": "4ebb37ac864d1a423eccfb6cdd838f1f94bbf21f",
   "componentSource": {
     "archive": {
-      "bytes": 312652,
+      "bytes": 312862,
       "memberCount": 36,
-      "sha256": "c47dca18f81025eb334477caf47d114d727c69385c10898f98c7b20fbd862b41",
-      "sourceRowsSha256": "235159f0f006eabe5d9ddb5e7c01a0dd53730abec29856883c4b07df351211ec"
+      "sha256": "1ab85d8c35384fc5a89485ec8315458d8b5cc6008b65fcfd05e8436dd2a32388",
+      "sourceRowsSha256": "e8bfc2a95ea902af9079ff04143ea76828bb1b29ef9fe70b2a811d4a5c710bd7"
     },
     "fileCount": 36,
     "files": [
@@ -75,12 +75,12 @@
         "sha256": "18e0cb8434c66629fa556750bfccd33948e8535c907eb33d4dd150abcced79a0"
       },
       {
-        "bytes": 324385,
-        "gitBlob": "d04325a0a89940070ff51f77c5e0b5703cc5a7cc",
+        "bytes": 325077,
+        "gitBlob": "94e096bd90d0e99c6dbfec47f6d1df7dd5bdc04e",
         "gitMode": "100644",
         "mode": 420,
         "path": "docs/TESTING.md",
-        "sha256": "5f8bd3b68bb450b0f5d5f933b4a907029bb014f197a25b39cafcb2d3e5d74500"
+        "sha256": "764ac38434554591f92f3d14bce65f3db67de91437928467c6eae4db99a17631"
       },
       {
         "bytes": 3477,
@@ -108,11 +108,11 @@
       },
       {
         "bytes": 44630,
-        "gitBlob": "52ec80ec0bb8b1c169821b0f2d76163b74553d61",
+        "gitBlob": "598549d541891beb9abbb26c150358032758f5c0",
         "gitMode": "100644",
         "mode": 420,
         "path": "scripts/owned-ubuntu-acceptance-ci.py",
-        "sha256": "19fd352747188b46d2e15ee21bf3159d44bf54baa172a06e9f3767f482af4193"
+        "sha256": "53517e6c77509352a86a6badacb319c28c840f271ee7eb221fdd184fec61e735"
       },
       {
         "bytes": 18566,
@@ -212,11 +212,11 @@
       },
       {
         "bytes": 67428,
-        "gitBlob": "da795e09f4db841b50b5a9363c236765e9186b1d",
+        "gitBlob": "cef7cdd0a5a8be6ecfa5e1f7da094e9d8779f710",
         "gitMode": "100644",
         "mode": 420,
         "path": "tests/owned_native_acceptance.py",
-        "sha256": "41fc7baa5715cde3ab77be767d0e867dee10182bbe7ffe4f39c90e4c238c915b"
+        "sha256": "b8f25db8a053af93c8772c31b15a19c1cb910bca0d5e179619fbcefbc1dfed14"
       },
       {
         "bytes": 47284,
@@ -303,13 +303,13 @@
       "bytes": 12070,
       "mode": 420,
       "path": "tests/owned-acceptance-component-source.json",
-      "sha256": "ba05c8ddd788a09f0e715b4a073fd8759a982795b7d4da77a389898df13b751a"
+      "sha256": "1b944e51ace38ccc8a5e33fae2c0c0875523d2401c5574f20f9de604115240de"
     },
     "handoff": {
       "bytes": 5415,
       "mode": 420,
       "path": "tests/owned-acceptance-component-handoff.json",
-      "sha256": "78907ef55f34e7f0e1ff4daa531ba386b4a6b95fa0532738f5721a6899678da1"
+      "sha256": "8265da036a659ac689c7bb666866be1369afede9248130da91412b7392a0e4ca"
     },
     "roles": {
       "compatibilityEntries": [
@@ -372,7 +372,7 @@
         ".github/workflows/release.yml"
       ]
     },
-    "sourceRowsSha256": "235159f0f006eabe5d9ddb5e7c01a0dd53730abec29856883c4b07df351211ec"
+    "sourceRowsSha256": "e8bfc2a95ea902af9079ff04143ea76828bb1b29ef9fe70b2a811d4a5c710bd7"
   },
   "historicalSupersededAuthority": {
     "acceptedCommit": "ec0a52a20958d7ca8ad779a5b5d2391b52248892",
@@ -444,10 +444,10 @@
     "revision": "frozen-v4"
   },
   "installerInputLock": {
-    "bytes": 20703,
+    "bytes": 20704,
     "count": 51,
     "path": "tests/owned-native-acceptance.lock.json",
-    "sha256": "c893368d627ba36c4cbecdf50d834cdf629972791706f5cc780959343a085b2b"
+    "sha256": "2609aedfd7c4bd372d133f142c54d4e4bff2bfe710623589a8fcedf9cf92a11c"
   },
   "packager": {
     "bytes": 2416,
