@@ -7,8 +7,9 @@
 # adds that on the host side. It changes six files of the Omnigent package, so the test is about it being exactly right.
 #
 #   A  the fixtures are the release's own bytes (tests/fixtures/omnigent-0.23.0), and the patch's tables agree with them and
-#      with the pinned hashes of the result (four files are the bytes of the 0.23.0 test bed of 2026-12-17; bridge.py and
-#      native_controls.py are those of the rewrite of 2026-12-18, which was not run on a test bed)
+#      with the pinned hashes of the result (model_option_routes.py, connect.py and app.py are the bytes of the 0.23.0 test
+#      bed of 2026-12-17; models.py, bridge.py and native_controls.py are those of the rewrites of 2026-12-18, which were
+#      not run on a test bed)
 #   B  it applies to the stock package: six files, the tested bytes, .orig of the five that existed, modes kept, a hard link
 #      into a package cache not written through, --check writes nothing, a second run is a no-op
 #   C  it coexists with omnigent-agy-onboarding-patch.py on bridge.py: either order gives the same bytes
@@ -26,11 +27,20 @@
 #      row highlighted, only the requested row, ids that are the end or start of other ids), the answer (the requested model,
 #      another model, "already set", a wrapped name, a stale answer, scroll-off), the two waits and the bound of the whole call,
 #      and the taking-out of what was typed on every failure before Enter (and after Enter when the command is still in the
-#      box), with Escape for a list that stays open and an honest message when nothing works. The text of 2026-12-17
+#      box), with Escape for a list that stays open and an honest message when nothing works. With the deadline that the
+#      runner gives it: a slow terminal, a slow list, a slow answer, a tmux call that hangs, and a sweep of 1080 combinations
+#      of deadline, terminal and tmux speed, none of which may end after the deadline, give a reason that is not true of what
+#      was typed, or leave the command in the box without saying so. The text of 2026-12-17
 #      (tests/fixtures/agy-inject-model-command.2026-12-17.py) is the CONTROL: these scenarios must catch it. The runner's
-#      handler cut out of the patched native_controls.py: a refusal's reason, status and code reach the caller, a refusal that
-#      waits for the person says so, every other error keeps the generic answer. models.py against a fake `agy models`
-#      (tabs, escape codes, duplicates, errors, the 60 s cache)
+#      handler cut out of the patched native_controls.py: the ONE deadline (14 s, answered by 15 s at the latest) with a slow
+#      `agy models`, a slow answer of the server for the session's labels and a thread that does not return; the catalog taken
+#      from the cache when it is known; the answer BEFORE the server is told the model (a mirror that never answers does not
+#      hold it, a failed one publishes as before); one change at a time for a conversation, also when a request was given up;
+#      a refusal's reason, status and code reach the caller, a refusal that waits for the person says so, every other error
+#      keeps the generic answer; and, together with the real inject_model_command on fake terminals on the real clock, the
+#      whole chain. models.py against a fake `agy models` (tabs, escape codes, duplicates, errors, the 300 s catalog, one run
+#      of `agy models` for any number of callers, a caller that runs out of time while the run goes on, failures shared and
+#      never cached)
 #   I  with PA_TEST_OMNIGENT_PYTHON (a python that has Omnigent 0.23.0 and its dependencies): the patched copy of the real
 #      package imports, and the scenarios of H run again on the real bridge module and in the namespace of the real
 #      native_controls module (real JSONResponse, Response, httpx, asyncio and logger). Skipped on a machine without it; a
@@ -83,24 +93,26 @@ trap cleanup EXIT
 # Nothing here may reach the machine's own Omnigent: the patch's default roots are under HOME, and PI_AGENT_HOME scopes it.
 export HOME="$WORK/home"; mkdir -p "$HOME"; unset PI_AGENT_HOME
 
-# The files of the tested patch, in the order the patch writes them, and the SHA-256 of what each must become. models.py,
-# model_option_routes.py, connect.py and app.py are the bytes that were run on the 0.23.0 test bed on 2026-12-17. bridge.py and
-# native_controls.py are the bytes of the rewrite of 2026-12-18 (the box before the command, the highlighted row, the model named
-# in agy's answer, the waits, the clearing, the reasons the runner returns): written and checked by AI against a fake agy terminal
-# and the import of the real package, NOT run on a test bed. The patch's data is checked against these, not against itself.
+# The files of the tested patch, in the order the patch writes them, and the SHA-256 of what each must become.
+# model_option_routes.py, connect.py and app.py are the bytes that were run on the 0.23.0 test bed on 2026-12-17. models.py,
+# bridge.py and native_controls.py are the bytes of the rewrites of 2026-12-18 (the box before the command, the highlighted row,
+# the model named in agy's answer, the waits, the clearing, the reasons the runner returns, and for the page's model pick the one
+# deadline, the shared catalog with its single flight, the answer before the server is told the model): written and checked by AI
+# against fakes (a fake agy terminal, a fake `agy models`, stand-ins for the server) and the import of the real package, NOT run
+# on a test bed. The patch's data is checked against these, not against itself.
 ANT=harnesses/antigravity_native
 SIX="$ANT/models.py $ANT/bridge.py runner/native_controls.py runner/model_option_routes.py host/connect.py runner/app.py"
 FIVE="$ANT/bridge.py runner/native_controls.py runner/model_option_routes.py host/connect.py runner/app.py"
 golden() { case "$1" in
-  "$ANT/models.py")                  echo b27d0ddbdca6008f5790bb31acb5fb516231e0dcb7f0c55b678fb58c6b9332f2;;
-  "$ANT/bridge.py")                  echo 8fd076212cf167b63ea6812ec5761a1f4cf6af8d537c022f8072deac6a17649f;;
-  runner/native_controls.py)         echo b4ad17cffc42f0da35ee88e411c27200af8f32be80b1420e840e347ddcc8c6c8;;
+  "$ANT/models.py")                  echo 50b86826bcee1db7ee4e3636f5a10f03287d840d94bbe600adb73ceb02aa1082;;
+  "$ANT/bridge.py")                  echo ce80fcadd38005cf731c014e9f933a10d86da32b784f8f2c78b335c3ecdce677;;
+  runner/native_controls.py)         echo ee1125e5f12a48058ce369c8b1b95a5d3c77ae95a793adf85f68b51c31db8a5e;;
   runner/model_option_routes.py)     echo 64ae1d5dc49a8c6e18596227ad46a6082d43aea7ed412719338210aab6a9a972;;
   host/connect.py)                   echo cb6a36cca9f8e65aa25486cfb15945c43dde4c3608b7d1eb02555ec1bb1b6e2c;;
   runner/app.py)                     echo 93ff11daf58d3e48aca97a3df5b3e8a32b4be79d81ae3d5a849f96027c61f6ce;;
 esac; }
 # bridge.py after BOTH patches (either order), and after the onboarding patch alone
-BRIDGE_BOTH=df99da29ab35edd91e00ed23d392187e70f3a2b43daed6f17926fb35e76dc36f
+BRIDGE_BOTH=5e452f5f0cfc38c93afda8ef3c441cf824a4f14e3ebd1b5995be3bdeb1ca1b84
 BRIDGE_ONBOARDING_ONLY=66ab6d9a1b316828dc0ebc8afa14b341a803d11f69882b123ea6bf17ae1690e0
 
 # mktree <dir> [omnigent version] -> prints the site-packages path of a throwaway copy of the stock 0.23.0 files
@@ -421,22 +433,54 @@ for node in ast.walk(fn[0]):
     elif isinstance(node, (ast.FunctionDef, ast.ClassDef)): stores.add(node.name)
     elif isinstance(node, ast.ExceptHandler) and node.name: stores.add(node.name)
 free = loads - stores - set(dir(builtins))
-assert {"_run_tmux", "_capture_pane", "_wait_for_tmux_info", "_session_alive", "_agy_input_region", "_agy_draft_candidate_lines", "_agy_separator_line", "_AGY_IDLE_MARKER", "_AGY_ACTIVE_MARKER", "_TMUX_POLL_INTERVAL_S", "re", "time"} <= free, free
+assert {"_wait_for_tmux_info", "_agy_input_region", "_agy_draft_candidate_lines", "_agy_separator_line", "_AGY_IDLE_MARKER", "_AGY_ACTIVE_MARKER", "_TMUX_POLL_INTERVAL_S", "_TMUX_SEND_TIMEOUT_S", "re", "time", "subprocess"} <= free, free
+# it runs its own tmux calls, each with the time that is left, and not the stock helpers (which each allow ten seconds)
+assert not ({"_run_tmux", "_capture_pane", "_session_alive"} & free), free
 missing = free - top
 assert not missing, f"undefined in bridge.py: {sorted(missing)}"
+PYEOF
+pyt "$sp/omnigent/runner/native_controls.py" <<'PYEOF' && ok "the runner's handler and the function that tells the server the model: every name they use is a name of build_native_controls() (a parameter or a local), a module-level name of native_controls.py, or a builtin (a symtable check)" || no "the handler uses a name that build_native_controls() and native_controls.py lack" "$(pyt_err)"
+import builtins, symtable, sys
+src = open(sys.argv[1], encoding="utf-8").read()
+top = symtable.symtable(src, "native_controls.py", "exec")
+module_names = {s.get_name() for s in top.get_symbols() if s.is_assigned() or s.is_imported() or s.is_namespace()}
+build = next(c for c in top.get_children() if c.get_name() == "build_native_controls")
+build_names = {s.get_name() for s in build.get_symbols() if s.is_local() or s.is_parameter()}
+def find(table, name):
+    for child in table.get_children():
+        if child.get_name() == name:
+            return child
+        found = find(child, name)
+        if found is not None:
+            return found
+for fn in ("_record_antigravity_native_model", "_handle_antigravity_native_model_change"):
+    table = find(build, fn)
+    assert table is not None, fn
+    free = {s.get_name() for s in table.get_symbols() if s.is_free()}
+    assert free <= build_names, f"{fn}: not names of build_native_controls(): {sorted(free - build_names)}"
+    glob = {s.get_name() for s in table.get_symbols() if s.is_global() and s.is_referenced()}
+    missing = {n for n in glob if n not in module_names and not hasattr(builtins, n)}
+    assert not missing, f"{fn}: not defined in native_controls.py: {sorted(missing)}"
+    if fn == "_handle_antigravity_native_model_change":
+        want = {"_active_turns", "_background_tasks", "_native_pane_status", "server_client", "_record_antigravity_native_model"}
+        assert want <= free, f"the handler should use {sorted(want - free)}"
+        assert {"_antigravity_model_changes", "_ANTIGRAVITY_MODEL_CHANGE_BUDGET_S", "_ANTIGRAVITY_MODEL_CHANGE_SWITCH_S", "_ANTIGRAVITY_LABELS_WAIT_S", "_ANTIGRAVITY_MODEL_CHANGE_GRACE_S"} <= glob, sorted(glob)
 PYEOF
 text="$(cat "$sp/omnigent/runner/app.py" "$sp/omnigent/runner/native_controls.py" "$sp/omnigent/runner/model_option_routes.py" "$sp/omnigent/host/connect.py")"
 n1="$(grep -c 'handle_antigravity_native_model_change' "$sp/omnigent/runner/native_controls.py")"; n2="$(grep -c '_handle_antigravity_native_model_change' "$sp/omnigent/runner/app.py")"
 n3="$(grep -c 'antigravity-model-options' "$sp/omnigent/runner/model_option_routes.py")"; n4="$(grep -c 'harness == "antigravity-native"' "$sp/omnigent/host/connect.py")"
 [ "$n1" -ge 3 ] && [ "$n2" -ge 2 ] && [ "$n3" -ge 1 ] && [ "$n4" -ge 1 ] && ok "the four wiring points are there: the runner's handler and its dispatch, the model-options route, the host's answer" || no "wiring points" "$n1 $n2 $n3 $n4"
 
-echo "H. the behaviour of inject_model_command and models.py"
-cat > "$WORK/behave_inject.py" <<'PYEOF'
-"""inject_model_command against a fake agy terminal. Usage: behave_inject.py ast <bridge.py> <old text> | module x <old text>
+echo "H. the behaviour of inject_model_command, the runner's handler and models.py"
+# The fake terminal that the function-level script and the handler script share.
+cat > "$WORK/agyfake.py" <<'PYEOF'
+"""A fake agy terminal for inject_model_command (shared by behave_inject.py and behave_handler.py).
 
-`ast` runs the function and the helpers it needs, cut out of the patched bridge.py (this needs no Omnigent); `module` imports the
-real module (a python that has Omnigent 0.23.0). The tmux seams and the clock are replaced either way. The clock moves only when
-the code sleeps, so a five second wait costs nothing and no scenario can flake.
+`load` runs the function and the helpers it needs, cut out of the patched bridge.py (this needs no Omnigent), or takes the real
+module (a python that has Omnigent 0.23.0). The tmux calls (subprocess.run, the one seam the function uses), the wait for the
+terminal's advertisement and the clock are replaced either way. On the fake clock (Clock) the time moves only when the code
+sleeps or a tmux call takes its time, so a five second wait costs nothing and no scenario can flake; the real clock (RealClock)
+is for the one place where the handler and the function are run together.
 
 The fake terminal is not agy. It is built from what was captured from agy 1.5.25 (the idle input box between two rules with the
 notice block above it, the slash menu BELOW the box with the selected row marked "> ", the other rows indented, a blank row, the
@@ -444,10 +488,9 @@ key hint "enter Select" and the "esc to cancel" footer, and the transcript rows 
 the strings of the agy binary (the four mode hints). What agy draws for the list of `/model <id>` itself (assumed: the same list
 under the box), whether it wraps or cuts a long row, and how it reacts to Home, kill-to-end and Escape were not captured; the
 scenarios that depend on that say so."""
-import ast, inspect, re, sys, types
+import ast, inspect, re, subprocess, time, types
 from pathlib import Path
 
-mode, target, old_path = sys.argv[1], sys.argv[2], sys.argv[3]
 HINTS = {  # the strings of the agy 1.5.25 binary; Default mode draws none
     "auto": "Auto mode: edits & safe commands auto-approved (shift+tab to cycle)",
     "plan": "Plan mode: research & plan only (shift+tab to cycle)",
@@ -471,6 +514,16 @@ class Clock:
         self.now += seconds
 
 
+class RealClock:
+    @property
+    def now(self):
+        return time.monotonic()
+    def monotonic(self):
+        return time.monotonic()
+    def sleep(self, seconds):
+        time.sleep(seconds)
+
+
 def wrap(text, width, style="word", indent=2):
     """Break text into rows of at most `width` characters: at spaces with a hanging indent (word), or anywhere (char)."""
     rows, rest = [], text
@@ -488,19 +541,27 @@ def wrap(text, width, style="word", indent=2):
     return rows
 
 
+class Process:
+    def __init__(self, returncode=0, stdout="", stderr=""):
+        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+
 class FakeAgy:
-    """The screen of agy: transcript, notice, input box, list under the box, footer; and what the keys do to them."""
+    """The screen of agy: transcript, notice, input box, list under the box, footer; and what the keys do to them.
+
+    tmux_time: how long a tmux call takes, in seconds (a number, or a function of (this terminal, the tmux arguments))."""
     def __init__(self, clock, *, width=80, wrap_style="word", hint=None, hint_after_clear=False, box="", busy=False, history=(), history_rows=40,
                  menu_delay=0.0, answer_delay=0.0, marker=True, selected=0, menu_models=None, filter_menu=True, ctrl_keys=True,
                  escape_closes_menu=True, sticky_menu=False, enter_lost=False, applies=None, answer_style="set", answer_text=None, alive=True,
-                 info_wait=0.0, info_error=None, footer_hidden=False, current=HIGH[1], show_hint_line=True, fail_on=None, box_after_enter="", answers_before=(), menu_above=False):
+                 info_wait=0.0, info_error=None, footer_hidden=False, current=HIGH[1], show_hint_line=True, fail_on=None, box_after_enter="", answers_before=(), menu_above=False,
+                 tmux_time=0.0):
         self.__dict__.update(locals())
         del self.__dict__["self"], self.__dict__["clock"]
         self.clock = clock
         self.history = list(history)
         self.menu_models = list(MODELS if menu_models is None else menu_models)
         self.cursor, self.typed_at, self.menu_open, self.touched = len(box), None, False, bool(box)
-        self.pending, self.keys, self.info_calls, self.applied = None, [], 0, []
+        self.pending, self.keys, self.info_calls, self.applied, self.tmux_calls = None, [], 0, [], []
 
     def menu(self):
         """The rows of the list under the box (None: no list is open)."""
@@ -578,19 +639,54 @@ class FakeAgy:
         rows = [*self.answers_before, *wrap("  ⎿  " + (self.answer_text or f"Model {verb} to {picked}"), self.width, "word", 5)]
         self.pending = (self.clock.now + self.answer_delay, rows)
 
+    def took(self, args):
+        return self.tmux_time(self, args) if callable(self.tmux_time) else self.tmux_time
+
+    def advertise(self, clock, timeout_s, socket="/fake/socket"):
+        """The module's _wait_for_tmux_info: the terminal is advertised after info_wait, or the wait gives up after timeout_s."""
+        self.info_calls += 1
+        if self.info_error:
+            raise RuntimeError(self.info_error)
+        if self.info_wait > timeout_s:
+            clock.sleep(timeout_s)
+            raise RuntimeError(f"antigravity-native tmux target was not advertised within {timeout_s:.0f}s (is the agy terminal running on this host?)")
+        clock.sleep(self.info_wait)
+        return {"socket_path": socket, "tmux_target": "fake:0.0"}
+
+    def tmux(self, clock, argv, timeout):
+        """subprocess.run of one tmux call: it takes its time, and is killed (TimeoutExpired) at the limit it was given."""
+        args = tuple(argv[3:])
+        self.tmux_calls.append((args, timeout))
+        took = self.took(args)
+        if timeout is not None and took > timeout:
+            clock.sleep(timeout)
+            raise subprocess.TimeoutExpired(argv, timeout)
+        clock.sleep(took)
+        if args[0] == "send-keys":
+            if self.fail_on and self.fail_on(args):
+                return Process(1, "", "can't find pane")
+            self.key("-l" in args, args[args.index("-l") + 1] if "-l" in args else args[-1])
+            return Process()
+        if args[0] == "has-session":
+            return Process(0 if self.alive else 1)
+        if args[0] == "capture-pane":
+            return Process(0, self.render())
+        raise AssertionError(argv)
+
     def install(self, ns, clock):
-        def info(bridge_dir, *, timeout_s):
-            self.info_calls += 1
-            if self.info_error:
-                raise RuntimeError(self.info_error)
-            clock.sleep(self.info_wait)
-            return {"socket_path": "/fake/socket", "tmux_target": "fake:0.0"}
+        """Put the seams into the namespace of the function: the terminal's advertisement, the tmux calls (the function runs
+        them through subprocess.run), the clock; and the module's own tmux helpers, which the text of 2026-12-17 (the control) uses."""
+        def run(argv, *, check=False, capture_output=False, text=False, timeout=None):
+            assert argv[:3] == ["tmux", "-S", "/fake/socket"], argv
+            return self.tmux(clock, argv, timeout)
         def run_tmux(socket_path, *args):
             if self.fail_on and self.fail_on(args):
                 raise RuntimeError("tmux command failed (rc=1): can't find pane")
             if args[:1] == ("send-keys",):
                 self.key("-l" in args, args[args.index("-l") + 1] if "-l" in args else args[-1])
-        ns["_wait_for_tmux_info"] = info
+        ns["_wait_for_tmux_info"] = lambda bridge_dir, *, timeout_s: self.advertise(clock, timeout_s)
+        ns["subprocess"] = types.SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired)
+        ns["_TMUX_SEND_TIMEOUT_S"] = 10.0
         ns["_session_alive"] = lambda socket_path, tmux_target: self.alive
         ns["_capture_pane"] = lambda socket_path, tmux_target: self.render()
         ns["_run_tmux"] = run_tmux
@@ -598,14 +694,29 @@ class FakeAgy:
         ns["time"] = types.SimpleNamespace(monotonic=clock.monotonic, sleep=clock.sleep)
 
 
-def load():
+def install_many(ns, agys, clock):
+    """The seams for several terminals at once (the function is given Path('/bridges/<name>'); tmux is told '/fake/<name>')."""
+    def run(argv, *, check=False, capture_output=False, text=False, timeout=None):
+        return agys[argv[2].rsplit("/", 1)[1]].tmux(clock, argv, timeout)
+    ns["_wait_for_tmux_info"] = lambda bridge_dir, *, timeout_s: agys[bridge_dir.name].advertise(clock, timeout_s, socket=f"/fake/{bridge_dir.name}")
+    ns["subprocess"] = types.SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired)
+    ns["_TMUX_SEND_TIMEOUT_S"] = 10.0
+    ns["_TMUX_POLL_INTERVAL_S"] = 0.2
+    ns["time"] = types.SimpleNamespace(monotonic=clock.monotonic, sleep=clock.sleep)
+
+
+SEAMS = ("_wait_for_tmux_info", "subprocess", "_TMUX_SEND_TIMEOUT_S", "_session_alive", "_capture_pane", "_run_tmux", "_TMUX_POLL_INTERVAL_S", "time")
+
+
+def load(mode, target):
+    """The namespace of the function: the real bridge module's (mode "module"), or a cut-out of the patched bridge.py ("ast")."""
     if mode == "module":
         import omnigent.harnesses.antigravity_native.bridge as bridge
         return vars(bridge)
     source = open(target, encoding="utf-8").read()
     tree = ast.parse(source)
     want_defs = {"_agy_input_region", "_agy_draft_candidate_lines", "_agy_separator_line", "inject_model_command"}
-    want_vars = {"_TMUX_POLL_INTERVAL_S", "_AGY_IDLE_MARKER", "_AGY_ACTIVE_MARKER", "_AGY_PASTE_PLACEHOLDER_RE", "_AGY_SEPARATOR_CHAR", "_AGY_BOX_GLYPHS"}
+    want_vars = {"_TMUX_POLL_INTERVAL_S", "_TMUX_SEND_TIMEOUT_S", "_AGY_IDLE_MARKER", "_AGY_ACTIVE_MARKER", "_AGY_PASTE_PLACEHOLDER_RE", "_AGY_SEPARATOR_CHAR", "_AGY_BOX_GLYPHS"}
     nodes, found = [], set()
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and node.name in want_defs:
@@ -628,23 +739,42 @@ class Got:
         self.took, self.agy, self.keys = took, agy, list(agy.keys)
 
 
-def call(ns, agy, clock, model=MODEL, display=DISPLAY, timeout_s=5.0, confirm_timeout_s=5.0):
-    saved = ns.get("time")
+def call(ns, agy, clock, model=MODEL, display=DISPLAY, timeout_s=5.0, confirm_timeout_s=5.0, deadline_s=None):
+    """Run the function against the terminal. deadline_s: the whole call has to be over this many seconds from now (the function of
+    2026-12-17 has no such parameter, and is then run without one)."""
+    saved = {name: ns[name] for name in SEAMS if name in ns}
     agy.install(ns, clock)
     function = ns["inject_model_command"]
+    parameters = inspect.signature(function).parameters
     kwargs = {"model": model, "display_name": display, "timeout_s": timeout_s}
-    if "confirm_timeout_s" in inspect.signature(function).parameters:
+    if "confirm_timeout_s" in parameters:
         kwargs["confirm_timeout_s"] = confirm_timeout_s
+    if "deadline" in parameters and deadline_s is not None:
+        kwargs["deadline"] = clock.monotonic() + deadline_s
     started, error = clock.now, None
     try:
         function(Path("/fake/bridge"), **kwargs)
     except Exception as exc:  # the test looks at the type and the words
         error = exc
     finally:
-        if saved is not None:
-            ns["time"] = saved
+        for name in SEAMS:
+            if name in saved:
+                ns[name] = saved[name]
+            else:
+                ns.pop(name, None)
     return Got(error, clock.now - started, agy)
+PYEOF
+cat > "$WORK/behave_inject.py" <<'PYEOF'
+"""inject_model_command against a fake agy terminal (tests' agyfake.py). Usage: behave_inject.py ast <bridge.py> <old text> | module x <old text>
 
+`ast` runs the function and the helpers it needs, cut out of the patched bridge.py (this needs no Omnigent); `module` imports the
+real module (a python that has Omnigent 0.23.0). The clock is fake: it moves only when the code sleeps or a tmux call takes its
+time, so a five second wait costs nothing and no scenario can flake."""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from agyfake import *
+
+mode, target, old_path = sys.argv[1], sys.argv[2], sys.argv[3]
 
 OUTCOMES = []   # (tag, label, what was wrong with the behaviour, what was wrong with the attributes) of the run that is on
 def check(ns, label, tag, kw=None, call_kw=None, *, ok=False, reason=None, status=None, code=None, person=None, words=(), notwords=(),
@@ -725,7 +855,7 @@ def cases(ns):
 
     # ---- the list: shown, and the right row highlighted (or alone) before Enter
     c("the list never shows: nothing is submitted and the typed command is taken out", "clear", {"menu_delay": 99.0}, reason="picker_not_shown", status=503, code="antigravity_native_picker_not_shown",
-      words=["did not show the requested model choice; no command was submitted"], notwords=["could not be removed"], keys=[TYPED, *CLEAR], box="", max_took=5.0 + 2.8)
+      words=["did not show the requested model choice within 5 s", "no command was submitted"], notwords=["could not be removed"], keys=[TYPED, *CLEAR], box="", max_took=5.0 + 2.8)
     c("... with agy's hint in the box before", "clear", {"menu_delay": 99.0, "hint": HINTS["auto"]}, reason="picker_not_shown", keys=[TYPED, *CLEAR], box="")
     c("... and agy draws the hint again after the clear", "clear", {"menu_delay": 99.0, "hint": HINTS["auto"], "hint_after_clear": True}, reason="picker_not_shown", keys=[TYPED, *CLEAR], box="")
     c("... and the hint wrapped over rows comes back", "clear", {"menu_delay": 99.0, "hint": HINTS["auto"], "hint_after_clear": True, "width": 60}, reason="picker_not_shown", keys=[TYPED, *CLEAR], box="")
@@ -797,6 +927,81 @@ def cases(ns):
       words=["could not be removed"])
 
 
+    # ---- one deadline for the whole call (the runner passes 14 s): every wait gets the smaller of its own limit and the time left
+    D = 14.0
+    c("a switch with a deadline is the same as one without", "overall", {}, {"deadline_s": D}, ok=True, keys=[TYPED, ENTER], max_took=1.0)
+    c("the terminal is never advertised and 3 s are left: the wait is 3 s, nothing is typed", "overall", {"info_wait": 99.0}, {"deadline_s": 3.0},
+      reason="terminal_unavailable", status=503, code="antigravity_native_terminal_unavailable", words=["within 3s"], keys=[], min_took=3.0, max_took=3.01)
+    c("... and 5 s when more is left (the wait's own limit)", "overall", {"info_wait": 99.0}, {"deadline_s": D},
+      reason="terminal_unavailable", words=["within 5s"], keys=[], min_took=5.0, max_took=5.01)
+    c("the terminal answers at 4.9 s of 8: 3.1 s are too little to type safely, so nothing is typed and the reason is the time", "overall",
+      {"info_wait": 4.9}, {"deadline_s": 8.0}, reason="timeout", status=503, code="antigravity_native_model_timeout",
+      words=["Only 3.1 s were left", "nothing was typed"], keys=[], max_took=4.91)
+    c("5.5 s are enough to type: the list, the answer and the taking out still fit", "overall", {}, {"deadline_s": 5.5}, ok=True, keys=[TYPED, ENTER])
+    c("5.4 s are not: nothing is typed", "overall", {}, {"deadline_s": 5.4}, reason="timeout", code="antigravity_native_model_timeout",
+      words=["Only 5.4 s were left", "nothing was typed"], keys=[], box="")
+    c("a deadline that is already past: nothing is done", "overall", {}, {"deadline_s": -1.0}, reason="timeout", words=["nothing was typed"], keys=[], max_took=0.01)
+    c("the list never shows, 14 s: the wait is its own 5 s, then the text is taken out", "overall", {"menu_delay": 99.0}, {"deadline_s": D},
+      reason="picker_not_shown", words=["within 5 s", "no command was submitted"], notwords=["could not be removed"], keys=[TYPED, *CLEAR], box="", min_took=5.0, max_took=5.5)
+    c("the list never shows, 8 s: the wait is cut to 3.5 s, so that agy's answer and the taking out still fit", "overall", {"menu_delay": 99.0}, {"deadline_s": 8.0},
+      reason="picker_not_shown", words=["within 3.5 s"], keys=[TYPED, *CLEAR], box="", min_took=3.5, max_took=8.0)
+    c("the answer never comes, 14 s: the wait is its own 5 s", "overall", {"answer_delay": 99.0}, {"deadline_s": D},
+      reason="not_confirmed", words=["within 5 s", "may still apply"], keys=[TYPED, ENTER], min_took=5.0, max_took=5.5)
+    c("the answer never comes, 6.5 s: the wait is cut to 4 s, so that the taking out still fits", "overall", {"answer_delay": 99.0}, {"deadline_s": 6.5},
+      reason="not_confirmed", words=["within 4 s", "may still apply"], keys=[TYPED, ENTER], min_took=4.0, max_took=6.5)
+    c("... and an answer at 3.5 s inside that cut wait is taken", "overall", {"answer_delay": 3.5}, {"deadline_s": 6.5}, ok=True, keys=[TYPED, ENTER])
+    slow_once_typed = lambda seconds: (lambda agy, args: seconds if args[0] == "capture-pane" and agy.typed_at is not None else 0.0)
+    c("every look at the screen takes 2 s once the command is typed: the list is seen at 2 s, 4 s are left, Enter would leave no time for the answer, so it is not pressed", "overall",
+      {"tmux_time": slow_once_typed(2.0)}, {"deadline_s": 6.0}, reason="timeout", code="antigravity_native_model_timeout", words=["Enter was not pressed", "no command was submitted"],
+      keys=[TYPED, *CLEAR], max_took=6.0)
+    c("tmux hangs at the first call: it is cut at 10 s, its own limit, and nothing was typed", "overall", {"tmux_time": 99.0}, {"deadline_s": D},
+      reason="timeout", status=503, code="antigravity_native_model_timeout", words=["did not answer in time", "nothing was typed"], keys=[], min_took=10.0, max_took=10.01)
+    c("... or at the time that is left, when that is less", "overall", {"tmux_time": 99.0}, {"deadline_s": 4.0}, reason="timeout", words=["nothing was typed"], keys=[], min_took=4.0, max_took=4.01)
+    c("tmux hangs at the typing: Enter is not pressed, nothing of it reached the box, and the message says so", "overall", {"tmux_time": lambda agy, args: 99.0 if "-l" in args else 0.0}, {"deadline_s": D},
+      reason="timeout", words=["did not answer in time", "Enter was not pressed"], notwords=["could not be removed"], keys=CLEAR, box="", min_took=10.0, max_took=10.01)
+    c("tmux hangs at Enter: it may or may not have arrived, the typed text is taken out, and the message says so", "overall", {"tmux_time": lambda agy, args: 99.0 if args[-1] == "Enter" else 0.0}, {"deadline_s": D},
+      reason="timeout", words=["after Enter", "may have been submitted", "check the model shown in the terminal"], keys=[TYPED, *CLEAR], box="", max_took=10.01)
+    c("tmux hangs at the typing, 8 s: the call is cut at 5.5 s, which leaves the taking out its 2.5 s, and the text is taken out", "overall", {"tmux_time": lambda agy, args: 99.0 if "-l" in args else 0.0}, {"deadline_s": 8.0},
+      reason="timeout", words=["did not answer in time", "Enter was not pressed"], notwords=["could not be removed"], keys=CLEAR, box="", min_took=5.5, max_took=6.2)
+    c("tmux hangs at Enter, 8 s: the call is cut at 5.5 s, which leaves the taking out its 2.5 s, and the text is taken out", "overall", {"tmux_time": lambda agy, args: 99.0 if args[-1] == "Enter" else 0.0}, {"deadline_s": 8.0},
+      reason="timeout", words=["after Enter", "may have been submitted"], notwords=["could not be removed"], keys=[TYPED, *CLEAR], box="", min_took=5.5, max_took=6.2)
+    c("tmux hangs at every look once the command is typed: the text cannot be taken out before the deadline, the message says so, and the call ends AT the deadline", "overall",
+      {"tmux_time": slow_once_typed(99.0)}, {"deadline_s": D}, reason="picker_not_shown", words=["could not be removed from the input box; clear it in the terminal"], keys=[TYPED, *CLEAR],
+      min_took=D, max_took=D + 0.01)
+    c("every tmux call takes 3 s (not hung, slow): still over by the deadline, the wait for the list is what is left of it", "overall", {"tmux_time": 3.0}, {"deadline_s": D},
+      reason="picker_not_shown", words=["could not be removed"], max_took=D + 0.01)
+
+
+def sweep(ns):
+    """Whatever the terminal does, with any deadline: the call is over by it, ends in success or in an answer with a reason, claims no
+    success that did not happen, and does not leave the command in the input box without saying so."""
+    typed = lambda seconds: (lambda agy, args: seconds if args[0] == "capture-pane" and agy.typed_at is not None else 0.0)
+    slow = {"fast": 0.0, "each look takes 2 s once typed": typed(2.0), "each look hangs once typed": typed(99.0), "every call 3 s": 3.0, "every call hangs": 99.0,
+            "Enter hangs": lambda agy, args: 99.0 if args[-1] == "Enter" else 0.0}
+    problems, count = [], 0
+    for deadline in (6.0, 8.0, 14.0):
+        for info_wait in (0.0, 4.9, 99.0):
+            for menu_delay in (0.0, 1.0, 2.0, 4.4, 99.0):
+                for answer_delay in (0.0, 2.5, 4.6, 99.0):
+                    for name, tmux_time in slow.items():
+                        clock = Clock()
+                        agy = FakeAgy(clock, info_wait=info_wait, menu_delay=menu_delay, answer_delay=answer_delay, tmux_time=tmux_time)
+                        got = call(ns, agy, clock, deadline_s=deadline)
+                        count += 1
+                        where = f"deadline {deadline}, terminal after {info_wait}, list after {menu_delay}, answer after {answer_delay}, tmux {name}: "
+                        if got.took > deadline + 0.01:
+                            problems.append(where + f"took {got.took:.2f} s")
+                        if got.kind not in (None, "RuntimeError") or (got.kind and not got.info):
+                            problems.append(where + f"{got.kind} {got.message!r} without a reason")
+                        if got.kind is None and agy.applied != [DISPLAY]:
+                            problems.append(where + f"reported success but agy applied {agy.applied}")
+                        if got.kind and ENTER not in got.keys and agy.box == COMMAND and "could not be removed" not in got.message:
+                            problems.append(where + f"the command was left in the box without a word: {got.message!r}")
+                        if got.kind and (got.info or {}).get("reason") == "timeout" and ("nothing was typed" in got.message) != (not got.keys):
+                            problems.append(where + f"'nothing was typed' does not match the keys {got.keys}: {got.message!r}")
+    return count, problems
+
+
 def run(ns):
     del OUTCOMES[:]
     cases(ns)
@@ -804,20 +1009,24 @@ def run(ns):
 
 
 problems = []
-patched = run(load())
+patched = run(load(mode, target))
 for tag, label, behaviour, attributes in patched:
     if behaviour or attributes:
         problems.append(f"the patched function, {label}: " + "; ".join(behaviour + attributes))
+swept, found = sweep(load(mode, target))
+problems += [f"sweep, {line}" for line in found[:20]]
+if len(found) > 20:
+    problems.append(f"sweep: {len(found) - 20} more")
 
 # The CONTROL: the text of 2026-12-17 (tests/fixtures/agy-inject-model-command.2026-12-17.py) over the same fake. The scenarios that
 # are about what it did wrong must catch it, and the ones about what it did right must not.
-control_ns = dict(load())
+control_ns = dict(load(mode, target))
 exec(compile(open(old_path, encoding="utf-8").read(), old_path, "exec"), control_ns)
 control = run(control_ns)
 caught = {}
 for tag, label, behaviour, attributes in control:
     caught.setdefault(tag, [0, 0])[1 if behaviour else 0] += 1
-for tag in ("wrapped-hint", "hint-modes", "hint-redrawn", "wrong-row", "wrong-model", "clear", "deadline"):
+for tag in ("wrapped-hint", "hint-modes", "hint-redrawn", "wrong-row", "wrong-model", "clear", "deadline", "overall"):
     if caught.get(tag, [0, 0])[1] == 0:
         problems.append(f"control: no scenario of the group {tag!r} catches the text of 2026-12-17")
 wrong = [label for tag, label, behaviour, attributes in control if tag == "kept" and behaviour and not label.startswith("known limit")]
@@ -826,30 +1035,56 @@ must_hold = ("a normal switch", "'Model already set to' confirms", "a draft (the
 for tag, label, behaviour, attributes in control:
     if label.startswith(must_hold) and behaviour:
         problems.append(f"control: the text of 2026-12-17 should pass {label!r}: {behaviour}")
+# the sweep over the control: it has no deadline, so it must be caught too (it takes longer than the deadline, or types without time)
+_, control_found = sweep(control_ns)
+if not control_found:
+    problems.append("control: the sweep does not catch the text of 2026-12-17")
 if problems:
     print("\n".join(problems)); sys.exit(1)
-print(f"ok ({len(patched)} scenarios; the control of 2026-12-17 is caught by {sum(c[1] for c in caught.values())} of {len(control)})")
+print(f"ok ({len(patched)} scenarios and a sweep of {swept} combinations of deadline, terminal and tmux speed; the control of 2026-12-17 is caught by {sum(c[1] for c in caught.values())} of {len(control)} scenarios and by the sweep)")
 PYEOF
 sp="$(mktree "$WORK/h")"; run --site-packages "$sp" >/dev/null
 OLDFN="$HERE/tests/fixtures/agy-inject-model-command.2026-12-17.py"
 [ -f "$OLDFN" ] || die "missing $OLDFN (the control of section H)"
-out="$("$PY" -I -B "$WORK/behave_inject.py" ast "$sp/omnigent/$ANT/bridge.py" "$OLDFN" 2>&1)" && ok "inject_model_command (cut out of the patched bridge.py, fake agy terminal on a fake clock): the box before the command, the row that is highlighted, the answer that names the model, the two waits, the clearing of what was typed -- and the text of 2026-12-17 as the control: $out" || no "inject_model_command behaviour" "$out"
+out="$("$PY" -I -B "$WORK/behave_inject.py" ast "$sp/omnigent/$ANT/bridge.py" "$OLDFN" 2>&1)" && ok "inject_model_command (cut out of the patched bridge.py, fake agy terminal on a fake clock): the box before the command, the row that is highlighted, the answer that names the model, the waits, the ONE deadline (a slow terminal, a slow list, a slow answer, a hung tmux, every combination of a sweep), the clearing of what was typed -- and the text of 2026-12-17 as the control: $out" || no "inject_model_command behaviour" "$out"
 cat > "$WORK/behave_handler.py" <<'PYEOF'
 """The runner's handler for a model change of an Antigravity conversation (native_controls.py, patched).
-Usage: behave_handler.py ast <native_controls.py> | module <native_controls.py of the real package>
+Usage: behave_handler.py ast <native_controls.py> <bridge.py> | module <native_controls.py of the real package> <bridge.py>
 
-The handler is a function inside build_native_controls(). It is cut out of the patched file with ast and run here with its
-closure names supplied: `ast` gives it stand-ins for everything it uses (no Omnigent needed), `module` runs it in the namespace of the
-real module (real JSONResponse, Response, httpx, asyncio, logger) with only inject_model_command, the model list and the session
-labels replaced. What it must do: pass the reason, the status and the code that inject_model_command carries on to the caller (the
-server shows the detail to the person), mark a refusal that waits for the person, and keep the generic answer for every other error."""
-import ast, asyncio, json, logging, sys, textwrap, types
+The handler is a function inside build_native_controls(). It is cut out of the patched file with ast, together with the function that
+tells the server the model and the module-level names it uses, and run here with its closure names supplied: `ast` gives it stand-ins
+for everything it uses (no Omnigent needed), `module` runs it in the namespace of the real module (real JSONResponse, Response,
+httpx, asyncio, logger) with only inject_model_command, the model list and the session labels replaced. What it must do:
+  - answer within one deadline (14 s from the request): the model list is waited for with the time that is left, the labels with at
+    most 2 s, the thread that types with the deadline it is given and one more second, and the person is answered by then;
+  - ask `agy models` only when no fresh list is known;
+  - pass the reason, the status and the code that inject_model_command and the model list carry on to the caller (the server shows the
+    detail to the person), mark a refusal that waits for the person, and keep the generic answer for every other error;
+  - answer BEFORE the server is told the model (the mirror runs on in the background, and the fallback publish stays);
+  - never type into one terminal from two requests at once, also when a request was given up while its thread still runs.
+The last part runs the handler and the real inject_model_command together on the real clock, with a fake terminal, to show the
+whole chain answering by the deadline."""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ast, asyncio, gc, json, logging, textwrap, threading, time, types, urllib.parse
+import agyfake
 
-mode, path = sys.argv[1], sys.argv[2]
+mode, path, bridge_path = sys.argv[1], sys.argv[2], sys.argv[3]
 source = open(path, encoding="utf-8").read()
-node = next(n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.AsyncFunctionDef) and n.name == "_handle_antigravity_native_model_change")
-text = textwrap.dedent("".join(source.splitlines(keepends=True)[node.lineno - 1:node.end_lineno]))
-assert "confirm_timeout_s=5.0" in text and "agy_model_switch" in text, "the patched handler does not carry the new code"
+tree = ast.parse(source)
+WANTED = ("_record_antigravity_native_model", "_handle_antigravity_native_model_change")
+nodes = sorted((n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef) and n.name in WANTED), key=lambda n: n.lineno)
+assert [n.name for n in nodes] == list(WANTED), [n.name for n in nodes]
+lines = source.splitlines(keepends=True)
+text = "\n".join(textwrap.dedent("".join(lines[n.lineno - 1:n.end_lineno])) for n in nodes)
+assert "deadline=deadline" in text and "agy_model_switch" in text, "the patched handler does not carry the new code"
+constants = [n for n in tree.body if isinstance(n, (ast.Assign, ast.AnnAssign))
+             and any(isinstance(t, ast.Name) and t.id.lower().startswith("_antigravity_") for t in (n.targets if isinstance(n, ast.Assign) else [n.target]))]
+assert len(constants) == 5, [ast.get_source_segment(source, n) for n in constants]
+
+# The namespace of the real bridge module (`module`), or a cut-out of bridge.py (`ast`). It is taken now, before the stand-ins that the
+# scenarios put into sys.modules, which would otherwise be what `import ...bridge` returns later.
+BRIDGE_NS = agyfake.load(mode, bridge_path)
 
 class FakeResponse:
     def __init__(self, status_code=200, content=None):
@@ -862,10 +1097,14 @@ if mode == "module":
     ns = dict(vars(real))
     JSONResponse, Response, HTTPErrorClass, AuthErrorClass, logger_name = real.JSONResponse, real.Response, real.httpx.HTTPError, real.DatabricksAuthError, real._logger.name
 else:
-    import urllib.parse
     JSONResponse, Response, HTTPErrorClass, AuthErrorClass, logger_name = FakeResponse, FakeResponse, HTTPError, AuthError, "omnigent.runner.app"
-    ns = {"asyncio": asyncio, "urllib": urllib, "JSONResponse": FakeResponse, "Response": FakeResponse, "httpx": types.SimpleNamespace(HTTPError=HTTPError),
+    ns = {"asyncio": asyncio, "urllib": urllib, "time": time, "JSONResponse": FakeResponse, "Response": FakeResponse, "httpx": types.SimpleNamespace(HTTPError=HTTPError),
           "DatabricksAuthError": AuthError, "_logger": logging.getLogger(logger_name)}
+    exec(compile(ast.Module(body=constants, type_ignores=[]), path, "exec"), ns)
+DEFAULTS = {name: ns[name] for name in ("_ANTIGRAVITY_MODEL_CHANGE_BUDGET_S", "_ANTIGRAVITY_MODEL_CHANGE_SWITCH_S", "_ANTIGRAVITY_LABELS_WAIT_S", "_ANTIGRAVITY_MODEL_CHANGE_GRACE_S")}
+assert DEFAULTS == {"_ANTIGRAVITY_MODEL_CHANGE_BUDGET_S": 14.0, "_ANTIGRAVITY_MODEL_CHANGE_SWITCH_S": 6.0, "_ANTIGRAVITY_LABELS_WAIT_S": 2.0, "_ANTIGRAVITY_MODEL_CHANGE_GRACE_S": 1.0}, DEFAULTS
+exec(compile(text, path + "#handler", "exec"), ns)
+handler = ns["_handle_antigravity_native_model_change"]
 
 records = []
 class Capture(logging.Handler):
@@ -873,78 +1112,317 @@ class Capture(logging.Handler):
         records.append(record.getMessage())     # a wrong format string raises here instead of being swallowed by logging
 logger = logging.getLogger(logger_name); logger.addHandler(Capture()); logger.setLevel(logging.DEBUG)
 
-state = {}
-async def fake_labels(*, server_client, session_id):
-    return {"antigravity_native_bridge_id": "bridge_1"}
-class Client:
-    async def post(self, url, json=None, timeout=None):
-        state["posted"] = (url, json)
-        return types.SimpleNamespace(raise_for_status=lambda: None)
+ROW = {"id": "gemini-4-hydrogen-low", "displayName": "Gemini 4 Hydrogen (Low)"}
 RAW = "tmux command failed (rc=1): can't find pane /home/someone/.tmp/secret-socket"
-ns.update({"_active_turns": {}, "_native_pane_status": {}, "server_client": Client(), "_publish_event": lambda *a, **k: None,
-           "_session_labels_for_runner_spawn": fake_labels,
-           "_client_safe_error_detail": lambda exc, *, context: f"Request failed on the runner; see the runner log for details: ~/log ({context})"})
-exec(compile(text, path + "#handler", "exec"), ns)
-handler = ns["_handle_antigravity_native_model_change"]
-
-# what the handler imports inside itself
+GENERIC = {"error": "antigravity_native_model_failed", "detail": "Request failed on the runner; see the runner log for details: ~/log (antigravity-native model change)"}
+EVENTS = "/v1/sessions/conv_1/events"
+MIRROR = {"type": "external_model_change", "data": {"model": ROW["id"]}}
 bridge_name, models_name = "omnigent.harnesses.antigravity_native.bridge", "omnigent.harnesses.antigravity_native.models"
-calls = []
-def install(raises=None):
-    def inject(bridge_dir, **kwargs):
-        calls.append((bridge_dir, kwargs))
-        if raises is not None:
-            raise raises
-    bridge = types.ModuleType(bridge_name); bridge.ANTIGRAVITY_NATIVE_BRIDGE_ID_LABEL_KEY = "antigravity_native_bridge_id"
-    bridge.bridge_dir_for_bridge_id = lambda bridge_id: f"/bridges/{bridge_id}"; bridge.inject_model_command = inject
-    models = types.ModuleType(models_name)
-    models.list_antigravity_cli_model_options = lambda: [{"id": "gemini-4-hydrogen-low", "displayName": "Gemini 4 Hydrogen (Low)"}]
-    for package in ("omnigent", "omnigent.harnesses", "omnigent.harnesses.antigravity_native"):
-        sys.modules.setdefault(package, types.ModuleType(package))
-    sys.modules[bridge_name], sys.modules[models_name] = bridge, models
 
-def ask(raises=None, model="gemini-4-hydrogen-low", turns=(), pane=None):
-    del calls[:], records[:]; state.clear()
-    install(raises)
-    ns["_active_turns"], ns["_native_pane_status"] = {t: 1 for t in turns}, ({"conv_1": pane} if pane else {})
-    response = asyncio.run(handler("conv_1", model))
-    body = json.loads(response.body) if response.body else None
-    return response.status_code, body
-
-def why(reason, status, code, person=False):
-    error = RuntimeError("the words for the person")
+def why(reason, status, code, person=False, text="the words for the person"):
+    error = RuntimeError(text)
     error.agy_model_switch = {"reason": reason, "status": status, "code": code, "person": person}
     return error
 
+
+class Dir(str):
+    """A bridge directory: compares equal to its path, and has the .name of a Path (the fake terminals are told apart by it)."""
+    name = property(lambda self: self.rsplit("/", 1)[1])
+
+
+class Env:
+    """What the handler finds around it: the model list, the labels, the terminal, the server."""
+    def __init__(self, **kw):
+        self.calls, self.list_calls, self.published, self.posts, self.post_started = [], [], [], [], 0
+        self.cached, self.listed, self.list_error, self.list_sleep = [dict(ROW)], [dict(ROW)], None, 0.0
+        self.inject_error, self.inject_sleep, self.inject_gate, self.inject_started, self.inject_inner = None, 0.0, None, threading.Event(), None
+        self.labels, self.labels_sleep, self.bridges = {"antigravity_native_bridge_id": "bridge_1"}, 0.0, None
+        self.post_gate, self.post_error, self.post_status_error = None, None, None
+        self.turns, self.pane = (), None
+        self.__dict__.update(kw)
+
+    # the model list (models.py)
+    def cached_options(self, *, now=None):
+        return None if self.cached is None else [dict(row) for row in self.cached]
+    def list_options(self, *, now=None, budget_s=None):
+        self.list_calls.append(budget_s)
+        if self.list_error is not None:
+            raise self.list_error
+        time.sleep(self.list_sleep if budget_s is None else min(self.list_sleep, budget_s))
+        if budget_s is not None and self.list_sleep > budget_s:
+            raise why("list_timeout", 503, "antigravity_native_model_list_timeout", text=f"'agy models' did not answer within {budget_s:.0f} s; it is still running, so try again in a moment.")
+        return [dict(row) for row in self.listed]
+    # the terminal (bridge.py)
+    def inject(self, bridge_dir, **kwargs):
+        self.calls.append((bridge_dir, kwargs)); self.inject_started.set()
+        if self.inject_inner is not None:
+            return self.inject_inner(bridge_dir, **kwargs)
+        if self.inject_gate is not None:
+            self.inject_gate.wait()
+        time.sleep(self.inject_sleep)
+        if self.inject_error is not None:
+            raise self.inject_error
+
+    async def labels_of(self, *, server_client, session_id):
+        await asyncio.sleep(self.labels_sleep)
+        labels = dict(self.labels)
+        if self.bridges is not None:
+            labels["antigravity_native_bridge_id"] = self.bridges[session_id]
+        return labels
+
+    def install(self):
+        class Client:
+            async def post(client, url, json=None, timeout=None):
+                self.post_started += 1
+                if self.post_gate is not None:
+                    await self.post_gate.wait()
+                if self.post_error is not None:
+                    raise self.post_error
+                self.posts.append((url, json))
+                def raise_for_status():
+                    if self.post_status_error is not None:
+                        raise self.post_status_error
+                return types.SimpleNamespace(raise_for_status=raise_for_status)
+        bridge = types.ModuleType(bridge_name); bridge.ANTIGRAVITY_NATIVE_BRIDGE_ID_LABEL_KEY = "antigravity_native_bridge_id"
+        bridge.bridge_dir_for_bridge_id = lambda bridge_id: Dir(f"/bridges/{bridge_id}"); bridge.inject_model_command = self.inject
+        models = types.ModuleType(models_name)
+        models.list_antigravity_cli_model_options = self.list_options
+        models.cached_antigravity_cli_model_options = self.cached_options
+        for package in ("omnigent", "omnigent.harnesses", "omnigent.harnesses.antigravity_native"):
+            sys.modules.setdefault(package, types.ModuleType(package))
+        sys.modules[bridge_name], sys.modules[models_name] = bridge, models
+        ns.update({"_active_turns": {t: 1 for t in self.turns}, "_native_pane_status": ({"conv_1": self.pane} if self.pane else {}), "server_client": Client(),
+                   "_publish_event": lambda conv, event: self.published.append((conv, dict(event))), "_background_tasks": set(),
+                   "_session_labels_for_runner_spawn": self.labels_of,
+                   "_client_safe_error_detail": lambda exc, *, context: f"Request failed on the runner; see the runner log for details: ~/log ({context})"})
+        ns["_antigravity_model_changes"].clear()
+        ns.update(DEFAULTS)
+
+
 problems = []
 checked = [0]
-def expect(label, got, want_status, want_body=None, words=()):
+def expect(label, condition, detail=""):
     checked[0] += 1
+    if not condition:
+        problems.append(f"{label}: {detail}")
+def parse(response):
+    return response.status_code, (json.loads(response.body) if response.body else None)
+def expect_answer(label, got, want_status, want_body=None, words=(), notwords=()):
     status, body = got
-    if status != want_status or (want_body is not None and body != want_body) or any(w not in json.dumps(body or {}) for w in words):
-        problems.append(f"{label}: got {status} {body}; wanted {want_status} {want_body} {words}")
+    shown = json.dumps(body or {})
+    expect(label, status == want_status and (want_body is None or body == want_body) and all(w in shown for w in words) and not any(w in shown for w in notwords),
+           f"got {status} {body}; wanted {want_status} {want_body} {words} without {notwords}")
+async def settle():
+    """Let the background tasks (the mirror) finish, and the callbacks that drop them run."""
+    await asyncio.gather(*list(ns["_background_tasks"]))
+    await asyncio.sleep(0)
+SCENARIO_LIMIT_S = 25.0
+async def guarded(label, coroutine, env=None):
+    """Run one scenario with a limit, so that a handler that waits for something that never comes fails the test and does not hang it."""
+    try:
+        await asyncio.wait_for(coroutine, timeout=SCENARIO_LIMIT_S)
+    except asyncio.TimeoutError:
+        problems.append(f"{label}: not over after {SCENARIO_LIMIT_S:.0f} s")
+    finally:
+        if env is not None:      # whatever a scenario holds back is let go, so that no thread outlives the test
+            if env.inject_gate is not None:
+                env.inject_gate.set()
+            if env.post_gate is not None:
+                env.post_gate.set()
+def scenario(env_args=None):
+    def wrap(function):
+        def run():
+            env = Env(**(env_args or {})); env.install(); del records[:]
+            asyncio.run(guarded(function.__name__, function(env), env))
+        run.__name__ = function.__name__
+        return run
+    return wrap
+async def ask(env, model=ROW["id"], conv="conv_1"):
+    return parse(await handler(conv, model))
 
-status, body = ask()
-expect("a switch that worked answers 204", (status, body), 204, None)
-bridge_dir, kwargs = calls[0]
-if not (bridge_dir == "/bridges/bridge_1" and kwargs == {"model": "gemini-4-hydrogen-low", "display_name": "Gemini 4 Hydrogen (Low)", "timeout_s": 5.0, "confirm_timeout_s": 5.0}):
-    problems.append(f"the call to inject_model_command is {bridge_dir} {kwargs}")
-if not (state.get("posted") and state["posted"][1] == {"type": "external_model_change", "data": {"model": "gemini-4-hydrogen-low"}}):
-    problems.append(f"the confirmed model was not recorded: {state.get('posted')}")
-generic = {"error": "antigravity_native_model_failed", "detail": "Request failed on the runner; see the runner log for details: ~/log (antigravity-native model change)"}
-for label, error, want_status, want_body in (
+SCENARIOS = []
+def sc(_name=None, **env_args):
+    def register(function):
+        SCENARIOS.append((_name or function.__name__, scenario(env_args)(function)))
+        return function
+    return register
+
+
+@sc()
+async def a_switch_that_worked(env):
+    t0 = time.monotonic(); got = await ask(env); t1 = time.monotonic()
+    expect_answer("a switch that worked answers 204", got, 204, None)
+    bridge_dir, kwargs = env.calls[0]
+    deadline = kwargs.pop("deadline")
+    expect("the call to inject_model_command", bridge_dir == "/bridges/bridge_1" and kwargs == {"model": ROW["id"], "display_name": ROW["displayName"], "timeout_s": 5.0, "confirm_timeout_s": 5.0}, f"{bridge_dir} {kwargs}")
+    expect("... carries the ONE deadline of the handler: 14 s from the request", t0 + 14.0 <= deadline <= t1 + 14.0, f"{deadline - t0:.3f} s from the request")
+    await settle()
+    expect("the confirmed model was recorded", env.posts == [(EVENTS, MIRROR)], str(env.posts))
+    expect("... and nothing was published as a fallback", env.published == [], str(env.published))
+    expect("the marker of a model change in progress is gone", not ns["_antigravity_model_changes"], str(ns["_antigravity_model_changes"]))
+    expect("the background task is dropped when it is done", not ns["_background_tasks"], str(ns["_background_tasks"]))
+
+@sc(cached=[dict(ROW)])
+async def the_list_is_known(env):
+    expect_answer("a fresh list is known: the switch goes on", await ask(env), 204, None)
+    expect("... without asking agy for the models", env.list_calls == [], str(env.list_calls))
+    await settle()
+
+@sc(cached=None)
+async def the_list_is_not_known(env):
+    t0 = time.monotonic(); got = await ask(env); t1 = time.monotonic()
+    expect_answer("no fresh list: it is read, and the switch goes on", got, 204, None)
+    expect("... once, with the time that is left less what the switch needs (14 - 6 = 8 s)", len(env.list_calls) == 1 and 7.0 < env.list_calls[0] <= 8.0, str(env.list_calls))
+    await settle()
+
+@sc(cached=None, list_sleep=30.0)
+async def the_list_is_slow(env):
+    ns.update(_ANTIGRAVITY_MODEL_CHANGE_BUDGET_S=0.9, _ANTIGRAVITY_MODEL_CHANGE_SWITCH_S=0.4)    # a list budget of 0.5 s, so the test is short
+    t0 = time.monotonic(); got = await ask(env); took = time.monotonic() - t0
+    expect_answer("a list that is too slow: 503 with the code of the list, not the generic answer", got, 503,
+                  words=["antigravity_native_model_list_timeout", "still running"], notwords=["Request failed on the runner"])
+    expect("... after the time that was left for it, not the time it needs", 0.3 < took < 1.5 and len(env.list_calls) == 1 and 0.0 < env.list_calls[0] <= 0.5, f"took {took:.2f} s, budget {env.list_calls}")
+    expect("... and the terminal was not touched", env.calls == [], str(env.calls))
+    expect("... and nothing is told to the server", env.posts == [] and not ns["_background_tasks"])
+
+@sc(cached=None, list_error=why("list_failed", 503, "antigravity_native_model_list_failed", text="'agy models' failed with code 3; check the Antigravity CLI login."))
+async def the_list_fails(env):
+    expect_answer("agy models fails: its own code and words reach the caller", await ask(env), 503, {"error": "antigravity_native_model_list_failed", "detail": "'agy models' failed with code 3; check the Antigravity CLI login."})
+    expect("... and the terminal was not touched", env.calls == [])
+
+@sc(cached=None, list_error=RuntimeError("agy CLI not found on PATH and not at /home/someone/.local/bin/agy."))
+async def agy_is_missing(env):
+    expect_answer("an error of the list without a reason keeps the generic answer (the path is not shown)", await ask(env), 503, GENERIC)
+
+@sc(labels_sleep=5.0)
+async def the_labels_are_slow(env):
+    ns.update(_ANTIGRAVITY_LABELS_WAIT_S=0.2)
+    t0 = time.monotonic(); got = await ask(env); took = time.monotonic() - t0
+    expect_answer("labels that do not come: 503, the time is the reason, and nothing was typed", got, 503, words=["antigravity_native_model_timeout", "nothing was typed"])
+    expect("... after the wait for them, not after their time", 0.15 < took < 1.0, f"{took:.2f} s")
+    expect("... and the terminal was not touched", env.calls == [])
+
+@sc()
+async def the_answer_comes_before_the_mirror(env):
+    env.post_gate = asyncio.Event()
+    got = await ask(env)
+    expect_answer("the person is answered while the server has not been told the model", got, 204, None)
+    expect("... the mirror has not finished (it is waiting)", env.posts == [], str(env.posts))
+    await asyncio.sleep(0.05)
+    expect("... but it was started, as a task of the runner", env.post_started == 1 and len(ns["_background_tasks"]) == 1, f"{env.post_started} {ns['_background_tasks']}")
+    env.post_gate.set()
+    await settle()
+    expect("... and it finishes afterwards: the server is told the model", env.posts == [(EVENTS, MIRROR)], str(env.posts))
+    expect("... and the task is dropped", not ns["_background_tasks"])
+
+@sc()
+async def a_slow_mirror_does_not_delay_the_answer(env):
+    env.post_gate = asyncio.Event()      # never set during the answer
+    t0 = time.monotonic(); got = await ask(env); took = time.monotonic() - t0
+    expect("a mirror that never answers does not hold the answer", got == (204, None) and took < 1.0, f"{got} {took:.2f} s")
+    env.post_gate.set(); await settle()
+
+def mirror_failure(label, error=None, status_error=None):
+    @sc("mirror, " + label, post_error=error, post_status_error=status_error)
+    async def failing(env):
+        got = await ask(env)
+        expect_answer(f"{label}: the person is answered 204 all the same", got, 204, None)
+        await settle()
+        expect(f"{label}: the model is published to the page as a fallback", env.published == [("conv_1", {"type": "session.model", "conversation_id": "conv_1", "model": ROW["id"]})], str(env.published))
+        expect(f"{label}: and the failure is logged", any("Could not persist confirmed Antigravity model for conv_1" in line for line in records), str(records))
+mirror_failure("a connection error", error=HTTPErrorClass("connection lost"))
+mirror_failure("a refusing server", status_error=HTTPErrorClass("500"))
+mirror_failure("a credential error", error=AuthErrorClass("no credential"))
+mirror_failure("any other error", error=RuntimeError("tunnel closed"))
+
+@sc(inject_sleep=1.2)
+async def the_thread_does_not_return(env):
+    ns.update(_ANTIGRAVITY_MODEL_CHANGE_BUDGET_S=0.3, _ANTIGRAVITY_MODEL_CHANGE_GRACE_S=0.2)
+    t0 = time.monotonic(); got = await ask(env); took = time.monotonic() - t0
+    expect_answer("a call that does not stop by the deadline: the person is answered after the grace, 503 with the time as the reason", got, 503, words=["antigravity_native_model_timeout", "may still be applied", "check the model shown in the terminal"])
+    expect("... at the deadline and the grace, not when the thread ends", 0.4 < took < 1.0, f"{took:.2f} s")
+    expect("... and the server is not told a model that was not confirmed", env.posts == [] and not ns["_background_tasks"])
+    expect("the marker stays while the thread runs", ns["_antigravity_model_changes"] == {"conv_1"}, str(ns["_antigravity_model_changes"]))
+    again = await ask(env)
+    expect_answer("... so a second request is refused, and nothing is typed from it", again, 409, {"error": "antigravity_native_model_change_in_progress", "detail": "Another model change of this conversation is still running in its terminal; wait until it is over."})
+    expect("... the terminal got one call only", len(env.calls) == 1, str(len(env.calls)))
+    await asyncio.sleep(1.0)
+    expect("the marker goes when the thread is over", not ns["_antigravity_model_changes"], str(ns["_antigravity_model_changes"]))
+    env.inject_sleep = 0.0
+    expect_answer("... and then a request goes through", await ask(env), 204, None)
+    await settle()
+
+@sc()
+async def two_requests_at_once(env):
+    env.inject_gate = threading.Event()
+    asyncio.get_running_loop().call_later(0.3, env.inject_gate.set)
+    first, second = await asyncio.gather(ask(env), ask(env))
+    answers = sorted([first, second], key=lambda got: got[0])
+    expect("two requests for one conversation at once: one switches, the other is refused", [a[0] for a in answers] == [204, 409] and answers[1][1]["error"] == "antigravity_native_model_change_in_progress", str(answers))
+    expect("... and the terminal got one call", len(env.calls) == 1, str(len(env.calls)))
+    await settle()
+
+@sc()
+async def another_conversation_is_not_held_up(env):
+    env.inject_gate = threading.Event()
+    asyncio.get_running_loop().call_later(0.3, env.inject_gate.set)
+    first, second = await asyncio.gather(ask(env, conv="conv_1"), ask(env, conv="conv_2"))
+    expect("two conversations at once: both switch", first[0] == 204 and second[0] == 204, f"{first} {second}")
+    await settle()
+
+@sc(inject_error=RuntimeError("late failure of a thread that nobody waits for any more"))
+async def a_request_that_is_given_up(env):
+    problems_loop = []
+    asyncio.get_running_loop().set_exception_handler(lambda loop, context: problems_loop.append(context.get("message")))
+    env.inject_gate = threading.Event()
+    task = asyncio.ensure_future(handler("conv_1", ROW["id"]))
+    for _ in range(200):
+        if env.inject_started.is_set():
+            break
+        await asyncio.sleep(0.01)
+    task.cancel()
+    try:
+        await task
+        cancelled = False
+    except asyncio.CancelledError:
+        cancelled = True
+    expect("a request that is cancelled while its thread types", cancelled)
+    expect("... keeps the marker: another request is refused", ns["_antigravity_model_changes"] == {"conv_1"} and (await ask(env))[0] == 409, str(ns["_antigravity_model_changes"]))
+    env.inject_gate.set()
+    await asyncio.sleep(0.2)
+    expect("... until the thread is over", not ns["_antigravity_model_changes"], str(ns["_antigravity_model_changes"]))
+    del task; gc.collect(); await asyncio.sleep(0.05)
+    expect("... and its failure, which nobody waits for, is not left unread", not problems_loop, str(problems_loop))
+
+@sc()
+async def the_marker_goes_after_a_refusal(env):
+    env.inject_error = why("busy", 409, "session_busy")
+    expect("a refusal of the terminal answers", (await ask(env))[0] == 409)
+    expect("... and releases the conversation", not ns["_antigravity_model_changes"])
+    env.inject_error = None
+    expect_answer("... so the next request goes through", await ask(env), 204, None)
+    await settle()
+
+ERRORS = (
     ("busy: 409 session_busy", why("busy", 409, "session_busy"), 409, {"error": "session_busy", "detail": "the words for the person"}),
     ("text in the input box: 409, waits for the person", why("input_not_empty", 409, "antigravity_native_input_not_empty", True), 409,
      {"error": "antigravity_native_input_not_empty", "detail": "the words for the person", "waiting_on_person": True}),
     ("the list did not show: 503 with its own code", why("picker_not_shown", 503, "antigravity_native_picker_not_shown"), 503, {"error": "antigravity_native_picker_not_shown", "detail": "the words for the person"}),
     ("not confirmed", why("not_confirmed", 503, "antigravity_native_model_unconfirmed"), 503, {"error": "antigravity_native_model_unconfirmed", "detail": "the words for the person"}),
     ("another model applied", why("wrong_model", 503, "antigravity_native_wrong_model"), 503, {"error": "antigravity_native_wrong_model", "detail": "the words for the person"}),
-    ("a plain RuntimeError keeps the generic answer and hides the raw text", RuntimeError(RAW), 503, generic),
-    ("a ValueError keeps the generic answer", ValueError("model id"), 503, generic),
-    ("an OSError keeps the generic answer", OSError(RAW), 503, generic),
-    ("an httpx error keeps the generic answer", HTTPErrorClass("x"), 503, generic),
-):
-    expect(label, ask(error), want_status, want_body)
+    ("out of time", why("timeout", 503, "antigravity_native_model_timeout"), 503, {"error": "antigravity_native_model_timeout", "detail": "the words for the person"}),
+    ("a plain RuntimeError keeps the generic answer and hides the raw text", RuntimeError(RAW), 503, GENERIC),
+    ("a ValueError keeps the generic answer", ValueError("model id"), 503, GENERIC),
+    ("an OSError keeps the generic answer", OSError(RAW), 503, GENERIC),
+    ("an httpx error keeps the generic answer", HTTPErrorClass("x"), 503, GENERIC),
+)
+for label, error, want_status, want_body in ERRORS:
+    @sc("error, " + label, inject_error=error)
+    async def refused(env, label=label, want_status=want_status, want_body=want_body):
+        got = await ask(env)
+        expect_answer(label, got, want_status, want_body)
+        expect(f"{label}: nothing is told to the server", env.posts == [] and not ns["_background_tasks"])
+
 # an attribute that is not what inject_model_command sets is not trusted: the generic answer, never a status or code taken from it
 for label, info in (("a status that is not 409 or 503", {"reason": "x", "status": 200, "code": "c", "person": False}),
                     ("a status that is a string", {"reason": "x", "status": "409", "code": "c", "person": False}),
@@ -952,47 +1430,167 @@ for label, info in (("a status that is not 409 or 503", {"reason": "x", "status"
                     ("a code that is not a string", {"reason": "x", "status": 503, "code": 5, "person": False}),
                     ("an attribute that is not a dict", "oops")):
     error = RuntimeError(RAW); error.agy_model_switch = info
-    expect(label + ": generic answer", ask(error), 503, generic)
-error = why("x", 503, "c", "yes")
-expect("person must be True itself to mark a refusal as waiting", ask(error), 503, {"error": "c", "detail": "the words for the person"})
-expect("a refusal is logged with its reason", (200, None), 200)
-ask(why("busy", 409, "session_busy"))
-if not any("busy" in line and "the words for the person" in line for line in records):
-    problems.append(f"the refusal was not logged with its reason: {records}")
-# the checks before inject_model_command are unchanged
-expect("no model: 400", ask(model=""), 400, {"error": "invalid_input", "detail": "Choose an Antigravity model explicitly."})
-expect("a running turn: 409", ask(turns=("conv_1",)), 409, {"error": "session_busy", "detail": "Wait until Antigravity is idle."})
-expect("a pane that is running: 409", ask(pane="running"), 409, {"error": "session_busy", "detail": "Wait until Antigravity is idle."})
-expect("a model that is not in the catalog: 400", ask(model="nope"), 400, {"error": "invalid_input", "detail": "Model is not in Antigravity's catalog."})
-if calls:
-    problems.append("inject_model_command was called although a check before it refused")
+    @sc("untrusted, " + label, inject_error=error)
+    async def untrusted(env, label=label):
+        expect_answer(label + ": generic answer", await ask(env), 503, GENERIC)
+
+@sc(inject_error=why("x", 503, "c", "yes"))
+async def person_must_be_true(env):
+    expect_answer("person must be True itself to mark a refusal as waiting", await ask(env), 503, {"error": "c", "detail": "the words for the person"})
+
+@sc(inject_error=why("busy", 409, "session_busy"))
+async def a_refusal_is_logged(env):
+    await ask(env)
+    expect("a refusal is logged with its reason", any("busy" in line and "the words for the person" in line for line in records), str(records))
+
+@sc()
+async def checks_before_the_terminal(env):
+    expect_answer("no model: 400", await ask(env, model=""), 400, {"error": "invalid_input", "detail": "Choose an Antigravity model explicitly."})
+    env.turns = ("conv_1",); env.install()
+    expect_answer("a running turn: 409", await ask(env), 409, {"error": "session_busy", "detail": "Wait until Antigravity is idle."})
+    env.turns, env.pane = (), "running"; env.install()
+    expect_answer("a pane that is running: 409", await ask(env), 409, {"error": "session_busy", "detail": "Wait until Antigravity is idle."})
+    env.pane = None; env.install()
+    expect_answer("a model that is not in the catalog: 400", await ask(env, model="nope"), 400, {"error": "invalid_input", "detail": "Model is not in Antigravity's catalog."})
+    expect("... and the terminal was not touched, and the list was not asked for (it was fresh)", env.calls == [] and env.list_calls == [], f"{env.calls} {env.list_calls}")
+
+
+# ---- the handler and the real inject_model_command together, on the real clock, each with a fake terminal of its own
+async def whole_chain():
+    bridge_ns = BRIDGE_NS
+    clock = agyfake.RealClock()
+    agys = {"b_ok": agyfake.FakeAgy(clock), "b_hung": agyfake.FakeAgy(clock, tmux_time=99.0), "b_noanswer": agyfake.FakeAgy(clock, answer_delay=1e9),
+            "b_nolist": agyfake.FakeAgy(clock, menu_delay=1e9), "b_slowtmux": agyfake.FakeAgy(clock, tmux_time=lambda agy, args: 99.0 if args[0] == "capture-pane" and agy.typed_at is not None else 0.0)}
+    saved = {name: bridge_ns[name] for name in agyfake.SEAMS if name in bridge_ns}
+    agyfake.install_many(bridge_ns, agys, clock)
+    try:
+        env = Env(bridges={f"c_{name[2:]}": name for name in agys}, inject_inner=bridge_ns["inject_model_command"])
+        env.install()
+        ns.update(_ANTIGRAVITY_MODEL_CHANGE_BUDGET_S=7.0)
+        started = time.monotonic()
+        async def one(name):
+            got = await ask(env, conv=f"c_{name[2:]}")
+            return got, time.monotonic() - started
+        results = dict(zip(agys, await asyncio.gather(*[one(name) for name in agys])))
+        # the mirror of the one that worked
+        await settle()
+    finally:
+        for name in agyfake.SEAMS:
+            if name in saved:
+                bridge_ns[name] = saved[name]
+            else:
+                bridge_ns.pop(name, None)
+    answer = lambda name: results[name][0]
+    took = lambda name: results[name][1]
+    expect("whole chain, a normal switch: 204 at once", answer("b_ok") == (204, None) and took("b_ok") < 2.0, f"{answer('b_ok')} {took('b_ok'):.2f} s")
+    expect("... and the server is told", [url for url, _ in env.posts] == ["/v1/sessions/c_ok/events"], str(env.posts))
+    expect_answer("whole chain, tmux that never answers: the FUNCTION stops by the deadline (7 s here) and says so", answer("b_hung"), 503,
+                  words=["antigravity_native_model_timeout", "did not answer in time", "nothing was typed"], notwords=["did not finish the model change"])
+    expect("... at the deadline, not at the handler's last resort (one more second) and not at tmux's own 10 s", 6.8 < took("b_hung") < 7.5, f"{took('b_hung'):.2f} s")
+    expect_answer("whole chain, agy that never answers: the wait for the answer is cut to what leaves the taking out its time", answer("b_noanswer"), 503,
+                  words=["antigravity_native_model_unconfirmed", "did not confirm the switch", "may still apply"])
+    expect("... after about 4.5 s (7 s less the 2.5 s kept back)", 4.0 < took("b_noanswer") < 5.5, f"{took('b_noanswer'):.2f} s")
+    expect_answer("whole chain, a list that never shows: the wait for it is cut too", answer("b_nolist"), 503, words=["antigravity_native_picker_not_shown", "did not show the requested model choice", "no command was submitted"])
+    expect("... after about 2.5 s (7 - 2.5 - 2)", 2.0 < took("b_nolist") < 3.5, f"{took('b_nolist'):.2f} s")
+    expect_answer("whole chain, tmux that hangs once the command is typed: the call ends at the deadline, and says the text could not be taken out", answer("b_slowtmux"), 503,
+                  words=["could not be removed from the input box"])
+    expect("... at the deadline", 6.8 < took("b_slowtmux") < 7.5, f"{took('b_slowtmux'):.2f} s")
+    expect("every request is over, and every conversation is released", not ns["_antigravity_model_changes"], str(ns["_antigravity_model_changes"]))
+
+async def whole_chain_with_a_slow_list():
+    env = Env(cached=None, list_sleep=30.0); env.install()
+    ns.update(_ANTIGRAVITY_MODEL_CHANGE_BUDGET_S=7.0)
+    t0 = time.monotonic(); got = await ask(env); took = time.monotonic() - t0
+    expect_answer("whole chain, `agy models` that does not answer: given up with 1 s of the 7 (6 are kept for the switch)", got, 503, words=["antigravity_native_model_list_timeout"])
+    expect("... after that 1 s", 0.8 < took < 1.6 and len(env.list_calls) == 1 and 0.8 < env.list_calls[0] <= 1.0, f"{took:.2f} s, {env.list_calls}")
+
+async def whole_chain_with_the_real_constants():
+    """The constants as they are shipped (a 14 s deadline, 1 s of grace, 6 s kept for the switch): the worst cases are over by 15 s."""
+    bridge_ns = BRIDGE_NS
+    clock = agyfake.RealClock()
+    hung = agyfake.FakeAgy(clock, tmux_time=99.0)
+    saved = {name: bridge_ns[name] for name in agyfake.SEAMS if name in bridge_ns}
+    agyfake.install_many(bridge_ns, {"d_slowlist": hung}, clock)
+    release = threading.Event()
+    env = Env(cached=None, list_sleep=7.5, bridges={"c_stuck": "d_stuck", "c_slowlist": "d_slowlist"})
+    real = bridge_ns["inject_model_command"]
+    def inner(bridge_dir, **kwargs):
+        if bridge_dir.name == "d_stuck":
+            release.wait(60.0)       # a call that does not return at all
+            return None
+        return real(bridge_dir, **kwargs)
+    env.inject_inner = inner
+    env.install()
+    ns.update(DEFAULTS)
+    try:
+        started = time.monotonic()
+        async def one(conv):
+            got = await ask(env, conv=conv)
+            return got, time.monotonic() - started
+        stuck, slowlist = await asyncio.gather(one("c_stuck"), one("c_slowlist"))
+    finally:
+        release.set()
+        for name in agyfake.SEAMS:
+            if name in saved:
+                bridge_ns[name] = saved[name]
+            else:
+                bridge_ns.pop(name, None)
+    expect_answer("real constants, a call that never returns: the person is answered, 503 with the time as the reason", stuck[0], 503, words=["antigravity_native_model_timeout", "may still be applied"])
+    expect("... at the deadline plus the grace: 15 s, and not later", 14.5 < stuck[1] < 15.5, f"{stuck[1]:.2f} s")
+    expect_answer("real constants, `agy models` that takes 7.5 s and a terminal that does not answer: stopped by the function at the deadline", slowlist[0], 503, words=["antigravity_native_model_timeout", "did not answer in time"], notwords=["did not finish the model change"])
+    expect("... at 14 s, and not later than the deadline plus the grace", 13.5 < slowlist[1] < 15.0, f"{slowlist[1]:.2f} s")
+    expect("... after the one run of `agy models` that both used", env.list_calls and all(7.9 < budget <= 8.0 for budget in env.list_calls), str(env.list_calls))
+
+for name, function in SCENARIOS:
+    try:
+        function()
+    except Exception as exc:
+        problems.append(f"{name}: raised {type(exc).__name__}: {exc}")
+asyncio.run(guarded("whole chain with a slow list", whole_chain_with_a_slow_list()))
+asyncio.run(guarded("whole chain", whole_chain()))
+asyncio.run(guarded("whole chain with the real constants", whole_chain_with_the_real_constants()))
+ns.update(DEFAULTS)
 if problems:
     print("\n".join(problems)); sys.exit(1)
-print(f"ok ({checked[0]} answers checked)")
+print(f"ok ({checked[0]} answers checked in {len(SCENARIOS)} scenarios and three whole-chain runs on the real clock)")
 PYEOF
-out="$("$PY" -I -B "$WORK/behave_handler.py" ast "$sp/omnigent/runner/native_controls.py" 2>&1)" && ok "the runner's handler (cut out of the patched native_controls.py, stand-ins for what it uses): the reason, status and code of a refusal reach the caller, a refusal that waits for the person says so, every other error keeps the generic answer: $out" || no "the runner's handler" "$out"
-
+out="$("$PY" -I -B "$WORK/behave_handler.py" ast "$sp/omnigent/runner/native_controls.py" "$sp/omnigent/$ANT/bridge.py" 2>&1)" && ok "the runner's handler (cut out of the patched native_controls.py, stand-ins for what it uses, and together with the real inject_model_command on a fake terminal on the real clock): the one deadline, the shared catalog, the answer before the server is told, one change at a time, the reason, status and code of a refusal, the generic answer for everything else: $out" || no "the runner's handler" "$out"
 cat > "$WORK/behave_models.py" <<'PYEOF'
-"""models.py against a fake `agy models`. Usage: behave_models.py <models.py> <work dir> [module]"""
-import importlib.util, os, stat, sys, types
+"""models.py against a fake `agy models`. Usage: behave_models.py <models.py> <work dir> [module]
+
+What the module must do, besides reading the list: keep ONE catalog for the process for 300 s (the page's model menu and a model switch
+share it), run `agy models` once however many callers ask while it runs (single flight), let a caller that is short of time stop waiting
+with an error that says so while the run goes on and fills the cache, never cache a failure, and say why it failed (reason, status,
+code), because the runner's handler for a model change shows that to the person."""
+import os, stat, sys, threading, time, types
 path, work = sys.argv[1], sys.argv[2]
-count_file, out_file, code_file = (os.path.join(work, n) for n in ("count", "out", "code"))
+count_file, out_file, code_file, delay_file = (os.path.join(work, n) for n in ("count", "out", "code", "delay"))
 fake = os.path.join(work, "agy")
 with open(fake, "w") as h:
-    h.write('#!/bin/sh\necho x >> "%s"\n[ "$1" = models ] || exit 9\ncat "%s"\nexit "$(cat "%s")"\n' % (count_file, out_file, code_file))
+    # a python program and not a shell script: when it is killed after a timeout, no child of it is left behind holding the pipes
+    h.write('#!%s\nimport os, sys, time\nopen(%r, "a").write("x\\n")\nif sys.argv[1:] != ["models"]:\n    sys.exit(9)\n'
+            'time.sleep(float(open(%r).read() or 0))\nsys.stdout.flush(); sys.stdout.buffer.write(open(%r, "rb").read()); sys.stdout.buffer.flush()\n'
+            'sys.exit(int(open(%r).read()))\n' % (sys.executable, count_file, delay_file, out_file, code_file))
 os.chmod(fake, os.stat(fake).st_mode | stat.S_IXUSR)
+import importlib.util
 launch = types.ModuleType("omnigent.harnesses.antigravity_native.launch")
-launch.agy_binary_path = lambda: fake
+binary = [fake]
+def agy_binary_path():
+    if isinstance(binary[0], Exception):
+        raise binary[0]
+    return binary[0]
+launch.agy_binary_path = agy_binary_path
 if len(sys.argv) > 3:   # the real package: only the one name is replaced
     import omnigent.harnesses.antigravity_native.models as models
-    models.agy_binary_path = launch.agy_binary_path
+    models.agy_binary_path = agy_binary_path
 else:
     sys.modules["omnigent.harnesses.antigravity_native.launch"] = launch
     spec = importlib.util.spec_from_file_location("models_under_test", path)
     models = importlib.util.module_from_spec(spec); spec.loader.exec_module(models)
-def agy(stdout, code=0):
-    with open(out_file, "w", encoding="utf-8") as h: h.write(stdout)
+def agy(stdout, code=0, delay=0.0):
+    with open(out_file, "wb") as h: h.write(stdout if isinstance(stdout, bytes) else stdout.encode("utf-8"))
     with open(code_file, "w") as h: h.write(str(code))
+    with open(delay_file, "w") as h: h.write(str(delay))
 def runs():
     return sum(1 for _ in open(count_file)) if os.path.exists(count_file) else 0
 problems = []
@@ -1000,56 +1598,204 @@ def check(label, condition, detail=""):
     if not condition: problems.append(f"{label}: {detail}")
 SAMPLE = ("gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\ngemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)\n"
           "gemini-4-hydrogen-medium\tGemini 4 Hydrogen (Medium)\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n")
+IDS = ["gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-low"]
+def settled(limit=15.0):
+    """Every run of agy that is in flight is over (a caller that gave up leaves its run going)."""
+    end = time.monotonic() + limit
+    while models._model_options_flights and time.monotonic() < end:
+        time.sleep(0.02)
+    check("no run of agy is left over", not models._model_options_flights, str(models._model_options_flights))
 def fresh():
-    models._model_options_cache.clear()
+    settled()
+    models._model_options_cache.clear(); models._model_options_flights.clear()
     if os.path.exists(count_file): os.remove(count_file)
-def fails(label, stdout, code, words):
+    binary[0] = fake; agy(SAMPLE)
+def info(error):
+    return getattr(error, "agy_model_switch", None)
+def fails(label, stdout, code, words, reason="list_failed", status_code="antigravity_native_model_list_failed"):
     fresh(); agy(stdout, code)
     try:
         models.list_antigravity_cli_model_options(now=1000.0)
     except RuntimeError as exc:
         check(label, words in str(exc), str(exc))
+        check(label + ": says why (reason, status, code, and that it does not wait for the person)", info(exc) == {"reason": reason, "status": 503, "code": status_code, "person": False}, str(info(exc)))
     else:
         problems.append(f"{label}: no error")
     check(label + " (not cached)", not models._model_options_cache)
+def raises(label, call):
+    try:
+        call()
+    except RuntimeError as exc:
+        return exc
+    problems.append(f"{label}: no error")
+def concurrently(count, call):
+    """`count` threads call at the same moment; the (result or error, seconds) of each."""
+    barrier, results = threading.Barrier(count), [None] * count
+    def work_(i):
+        barrier.wait(); t0 = time.monotonic()
+        try:
+            results[i] = (call(), time.monotonic() - t0)
+        except BaseException as exc:
+            results[i] = (exc, time.monotonic() - t0)
+    threads = [threading.Thread(target=work_, args=(i,)) for i in range(count)]
+    for t in threads: t.start()
+    for t in threads: t.join(30)
+    return results
 
-fresh(); agy(SAMPLE)
+# ---- the list itself
+fresh()
 rows = models.list_antigravity_cli_model_options(now=1000.0)
-check("the sample of agy 1.5.25", [r["id"] for r in rows] == ["gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-low"], rows)
+check("the sample of agy 1.5.25", [r["id"] for r in rows] == IDS, rows)
 check("display names", rows[3]["displayName"] == "Gemini 4 Hydrogen (Low)" and rows[3]["model"] == rows[3]["id"], rows[3])
 check("no row is a default (the CLI does not say)", all(r["isDefault"] is False for r in rows), rows)
 fresh(); agy("\x1b[1mgemini-a\x1b[0m\t\x1b[32mGemini A\x1b[0m\nno tab here\n\tno id\nbad id\tBad\nhas.ctl\tName\x07\nGemini-B:1/x\tB\ngemini-a\tDuplicate\n")
 rows = models.list_antigravity_cli_model_options(now=1000.0)
 check("escape codes removed; rows without a tab, an id or a clean name skipped; duplicates keep the first", [(r["id"], r["displayName"]) for r in rows] == [("gemini-a", "Gemini A"), ("Gemini-B:1/x", "B")], rows)
 fails("no usable row", "Fetching available models...\nnothing\n", 0, "returned no usable model choices")
-fails("a failing agy", SAMPLE, 3, "failed with code 3")
-fresh(); agy(SAMPLE); a = models.list_antigravity_cli_model_options(now=1000.0)
+fails("a failing agy", SAMPLE, 3, "failed with code 3; check the Antigravity CLI login")
+fails("an answer that is not text", b"\xff\xfe\xfa gemini-a\tGemini A\n", 0, "Could not read the answer of 'agy models'")
+
+# ---- the catalog is kept 300 s, as a copy
+fresh(); a = models.list_antigravity_cli_model_options(now=1000.0)
 b = models.list_antigravity_cli_model_options(now=1030.0)
-check("a second call within 60 s is served from the cache", runs() == 1 and a == b, runs())
+check("a second call 30 s later is served from the cache", runs() == 1 and a == b, runs())
 a[0]["displayName"] = "changed by the caller"
-check("... as a copy: the caller cannot change the cache", models.list_antigravity_cli_model_options(now=1031.0)[0]["displayName"] == "Gemini 4 Hydrogen (High)")
-models.list_antigravity_cli_model_options(now=1061.0)
-check("after 60 s agy is asked again", runs() == 2, runs())
+check("... as a copy: the caller of the run cannot change the cache", models.list_antigravity_cli_model_options(now=1031.0)[0]["displayName"] == "Gemini 4 Hydrogen (High)")
+b[0]["displayName"] = "changed by a caller that was served from the cache"
+check("... and neither can one that was served from it", models.list_antigravity_cli_model_options(now=1032.0)[0]["displayName"] == "Gemini 4 Hydrogen (High)")
+models.list_antigravity_cli_model_options(now=1299.0)
+check("299 s after the run it is still served from the cache (the time to live is 300 s)", runs() == 1, runs())
+models.list_antigravity_cli_model_options(now=1301.0)
+check("301 s after the run agy is asked again", runs() == 2, runs())
+check("the time to live is 300 s", models._MODEL_OPTIONS_TTL_S == 300.0, models._MODEL_OPTIONS_TTL_S)
 agy(SAMPLE, 5)
-try:
-    models.list_antigravity_cli_model_options(now=1200.0)
-    problems.append("an error after the cache expired was hidden")
-except RuntimeError:
-    pass
+exc = raises("an error after the cache expired", lambda: models.list_antigravity_cli_model_options(now=1700.0))
+check("... is not hidden by the old catalog (it expired)", exc is not None and "failed with code 5" in str(exc), str(exc))
 agy(SAMPLE, 0)
-check("a failure is not cached: the next call asks again and succeeds", len(models.list_antigravity_cli_model_options(now=1201.0)) == 4)
+check("a failure is not cached: the next call asks again and succeeds", len(models.list_antigravity_cli_model_options(now=1701.0)) == 4)
 fresh(); os.rename(fake, fake + ".gone")
 try:
     models.list_antigravity_cli_model_options(now=1000.0)
     problems.append("a missing agy did not raise")
 except RuntimeError as exc:
-    check("agy cannot be started", "Could not run 'agy models'" in str(exc), str(exc))
+    check("agy cannot be started", "Could not run 'agy models'" in str(exc) and info(exc)["code"] == "antigravity_native_model_list_failed", str(exc))
+os.rename(fake + ".gone", fake)
+fresh(); binary[0] = RuntimeError("agy CLI not found on PATH")
+exc = raises("agy is not installed", lambda: models.list_antigravity_cli_model_options(now=1000.0))
+check("an agy that cannot be found raises the error of the lookup itself, without a reason (the runner answers it generically)", exc is not None and str(exc) == "agy CLI not found on PATH" and info(exc) is None, str(exc))
+exc = raises("agy is not installed (cached accessor)", lambda: models.cached_antigravity_cli_model_options(now=1000.0))
+check("... also from the accessor that only looks", exc is not None and str(exc) == "agy CLI not found on PATH", str(exc))
+
+# ---- the accessor that only looks
+fresh()
+check("nothing known yet: None, and agy was not run", models.cached_antigravity_cli_model_options(now=1000.0) is None and runs() == 0, runs())
+models.list_antigravity_cli_model_options(now=1000.0)
+got = models.cached_antigravity_cli_model_options(now=1100.0)
+check("after a run: the catalog, without asking agy again", got is not None and [r["id"] for r in got] == IDS and runs() == 1, f"{got} {runs()}")
+got[0]["displayName"] = "changed by the caller"
+check("... as a copy", models.cached_antigravity_cli_model_options(now=1100.0)[0]["displayName"] == "Gemini 4 Hydrogen (High)")
+check("299 s after the run: still known; 301 s: not (and agy is still not run)", models.cached_antigravity_cli_model_options(now=1299.0) is not None and models.cached_antigravity_cli_model_options(now=1301.0) is None and runs() == 1, runs())
+
+# ---- single flight: one run of agy for every caller that asks while it runs
+fresh(); agy(SAMPLE, 0, 0.8)
+results = concurrently(5, lambda: models.list_antigravity_cli_model_options())
+check("five callers at once: all get the catalog", all(not isinstance(r[0], BaseException) and [x["id"] for x in r[0]] == IDS for r in results), str(results))
+check("... from ONE run of agy", runs() == 1, runs())
+check("... each took about as long as the run, not more", all(0.6 < r[1] < 3.0 for r in results), str([round(r[1], 2) for r in results]))
+check("... and each got a copy of its own", len({id(r[0][0]) for r in results}) == 5 and len({id(r[0]) for r in results}) == 5)
+results[0][0][0]["displayName"] = "changed by one caller"
+check("... so a change by one does not reach the others or the cache", all(r[0][0]["displayName"] == "Gemini 4 Hydrogen (High)" for r in results[1:]) and models.cached_antigravity_cli_model_options()[0]["displayName"] == "Gemini 4 Hydrogen (High)")
+settled()
+
+# ---- a caller that is short of time stops waiting; the run goes on and fills the cache
+fresh(); agy(SAMPLE, 0, 1.4)
+t0 = time.monotonic()
+exc = raises("a budget shorter than the run", lambda: models.list_antigravity_cli_model_options(budget_s=0.3))
+took = time.monotonic() - t0
+check("a caller whose time is shorter than the run gets an error that says so, at its time", exc is not None and 0.2 < took < 1.0, f"{took:.2f} s {exc}")
+check("... the reason, the status and the code of the error", exc is not None and info(exc) == {"reason": "list_timeout", "status": 503, "code": "antigravity_native_model_list_timeout", "person": False}, str(info(exc)))
+check("... and its words say how long it waited, and that the run goes on", exc is not None and "did not answer within 0.3 s" in str(exc) and "still running" in str(exc), str(exc))
+check("... nothing is known yet", models.cached_antigravity_cli_model_options() is None)
+check("... and the run is still going", len(models._model_options_flights) == 1 and runs() == 1, f"{models._model_options_flights} {runs()}")
+t0 = time.monotonic()
+rows = models.list_antigravity_cli_model_options()
+check("the next caller joins that run instead of starting another, and gets its answer", [r["id"] for r in rows] == IDS and runs() == 1 and time.monotonic() - t0 < 1.4, f"{runs()} {time.monotonic() - t0:.2f}")
+check("... the run filled the cache for the ones after", models.cached_antigravity_cli_model_options() is not None)
+settled()
+
+# a budget of 0 still starts the run (the next caller finds it)
+fresh(); agy(SAMPLE, 0, 0.6)
+exc = raises("a budget of 0", lambda: models.list_antigravity_cli_model_options(budget_s=0))
+check("a budget of 0: the run is started, and the caller does not wait for it", exc is not None and "did not answer within 0 s" in str(exc) and len(models._model_options_flights) == 1, f"{exc} {models._model_options_flights}")
+settled()
+check("... and its result is in the cache once it is over", models.cached_antigravity_cli_model_options() is not None and runs() == 1, runs())
+fresh(); agy(SAMPLE, 0, 0.6)
+exc = raises("a negative budget", lambda: models.list_antigravity_cli_model_options(budget_s=-3.0))
+check("a negative budget is the same as 0", exc is not None and "did not answer within 0 s" in str(exc), str(exc))
+settled()
+
+# no budget: the caller waits for the run, and for no longer than one run may take
+check("one run of `agy models` may take 12 s, and a run that is 5 s past that is given up on", models._MODEL_LIST_TIMEOUT_S == 12.0 and models._MODEL_LIST_GRACE_S == 5.0, f"{models._MODEL_LIST_TIMEOUT_S} {models._MODEL_LIST_GRACE_S}")
+fresh(); agy(SAMPLE, 0, 0.0)
+models._MODEL_LIST_TIMEOUT_S, saved_timeout = 0.5, models._MODEL_LIST_TIMEOUT_S
+try:
+    agy(SAMPLE, 0, 30.0)
+    t0 = time.monotonic()
+    exc = raises("agy that hangs", lambda: models.list_antigravity_cli_model_options())
+    took = time.monotonic() - t0
+    check("an agy that hangs is stopped after the time one run may take", exc is not None and 0.4 < took < 3.0 and "did not answer within 0.5 s." in str(exc), f"{took:.2f} s {exc}")
+    check("... with the reason and the code of a time-out", exc is not None and info(exc)["reason"] == "list_timeout" and info(exc)["code"] == "antigravity_native_model_list_timeout" and info(exc)["status"] == 503, str(info(exc)))
+    check("... and nothing is cached", not models._model_options_cache)
+finally:
+    models._MODEL_LIST_TIMEOUT_S = saved_timeout
+settled()
+
+# ---- a failure is shared by the callers that waited for the run, and is not cached
+fresh(); agy(SAMPLE, 3, 0.6)
+results = concurrently(3, lambda: models.list_antigravity_cli_model_options())
+check("three callers at once, agy fails: all three get the error, with its code", all(isinstance(r[0], RuntimeError) and "failed with code 3" in str(r[0]) and info(r[0])["code"] == "antigravity_native_model_list_failed" for r in results), str(results))
+check("... after ONE run", runs() == 1, runs())
+check("... each its own error object", len({id(r[0]) for r in results}) == 3)
+check("... and nothing is cached or left in flight", not models._model_options_cache and not models._model_options_flights)
+agy(SAMPLE, 0, 0.0)
+check("the next call asks again", len(models.list_antigravity_cli_model_options()) == 4 and runs() == 2, runs())
+
+# ---- a run that ought to be long over is not waited for again
+fresh()
+lost = models._Flight(); lost.started = time.monotonic() - 100.0
+models._model_options_flights[fake] = lost
+t0 = time.monotonic()
+rows = models.list_antigravity_cli_model_options()
+check("a run that was started long ago and never finished is replaced by a new one", [r["id"] for r in rows] == IDS and runs() == 1 and time.monotonic() - t0 < 5.0, f"{runs()} {time.monotonic() - t0:.2f}")
+check("... and the lost one is not the one in flight afterwards", models._model_options_flights.get(fake) is not lost and not models._model_options_flights, str(models._model_options_flights))
+fresh()
+young = models._Flight(); models._model_options_flights[fake] = young
+threading.Timer(0.4, lambda: models._finish(fake, young, time.monotonic(), [{"id": "x", "model": "x", "displayName": "X", "isDefault": False}], None)).start()
+t0 = time.monotonic()
+rows = models.list_antigravity_cli_model_options()
+check("a run that is under way (somebody else's) is waited for, not repeated", [r["id"] for r in rows] == ["x"] and runs() == 0 and 0.3 < time.monotonic() - t0 < 2.0, f"{rows} {runs()} {time.monotonic() - t0:.2f}")
+
+# ---- no thread to run it in
+fresh()
+class NoThread:
+    def __init__(self, *a, **k): pass
+    def start(self): raise RuntimeError("can't start new thread")
+real_threading = models.threading
+models.threading = types.SimpleNamespace(Thread=NoThread, Event=threading.Event, Lock=threading.Lock)
+try:
+    exc = raises("no thread", lambda: models.list_antigravity_cli_model_options(budget_s=1.0))
+finally:
+    models.threading = real_threading
+check("no thread to run agy in: an error that says so, with the code of a failure to list", exc is not None and "no thread was available" in str(exc) and info(exc)["code"] == "antigravity_native_model_list_failed", f"{exc} {info(exc) if exc else None}")
+check("... nothing is left in flight or cached, and agy was not run", not models._model_options_flights and not models._model_options_cache and runs() == 0)
+check("... and the next call works", len(models.list_antigravity_cli_model_options()) == 4)
+
 if problems:
     print("\n".join(problems)); sys.exit(1)
 print("ok")
 PYEOF
 mkdir -p "$WORK/h-models"
-out="$("$PY" -I -B "$WORK/behave_models.py" "$sp/omnigent/$ANT/models.py" "$WORK/h-models" 2>&1)" && ok "models.py (fake 'agy models'): the 1.5.25 sample, escape codes, bad rows, duplicates, errors, the 60 s cache and its copies" || no "models.py behaviour" "$out"
+out="$("$PY" -I -B "$WORK/behave_models.py" "$sp/omnigent/$ANT/models.py" "$WORK/h-models" 2>&1)" && ok "models.py (fake 'agy models'): the 1.5.25 sample, escape codes, bad rows, duplicates, errors, the 300 s catalog and its copies, one run for any number of callers, a caller that runs out of time while the run goes on, failures shared and not cached" || no "models.py behaviour" "$out"
 
 echo "I. the real package, when there is a python that has it"
 if [ -z "${PA_TEST_OMNIGENT_PYTHON:-}" ]; then
@@ -1083,7 +1829,7 @@ assert callable(bridge.inject_model_command) and callable(models.list_antigravit
 print("imports", len(sys.modules))' "$r" 2>&1)"
     case "$out" in imports*) ok "the patched copy of the real omnigent 0.23.0 imports (runner.app, host.connect, native_controls, model_option_routes, bridge, models)";; *) no "the patched real package does not import" "$out";; esac
     out="$(cd / && PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$r" "$RPY" -B "$WORK/behave_inject.py" module x "$OLDFN" 2>&1)" && ok "inject_model_command on the REAL module: the same scenarios and the control: $out" || no "inject_model_command on the real module" "$out"
-    out="$(cd / && PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$r" "$RPY" -B "$WORK/behave_handler.py" module "$r/omnigent/runner/native_controls.py" 2>&1)" && ok "the runner's handler in the namespace of the REAL native_controls (real JSONResponse, Response, httpx, asyncio, logger): $out" || no "the runner's handler on the real module" "$out"
+    out="$(cd / && PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$r" "$RPY" -B "$WORK/behave_handler.py" module "$r/omnigent/runner/native_controls.py" "$r/omnigent/$ANT/bridge.py" 2>&1)" && ok "the runner's handler in the namespace of the REAL native_controls (real JSONResponse, Response, httpx, asyncio, logger): $out" || no "the runner's handler on the real module" "$out"
     mkdir -p "$WORK/i-models"
     out="$(cd / && PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$r" "$RPY" -B "$WORK/behave_models.py" x "$WORK/i-models" module 2>&1)" && ok "models.py on the real package (only agy_binary_path replaced)" || no "models.py on the real package" "$out"
   fi

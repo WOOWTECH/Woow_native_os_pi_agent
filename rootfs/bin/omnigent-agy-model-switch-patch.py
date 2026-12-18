@@ -14,14 +14,25 @@ What this patch adds, on the host side only (the page and the server need their 
 docs/OMNIGENT-PATCHES.md):
 
   * `omnigent/harnesses/antigravity_native/models.py` (new): runs `agy models`, which prints one model
-    per line as "<id><TAB><display name>", and caches the list for 60 seconds;
+    per line as "<id><TAB><display name>". Each process keeps ONE catalog for 300 seconds. A conversation's
+    runner answers the page's model-options request (the new route) and a model switch from the same
+    one, so a switch does not run `agy models` again when the menu has just done it (the host's own answer
+    is a frame handled in the host process, which has a catalog of its own). Callers that ask while a run
+    is under way wait for that run (one run at a time), a caller that is short of time stops waiting with
+    an error that says so while the run goes on and fills the cache, and a failure is never cached;
   * `omnigent/host/connect.py`: the host's model-options answer for `antigravity-native`;
   * `omnigent/runner/model_option_routes.py`: `GET /v1/sessions/{id}/antigravity-model-options` and
     the same list through the generic route;
   * `omnigent/runner/native_controls.py` and `omnigent/runner/app.py`: a `model_change` for an
-    Antigravity conversation selects the model in agy, and the runner's answer to a refusal carries the
-    reason, status and code that `inject_model_command` gives (busy, text in the input box, the list did
-    not show, not confirmed, another model applied) instead of one generic 503;
+    Antigravity conversation selects the model in agy. The runner answers within ONE deadline of 14
+    seconds from the request (about 15 at the worst): the catalog comes from the cache, or `agy models`
+    runs with the time that is left less the 6 seconds the switch needs; the session's labels are waited for
+    at most 2 seconds; the thread that types gets the deadline; and the answer does not wait for the server
+    to be told the model (that goes on in the background, with the old fallback publish). Two requests of
+    one conversation never type at once, also when one was given up while its thread still runs. The answer
+    to a refusal carries the reason, status and code that `inject_model_command` or the model list gives
+    (busy, text in the input box, the list did not show, not confirmed, another model applied, out of time)
+    instead of one generic 503;
   * `omnigent/harnesses/antigravity_native/bridge.py`: `inject_model_command`, which types
     `/model <id>` into agy's terminal only when agy is idle and its input box is empty (nothing in it,
     or only one of agy's own mode hints, also when a narrow pane wraps the hint over rows), waits for
@@ -30,7 +41,10 @@ docs/OMNIGENT-PATCHES.md):
     set to <name>" with the requested model's name. If agy named another model it says which one is now
     active. The list and the answer have their own waits, and whatever it typed is taken out of the input
     box again on every failure. With text in the input box it refuses and leaves the text alone; while agy
-    is working it refuses.
+    is working it refuses. Given a deadline, every wait and every tmux call gets the smaller of its own limit
+    and the time that is left, nothing is typed unless the list, agy's answer and the taking out still fit,
+    Enter is not pressed unless the answer and the taking out still fit, and when the time is spent it stops
+    and says how far the command got (nothing typed, typed and removed, or submitted and perhaps applied).
 
 The code was written for Omnigent 0.23.0 on 2026-12-05 and corrected on 2026-12-17: agy hides its idle
 footer while the input box holds text, so a draft used to be reported as "busy" (the draft is now looked
@@ -42,9 +56,12 @@ that is not in the list, and the next message, which was delivered and recorded 
 two corrections of 2026-12-17 were tried the same way (the same model again, a draft in the input box).
 Not tried: a host installed by this kit, any other agy version, the page. On 2026-12-18 the function and
 the runner's handler were rewritten (the input box before the command, the highlighted row, the model named
-in agy's answer, separate waits, taking out what was typed, the specific reasons): that text was run only
-against a fake agy terminal and the import of the real package, not against a real agy or a test bed. Nobody
-has read or reviewed this code; it was written and checked by AI.
+in agy's answer, separate waits, taking out what was typed, the specific reasons), and then again for
+the page's model pick (the one deadline, the shared catalog with its time to live and single flight, the
+answer before the server is told the model, one change at a time per conversation, models.py itself): that
+text was run only against fakes (a fake agy terminal on a fake clock and on the real clock, a fake
+`agy models`, stand-ins for the server) and the import of the real package, not against a real agy, a real
+tmux, a test bed or a server. Nobody has read or reviewed this code; it was written and checked by AI.
 
 Guards:
 
@@ -110,7 +127,7 @@ DEFAULT_ROOTS = (
     os.path.expanduser("~/.local/share/pi-agent/data/omnigent-plugin/uv/tools/omnigent"),
 )
 
-MODELS_SHA256 = 'b27d0ddbdca6008f5790bb31acb5fb516231e0dcb7f0c55b678fb58c6b9332f2'
+MODELS_SHA256 = '50b86826bcee1db7ee4e3636f5a10f03287d840d94bbe600adb73ceb02aa1082'
 
 MODELS_SOURCE = r'''"""Authenticated model discovery from the official Antigravity CLI."""
 
@@ -125,64 +142,209 @@ from omnigent.harnesses.antigravity_native.launch import agy_binary_path
 
 _MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]*")
 _ANSI_ESCAPE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
-_MODEL_OPTIONS_TTL_S = 60.0
+# One catalog for the whole process: the page's model menu and a model switch read the same one, so
+# a switch does not run `agy models` again when the menu has just done it. An account's list changes
+# rarely, and a cold run of `agy models` is the slowest step of a switch.
+_MODEL_OPTIONS_TTL_S = 300.0
+# What one run of `agy models` may take. It runs in a thread of its own: a caller that has less time
+# than this stops waiting and the run goes on, so its result is there for the next try.
 _MODEL_LIST_TIMEOUT_S = 12.0
+# How long past that a run is still waited for before it counts as lost and the next caller starts one.
+_MODEL_LIST_GRACE_S = 5.0
 _model_options_cache: dict[str, tuple[float, list[dict[str, object]]]] = {}
+_model_options_flights: dict[str, _Flight] = {}
+# Guards the two dicts above and nothing else; it is never held while agy runs.
 _model_options_lock = threading.Lock()
 
 
-def list_antigravity_cli_model_options(*, now: float | None = None) -> list[dict[str, object]]:
-    """Return agy's authenticated tab-separated catalog, caching successful probes.
+class _Flight:
+    """One run of `agy models`, shared by every caller that asks for the catalog while it runs."""
 
-    The CLI does not report a default, so every row remains an explicit pick.
-    Errors never become an empty or fabricated catalog.
+    def __init__(self) -> None:
+        self.done = threading.Event()
+        self.rows: list[dict[str, object]] | None = None
+        self.failure: tuple[str, str, str] | None = None
+        self.started = time.monotonic()
+
+
+def _failure(reason: str, code: str, message: str) -> RuntimeError:
+    error = RuntimeError(message)
+    # The runner's handler for a model change answers with these (the same convention as
+    # inject_model_command in bridge.py); the routes that list the models ignore them.
+    error.agy_model_switch = {"reason": reason, "status": 503, "code": code, "person": False}
+    return error
+
+
+def _copy(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    return [dict(row) for row in rows]
+
+
+def _read_catalog(executable: str) -> list[dict[str, object]]:
+    try:
+        result = subprocess.run(
+            [executable, "models"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=_MODEL_LIST_TIMEOUT_S,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise _failure(
+            "list_timeout",
+            "antigravity_native_model_list_timeout",
+            f"'agy models' did not answer within {_MODEL_LIST_TIMEOUT_S:g} s.",
+        ) from exc
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise _failure(
+            "list_failed",
+            "antigravity_native_model_list_failed",
+            "Could not run 'agy models'; check the Antigravity CLI login.",
+        ) from exc
+    if result.returncode:
+        raise _failure(
+            "list_failed",
+            "antigravity_native_model_list_failed",
+            f"'agy models' failed with code {result.returncode}; check the Antigravity CLI login.",
+        )
+    options: dict[str, dict[str, object]] = {}
+    for line in _ANSI_ESCAPE.sub("", result.stdout).splitlines():
+        model_id, separator, display_name = line.partition("\t")
+        model_id, display_name = model_id.strip(), display_name.strip()
+        if not separator or not _MODEL_ID.fullmatch(model_id) or not display_name:
+            continue
+        if any(ord(char) < 32 or ord(char) == 127 for char in display_name):
+            continue
+        options.setdefault(
+            model_id,
+            {
+                "id": model_id,
+                "model": model_id,
+                "displayName": display_name,
+                "isDefault": False,
+            },
+        )
+    if not options:
+        raise _failure(
+            "list_failed",
+            "antigravity_native_model_list_failed",
+            "'agy models' returned no usable model choices.",
+        )
+    return list(options.values())
+
+
+def _finish(
+    executable: str,
+    flight: _Flight,
+    stamp: float,
+    rows: list[dict[str, object]] | None,
+    failure: tuple[str, str, str] | None,
+) -> None:
+    with _model_options_lock:
+        if rows is not None:
+            _model_options_cache[executable] = (stamp, rows)
+        if _model_options_flights.get(executable) is flight:
+            del _model_options_flights[executable]
+    flight.rows, flight.failure = rows, failure
+    flight.done.set()
+
+
+def _run_flight(executable: str, flight: _Flight, now: float | None) -> None:
+    rows: list[dict[str, object]] | None = None
+    failure: tuple[str, str, str] | None = None
+    try:
+        rows = _read_catalog(executable)
+    except RuntimeError as exc:
+        info = getattr(exc, "agy_model_switch", None) or {}
+        failure = (
+            str(info.get("reason", "list_failed")),
+            str(info.get("code", "antigravity_native_model_list_failed")),
+            str(exc),
+        )
+    except Exception:
+        failure = (
+            "list_failed",
+            "antigravity_native_model_list_failed",
+            "Could not read the answer of 'agy models'; check the Antigravity CLI login.",
+        )
+    _finish(executable, flight, time.monotonic() if now is None else now, rows, failure)
+
+
+def cached_antigravity_cli_model_options(
+    *, now: float | None = None
+) -> list[dict[str, object]] | None:
+    """Return the catalog when a fresh one is already known, else None.
+
+    It never runs agy and never waits, so a caller that is short of time can look first.
     """
     executable = agy_binary_path()
     timestamp = time.monotonic() if now is None else now
     with _model_options_lock:
         cached = _model_options_cache.get(executable)
         if cached is not None and timestamp - cached[0] < _MODEL_OPTIONS_TTL_S:
-            return [dict(row) for row in cached[1]]
+            return _copy(cached[1])
+    return None
+
+
+def list_antigravity_cli_model_options(
+    *, now: float | None = None, budget_s: float | None = None
+) -> list[dict[str, object]]:
+    """Return agy's authenticated tab-separated catalog, caching successful runs.
+
+    One catalog and one run per process: a fresh catalog is returned without running agy,
+    and a caller that arrives while `agy models` runs waits for that run instead of starting
+    another. budget_s is how long this caller may wait (None: until the run is over, which
+    it is within _MODEL_LIST_TIMEOUT_S). A caller that runs out of budget gets an error that
+    says so, and the run goes on in its thread and fills the cache for the next try. A failed
+    run is never cached.
+
+    The CLI does not report a default, so every row remains an explicit pick.
+    Errors never become an empty or fabricated catalog; each carries an agy_model_switch
+    attribute (reason, status, code) that the runner's handler for a model change answers with.
+    """
+    executable = agy_binary_path()
+    timestamp = time.monotonic() if now is None else now
+    with _model_options_lock:
+        cached = _model_options_cache.get(executable)
+        if cached is not None and timestamp - cached[0] < _MODEL_OPTIONS_TTL_S:
+            return _copy(cached[1])
+        flight = _model_options_flights.get(executable)
+        if flight is not None and time.monotonic() - flight.started > _MODEL_LIST_TIMEOUT_S + _MODEL_LIST_GRACE_S:
+            flight = None  # a run that ought to be long over is not waited for again
+        leader = flight is None
+        if leader:
+            flight = _Flight()
+            _model_options_flights[executable] = flight
+    if leader:
         try:
-            result = subprocess.run(
-                [executable, "models"],
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                timeout=_MODEL_LIST_TIMEOUT_S,
-                check=False,
+            threading.Thread(
+                target=_run_flight, args=(executable, flight, now), name="agy-models", daemon=True
+            ).start()
+        except RuntimeError:
+            _finish(
+                executable,
+                flight,
+                timestamp,
+                None,
+                (
+                    "list_failed",
+                    "antigravity_native_model_list_failed",
+                    "Could not start 'agy models' (no thread was available).",
+                ),
             )
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise RuntimeError(
-                "Could not run 'agy models'; check the Antigravity CLI login."
-            ) from exc
-        if result.returncode:
-            raise RuntimeError(
-                f"'agy models' failed with code {result.returncode}; "
-                "check the Antigravity CLI login."
+    wait_s = _MODEL_LIST_TIMEOUT_S + _MODEL_LIST_GRACE_S if budget_s is None else max(0.0, budget_s)
+    if not flight.done.wait(wait_s):
+        if budget_s is None:
+            message = "'agy models' did not answer; check the Antigravity CLI login."
+        else:
+            message = (
+                f"'agy models' did not answer within {round(wait_s, 1):g} s; it is still running, "
+                "so try again in a moment."
             )
-        options: dict[str, dict[str, object]] = {}
-        for line in _ANSI_ESCAPE.sub("", result.stdout).splitlines():
-            model_id, separator, display_name = line.partition("\t")
-            model_id, display_name = model_id.strip(), display_name.strip()
-            if not separator or not _MODEL_ID.fullmatch(model_id) or not display_name:
-                continue
-            if any(ord(char) < 32 or ord(char) == 127 for char in display_name):
-                continue
-            options.setdefault(
-                model_id,
-                {
-                    "id": model_id,
-                    "model": model_id,
-                    "displayName": display_name,
-                    "isDefault": False,
-                },
-            )
-        if not options:
-            raise RuntimeError("'agy models' returned no usable model choices.")
-        rows = list(options.values())
-        _model_options_cache[executable] = (timestamp, rows)
-        return [dict(row) for row in rows]
+        raise _failure("list_timeout", "antigravity_native_model_list_timeout", message)
+    if flight.failure is not None:
+        raise _failure(*flight.failure)
+    return _copy(flight.rows or [])
 '''
 
 BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
@@ -192,6 +354,7 @@ BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
     display_name: str,
     timeout_s: float = 5.0,
     confirm_timeout_s: float = 5.0,
+    deadline: float | None = None,
 ) -> None:
     """Select an authenticated catalog model and require agy's confirmation.
 
@@ -204,22 +367,44 @@ BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
 
     The waits are separate: up to timeout_s to find the terminal, up to timeout_s from
     the typing for the list, up to confirm_timeout_s from Enter for the answer, and
-    about two and a half seconds to take the typed text out again, so the whole call is
-    bounded (each tmux call has its own limit). Whatever was typed is taken out of the
-    input box on every failure before Enter, and after Enter when the command is still
-    in the box. Failures that tell the person something are RuntimeErrors whose
-    agy_model_switch attribute holds the reason, the HTTP status and the error code the
-    runner answers with.
+    about two and a half seconds to take the typed text out again.
+
+    deadline is the time.monotonic() instant by which the whole call, the taking out
+    included, has to be over (None: no limit besides the waits above). Every wait and
+    every tmux call then gets the smaller of its own limit and the time that is left
+    (the tmux calls run here with that limit and not through the helpers of this module,
+    which each allow ten seconds). Typing is not started unless the list, agy's answer
+    and the taking out still fit, Enter is not pressed unless the answer and the taking
+    out still fit, and when the time is spent the call stops with a refusal that says how
+    far the command got.
+
+    Failures that tell the person something are RuntimeErrors whose agy_model_switch
+    attribute holds the reason, the HTTP status and the error code the runner answers
+    with; whatever was typed is taken out of the input box on every failure before Enter,
+    and after Enter when the command is still in the box.
     """
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]*", model):
         raise ValueError("Antigravity requires a model id from its catalog.")
     if not display_name or any(ord(char) < 32 or ord(char) == 127 for char in display_name):
         raise ValueError("Antigravity requires a valid model display name.")
 
+    end = float("inf") if deadline is None else deadline
+    # What the deadline keeps back for what has to follow: taking typed text out again, the
+    # shortest wait for agy's answer that pressing Enter is worth, the shortest wait for the
+    # list that typing is worth.
+    cleanup_s, answer_floor_s, list_floor_s = 2.5, 2.0, 1.0
+    work_end = end - cleanup_s  # the calls before the taking out stop here
+
+    class Late(Exception):
+        """No time is left for a tmux call, or it did not answer in the time it had."""
+
     def failure(reason, status, code, message, person=False):
         error = RuntimeError(message)
         error.agy_model_switch = {"reason": reason, "status": status, "code": code, "person": person}
         return error
+
+    def seconds(value):
+        return f"{round(max(0.0, value), 1):g}"
 
     def squash(text):
         return "".join(text.split())
@@ -323,50 +508,85 @@ BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
     def settled(pane_text):
         return _AGY_IDLE_MARKER in pane_text and box_is_empty(pane_text) and "enter Select" not in pane_text
 
+    def nap(wait_end):
+        time.sleep(min(_TMUX_POLL_INTERVAL_S, max(0.0, wait_end - time.monotonic())))
+
     try:
-        info = _wait_for_tmux_info(bridge_dir, timeout_s=timeout_s)
+        info = _wait_for_tmux_info(bridge_dir, timeout_s=max(0.0, min(timeout_s, end - time.monotonic())))
     except RuntimeError as exc:
         raise failure("terminal_unavailable", 503, "antigravity_native_terminal_unavailable", str(exc)) from exc
     socket_path, target = info["socket_path"], info["tmux_target"]
-    if not _session_alive(socket_path, target):
-        raise failure(
-            "terminal_exited", 503, "antigravity_native_terminal_exited",
-            "The Antigravity terminal exited; restart the session.",
-        )
-    pane = _capture_pane(socket_path, target)
-    if _AGY_ACTIVE_MARKER in pane:
-        raise failure("busy", 409, "session_busy", "Wait until Antigravity is idle before changing its model.")
-    # agy hides its idle footer while the input box holds text, so look at the box before
-    # judging idleness: otherwise a draft is reported as "busy".
-    if not box_is_empty(pane):
-        raise failure(
-            "input_not_empty", 409, "antigravity_native_input_not_empty",
-            "Clear the text in the Antigravity terminal's input box before changing its model.",
-            person=True,
-        )
-    if _AGY_IDLE_MARKER not in pane:
-        raise failure("busy", 409, "session_busy", "Wait until Antigravity is idle before changing its model.")
+
+    def tmux(args, until):
+        # One tmux call, with the limit every call of this module has (_TMUX_SEND_TIMEOUT_S) or
+        # the time up to `until` when that is shorter. Late when there is no time for it or it
+        # does not answer in time.
+        limit = min(_TMUX_SEND_TIMEOUT_S, until - time.monotonic())
+        if limit <= 0:
+            raise Late()
+        try:
+            return subprocess.run(
+                ["tmux", "-S", socket_path, *args],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=limit,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise Late() from exc
+
+    def run_tmux(*args, until):
+        # Like the module's _run_tmux: a RuntimeError when tmux cannot be run or fails.
+        try:
+            proc = tmux(args, until)
+        except OSError as exc:
+            raise RuntimeError(f"tmux could not be executed: {exc}") from exc
+        if proc.returncode != 0:
+            detail = proc.stderr.strip() or proc.stdout.strip() or "<no output>"
+            raise RuntimeError(f"tmux command failed (rc={proc.returncode}): {detail}")
+
+    def capture(until, strict=False):
+        # Like the module's _capture_pane: the pane text, "" on any failure, and "" when there
+        # is no time left (strict: Late then).
+        try:
+            proc = tmux(("capture-pane", "-p", "-t", target), until)
+        except Late:
+            if strict:
+                raise
+            return ""
+        except OSError:
+            return ""
+        return proc.stdout if proc.returncode == 0 else ""
+
+    def alive(until):
+        # Like the module's _session_alive, except that a call that does not answer in time is
+        # Late and not "gone".
+        try:
+            return tmux(("has-session", "-t", target), until).returncode == 0
+        except OSError:
+            return False
 
     def remove_typed():
         # Home and kill-to-end, the keys Omnigent's own delivery clears a leftover draft with;
         # then look. A list that is still open gets one Escape, and there is a second go. True
         # when the input box is back to empty (nothing, or agy's own hint) and no list is open.
+        # It never runs past the deadline: False then.
         try:
             for attempt in (0, 1):
                 for key in ("C-a", "C-k"):
-                    _run_tmux(socket_path, "send-keys", "-t", target, key)
-                limit = time.monotonic() + (1.5 if attempt == 0 else 1.0)
+                    run_tmux("send-keys", "-t", target, key, until=end)
+                limit = min(time.monotonic() + (1.5 if attempt == 0 else 1.0), end)
                 while True:
-                    now = _capture_pane(socket_path, target)
+                    now = capture(end)
                     if now.strip() and box_is_empty(now) and "enter Select" not in now:
                         return True
                     if time.monotonic() >= limit:
                         break
-                    time.sleep(_TMUX_POLL_INTERVAL_S)
+                    nap(limit)
                 if attempt == 0 and "enter Select" in now:
                     # Escape closes the list; it is not sent otherwise, because it cancels a running turn.
-                    _run_tmux(socket_path, "send-keys", "-t", target, "Escape")
-        except RuntimeError:
+                    run_tmux("send-keys", "-t", target, "Escape", until=end)
+        except (RuntimeError, Late):
             pass
         return False
 
@@ -377,33 +597,71 @@ BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
             )
         return failure(reason, status, code, message)
 
-    entered = False
+    # How far the command got: "start" nothing typed, "typed" the command is in the input box,
+    # "entering" Enter is being sent (it may or may not have arrived), "entered" Enter was sent.
+    stage = "start"
     try:
-        _run_tmux(socket_path, "send-keys", "-t", target, "-l", command)
-        deadline = time.monotonic() + timeout_s
+        if not alive(end):
+            raise failure(
+                "terminal_exited", 503, "antigravity_native_terminal_exited",
+                "The Antigravity terminal exited; restart the session.",
+            )
+        pane = capture(end, strict=True)
+        if _AGY_ACTIVE_MARKER in pane:
+            raise failure("busy", 409, "session_busy", "Wait until Antigravity is idle before changing its model.")
+        # agy hides its idle footer while the input box holds text, so look at the box before
+        # judging idleness: otherwise a draft is reported as "busy".
+        if not box_is_empty(pane):
+            raise failure(
+                "input_not_empty", 409, "antigravity_native_input_not_empty",
+                "Clear the text in the Antigravity terminal's input box before changing its model.",
+                person=True,
+            )
+        if _AGY_IDLE_MARKER not in pane:
+            raise failure("busy", 409, "session_busy", "Wait until Antigravity is idle before changing its model.")
+        if end - time.monotonic() < list_floor_s + answer_floor_s + cleanup_s:
+            raise failure(
+                "timeout", 503, "antigravity_native_model_timeout",
+                f"Only {seconds(end - time.monotonic())} s were left for the model change, too little to "
+                "do it safely, so nothing was typed into the terminal. Try again.",
+            )
+
+        stage = "typed"
+        run_tmux("send-keys", "-t", target, "-l", command, until=work_end)
+        started = time.monotonic()
+        wait_end = min(started + timeout_s, work_end - answer_floor_s)
         while True:
-            pane = _capture_pane(socket_path, target)
+            pane = capture(work_end)
             in_box, listed, selected, offered = picker(pane)
             if in_box and listed and selected and offered:
                 break
-            if time.monotonic() >= deadline:
+            if time.monotonic() >= wait_end:
                 if in_box and listed and offered and not selected:
                     raise give_up(
                         "row_not_selected", 503, "antigravity_native_model_not_selected",
-                        f"Antigravity's list did not highlight {display_name}, so Enter was not pressed "
-                        "and no command was submitted.",
+                        f"Antigravity's list did not highlight {display_name} within {seconds(wait_end - started)} s, "
+                        "so Enter was not pressed and no command was submitted.",
                     )
                 raise give_up(
                     "picker_not_shown", 503, "antigravity_native_picker_not_shown",
-                    "Antigravity did not show the requested model choice; no command was submitted.",
+                    f"Antigravity did not show the requested model choice within {seconds(wait_end - started)} s; "
+                    "no command was submitted.",
                 )
-            time.sleep(_TMUX_POLL_INTERVAL_S)
+            nap(wait_end)
         before = [name for name, _ in answers(pane)]
-        _run_tmux(socket_path, "send-keys", "-t", target, "Enter")
-        entered = True
-        deadline = time.monotonic() + confirm_timeout_s
+        if end - time.monotonic() < answer_floor_s + cleanup_s:
+            raise give_up(
+                "timeout", 503, "antigravity_native_model_timeout",
+                "Not enough time was left to wait for Antigravity's answer, so Enter was not pressed "
+                "and no command was submitted.",
+            )
+        stage = "entering"
+        run_tmux("send-keys", "-t", target, "Enter", until=work_end)
+        stage = "entered"
+        started = time.monotonic()
+        wait_end = min(started + confirm_timeout_s, work_end)
         while True:
-            pane = _capture_pane(socket_path, target)
+            pane = capture(work_end)
             now = answers(pane)
             # agy's older rows scroll off the top: what is new is what follows the longest tail of
             # the rows seen before Enter that is also the head of the rows now.
@@ -412,7 +670,7 @@ BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
                 n for n in range(min(len(before), len(now)), -1, -1) if before[len(before) - n :] == names[:n]
             )
             fresh = now[keep:]
-            if fresh and (settled(pane) or time.monotonic() >= deadline):
+            if fresh and (settled(pane) or time.monotonic() >= wait_end):
                 # The last new answer decides: the requested model, or another one.
                 if names_requested(fresh[-1]):
                     return
@@ -422,9 +680,9 @@ BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
                     f"Antigravity applied {active} instead of {display_name}; the terminal is now "
                     f"using {active}, not the model it had before.",
                 )
-            if time.monotonic() >= deadline:
+            if time.monotonic() >= wait_end:
                 break
-            time.sleep(_TMUX_POLL_INTERVAL_S)
+            nap(wait_end)
         if box(pane) == wanted:
             raise give_up(
                 "enter_lost", 503, "antigravity_native_model_unconfirmed",
@@ -432,12 +690,31 @@ BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
             )
         raise failure(
             "not_confirmed", 503, "antigravity_native_model_unconfirmed",
-            f"Antigravity did not confirm the switch to {display_name} within {confirm_timeout_s:g} s. "
+            f"Antigravity did not confirm the switch to {display_name} within {seconds(wait_end - started)} s. "
             "The command was submitted, so it may still apply; check the model shown in the terminal "
             "before trying again.",
         )
+    except Late:
+        # The time ran out inside a tmux call. Say how far the command got.
+        if stage == "start":
+            raise failure(
+                "timeout", 503, "antigravity_native_model_timeout",
+                "The Antigravity terminal did not answer in time, so nothing was typed into it. Try again.",
+            ) from None
+        if stage == "typed":
+            raise give_up(
+                "timeout", 503, "antigravity_native_model_timeout",
+                "The Antigravity terminal did not answer in time; Enter was not pressed and no command "
+                "was submitted.",
+            ) from None
+        # Enter was being sent: it may or may not have arrived, so the command may still apply.
+        raise give_up(
+            "timeout", 503, "antigravity_native_model_timeout",
+            "The Antigravity terminal did not answer in time after Enter. The command may have been "
+            "submitted, so it may still apply; check the model shown in the terminal before trying again.",
+        ) from None
     except Exception as exc:
-        if getattr(exc, "agy_model_switch", None) is None and not entered:
+        if getattr(exc, "agy_model_switch", None) is None and stage in ("typed", "entering"):
             remove_typed()
         raise
 '''
@@ -448,7 +725,7 @@ GATED = (
     # the runner's handler for a model change of an Antigravity conversation
     (os.path.join('omnigent', 'runner', 'native_controls.py'),
      '3c103ab5861bf4ea27589920f163431e774415ad8ad835b00674d3f2c85a7428',
-     'b4ad17cffc42f0da35ee88e411c27200af8f32be80b1420e840e347ddcc8c6c8',
+     'ee1125e5f12a48058ce369c8b1b95a5d3c77ae95a793adf85f68b51c31db8a5e',
      r'''--- a/omnigent/runner/native_controls.py
 +++ b/omnigent/runner/native_controls.py
 @@ -50,6 +50,7 @@
@@ -459,7 +736,39 @@ GATED = (
  )
  from omnigent.runner.resource_registry import CODEX_NATIVE_TERMINAL_ROLE, SessionResourceRegistry
  from omnigent.spec.types import AgentSpec
-@@ -303,6 +304,9 @@
+@@ -90,6 +91,31 @@
+ _CLAUDE_CONTROL_BUDGET_S = 18.0
+
+
++# A model change of an Antigravity conversation has one deadline, from the request to the answer.
++# The server waits about 20 s for the answer and then rolls the pick back, and the tunnel it comes
++# through does not enforce that wait, so the runner keeps to its own: 14 s, which leaves the rest
++# as margin. Module-level so tests can tighten the budget.
++_ANTIGRAVITY_MODEL_CHANGE_BUDGET_S = 14.0
++
++
++# What the switch itself needs once the model list is known (inject_model_command refuses to start
++# with less than 5.5 s); the list is waited for only while this much of the budget remains.
++_ANTIGRAVITY_MODEL_CHANGE_SWITCH_S = 6.0
++
++
++# The longest the labels of the session are waited for.
++_ANTIGRAVITY_LABELS_WAIT_S = 2.0
++
++
++# How far past the deadline a thread that types into the terminal is waited for before the person
++# is answered without it.
++_ANTIGRAVITY_MODEL_CHANGE_GRACE_S = 1.0
++
++
++# Conversations whose terminal a model change is typing into right now.
++_antigravity_model_changes: set[str] = set()
++
++
+ class _ClaudeControlDeadline(threading.Event):
+     """A ``cancellable_injection`` flag that sets itself once the control's budget is spent.
+
+@@ -303,6 +329,9 @@
      """Native-harness control handlers the runner app's event dispatch calls."""
 
      codex_native_model_options: Callable[[str], Coroutine[Any, Any, list[_JsonObject]]]
@@ -469,10 +778,28 @@ GATED = (
      handle_claude_native_btw_dismiss: Callable[[str], Coroutine[Any, Any, Response]]
      handle_claude_native_clear: Callable[[str], Coroutine[Any, Any, Response]]
      handle_claude_native_compact: Callable[[str], Coroutine[Any, Any, Response]]
-@@ -1753,6 +1757,103 @@
+@@ -1753,6 +1782,188 @@
              )
          return Response(status_code=204)
 
++    async def _record_antigravity_native_model(conv_id: str, model_id: str) -> None:
++        """Tell the server which model agy now runs, once the person has been answered."""
++        try:
++            response = await server_client.post(
++                f"/v1/sessions/{urllib.parse.quote(conv_id, safe='')}/events",
++                json={"type": "external_model_change", "data": {"model": model_id}},
++                timeout=5.0,
++            )
++            response.raise_for_status()
++        except Exception:
++            # The confirmed CLI change cannot be rolled back by a failed mirror.
++            # Its reader persists the same model when the next turn begins.
++            _logger.warning("Could not persist confirmed Antigravity model for %s", conv_id)
++            _publish_event(
++                conv_id,
++                {"type": "session.model", "conversation_id": conv_id, "model": model_id},
++            )
++
 +    async def _handle_antigravity_native_model_change(
 +        conv_id: str,
 +        model: str | None,
@@ -482,8 +809,14 @@ GATED = (
 +            bridge_dir_for_bridge_id,
 +            inject_model_command,
 +        )
-+        from omnigent.harnesses.antigravity_native.models import list_antigravity_cli_model_options
++        from omnigent.harnesses.antigravity_native.models import (
++            cached_antigravity_cli_model_options,
++            list_antigravity_cli_model_options,
++        )
 +
++        # One deadline from here to the answer: every wait below gets what is left of it, and
++        # inject_model_command stops by it.
++        deadline = time.monotonic() + _ANTIGRAVITY_MODEL_CHANGE_BUDGET_S
 +        if not model or not model.strip():
 +            return JSONResponse(
 +                status_code=400,
@@ -498,7 +831,16 @@ GATED = (
 +                content={"error": "session_busy", "detail": "Wait until Antigravity is idle."},
 +            )
 +        try:
-+            options = await asyncio.to_thread(list_antigravity_cli_model_options)
++            # A catalog that is already known costs nothing (the page's model menu has just read
++            # it). Otherwise `agy models` runs with the time that is left less what the switch
++            # itself needs; a run that is not over by then goes on in its thread and fills the
++            # cache for the next try.
++            options = cached_antigravity_cli_model_options()
++            if options is None:
++                options = await asyncio.to_thread(
++                    list_antigravity_cli_model_options,
++                    budget_s=deadline - time.monotonic() - _ANTIGRAVITY_MODEL_CHANGE_SWITCH_S,
++                )
 +            selected = next((option for option in options if option["id"] == model.strip()), None)
 +            if selected is None:
 +                return JSONResponse(
@@ -508,22 +850,81 @@ GATED = (
 +                        "detail": "Model is not in Antigravity's catalog.",
 +                    },
 +                )
-+            labels = await _session_labels_for_runner_spawn(
-+                server_client=server_client, session_id=conv_id
++            try:
++                labels = await asyncio.wait_for(
++                    _session_labels_for_runner_spawn(server_client=server_client, session_id=conv_id),
++                    timeout=max(0.1, min(_ANTIGRAVITY_LABELS_WAIT_S, deadline - time.monotonic())),
++                )
++            except asyncio.TimeoutError:
++                return JSONResponse(
++                    status_code=503,
++                    content={
++                        "error": "antigravity_native_model_timeout",
++                        "detail": (
++                            "The server did not answer in time when asked for the labels of the "
++                            "session, so nothing was typed into the terminal. Try again."
++                        ),
++                    },
++                )
++            bridge_dir = bridge_dir_for_bridge_id(
++                labels.get(ANTIGRAVITY_NATIVE_BRIDGE_ID_LABEL_KEY) or conv_id
 +            )
-+            bridge_id = labels.get(ANTIGRAVITY_NATIVE_BRIDGE_ID_LABEL_KEY) or conv_id
-+            await asyncio.to_thread(
-+                inject_model_command,
-+                bridge_dir_for_bridge_id(bridge_id),
-+                model=str(selected["id"]),
-+                display_name=str(selected["displayName"]),
-+                timeout_s=5.0,
-+                confirm_timeout_s=5.0,
++            if conv_id in _antigravity_model_changes:
++                return JSONResponse(
++                    status_code=409,
++                    content={
++                        "error": "antigravity_native_model_change_in_progress",
++                        "detail": (
++                            "Another model change of this conversation is still running in its "
++                            "terminal; wait until it is over."
++                        ),
++                    },
++                )
++            # Held until the thread that types is over, also when this request is given up
++            # (cancelled, or answered because the time is spent) while it still runs.
++            _antigravity_model_changes.add(conv_id)
++
++            def _injection_ended(finished: asyncio.Future[None]) -> None:
++                _antigravity_model_changes.discard(conv_id)
++                if not finished.cancelled():
++                    finished.exception()  # read, so one that nobody waits for is not left unread
++
++            injection = asyncio.ensure_future(
++                asyncio.to_thread(
++                    inject_model_command,
++                    bridge_dir,
++                    model=str(selected["id"]),
++                    display_name=str(selected["displayName"]),
++                    timeout_s=5.0,
++                    confirm_timeout_s=5.0,
++                    deadline=deadline,
++                )
 +            )
++            injection.add_done_callback(_injection_ended)
++            # inject_model_command stops by the deadline itself; the extra second is for a call
++            # that does not return. wait() leaves the thread alone when it gives up.
++            finished, _ = await asyncio.wait(
++                {injection},
++                timeout=max(0.0, deadline - time.monotonic()) + _ANTIGRAVITY_MODEL_CHANGE_GRACE_S,
++            )
++            if not finished:
++                return JSONResponse(
++                    status_code=503,
++                    content={
++                        "error": "antigravity_native_model_timeout",
++                        "detail": (
++                            "Antigravity's terminal did not finish the model change in time. The "
++                            "command may still be applied; check the model shown in the terminal "
++                            "before trying again."
++                        ),
++                    },
++                )
++            injection.result()
 +        except (RuntimeError, ValueError, OSError, httpx.HTTPError) as exc:
 +            # inject_model_command says why it did not switch (busy, text in the input box, the
-+            # list did not show the model, not confirmed, another model applied) and with which
-+            # status; any other error stays the generic answer that hides the raw text.
++            # list did not show the model, not confirmed, another model applied, out of time) and
++            # with which status, and the model list says why it has none; any other error stays
++            # the generic answer that hides the raw text.
 +            why = getattr(exc, "agy_model_switch", None)
 +            if (
 +                isinstance(why, dict)
@@ -553,27 +954,20 @@ GATED = (
 +                    ),
 +                },
 +            )
-+        try:
-+            response = await server_client.post(
-+                f"/v1/sessions/{urllib.parse.quote(conv_id, safe='')}/events",
-+                json={"type": "external_model_change", "data": {"model": selected["id"]}},
-+                timeout=5.0,
-+            )
-+            response.raise_for_status()
-+        except (httpx.HTTPError, DatabricksAuthError):
-+            # The confirmed CLI change cannot be rolled back by a failed mirror.
-+            # Its reader persists the same model when the next turn begins.
-+            _logger.warning("Could not persist confirmed Antigravity model for %s", conv_id)
-+            _publish_event(
-+                conv_id,
-+                {"type": "session.model", "conversation_id": conv_id, "model": selected["id"]},
-+            )
++        # The person is answered now; the server learns the model afterwards, so a slow or lost
++        # mirror cannot delay or fail a switch that agy has confirmed.
++        mirror = asyncio.create_task(
++            _record_antigravity_native_model(conv_id, str(selected["id"])),
++            name=f"antigravity-model-mirror-{conv_id}",
++        )
++        _background_tasks.add(mirror)
++        mirror.add_done_callback(_background_tasks.discard)
 +        return Response(status_code=204)
 +
      async def _handle_kiro_native_model_change(
          conv_id: str,
          model: str | None,
-@@ -2640,6 +2741,7 @@
+@@ -2640,6 +2851,7 @@
          return Response(status_code=204)
 
      return NativeControls(

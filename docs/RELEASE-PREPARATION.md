@@ -105,7 +105,10 @@ Changes from 0.2.18:
   that a running host could not load yet is left for the next start (a Mac, where the host survives Pi Web).
   - **Antigravity on 0.23.0: three patches.** The *model switch* lists agy's models on the host and switches an
     Antigravity conversation's model (the host side only: the page and the server routes of a server that offers a
-    model menu are not part of Omnigent 0.23.0). The *port detection* makes a conversation find its own agy instead
+    model menu are not part of Omnigent 0.23.0). It answers a model pick from the page within one deadline of 14 s
+    (15 s at the very worst; the server asks 20), reads agy's model list at most once for the page's menu and the
+    switch together (300 s), and tells the server the model only after it has answered; what the page shows for each
+    refusal is in `docs/OMNIGENT-PATCHES.md`. The *port detection* makes a conversation find its own agy instead
     of scanning the host's loopback listeners too early, 32 at a time and the wrong ones. The *instructions* patch
     delivers an agent's instructions to agy as an always-on rule file in the conversation's private agy home, as
     0.24.0 does. Each has fixtures taken from the 0.23.0 wheel (`tests/fixtures/omnigent-0.23.0/`) and its own test.
