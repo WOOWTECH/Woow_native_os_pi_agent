@@ -28,7 +28,7 @@ from owned_process_custody import Budget, CustodyError, EXIT_WAIT_LIMIT, OwnedDe
 
 BASE_COMMIT = '172522c8a4065f80e813d6d4710b26b13b6094c7'
 BASE_TREE = '4ebb37ac864d1a423eccfb6cdd838f1f94bbf21f'
-PLUGIN_SHA = '601453ec81ad9efdf3f916d70f51cd52ac1d96bc5d380a9e5a1711a0400f1dad'
+PLUGIN_SHA = '9dedec54d9709ee0426a4cb30c66afdaecd0d3e29040cada19e2de4ca82334d2'
 SHARED_SHA = '7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e'
 MAX_FILE = 4 * 1024 * 1024
 MAX_PLUGIN_ENTRIES = 128

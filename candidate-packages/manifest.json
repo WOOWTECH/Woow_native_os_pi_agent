@@ -17,9 +17,9 @@
     },
     {
       "file": "woowtech-pi-omnigent-plugin-0.3.45-antigravity.0.tgz",
-      "sha256": "601453ec81ad9efdf3f916d70f51cd52ac1d96bc5d380a9e5a1711a0400f1dad",
-      "status": "bundled with this native release; built from the source commit named in sourceCommit of the component repository, which has to be in the history of that repository's main before the kit is tagged (docs/RELEASE-PREPARATION.md, Before the tag) (pins Omnigent 0.23.0, replaces a drifted managed Omnigent by fetching first and installing offline without removing the old one before the new one has passed its guard and its import check, keeps the old copy as the way back (pi-omnigent repair --rollback) until a host has connected from the new one or seven days have passed, stops its own host only after it has looked at what would still run from the old copy, and treats the operation lock of a killed command as free even while its parent has not collected it), AI-written and not reviewed by a person; not released separately",
-      "sourceCommit": "d23a1eb29954ff3b9d9160717de0db0897718389"
+      "sha256": "9dedec54d9709ee0426a4cb30c66afdaecd0d3e29040cada19e2de4ca82334d2",
+      "status": "bundled with this native release; built from the source commit named in sourceCommit of the component repository, which has to be in the history of that repository's main before the kit is tagged (docs/RELEASE-PREPARATION.md, Before the tag) (pins Omnigent 0.23.0, replaces a drifted managed Omnigent by fetching first and installing offline without removing the old one before the new one has passed its guard and its import check, keeps the old copy as the way back (pi-omnigent repair --rollback, which records its request before any copy moves) until a host has connected from the new one or seven days have passed, leaves that copy as it was when an explicit update only reinstalls the release that is installed, says when an old copy could not be kept, stops its own host only after it has looked at what would still run from the old copy, and treats the operation lock of a killed command as free even while its parent has not collected it), AI-written and not reviewed by a person; not released separately",
+      "sourceCommit": "bf82010e2c0832db9faad671822de5cc097ea2d5"
     }
   ]
 }

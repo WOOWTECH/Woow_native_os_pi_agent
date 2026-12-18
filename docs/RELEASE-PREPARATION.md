@@ -9,7 +9,7 @@ Changes from 0.2.18:
   change: one pin, one hash lock and the plugin's own pin move together, and `tests/omnigent-pin-consistency.sh` (in
   CI) names the pair that is wrong. The bundled Omnigent plugin must be a build made for 0.23.0, and it is:
   `0.3.45-antigravity.0` (`PIN_OMNIGENT_PLUGIN_*` in `lib/pins.sh`, `candidate-packages/`, and its manifest, which
-  names the package's sha256 and the source commit, `d23a1eb29954ff3b9d9160717de0db0897718389` of the plugin's repository,
+  names the package's sha256 and the source commit, `bf82010e2c0832db9faad671822de5cc097ea2d5` of the plugin's repository,
   which has to be in the history of that repository's `main` before the kit is tagged, see "Before the tag" below; no
   person has read it). It pins Omnigent 0.23.0. It replaces the Omnigent it manages when that is another release, nothing runs from it and
   the room is there (the old copy, a new copy, the copy that an earlier replacement still keeps and 1 GiB free): it
@@ -131,7 +131,7 @@ Changes from 0.2.18:
 - **Before the tag: the commit that the plugin's package was built from has to be on the plugin's `main`.** The Omnigent
   plugin that this kit bundles was built from one commit of the plugin's repository: the `sourceCommit` of its row in
   `candidate-packages/manifest.json`, which `PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT` in `lib/pins.sh` repeats
-  (`d23a1eb29954ff3b9d9160717de0db0897718389` when this was written). Until that commit is in the history of the
+  (`bf82010e2c0832db9faad671822de5cc097ea2d5` when this was written). Until that commit is in the history of the
   repository's `main`, nobody can read the package's source from the branch that people read, and the review page may not
   call the component merged. This documentation names no branch of the plugin's repository, only the commit. In this order,
   before the kit is tagged:
