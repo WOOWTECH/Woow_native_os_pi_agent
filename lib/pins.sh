@@ -15,8 +15,12 @@ PIN_PI_WEB_VERSION=0.10.0
 PIN_PI_WEB_REF=6fcd7d44981ab51a21d6cd6eb06d361d0e3d3068
 PIN_PI_WEB_REPO=https://github.com/agegr/pi-web.git
 
-PIN_OMNIGENT_PLUGIN_VERSION=0.3.44-antigravity.0
-PIN_OMNIGENT_PLUGIN_SHA256=24e4d03b6451283dd4fdadae8adda69acaf7c8d52424af914ede5b07a7690e83
+PIN_OMNIGENT_PLUGIN_VERSION=0.3.45-antigravity.0
+PIN_OMNIGENT_PLUGIN_SHA256=9dedec54d9709ee0426a4cb30c66afdaecd0d3e29040cada19e2de4ca82334d2
+# The commit of the plugin's repository that the package above was built from. candidate-packages/manifest.json names the
+# same one, and tests/artifact-manifest.test.mjs fails when the two differ: a plugin build is vendored again by changing the
+# version, the sha256 and this commit here and the file, sha256 and sourceCommit of its row in that manifest, together.
+PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT=bf82010e2c0832db9faad671822de5cc097ea2d5
 PIN_OMNIGENT_UI_SHA256=773df5e6b0a3f1a857a4e198bd548dfbfd9fee57bee0b1e216f956773404e963
 PIN_OMNIGENT_PLUGIN_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-omnigent-plugin-${PIN_OMNIGENT_PLUGIN_VERSION}.tgz"
 
@@ -30,7 +34,20 @@ PIN_SHARED_RUNTIME_VERSION=0.1.7-antigravity.0
 PIN_SHARED_RUNTIME_SHA256=7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e
 PIN_SHARED_RUNTIME_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-agent-shared-runtime-${PIN_SHARED_RUNTIME_VERSION}.tgz"
 
-PIN_OMNIGENT_VERSION=0.16.0
+# Every one of these places must name this one release (the plugin installs its own copy of
+# Omnigent, constrained by the lock on every platform, and its guard accepts only one core):
+#   1. this line;
+#   2. vendor/omnigent-requirements.lock: the omnigent==, omnigent-client== and omnigent-ui-sdk==
+#      pins (the three are released together) and the "Omnigent X runtime" words of its first line;
+#   3. DEPENDENCY_VERSIONS.omnigent in the plugin's src/installer.mjs;
+#   4. the plugin's maintenance guard: MAINTENANCE_CORE_VERSION in src/maintenance.mjs and
+#      capturedCoreVersion in src/native-maintenance/source-lock.json. The host does not start for
+#      any other core (MAINTENANCE_PRESERVATION_REQUIRED).
+# tests/omnigent-pin-consistency.sh fails, and says which pair differs, when any of them does.
+# Not on that list, because they follow the release by other rules: tests/fixtures/omnigent-0.23.0 (the
+# release's own files, compared with the wheel by the patch suites) and the EXPECTED_VERSIONS of the
+# rootfs/bin/omnigent-agy-*-patch.py files (each patch refuses a release it was not validated against).
+PIN_OMNIGENT_VERSION=0.23.0
 PIN_UV_VERSION=0.12.10                        # must match the omnigent plugin's own pin (src/installer.mjs)
 PIN_PYTHON_VERSION=3.12.12
 

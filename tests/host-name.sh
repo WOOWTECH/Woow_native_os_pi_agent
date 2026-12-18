@@ -4,7 +4,9 @@
 #
 #   tests/host-name.sh
 #
-# Three suites, one verdict:
+# Four suites, one verdict:
+#   tests/plugin-patch-coverage.mjs the four plugin patch scripts list the pinned plugin version and apply to it
+#                                   (a version missing from a list is a FAIL here, not a silent SKIPPING)
 #   tests/host-name.test.mjs        pi-agent-host-name (seed/check/set), the plugin patch,
 #                                   `install.sh wire`, env propagation through the plugin
 #   tests/host_name_guard_test.py   the REAL patched src/omnigent.py through ensure_host(),
@@ -25,6 +27,8 @@
 #   PA_TEST_PLUGIN_TGZ    a local copy of the pinned tarball, for offline runs (still verified)
 #   PA_TEST_CACHE         where the downloaded tarball is kept (default $TMPDIR/pi-agent-test-cache)
 #   PA_TEST_OMNIGENT_PYTHON   python with the omnigent package, for suite K
+#   PA_TEST_REQUIRE_REAL  1: a layer that needs a real library FAILS instead of being skipped; 0: skip on purpose; unset:
+#                         required where CI is true. tests/ci-real-environment.sh builds the environment for them
 #   PA_TEST_KEEP=1        keep the work directory for inspection
 set -uo pipefail
 
@@ -105,6 +109,15 @@ tally() {   # tally <output file>
   total_skip=$((total_skip + $(sed -n 's/.*skipped=\([0-9]*\).*/\1/p' <<<"$line")))
 }
 
+# The version lists of the four plugin patch scripts against the pinned plugin: a version missing from one of them
+# makes that script print SKIPPING and exit 0, so without this the suites below would only notice by the side effects
+# (and the ones that cannot would pass). Same SUMMARY format as the suites, so it is tallied like them.
+echo; echo "######## plugin-patch-coverage.mjs (the four plugin patches cover the pinned plugin $PIN_OMNIGENT_PLUGIN_VERSION)"
+"$NODE" "$HERE/tests/plugin-patch-coverage.mjs" --root "$HERE" --pinned-only --tgz "$TGZ" 2>&1 \
+  | sed -e 's/^ok /  PASS  /' -e 's/^no /  FAIL  /' | tee "$WORK/cover.out"
+[ "${PIPESTATUS[0]}" = 0 ] || rc=1
+tally "$WORK/cover.out"
+
 echo; echo "######## host-name.test.mjs"
 "$NODE" "$HERE/tests/host-name.test.mjs" 2>&1 | tee "$WORK/node.out"
 [ "${PIPESTATUS[0]}" = 0 ] || rc=1
@@ -127,8 +140,14 @@ for c in "${PA_TEST_OMNIGENT_PYTHON:-}" "$INSTALL_HOME/data/omnigent-plugin/uv/t
   [ -n "$c" ] && [ -x "$c" ] && "$c" -I -B -c 'import omnigent.host.identity' >/dev/null 2>&1 && { OPY="$c"; break; }
 done
 if [ -z "$OPY" ]; then
-  echo "  SKIP  K* -- no python with the omnigent package (set PA_TEST_OMNIGENT_PYTHON)" | tee -a "$WORK/k.out"
-  printf 'SUMMARY passed=0 failed=0 skipped=1\n' >> "$WORK/k.out"
+  case "${PA_TEST_REQUIRE_REAL:-${CI:-}}" in
+    1|true)   # required here: a skipped suite K would let omnigent change what it writes into host.json unseen
+      echo "  FAIL  K* -- no python with the omnigent package (set PA_TEST_OMNIGENT_PYTHON); required where PA_TEST_REQUIRE_REAL=1 or CI=true, build it with tests/ci-real-environment.sh, or set PA_TEST_REQUIRE_REAL=0 to skip on purpose" | tee -a "$WORK/k.out"
+      printf 'SUMMARY passed=0 failed=1 skipped=0\n' >> "$WORK/k.out" ;;
+    *)
+      echo "  SKIP  K* -- no python with the omnigent package (set PA_TEST_OMNIGENT_PYTHON)" | tee -a "$WORK/k.out"
+      printf 'SUMMARY passed=0 failed=0 skipped=1\n' >> "$WORK/k.out" ;;
+  esac
 else
   k=0
   for NAME in "box.local (pi-agent)" "小明的 MacBook (pi-agent)" 'quote"and\back (pi-agent)'; do

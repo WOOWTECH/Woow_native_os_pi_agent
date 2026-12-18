@@ -704,7 +704,30 @@ stage_omnigent() {
   # python3.12 into ~/.local/bin and every uv call caches under ~/.cache/uv --
   # both in the user's real home, and the link dangles once this install is
   # removed. --no-bin and a scoped cache prevent that.
-  local uv_cache="$PA_TMP_DIR/uv-cache"
+  #
+  # The scoped cache is the plugin's own, data/omnigent-plugin/uv-cache, not one of this stage's. The plugin installs
+  # the Omnigent it runs (`uv tool install omnigent==<pin>`, constrained by the same lock) when Pi Web starts, and
+  # it uses that cache: wheels that this stage has fetched into it are not fetched a second time, and are not kept
+  # twice on disk. Until 0.2.19 the stage had a cache of its own, tmp/uv-cache (about 450 MB, never emptied, the
+  # same wheels as the plugin's); it is removed below once the stage has worked. Written where PI_AGENT_HOME says,
+  # as every other stage: the plugin looks at PI_AGENT_DATA_DIR when that is set, and then does not find them (it
+  # downloads as it did before, nothing else changes). The folder is made private as the plugin makes it.
+  #
+  # uv's own folder locks make this safe next to the plugin using the same cache at the same moment: two uv
+  # processes on one cold cache fetched each wheel once, and both installs were complete (docs/OPERATIONS-GOTCHAS.md
+  # section 28, "Disk"). Pruning instead would not do: `uv cache prune` removes nothing of a cache whose old
+  # releases it still lists, and `--ci` removes every unpacked wheel, which is the same as no cache.
+  local uv_cache="$PA_DATA_DIR/omnigent-plugin/uv-cache"
+  mkdir -p "$PA_DATA_DIR"
+  ( umask 077; mkdir -p "$PA_DATA_DIR/omnigent-plugin" )
+  # Linux's default link mode is hardlink: every file of the venv would be a second name of a file of that cache.
+  # The plugin installs from it in copy mode on purpose, and refuses files with more than one name in its own
+  # environment (docs/OPERATIONS-GOTCHAS.md sections 22 and 27): a venv linked into the cache would give each
+  # cache file a second name, and a write through the venv would change what the plugin installs from. copy
+  # keeps them apart for the price of a copy of the venv (about 470 MiB, which is in the disk plan). macOS's
+  # default, clone, is a copy-on-write copy: what is written to one is not in the other, so that stays.
+  local link_mode=copy
+  [ "$OS" != macos ] || link_mode=clone
   # Right after it unpacks CPython, uv renames libpython with `install_name_tool`, found through PATH. Without
   # the Command Line Tools that is one more /usr/bin stub: it opens the "install the developer tools?" dialog in
   # the middle of an install that needs no tools, then fails, and uv carries on with a warning. It is the only
@@ -729,13 +752,23 @@ stage_omnigent() {
   # `uv pip sync` below rebuilds it.
   UV_CACHE_DIR="$uv_cache" UV_PYTHON_INSTALL_DIR="$PA_OMNIGENT_DIR/python" \
     "$uv" venv --clear --python "$PIN_PYTHON_VERSION" "$PA_OMNIGENT_DIR/venv"
-  UV_CACHE_DIR="$uv_cache" "$uv" pip sync --python "$PA_OMNIGENT_DIR/venv/bin/python" --require-hashes "$reqs"
+  UV_CACHE_DIR="$uv_cache" UV_LINK_MODE="$link_mode" "$uv" pip sync --python "$PA_OMNIGENT_DIR/venv/bin/python" --require-hashes "$reqs"
   "$PA_OMNIGENT_DIR/venv/bin/python" -c 'import importlib.metadata,sys; assert importlib.metadata.version("omnigent")==sys.argv[1]' "$PIN_OMNIGENT_VERSION"
-  # Keep the requirements this venv was just proven against. On an Intel Mac the plugin's own
+  # Keep the requirements this venv was just proven against. On every platform the plugin's own
   # `uv tool install omnigent` resolves against them (pi-agent-env.sh points PI_OMNIGENT_UV_CONSTRAINTS
-  # here): resolved afresh, it picks releases that publish no x86_64 macOS wheel -- see the lock's header.
+  # here, and the plugin's installer passes it as --constraints): resolved afresh, it picks dependency
+  # releases nobody has run together with this Omnigent, and on an Intel Mac some that publish no
+  # x86_64 macOS wheel -- see the lock's header. A re-run replaces the file, so an upgrade changes the
+  # constraints together with the pinned Omnigent.
   install -m 0644 "$reqs" "$PA_OMNIGENT_DIR/requirements.lock"
   hand_over_omnigent "$PA_OMNIGENT_DIR/venv/bin"
+  # The cache of earlier releases of this stage. The venv above is rebuilt from the plugin's cache, so nothing in
+  # it is a link into this one any more.
+  local legacy="$PA_TMP_DIR/uv-cache"
+  if [ -d "$legacy" ] && [ ! -L "$legacy" ]; then
+    if rm -rf "$legacy"; then log "removed $legacy, the wheel cache that this stage kept before 0.2.19 (it uses the plugin's now)"
+    else warn "could not remove $legacy, the wheel cache that this stage kept before 0.2.19; it is not used any more and can be deleted"; fi
+  fi
   log "omnigent OK"
 }
 
@@ -767,8 +800,11 @@ stage_wire() {
   mkdirs
   # pi-web-rotate-preview.mjs comes right before pi-web-start.sh on purpose: the start script refuses to start
   # the server without it (docs/OPERATIONS-GOTCHAS.md section 23), so an install that stops half-way must
-  # leave the old start script with the new helper, never the new start script without its helper.
-  for f in pi-agent-resume.py pi-agent-unshare-omnigent.py pi-agent-env.sh pi claude codex pi-omnigent pi-paseo pi-web-rotate-preview.mjs pi-web-start.sh pi-agent pi-agent-adopt-logins pi-agent-session-home pi-agent-session-home-macos pi-agent-host-name pi-agent-host-name.mjs pi-agent-litellm pi-agent-share-state.mjs pi-agent-shared-session.mjs fix-unicode-space-paths.mjs omnigent-model-options-patch.py omnigent-agy-onboarding-patch.py omnigent-plugin-darwin-patch.mjs omnigent-plugin-session-home-patch.mjs omnigent-plugin-host-name-guard-patch.mjs omnigent-plugin-model-options-hook-patch.mjs; do
+  # leave the old start script with the new helper, never the new start script without its helper. The Omnigent
+  # patches and omnigent-apply-patches.py, the one step that applies them (pi-web-start.sh and the plugin hook
+  # both call it), come before them for the same reason. A patch has to be in this list AND in the step's table
+  # (docs/OMNIGENT-PATCHES.md); tests/omnigent-apply-patches.sh fails when the two disagree.
+  for f in pi-agent-resume.py pi-agent-unshare-omnigent.py pi-agent-env.sh pi claude codex pi-omnigent pi-paseo omnigent-model-options-patch.py omnigent-agy-onboarding-patch.py omnigent-agy-model-switch-patch.py omnigent-agy-rpc-port-patch.py omnigent-agy-instructions-patch.py omnigent-apply-patches.py pi-web-rotate-preview.mjs pi-web-start.sh pi-agent pi-agent-adopt-logins pi-agent-session-home pi-agent-session-home-macos pi-agent-host-name pi-agent-host-name.mjs pi-agent-doctor pi-agent-doctor.mjs pi-agent-litellm pi-agent-share-state.mjs pi-agent-shared-session.mjs fix-unicode-space-paths.mjs omnigent-plugin-darwin-patch.mjs omnigent-plugin-session-home-patch.mjs omnigent-plugin-host-name-guard-patch.mjs omnigent-plugin-model-options-hook-patch.mjs; do
     [ -f "$HERE/rootfs/bin/$f" ] && install -m 0755 "$HERE/rootfs/bin/$f" "$PA_BIN_DIR/$f"
   done
   # The loop above skips a file the source tree lacks. This one it must not skip: without it the new start script
@@ -911,9 +947,9 @@ After=network-online.target
 
 [Service]
 Type=simple
-Environment=PI_AGENT_HOME=$PI_AGENT_HOME
+Environment=$(pa_unit_env PI_AGENT_HOME "$PI_AGENT_HOME")
 Environment=PI_WEB_PORT=$PIN_PI_WEB_PORT
-ExecStart=$PA_BIN_DIR/pi-web-start.sh
+ExecStart=$(pa_unit_exec "$PA_BIN_DIR/pi-web-start.sh")
 Restart=on-failure
 RestartSec=3
 
@@ -930,8 +966,8 @@ PartOf=pi-web.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-Environment=PI_AGENT_HOME=$PI_AGENT_HOME
-ExecStart=/usr/bin/python3 $PA_BIN_DIR/pi-agent-resume.py
+Environment=$(pa_unit_env PI_AGENT_HOME "$PI_AGENT_HOME")
+ExecStart=/usr/bin/python3 $(pa_unit_exec "$PA_BIN_DIR/pi-agent-resume.py")
 TimeoutStartSec=900
 Restart=on-failure
 RestartSec=30
@@ -996,11 +1032,65 @@ pa_antigravity_fresh() (
   return 0
 )
 
+# What the Omnigent plugin says about the Omnigent it manages, at the very end of an install, when it is not the release
+# that this one pins (docs/OPERATIONS-GOTCHAS.md section 28). It replaces its Omnigent itself, the next time Pi Web
+# starts, and defers that when the disk is short or a process still runs from the old one, and then it is only a
+# line in `pi-omnigent status` and a warning in `pi-agent doctor`: nobody reads those after an install that said
+# "done". So the install says it, with the reason the plugin recorded (its own sentence, cleaned of anything a
+# terminal would act on) and the command that does it by hand. Best effort: it never fails an install, and it says
+# nothing when there is nothing to say, no plugin yet, or no answer within 45 seconds.
+report_omnigent_upgrade() {
+  local bin="$PA_BIN_DIR/pi-omnigent" out line
+  [ -x "$bin" ] && [ -x "$PA_NODE_DIR/bin/node" ] || return 0
+  out="$(PA_NODE -e '
+    const { spawnSync } = require("node:child_process");
+    const bin = process.argv[1];
+    const run = spawnSync(bin, ["status"], { encoding: "utf8", timeout: 45000, maxBuffer: 16 * 1024 * 1024 });
+    let status; try { status = JSON.parse(run.stdout); } catch { process.exit(0); }
+    const up = status && status.upgrade;
+    if (!up || up.code !== "OMNIGENT_UPGRADE_PENDING") process.exit(0);
+    const plain = (text, max) => String(text).replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+    const release = text => typeof text === "string" && /^[0-9A-Za-z.+-]{1,40}$/.test(text) ? text : "?";
+    // What the plugin recorded about why it has not replaced Omnigent. Either a reason of its own (upgrade.reason, or a damaged
+    // copy), which it writes in three languages (hints; `message` is Traditional Chinese, and the English one is for this log),
+    // or an issue that it stored, whose English sentences are its details (the message is Chinese) or, for a plugin that stores
+    // only a message, the message. The issue with derived: true is the generic notice of the plugin, made when it has stored nothing:
+    // that is "has not tried yet", not a reason.
+    const english = node => node.hints && typeof node.hints.en === "string" ? node.hints.en : typeof node.message === "string" ? node.message : "";
+    const said = issue => Array.isArray(issue.details) && issue.details.length && issue.details.every(item => typeof item === "string")
+      ? issue.details.join(" ") : typeof issue.message === "string" ? issue.message : "";
+    const stored = status.issue && status.issue.code === "OMNIGENT_UPGRADE_PENDING" && status.issue.derived !== true ? status.issue : null;
+    const reasoned = (typeof up.reason === "string" && up.reason) || up.damage;
+    const why = plain(reasoned ? english(up) : stored ? said(stored) : "", 400);
+    // `pi-omnigent repair --update` stops the plugin host and replaces; after a replacement that could not be undone or
+    // that is still running, the plugin names `pi-omnigent repair`, which puts the old copy back or finishes the check.
+    const verb = up.command === "pi-omnigent repair" ? "repair" : "repair --update";
+    console.log(up.damage && String(up.from) === String(up.to)
+      ? "The Omnigent installed here (" + release(up.to) + ") is damaged, and the plugin has not reinstalled it (OMNIGENT_UPGRADE_PENDING)."
+      : "Omnigent " + release(up.from) + " is still installed here, and this release expects " + release(up.to) + " (OMNIGENT_UPGRADE_PENDING).");
+    console.log(why ? "The plugin said why it has not replaced it: " + why
+      : "The plugin has not tried yet. It replaces Omnigent the next time Pi Web starts (conversations that are running then end), and says why in this status when it cannot.");
+    console.log("To do it by hand, when running conversations may end: " + bin + " " + verb);
+  ' "$bin" 2>/dev/null)" || return 0
+  [ -n "$out" ] || return 0
+  while IFS= read -r line; do warn "$line"; done <<< "$out"
+  # On a Mac the host outlives Pi Web, and the plugin of this release stops a host only when it can prove from the receipt that the
+  # process is its own (a start time). The host that is running now was started by the plugin of 0.2.18, which wrote no start time on a
+  # Mac (it read it from /proc, which a Mac does not have), so the command above refuses and changes nothing: the plugin turns the
+  # adapter's HOST_PROCESS_MISMATCH into OMNIGENT_UPGRADE_PENDING with the reason quit-by-hand, which says to quit the host by hand
+  # once, and the host is stopped by hand first (docs/OPERATIONS-GOTCHAS.md section 28, "The one restart", Mac; read against plugin
+  # bf82010, not run on a Mac).
+  if [ "$(pa_os)" = macos ]; then
+    warn "On a Mac a host that the plugin of 0.2.18 started cannot be proven to be the plugin's own (its receipt has no start time, because a Mac has no /proc), so the command above refuses to stop it (it answers OMNIGENT_UPGRADE_PENDING with the reason quit-by-hand) and changes nothing: stop the host by hand first, with HOME=\"$PA_HOME_DIR\" OMNIGENT_CONFIG_HOME=\"$PA_HOME_DIR/.omnigent\" \"${PI_AGENT_DATA_DIR:-$PA_DATA_DIR}/omnigent-plugin/uv/tools/omnigent/bin/omnigent\" host stop, and then run the command above (docs/OPERATIONS-GOTCHAS.md section 28, \"The one restart\", Mac)."
+  fi
+  return 0
+}
+
 ALL_STAGES=(preflight node fetch piweb clis shared paseo omnigent wire service)
 run_stage() { "stage_$1"; }
 
 main() {
-  local stages=("$@") setting="${PI_AGENT_ANTIGRAVITY:-auto}" pending="$PI_AGENT_HOME/.antigravity-default-pending" existing="" optional="" missing="" s rc
+  local stages=("$@") setting="${PI_AGENT_ANTIGRAVITY:-auto}" pending="$PI_AGENT_HOME/.antigravity-default-pending" existing="" optional="" mark="" unmark="" missing="" s rc
   case "$setting" in auto|install|skip) ;; *) die "PI_AGENT_ANTIGRAVITY must be auto, install, or skip" ;; esac
   if [ "${#stages[@]}" -eq 0 ]; then
     stages=(preflight node fetch piweb clis shared paseo omnigent wire)
@@ -1011,18 +1101,23 @@ main() {
         # retains priority; an existing Pi installation keeps its former choice.
         existing="$(command -v agy 2>/dev/null || true)"
         if { pa_antigravity_fresh || [ -f "$pending" ]; } && [ -z "$existing" ] && [ ! -e "$HOME/.local/bin/agy" ]; then
-          mkdir -p "$PI_AGENT_HOME"
-          : > "$pending"
-          stages+=(antigravity); optional=antigravity
+          stages+=(antigravity); optional=antigravity; mark=1
         elif [ -L "$PA_CLIS_DIR/antigravity/current" ]; then
           log "the managed Antigravity is left as it is; ./install.sh antigravity updates it"
         else
           log "Antigravity auto-install skipped (existing install or user agy); use PI_AGENT_ANTIGRAVITY=install to opt in"
         fi ;;
-      skip) [ ! -f "$pending" ] || rm -f "$pending"; log "Antigravity skipped by request" ;;
+      skip) unmark=1; log "Antigravity skipped by request" ;;
     esac
     stages+=(service)
   fi
+  # Before anything is written or removed, the Antigravity marker included: a refusal leaves the machine as it was. A blank in the
+  # install location is looked at first, for the list that is about to run: only the stage omnigent is refused for it, and its
+  # cause is said now, not left to the plugin to fail on at its first start (lib/common.sh pa_check_install_root).
+  pa_check_install_root "$optional" "${stages[@]}"
+  pa_check_disk "${stages[@]}"
+  if [ -n "$mark" ]; then mkdir -p "$PI_AGENT_HOME"; : > "$pending"; fi
+  if [ -n "$unmark" ] && [ -f "$pending" ]; then rm -f "$pending"; fi
   for s in "${stages[@]}"; do
     case " ${ALL_STAGES[*]} antigravity " in *" $s "*) ;; *) die "unknown stage: $s" ;; esac
     if [ "$s" != "$optional" ]; then
@@ -1042,5 +1137,6 @@ main() {
     if [ "$s" = antigravity ] && [ -z "$missing" ]; then rm -f "$pending"; fi
   done
   log "done: ${stages[*]}${missing:+ (without Antigravity)}"
+  case " ${stages[*]} " in *" fetch "*|*" wire "*|*" service "*) report_omnigent_upgrade || true ;; esac
 }
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi

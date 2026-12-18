@@ -1,0 +1,38 @@
+Omnigent 0.23.0, the five files that the Omnigent patches of this kit read and change.
+
+What this is. Byte-for-byte copies of five files of Omnigent 0.23.0, taken from the release's own
+wheel (below). They are test inputs for tests/omnigent-agy-model-switch-patch.sh and
+tests/omnigent-agy-onboarding-patch.sh: the tests copy them into a temporary tree and run the patches
+on the copy. Nothing imports them, and nothing in an installed Pi Agent reads this directory.
+
+  omnigent/harnesses/antigravity_native/bridge.py   changed by both patches
+  omnigent/host/connect.py                          changed by omnigent-agy-model-switch-patch.py
+  omnigent/runner/app.py                            changed by omnigent-agy-model-switch-patch.py
+  omnigent/runner/model_option_routes.py            changed by omnigent-agy-model-switch-patch.py
+  omnigent/runner/native_controls.py                changed by omnigent-agy-model-switch-patch.py
+
+Source. omnigent-0.23.0-py3-none-any.whl from PyPI
+  https://files.pythonhosted.org/packages/8a/47/a0cea175587960e07b46245a1a2601045479e953be3693120d0e1018e67b/omnigent-0.23.0-py3-none-any.whl
+  sha256 fa26686ae8e63339de129ba2b8219e99b25809b18b1be29b0e12c7606ad728dd, 15818320 bytes.
+
+Check. SHA256SUMS lists the sha256 of each file here (`sha256sum -c SHA256SUMS`). They are the
+same files as in the wheel: the wheel's own RECORD lists these digests and sizes (the digest is
+url-safe base64 without padding; the tests recompute and compare them):
+
+  omnigent/harnesses/antigravity_native/bridge.py,sha256=RJleR_Djm0qDJJz5qzyZxVPR6uqa3WfjgcSqFixBvVQ,91120
+  omnigent/host/connect.py,sha256=3blfUzifk0oNqIZOcmM2_k2_MFwywWzG8V5Ui3tk5uU,312330
+  omnigent/runner/app.py,sha256=F-4pkIcukN3Ks1WJkBiqzCCgojt8-F1jgmOKydkUiHE,477518
+  omnigent/runner/model_option_routes.py,sha256=IOgfixWsH4ETMg8m0MqhZ8uB2U01RE6z8xh1xlJxIYA,18450
+  omnigent/runner/native_controls.py,sha256=PBA6tYYb9OonWJkg8WNDHndEFa2K2DWwBnTT8shadCg,120042
+
+Licence. Omnigent is Copyright (2026) Databricks, Inc. and licensed under the Apache License 2.0.
+The LICENSE and NOTICE of the wheel (its dist-info/licenses/) are next to this file, unchanged.
+
+Do not edit these files and do not let a tool rewrite them (.gitattributes marks them as binary, so
+line endings stay as they are). A changed byte makes the tests fail on purpose: the patches are
+written for exactly these bytes. For a later Omnigent release, add a new directory next to this one.
+
+The same release has a second, flat set of the wheel's files next to the omnigent/ tree (README.txt, SHA256SUMS.flat):
+rpc.py, harness_plugins.py, orchestration.py and resource_routes.py, which only the rpc-port and instructions tests
+read, and copies of bridge.py and app.py. The two copies of those are the same bytes
+(tests/omnigent-patch-composition.sh checks it).

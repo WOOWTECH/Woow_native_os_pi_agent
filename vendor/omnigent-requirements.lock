@@ -1,12 +1,45 @@
-# Omnigent 0.16.0 runtime, all transitive dependencies hash-locked.
-# Source: paas-odoo-ci/pi-agent/omnigent-requirements.lock (2026-10-25).
+# Omnigent 0.23.0 runtime, all transitive dependencies hash-locked.
+# Source: paas-odoo-ci/pi-agent/omnigent-requirements.lock (2026-10-25, Omnigent 0.16.0).
+# Moved to Omnigent 0.23.0 in this repository on 2026-12-17 with every other release kept:
+# only omnigent, omnigent-client and omnigent-ui-sdk (0.16.0 -> 0.23.0) and certifi
+# (2026.7.22 -> 2026.11.20, because 0.23.0 requires certifi >= 2026.10.19) differ from the
+# 0.16.0 lock, so the other 90 pins are the releases that this kit's own venv (the omnigent stage,
+# installed from this file with hashes) ran until now. They are not what the plugin's own Omnigent
+# ran on Linux and on Apple silicon: that was resolved afresh until 0.2.18 (see the numbers below).
 # Verified identical 94 pins and wheel hash sets when resolving Python 3.12
-# for x86_64-manylinux_2_36 and aarch64-manylinux_2_36.
-# Regenerate in this directory with:
+# for x86_64-manylinux_2_36 and aarch64-manylinux_2_36. Resolved for aarch64-apple-darwin
+# the same pins come out, 92 of them: jeepney and secretstorage are Linux-only.
+# Regenerate in this directory with requirements.in holding `omnigent==<version>` and, to keep
+# every release that is not part of the move, constraints.txt holding this file's pins except
+# the packages that have to change (leave it out to take the newest of everything):
 # uv pip compile requirements.in --generate-hashes --python-version 3.12 \
-#   --python-platform x86_64-manylinux_2_36 --no-header --emit-index-url -o requirements.lock
-# Resolve the arm64 target with --constraint requirements.lock and compare
-# pins/hashes before releasing. Both actual image builds use --require-hashes.
+#   --python-platform x86_64-manylinux_2_36 --no-header --emit-index-url \
+#   --constraint constraints.txt -o requirements.lock
+# uv then adds "-c constraints.txt" to the "via" notes; it is taken out again here. Resolve the
+# arm64 target with --constraint requirements.lock and compare pins/hashes before releasing.
+# The omnigent stage of install.sh installs from this file with --require-hashes: that install
+# is verified against the hashes below.
+#
+# On every platform this file is also the constraint set of the Omnigent that the Omnigent plugin
+# installs for itself (0.2.19; before that, on Intel Macs only): pi-agent-env.sh sets
+# PI_OMNIGENT_UV_CONSTRAINTS to the copy that the omnigent stage keeps, and the plugin hands it to
+# uv. That pins versions; whether hashes are checked depends on which install it is:
+#   - replacing an Omnigent that the plugin already manages (the update from 0.2.18): the plugin
+#     first downloads the release with `uv pip install --require-hashes -r <this file>` into its
+#     cache, so those downloads are verified, and then installs offline from that cache;
+#   - the first install of an Omnigent (nothing managed yet): `uv tool install --constraints
+#     <this file>`, which verifies no hash (uv tool install has no --require-hashes; tried with
+#     uv 0.12.10): versions pinned, hashes not verified.
+# The plugin's own pin and the omnigent== line below must name the same release, or those
+# installs fail with "no solution".
+#
+# What it changes for a host that resolved afresh until 0.2.18 (Linux, Apple silicon): measured
+# read-only on 2026-12-18 against the plugin's Omnigent 0.16.0 of a live Linux host (94
+# distributions), 64 pins here are the releases it had, 26 are older here and 4 newer (omnigent,
+# omnigent-client, omnigent-ui-sdk, certifi). The largest steps down: claude-agent-sdk 0.2.176 ->
+# 0.2.163, fastapi 0.162.0 -> 0.142.2, starlette 1.10.0 -> 1.7.0, pydantic 2.14.2 -> 2.13.5,
+# sqlalchemy 2.1.6 -> 2.1.1; cryptography and argon2-cffi-bindings are the same. A host that
+# resolved on another day differs in other pins.
 #
 # Intel Macs (added in this repository, not in the source lock): cryptography
 # >= 49 and argon2-cffi-bindings 26 publish no x86_64 macOS wheels, so uv falls
@@ -20,6 +53,7 @@
 #     --python-platform x86_64-apple-darwin --only-binary :all: --generate-hashes
 # which also proves that every other pin installs from a wheel on an Intel Mac.
 # When the source lock is refreshed, re-run that and carry the two blocks over.
+# (Re-run for 0.23.0 on 2026-12-17: the same two releases and the same hashes.)
 --index-url https://pypi.org/simple
 
 alembic==1.20.0 \
@@ -135,9 +169,9 @@ cel-python==0.5.0 \
     --hash=sha256:3eb0a619e8df0f338d0430cda01427a742e77e3c433a1c7c3ebd409cd804c45a \
     --hash=sha256:d0f85008b89655c2bb18d797d2fa3f96f2ed80f4a3b43b0e8138c6646581e5f6
     # via omnigent
-certifi==2026.7.22 \
-    --hash=sha256:62f22742b58a1a33014a2b6b706588a8d7e2a88ae7bd1a6ebe8c992928483775 \
-    --hash=sha256:741e2c3b351ddf169a738da9f2c048608ff7f2c5cc02f1ebc6b118bb090d5d55
+certifi==2026.11.20 \
+    --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f \
+    --hash=sha256:af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e
     # via
     #   httpcore
     #   httpx
@@ -987,21 +1021,21 @@ more-itertools==11.1.0 \
     # via
     #   jaraco-classes
     #   jaraco-functools
-omnigent==0.16.0 \
-    --hash=sha256:b11a9472a4c164d456e31c259fa25b33f0c2732076a802aebb1cb6ccbf3aa658 \
-    --hash=sha256:f0fd481ef57f0e7e0a533250e450cb954a6e35bc0173e8a685bec589b5a33ff7
+omnigent==0.23.0 \
+    --hash=sha256:f7eed588fcde2241c4761b97fd1074409731e6dab733895c89a9bb680a3be220 \
+    --hash=sha256:fa26686ae8e63339de129ba2b8219e99b25809b18b1be29b0e12c7606ad728dd
     # via
     #   -r requirements.in
     #   omnigent-client
-omnigent-client==0.16.0 \
-    --hash=sha256:4794bfdd888af7c0bc76dc8c2bc267f5e91e0a0f7f2a95709d324f05ffc29c6f \
-    --hash=sha256:77d5f2d7fe98d388e4fc756df9e2608feea15971e839eb59ae2fa5a61b49085a
+omnigent-client==0.23.0 \
+    --hash=sha256:056cb02b18f34f71eaa67af90b6f4968a0d40bb8f5dbee086b21a8405af43797 \
+    --hash=sha256:258ac58b813bd11e213f8f3b0944245da3ba5add23ac3a9124215fddc06600f3
     # via
     #   omnigent
     #   omnigent-ui-sdk
-omnigent-ui-sdk==0.16.0 \
-    --hash=sha256:5e59411da3b065f8dfe07a9f06fa51cd7fc80a3e96d83ac1773532adb6d883ed \
-    --hash=sha256:f1a030c8ab0c321425885330f04bae0544df8bc0e2ebcfe187bf0b048307fc4c
+omnigent-ui-sdk==0.23.0 \
+    --hash=sha256:1ef4f5a378f82377cc389cb5a8db5c71cdd825f503344ed892b8e48ec1b9fcab \
+    --hash=sha256:f127f96308983a6ee515bc4e243290535a146248d1a325f4d5ef100a47ea844d
     # via omnigent
 openai==2.44.0 \
     --hash=sha256:0a2a3ab2e29aeda368700f662ff9ba0f9df17ba4c54577a64e08b8115a3cc0ad \

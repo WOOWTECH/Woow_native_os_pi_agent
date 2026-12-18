@@ -46,12 +46,19 @@
  * sdists, and the cryptography build fails even with the Command Line Tools:
  * there are no OpenSSL headers to find. The edit adds
  * `--constraints $PI_OMNIGENT_UV_CONSTRAINTS` to that command when the variable
- * is set. pi-agent-env.sh sets it on Intel Macs only, to the hash-locked
- * requirements the omnigent stage installed from, which pin wheel-backed
- * releases for that platform. Measured on an Intel Mac (macOS 13.7, uv 0.12.10)
- * with source builds forbidden: the install succeeds with the constraints and
- * resolves cryptography 48.0.1 and argon2-cffi-bindings 25.1.0. Everywhere
- * else the variable is unset and the command is unchanged.
+ * is set. pi-agent-env.sh sets it to the requirements lock the omnigent stage
+ * installed from, which pins wheel-backed releases for that platform. The lock
+ * has hashes, but as constraints it pins versions only: uv tool install has no
+ * --require-hashes and checks none.
+ * Measured on an Intel Mac (macOS 13.7, uv 0.12.10) with source builds
+ * forbidden: the install succeeds with the constraints and resolves
+ * cryptography 48.0.1 and argon2-cffi-bindings 25.1.0. Since 0.2.19 the
+ * variable is set on every platform, because the same resolution problem exists
+ * everywhere (a fresh resolution takes releases that nobody ran with this
+ * Omnigent), and the edit is made by omnigent-plugin-model-options-hook-patch.mjs
+ * as well, which runs on Linux too. The text is identical there and the marker
+ * is shared, so whichever patch runs first makes the edit and the other finds it
+ * done; keep the two copies in step (tests/model-options-hook.sh compares them).
  *
  * The fifth edit is for Intel Macs too. Right after that install, discovery
  * probes the new omnigent with `--version` and a 5 s limit, and on an Intel
@@ -93,9 +100,16 @@ import path from 'node:path';
 // 0.3.43 changes only the same files, pairing the adapter with Agent Connect 0.1.28.
 // 0.3.44-antigravity.0 changes no plugin source either: the same files and both Pi Web
 // adapter patches, pairing them with Agent Connect 0.1.29-antigravity.0.
+// 0.3.45-antigravity.0 does change plugin source: it pins Omnigent 0.23.0, replaces a managed
+// Omnigent of another version (src/upgrade.mjs and a drift block in installDependencies, which
+// still builds on the one `uv tool install` call anchored below), adds the stop_host action and
+// the data-directory checks, and lets the guard accept 0.23.0 plus the already guarded 0.16.0.
+// No line this patch anchors on moved: each anchor was re-checked to occur exactly once in
+// 0.3.45-antigravity.0, and tests/plugin-patch-coverage.mjs fails when lib/pins.sh pins a plugin
+// that is missing from the two lists below, instead of letting the patch skip.
 // The exact candidate archive is locked in lib/pins.sh.
-const EXPECTED_VERSIONS = ['0.3.31', '0.3.32', '0.3.33', '0.3.34', '0.3.35', '0.3.36', '0.3.37', '0.3.38', '0.3.39', '0.3.40', '0.3.41', '0.3.42-rc.1', '0.3.42-rc.2', '0.3.42-rc.3', '0.3.42-rc.5', '0.3.42-rc.6', '0.3.42', '0.3.43', '0.3.44-antigravity.0'];
-const MAINTENANCE_AWARE_VERSIONS = ['0.3.35', '0.3.36', '0.3.37', '0.3.38', '0.3.39', '0.3.40', '0.3.41', '0.3.42-rc.1', '0.3.42-rc.2', '0.3.42-rc.3', '0.3.42-rc.5', '0.3.42-rc.6', '0.3.42', '0.3.43', '0.3.44-antigravity.0'];
+const EXPECTED_VERSIONS = ['0.3.31', '0.3.32', '0.3.33', '0.3.34', '0.3.35', '0.3.36', '0.3.37', '0.3.38', '0.3.39', '0.3.40', '0.3.41', '0.3.42-rc.1', '0.3.42-rc.2', '0.3.42-rc.3', '0.3.42-rc.5', '0.3.42-rc.6', '0.3.42', '0.3.43', '0.3.44-antigravity.0', '0.3.45-antigravity.0'];
+const MAINTENANCE_AWARE_VERSIONS = ['0.3.35', '0.3.36', '0.3.37', '0.3.38', '0.3.39', '0.3.40', '0.3.41', '0.3.42-rc.1', '0.3.42-rc.2', '0.3.42-rc.3', '0.3.42-rc.5', '0.3.42-rc.6', '0.3.42', '0.3.43', '0.3.44-antigravity.0', '0.3.45-antigravity.0'];
 
 const GATE_OLD = "if (platform !== 'linux' || !['x64', 'arm64'].includes(arch)) {";
 const GATE_NEW = "if (!['linux', 'darwin'].includes(platform) || !['x64', 'arm64'].includes(arch)) {";
@@ -108,8 +122,9 @@ const BWRAP_NEW = "if (platform !== 'darwin' && !discovery.bwrap?.available) war
 const UV_MARKER = 'uv-constraints (Woow native installer)';
 const UV_OLD = "if (action === 'update') args.push('--force');";
 const UV_NEW = `if (action === 'update') args.push('--force');
-      // ${UV_MARKER}: pi-agent-env.sh sets this on Intel Macs, where a fresh
-      // resolution picks dependency releases with no x86_64 macOS wheel.
+      // ${UV_MARKER}: pi-agent-env.sh sets this, on every platform, to the kit's requirements lock (the file
+      // the omnigent stage installed from). As constraints it pins versions and checks no hash. Resolved afresh,
+      // the install would take the newest release of every dependency, and on an Intel Mac some with no x86_64 wheel.
       if (env.PI_OMNIGENT_UV_CONSTRAINTS) args.push('--constraints', env.PI_OMNIGENT_UV_CONSTRAINTS);`;
 
 // src/installer.mjs: the re-discovery right after that install.

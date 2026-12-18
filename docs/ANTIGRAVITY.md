@@ -71,7 +71,7 @@ own Linux HOME and keyring: a Windows login does not appear there.
 ### Linux: Omnigent finds only a login that is kept in a file
 
 On Linux, agy keeps the login in the desktop keyring (Secret Service) when it can,
-and in a file when it runs in an SSH session. Omnigent 0.16.0 looks only for the
+and in a file when it runs in an SSH session. Omnigent (0.16.0 and 0.23.0) looks only for the
 file: `~/.gemini/antigravity-cli/antigravity-oauth-token` or
 `~/.gemini/oauth_creds.json` in its HOME. (It also accepts a `GEMINI_API_KEY` in its
 environment, but Google says that such a key alone does nothing for agy.)
@@ -98,13 +98,16 @@ a host, or on WSL2, was not tried.
 
 ### Omnigent copies the login into every conversation
 
-Omnigent 0.16.0 gives every Antigravity conversation a private folder,
-`~/.omnigent/antigravity-native/<id>/agy-home/.gemini` in its HOME, and copies the login
+Omnigent (0.16.0 and 0.23.0) gives every Antigravity conversation a private folder,
+`~/.omnigent/antigravity-native/<id>/agy-home/.gemini` in its HOME (0.23.0 builds it below `OMNIGENT_DATA_DIR`, which the
+plugin sets to the same `.omnigent` folder), and copies the login
 files of that HOME's `~/.gemini` into it (`antigravity-oauth-token`, `oauth_creds.json`,
 `google_accounts.json`; mode 0600). Omnigent would remove the folder at one of its later
 clean-ups, after the process that ran the conversation has ended, but the bundled plugin keeps
 every such folder that holds anything (`docs/OPERATIONS-GOTCHAS.md` section 28), so the copy stays
-until the conversation is deleted in Omnigent (read in the code). The copying is Omnigent's own
+until the conversation is deleted in Omnigent or, under a 0.23.0 server, archived, closed by an agent or stopped
+as a side chat: then the host's own teardown removes the folder, which the plugin does not stop (read in the
+code). The copying is Omnigent's own
 behaviour; the installer and the wrapper copy no login.
 
 ### What Omnigent does when the first screens are unanswered

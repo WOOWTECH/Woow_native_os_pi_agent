@@ -217,7 +217,7 @@ runtime comes from a prebuild (on the installed MacBook Pro, none under
 |---|---|---|
 | No `macos-x64` pi-web artifact | pi-web could only be built from source: the Command Line Tools and ~15 minutes | the release workflow builds one on `macos-15-intel` |
 | No x86_64 tmux | `build-macos-tmux.sh` refused to run, so no Intel pkg could bundle one, and without tmux the Omnigent dependency check stays `DEPENDENCIES_MISSING` | the script builds for the Mac it runs on (`-arch x86_64`, jemalloc with 4 KiB pages), and the Intel release job publishes `tools-macos-x64.tar.gz` |
-| Python dependencies with no x86_64 wheel | cryptography ≥ 49 and argon2-cffi-bindings 26 publish none, so uv builds their sdists: argon2's C build needs the Command Line Tools, and cryptography's Rust build fails even with them (it finds no OpenSSL headers). Both the omnigent stage's venv and the plugin's own `uv tool install omnigent` failed this way | Intel-only pins in the lock at the newest releases with x86_64 wheels (cryptography 48.0.1, argon2-cffi-bindings 25.1.0; see its header), and on Intel the plugin's install resolves against that lock: `pi-agent-env.sh` sets `PI_OMNIGENT_UV_CONSTRAINTS`, and the darwin patch passes it as `--constraints` |
+| Python dependencies with no x86_64 wheel | cryptography ≥ 49 and argon2-cffi-bindings 26 publish none, so uv builds their sdists: argon2's C build needs the Command Line Tools, and cryptography's Rust build fails even with them (it finds no OpenSSL headers). Both the omnigent stage's venv and the plugin's own `uv tool install omnigent` failed this way | Intel-only pins in the lock at the newest releases with x86_64 wheels (cryptography 48.0.1, argon2-cffi-bindings 25.1.0; see its header), and the plugin's install resolves against that lock: `pi-agent-env.sh` sets `PI_OMNIGENT_UV_CONSTRAINTS`, and the darwin patch passes it as `--constraints`. Since 0.2.19 this is so on every platform, not only on an Intel Mac, and on Linux the model-options hook patch makes the same edit |
 | The plugin's 5 s probe | right after its install the plugin runs the new omnigent's `--version` with a 5 s limit, and that first run takes 4–6 s on these Macs (about 0.5 s afterwards). Past the limit: "uv finished, but the managed Omnigent executable is unavailable", and DEPENDENCIES_MISSING until something retries | on x64 the darwin patch runs the new omnigent once, with a 120 s limit, before the probe. `--compile-bytecode` would only bring the first run to 2.6–3.1 s: too little margin while pi-web is still starting |
 
 With those, an Intel install compiles nothing. Both venvs install with
@@ -358,7 +358,7 @@ on darwin) is the extra evidence that narrows it.
 
 A laptop is not a container: the Mac used for this already had **its own live
 Omnigent integration** — `Omnigent.app` running, a registered host
-(`ElmodeMacBook-Air.local`, its own `host_id`), 1.6 GB of session state under
+(`Example-MacBook-Air.local`, its own `host_id`), 1.6 GB of session state under
 `~/.omnigent` (`codex-native` 1.0 GB, `pi-native` 512 MB, `attachments` 14 MB),
 and Claude Code sessions driven through it. None of that may be disturbed by
 installing or testing this.
@@ -501,15 +501,15 @@ broke either flag would otherwise break `connect` silently.
 ### Result
 
 ```
-$ pi-omnigent connect --server https://omnigent.woowtech.io --username … --password-stdin
+$ pi-omnigent connect --server <server> --username … --password-stdin
 { "ok": true, "phase": "needs-verification",
-  "host": { "id": "655a7a82…", "name": "ElmodeMacBook-Air.local", "connected": true } }
+  "host": { "id": "<host id>", "name": "Example-MacBook-Air.local", "connected": true } }
 ```
 
 The machine owner's five **local** identity/credential files still match the
 pre-connect snapshot byte-for-byte. That is all this measurement covered. An
 earlier version of this section went on to call the new host "separate" and the
-owner's registration (`2b8a18bc…`) "untouched" — the *server's* side was never
+owner's registration (`7c3e91fa…`) "untouched" — the *server's* side was never
 looked at, and it turned out not to be separate: both hosts carried the same name.
 See [Host names must differ](#host-names-must-differ) below. (The name in the
 output above is the machine's own hostname, which is what a v0.2.1 install
@@ -534,7 +534,7 @@ depends on it". **That is wrong.** The server identifies a host by its `host_id`
 of the account already holds makes the server delete that host's registration,
 create a new one and repoint the conversations bound to it; the other daemon does
 the same to it when it reconnects. On this Mac a scoped install and the owner's own
-Omnigent, both named `ElmodeMacBook-Air.local`, took each other's registrations —
+Omnigent, both named `Example-MacBook-Air.local`, took each other's registrations —
 and the conversations bound to them — away over and over. The mechanism, the
 symptoms and the recovery are in
 [`OPERATIONS-GOTCHAS.md`](OPERATIONS-GOTCHAS.md) §13–§15.
@@ -569,7 +569,7 @@ old host's registration so that its conversations follow. In this order:
 2. **Give this install the old host's exact name:** `pi-agent-host-name set
    "<the name as the host picker shows it>"`.
 3. **Connect, naming the host being replaced** by the first 8 (or more) hex
-   characters of its id: `PI_AGENT_TAKEOVER_HOST_ID=2b8a18bc pi-omnigent repair
+   characters of its id: `PI_AGENT_TAKEOVER_HOST_ID=7c3e91fa pi-omnigent repair
    --server <url>` (or `connect … --password-stdin` for a first connect). Without
    it the plugin refuses with `HOST_NAME_COLLISION`. **Where to read the refusal:**
    `pi-agent-host-name check` prints it in full — the other host, and this exact

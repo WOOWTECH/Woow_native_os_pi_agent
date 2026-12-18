@@ -30,6 +30,7 @@ from unittest import mock
 import owned_acceptance_supervisor as owned_supervisor
 import owned_native_acceptance as owned
 import owned_process_custody as custody
+import owned_suite_reaper
 import test_owned_process_custody as fixtures
 
 HERE = Path(__file__).resolve().parent
@@ -38,7 +39,12 @@ PF_EXITING = 0x4
 
 
 def setUpModule():
+    owned_suite_reaper.install()
     fixtures.setUpModule()
+
+
+def tearDownModule():
+    owned_suite_reaper.finish()
 
 
 def departed_marker():

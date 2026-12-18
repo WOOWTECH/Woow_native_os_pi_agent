@@ -48,6 +48,34 @@ the final composer refuses such a suite (`SAFETY_SUITE_NOT_SELF_EXECUTING`) and
 `SafetySuiteEntryPointTests` asserts the composer's own predicate on every
 owned suite present.
 
+The six owned suites (`test_owned_native_acceptance`, `test_owned_process_custody`,
+`test_owned_custody_departure`, `test_owned_custody_reproof`,
+`test_owned_custody_runtime_p2`, `test_owned_proc_lifecycle`) start fixtures that
+live in sessions of their own: loopback servers, sleepers, children that fork twice.
+A run that passes stops them all. A run that was cut short, by a timeout, a kill or
+Ctrl-C, used to leave them running with nobody to stop them; one review found about
+60 of them (about 220 MiB, the oldest several hours old) from earlier aborted runs,
+each in the session of a guardian that was already dead. So each of the six now calls
+`owned_suite_reaper.install()` from `setUpModule` and `owned_suite_reaper.finish()` from
+`tearDownModule` (`tests/owned_suite_reaper.py`, test-only; it is a row of the component freeze, in the role of the custody helpers, because the suites of the frozen archive import it). It notes every process the
+suite starts and, when a module ends, when the interpreter exits and on SIGTERM and
+SIGHUP, stops what it noted, what those processes left in their sessions and groups
+(also when the leader is dead) and everything below them: first SIGSTOP, so that
+nothing starts another, then SIGKILL. A small janitor that is not below the suite and
+not in its session does the same when the suite is killed outright (SIGKILL, which no
+handler sees); it watches the suite and writes down what it has started, four times a second and whenever the suite tells it of a new process.
+It never touches a process of another user, the suite itself, its ancestors, the
+suite's own session or group, or more than 400 processes at once; it does not make the
+suite a subreaper, which the custody tests set and look at themselves. A fixture that
+was left running at the end of a module is stopped and named on stderr, and the run does
+not fail for it. `OWNED_SUITE_REAPER=0` switches it off, to look at what an interrupted
+run leaves behind. `tests/test_owned_suite_reaper.py` ends throwaway suites of the same
+shape in each way a run can end and looks for every process they started; the leaks it
+cannot see are a process that left its session and lost its parent within the janitor's
+quarter second without ever being started by the suite itself, and anything on a machine that
+went down. It runs in `deployment-ci` in its
+own step.
+
 ## Future explicit acceptance interface
 
 An operator must select `--mode acceptance`, `--platform ubuntu` or `wsl2`,
@@ -91,14 +119,16 @@ artifact platform/source/adapter/package-manifest checks remain authoritative.
   Descriptor-relative no-follow traversal rejects outside paths, links and
   collisions. Files read as state must be regular, singly linked, size bounded
   and stable across the read. Source/package inputs are locked by content: all
-  45 installer inputs in `tests/owned-native-acceptance.lock.json` and plugin
-  archive `24e4d03b…`. The lock was first frozen from commit
+  51 installer inputs in `tests/owned-native-acceptance.lock.json` and plugin
+  archive `9dedec54…`. The lock was first frozen from commit
   `172522c8a4065f80e813d6d4710b26b13b6094c7` and its tree, which stay its base
   reference. Inputs changed since then (the hard-link repair in `install.sh` and
   its helper; the Pi Web preview-mode rotation helper and the start-script step
   that runs it; the Antigravity first-run marker patch and the managed `agy`
-  wrapper) are pinned at their current bytes. The
-  lock also binds all 40 expected
+  wrapper; the step that applies the Omnigent patches and the three Antigravity
+  patches it runs for 0.23.0, model switch, RPC port and instructions) are
+  pinned at their current bytes. The
+  lock also binds all 45 expected
   Linux plugin member bytes/modes after native overlays. Source provenance
   refers to that base; it does not claim this new driver was committed there.
   The copied inputs include `VERSION`, which the actual artifact manifest

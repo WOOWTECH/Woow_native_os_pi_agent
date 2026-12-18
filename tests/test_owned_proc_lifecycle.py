@@ -14,8 +14,17 @@ from unittest import mock
 
 import owned_acceptance_supervisor as supervisor
 import owned_native_acceptance as owned
+import owned_suite_reaper
 
 HERE = Path(__file__).resolve().parent
+
+
+def setUpModule():
+    owned_suite_reaper.install()
+
+
+def tearDownModule():
+    owned_suite_reaper.finish()
 
 
 def proc_stat(pid=42, birth=100, pgid=7, session=7, state='R'):

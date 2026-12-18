@@ -18,6 +18,7 @@ from pathlib import Path
 import platform
 import re
 import secrets
+import select
 import shutil
 import signal
 import stat
@@ -35,8 +36,8 @@ HANDOFF = 'tests/owned-acceptance-component-handoff.json'
 # The page that records the review, and the only files that may change between the last reviewed commit and a release.
 REVIEW = 'docs/OWNED-DRAFT-AUTHORITY-REVIEW.md'
 REVIEW_FILES = {REVIEW, LOCK, FREEZE, HANDOFF, 'tests/owned-acceptance-component-source.tar.gz'}
-INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': 'a6d27a3d522f2d2e00aabd85a4975300bcaff33aaa3f0dc4d5274589618ce5c1', 'count': 45, 'bytes': 18136}
-PLUGIN_SHA = '24e4d03b6451283dd4fdadae8adda69acaf7c8d52424af914ede5b07a7690e83'
+INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': 'da25d0f2c97bab509fb15e7c89f99405504e6568b15ea66769b2e804ff6dad8b', 'count': 51, 'bytes': 20704}
+PLUGIN_SHA = '9dedec54d9709ee0426a4cb30c66afdaecd0d3e29040cada19e2de4ca82334d2'
 PACKAGER = {'path': 'scripts/build-piweb-artifact.sh',
             'sha256': '157eae7044a6dcb641f60306fb60cf1e2d024be9c64130ca714a170648ad0263',
             'bytes': 2416, 'mode': 0o755}
@@ -383,12 +384,48 @@ def save(directory, name, value):
         os.fsync(out.fileno())
 
 
+# The most that git() takes from one Git command: it stops reading one byte past this and ends Git. The longest answer it is
+# asked for is the list of files that changed between the last reviewed commit and a release (`git diff -z --name-only`): one
+# path and a NUL for each file, some tens of KiB for a release of a few hundred files. Four MiB is room for tens of thousands of
+# paths. An answer beyond it is a hold of its own, GIT_OUTPUT_TOO_LARGE: a bound that is too small must not look like a Git
+# command that failed (GIT_IDENTITY), which names neither the files nor the cause.
+GIT_OUTPUT_MAXIMUM = 4 * 1024 * 1024
+# The time one Git command may take, whatever it prints.
+GIT_SECONDS = 10
+
+
 def git(*args, source=None):
-    result = subprocess.run(['/usr/bin/git', '-C', str(SOURCE if source is None else source), *args],
-                            env=MINIMAL, stdin=subprocess.DEVNULL,
-                            capture_output=True, timeout=10, check=False)
-    need(result.returncode == 0 and len(result.stdout) <= 4096, 'GIT_IDENTITY')
-    return result.stdout.decode().rstrip('\n')
+    """One Git command, as the text it printed without its last newline.
+
+    The standard output is read in pieces and the reading stops at GIT_OUTPUT_MAXIMUM + 1 bytes, which is a hold, never the
+    whole of a longer answer. A command that is not finished after GIT_SECONDS is ended (subprocess.TimeoutExpired, as
+    `subprocess.run(timeout=...)` raised it). Git is never left running: it is ended when the answer is too long, when it
+    is too slow, and when anything else goes wrong."""
+    process = subprocess.Popen(['/usr/bin/git', '-C', str(SOURCE if source is None else source), *args],
+                               env=MINIMAL, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    deadline = time.monotonic() + GIT_SECONDS
+    chunks, size = [], 0
+    try:
+        while size <= GIT_OUTPUT_MAXIMUM:
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([process.stdout], [], [], left)[0]:
+                raise subprocess.TimeoutExpired(process.args, GIT_SECONDS)
+            chunk = os.read(process.stdout.fileno(), min(1 << 16, GIT_OUTPUT_MAXIMUM + 1 - size))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+        need(size <= GIT_OUTPUT_MAXIMUM,
+             'GIT_OUTPUT_TOO_LARGE: `git %s` printed more than %d bytes; this check accepts at most %d and stops reading there.'
+             % (args[0], GIT_OUTPUT_MAXIMUM, GIT_OUTPUT_MAXIMUM))
+        status = process.wait(timeout=max(deadline - time.monotonic(), 0.001))
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.stdout.close()
+        process.wait()
+    need(status == 0, 'GIT_IDENTITY')
+    return b''.join(chunks).decode().rstrip('\n')
 
 
 def source_identity(expected_head, *, source=None, prepared=None):
@@ -681,14 +718,82 @@ def collect(state_dir, evidence):
     return collect_bound_receipt(state, root, evidence, recorded['sha256'])
 
 
+def names_version(text, version):
+    """`version` as a whole word of `text`: 0.2.19 is named by "0.2.19:", "v0.2.19" and the end of a sentence, and not by
+    10.2.19, 0.2.190, 0.2.19.1 or 0.2.19-rc.1, which are other releases."""
+    return re.search(r'(?<![\w.])v?' + re.escape(version) + r'(?![0-9A-Za-z_]|[.-][0-9A-Za-z])', text) is not None
+
+
+# A release as a word of a text: three or more numbers with dots (0.2.19, 0.12.10, 1.2.3.4), a `v` before them, and a suffix
+# after a hyphen or a plus (0.2.19-rc.1). Not a date (2026-12-18), not a commit, and not a number that runs into a letter.
+RELEASE_WORD = re.compile(r'(?<![\w.])v?[0-9]+(?:\.[0-9]+){2,}(?:[-+][0-9A-Za-z]+(?:[.+-][0-9A-Za-z]+)*)?(?![0-9A-Za-z_])')
+
+
+def releases_named(text):
+    """The releases that `text` names, each once, without the `v`: "0.2.18 and v0.2.19, not 0.2.190x" names 0.2.18 and 0.2.19."""
+    found = []
+    for word in RELEASE_WORD.finditer(text):
+        name = word.group(0)[1:] if word.group(0).startswith('v') else word.group(0)
+        if name not in found:
+            found.append(name)
+    return found
+
+
+def review_page_problems(page, version):
+    """What is wrong with the review page for the release that `version` names, as sentences; nothing when it is right.
+
+    The page is the one explanation of the label that opens the release, and the repository owner's acceptance is a
+    sentence on it. Left over from the release before, it would let a tag be built on a page that vouches for other source.
+    So the title (the first line) and the sentence that starts "Accepted by the repository owner on DATE", up to the next
+    blank line, have to name this version, and that sentence names no other release: the acceptance of 0.2.18 with
+    "(0.2.19 to follow)" added is the acceptance of another release. (Elsewhere on the page other releases may be named: what
+    changed since the one before, what a later one replaces.) What the owner decided is not something this can read: a person
+    reads the sentence."""
+    lines = page.split('\n')
+    title = next((line for line in lines if line.strip()), '')
+    problems = []
+    if not title.startswith('# '):
+        problems.append('it does not start with a title line')
+    elif not names_version(title, version):
+        shown = title[2:].strip()
+        problems.append('its title "%s" does not name %s' % (shown if len(shown) <= 80 else shown[:77] + '...', version))
+    starts = [number for number, line in enumerate(lines)
+              if re.match('Accepted by the repository owner on 20[0-9]{2}-[0-9]{2}-[0-9]{2}', line)]
+    if not starts:
+        problems.append('it has no sentence that starts "Accepted by the repository owner on DATE"')
+    elif len(starts) > 1:
+        problems.append('it has %d sentences that start "Accepted by the repository owner on DATE", and needs exactly one' % len(starts))
+    else:
+        end = next((n for n in range(starts[0], len(lines)) if not lines[n].strip()), len(lines))
+        sentence = ' '.join(' '.join(lines[starts[0]:end]).split())
+        shown = sentence[:len('Accepted by the repository owner on 2000-01-01')]
+        if not names_version(sentence, version):
+            problems.append('its "%s" sentence does not name %s' % (shown, version))
+        else:
+            others = [name for name in releases_named(sentence) if name != version]
+            if others:
+                problems.append('its "%s" sentence also names %s, and it has to be the acceptance of %s and of no other release'
+                                % (shown, ' and '.join(others), version))
+    return problems
+
+
 def release(commit):
     """The identity gate of `prepare`: an operational label, every bound byte, this commit, a clean checkout.
 
-    Then the files that nothing binds: the review page names the last reviewed commit, and everything that changed
-    since then belongs to the record of the review. This needs the history between the two."""
+    Then the files that nothing binds: the review page is about the release that `VERSION` names (its title and the
+    owner's acceptance name that version), it names the last reviewed commit, and everything that changed since then
+    belongs to the record of the review. The last needs the history between the two."""
     try:
         label = source_identity(commit)['sourceAuthority']['classification']
-        named = re.findall('^Last reviewed commit: `([a-f0-9]{40})`$', read(SOURCE / REVIEW).decode(), re.M)
+        page = read(SOURCE / REVIEW).decode()
+        # VERSION is one of the installer inputs that source_identity has just checked against the lock.
+        version = read(SOURCE / 'VERSION').decode().strip()
+        need(re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?', version), 'VERSION_NOT_A_VERSION')
+        problems = review_page_problems(page, version)
+        need(not problems, 'REVIEW_PAGE_NOT_FOR_THIS_VERSION: %s is not about %s, the release that VERSION names: %s. It was written for another '
+             'release. Rewrite its title and its "Accepted by the repository owner" sentence for %s, freeze again, and only then build the tag.'
+             % (REVIEW, version, '; '.join(problems), version))
+        named = re.findall('^Last reviewed commit: `([a-f0-9]{40})`$', page, re.M)
         need(len(named) == 1, 'REVIEWED_COMMIT_NOT_NAMED')
         need(git('merge-base', named[0], commit) == named[0], 'REVIEWED_COMMIT_NOT_IN_HISTORY')
         changed = git('diff', '-z', '--name-only', '--no-renames', named[0], commit).split('\0')

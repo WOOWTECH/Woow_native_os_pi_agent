@@ -1,4 +1,8 @@
-"""Verified frozen v4 npm package + owned transport fixtures; no SDK/host."""
+"""Verified frozen v4 npm package + owned transport fixtures; no SDK/host.
+
+The package is the plugin lib/pins.sh pins (candidate-packages/<that version>), not a version written in this file:
+a plugin bump that leaves one of the four patch scripts behind fails here instead of testing an older archive.
+"""
 import ast
 import hashlib
 import json
@@ -13,8 +17,16 @@ import tarfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-ARCHIVE = ROOT / "candidate-packages/woowtech-pi-omnigent-plugin-0.3.44-antigravity.0.tgz"
-ARCHIVE_SHA = "24e4d03b6451283dd4fdadae8adda69acaf7c8d52424af914ede5b07a7690e83"
+
+def pin(name):
+    """One value of lib/pins.sh, the single place that names the plugin build (so a new plugin is one edit there)."""
+    found = re.findall(r"^" + name + r"=([^\s\"']+)$", (ROOT / "lib/pins.sh").read_text(), re.M)
+    assert len(found) == 1, (name, found)
+    return found[0]
+
+PLUGIN_VERSION = pin("PIN_OMNIGENT_PLUGIN_VERSION")
+ARCHIVE = ROOT / ("candidate-packages/woowtech-pi-omnigent-plugin-" + PLUGIN_VERSION + ".tgz")
+ARCHIVE_SHA = pin("PIN_OMNIGENT_PLUGIN_SHA256")
 NODE = shutil.which("node")
 PATCHES = ("darwin", "session-home", "host-name-guard", "model-options-hook")
 
@@ -24,7 +36,7 @@ class Consumers(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.base = Path(self.temp.name)
 
-    def fixture(self, name="plugin", version="0.3.44-antigravity.0"):
+    def fixture(self, name="plugin", version=PLUGIN_VERSION):
         p = self.base / name
         archive = ARCHIVE if version != "0.3.34" else ROOT / "candidate-packages/woowtech-pi-omnigent-plugin-0.3.34.tgz"
         expected = ARCHIVE_SHA if version != "0.3.34" else "e9e80783881f8a036cbf922d2f50fad860dac3bd23e170dda768ab3c56107945"
@@ -49,6 +61,24 @@ class Consumers(unittest.TestCase):
         r = subprocess.run([NODE, str(ROOT / "rootfs/bin" / ("omnigent-plugin-" + patch + "-patch.mjs")), str(p)], capture_output=True, text=True, timeout=10)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return r.stdout
+
+    def test_pinned_plugin_is_vendored_and_listed_by_every_patch(self):
+        # tests/plugin-patch-coverage.mjs: every script lists the pinned plugin and every vendored one, applies to each
+        # without skipping or warning, and a second run changes nothing. A version missing from a list fails here.
+        self.assertTrue(ARCHIVE.is_file(), f"lib/pins.sh pins plugin {PLUGIN_VERSION}: vendor {ARCHIVE.name}")
+        r = subprocess.run([NODE, str(ROOT / "tests/plugin-patch-coverage.mjs"), "--root", str(ROOT)], capture_output=True, text=True, timeout=300)
+        failed = [line for line in r.stdout.splitlines() if line.startswith("no ")]
+        self.assertEqual((r.returncode, failed), (0, []), r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"SUMMARY passed=[1-9][0-9]* failed=0 skipped=0")
+
+    def test_pinned_plugin_is_patched_not_skipped(self):
+        p = self.fixture()
+        for which in PATCHES:
+            out = self.apply(p, which)
+            self.assertNotRegex(out, r"SKIPPING|WARN:", f"{which} did not apply to the pinned plugin {PLUGIN_VERSION}: {out}")
+            self.assertIn("patched", out, f"{which} printed nothing about patching the pinned plugin {PLUGIN_VERSION}: {out}")
+        for which in PATCHES:
+            self.assertRegex(self.apply(p, which), r"already patched", f"{which}: a second run must report 'already patched'")
 
     def test_new_shape_composes_in_both_orders_and_is_idempotent(self):
         for index, order in enumerate((PATCHES, tuple(reversed(PATCHES)))):
@@ -107,10 +137,17 @@ class Consumers(unittest.TestCase):
         # One block differs on purpose: since 0.2.18 the hook runs the first-run patch for Antigravity as well
         # (tests/model-options-hook.sh). Everything around it is what the older scripts leave.
         hook=re.compile(rb"        // model-options-hook \(Woow native installer\).*?(?=        discovery = \{ \.\.\.blankDiscovery\(\))",re.S)
+        # And the wording of the comment inside the uv-constraints edit: the older scripts wrote "sets this on Intel
+        # Macs", since 0.2.19 the variable is set everywhere and both scripts that make the edit say so. The edit
+        # itself (the line that passes --constraints) must still be there, once, in both.
+        comment=re.compile(rb"      // uv-constraints \(Woow native installer\):[^\n]*\n(?:      //[^\n]*\n)*(?=      if \(env\.PI_OMNIGENT_UV_CONSTRAINTS\))")
         for value in (now,then):
             text,mode=value["src/installer.mjs"]
             text,count=hook.subn(b"",text)
             self.assertEqual(count,1)
+            text,count=comment.subn(b"      // uv-constraints: comment text differs on purpose\n",text)
+            self.assertEqual(count,1)
+            self.assertEqual(text.count(b"args.push('--constraints', env.PI_OMNIGENT_UV_CONSTRAINTS)"),1)
             value["src/installer.mjs"]=(text,mode)
         self.assertEqual(now,then)
         self.assertIn("first-launch (Woow native installer)",(p/"src/installer.mjs").read_text())
@@ -157,15 +194,15 @@ class Consumers(unittest.TestCase):
         p=self.fixture()
         self.apply(p,"darwin");self.apply(p,"model-options-hook")
         state=self.base/"state"; (state/"bin").mkdir(parents=True)
-        for name in ("model-options","agy-onboarding"):(state/f"bin/omnigent-{name}-patch.py").write_text("# marker never executed")
+        (state/"bin/omnigent-apply-patches.py").write_text("# marker never executed")
         for mode in ("fresh","force"):
             for ambient in ('hardlink','clone','copy','unset'):
-                for scenario in ("ok","model-fails","model-throws","agy-fails","agy-throws","guard-fails","guard-throws"):
+                for scenario in ("ok","patches-fails","patches-throws","guard-fails","guard-throws"):
                     with self.subTest(mode=mode,ambient=ambient,scenario=scenario):
                         r=subprocess.run([NODE,str(ROOT/"tests/native-maintenance-install-driver.mjs"),str(p),str(state),mode,scenario,ambient],capture_output=True,text=True,timeout=10)
                         self.assertEqual(r.returncode,0,r.stderr)
                         value=json.loads(r.stdout)
-                        self.assertEqual(value['events'],['discover','uv','model','agy','discover','maintenance'])
+                        self.assertEqual(value['events'],['discover','uv','patches','discover','maintenance'])
                         self.assertEqual('--force' in value['installs'][0],mode=='force')
                         self.assertIn('--constraints',value['installs'][0])
                         self.assertEqual(value['installLinkModes'],['copy'])

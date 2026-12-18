@@ -77,11 +77,14 @@ would delete part of the new one.
 replaces it with a link to this install's Omnigent directory. Every path, env
 var or not, then lands in one place.
 
-The bundled Omnigent 0.16.0 refuses that link for the folders of Codex, Pi and
-Antigravity conversations, so those conversations do not get Omnigent's own
-tools (comments, other sessions, terminals, scheduled tasks). Claude
-conversations are not affected. Measured on Linux, not on a Mac:
-`docs/OPERATIONS-GOTCHAS.md` section 28.
+The Omnigent 0.16.0 of 0.2.18 and earlier refuses that link for the folders of
+Codex, Pi and Antigravity conversations, so those conversations do not get
+Omnigent's own tools (comments, other sessions, terminals, scheduled tasks).
+Claude conversations are not affected. The 0.23.0 of 0.2.19 builds those folders
+below `OMNIGENT_DATA_DIR`, which the plugin sets to the install's real
+`home/.omnigent`, so the link is not in their path; it takes the one restart of
+each host, and `pi-agent doctor` checks that the host has it. Measured on Linux,
+not on a Mac: `docs/OPERATIONS-GOTCHAS.md` section 28.
 
 The parked directory's **session state** is hard-linked in: `codex-native`
 (Codex keeps a conversation's real context in its rollouts there — without it an

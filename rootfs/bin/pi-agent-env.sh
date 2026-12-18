@@ -59,16 +59,24 @@ if [ "$(uname -s)" = "Darwin" ]; then
     done
     unset _pa_brew_bin
     export PATH
-    # Intel Macs: the Omnigent plugin installs its own omnigent with
-    # `uv tool install`, resolving afresh, and that resolution picks releases of
-    # cryptography and argon2-cffi-bindings that publish no x86_64 macOS wheel --
-    # so uv tries source builds a Mac cannot finish. Resolve against the
-    # hash-locked requirements the omnigent stage installed from instead, which
-    # carry Intel-only pins for those two. Read only by the darwin patch's edit
-    # to the plugin's installer, so no other uv on this PATH is affected.
-    if [ "$(uname -m)" = "x86_64" ] && [ -r "${PI_AGENT_HOME}/omnigent/requirements.lock" ]; then
-        export PI_OMNIGENT_UV_CONSTRAINTS="${PI_AGENT_HOME}/omnigent/requirements.lock"
-    fi
+fi
+
+# The Omnigent plugin installs its own omnigent with `uv tool install omnigent==<pin>`, and uv resolves
+# every dependency of it afresh, to its newest release that day: releases that nobody has run together with this
+# Omnigent -- and on an Intel Mac, ones that publish no x86_64 macOS wheel (cryptography >= 49,
+# argon2-cffi-bindings 26), which uv then builds from source and a Mac cannot finish. So that install resolves
+# against the requirements lock that the omnigent stage installed from (vendor/omnigent-requirements.lock, kept as
+# omnigent/requirements.lock), on every platform (before 0.2.19: on Intel Macs only); it carries Intel-only pins for
+# those two packages. The lock has hashes, but this use of it does not check them: it reaches uv as --constraints,
+# which pins versions and verifies nothing (`uv tool install` has no --require-hashes). Hashes are checked by the
+# omnigent stage's own `uv pip sync --require-hashes` and by the plugin's download before it replaces an Omnigent
+# that it already manages, not by the plugin's first installation. The variable is read only by the edit
+# that the plugin patches (omnigent-plugin-model-options-hook-patch.mjs, on a Mac the darwin patch as well) make to
+# the plugin's installer, which hands it to that one `uv tool install` as --constraints, so no other uv on this PATH
+# is affected. Set only while that file is readable, so nothing is passed before the omnigent stage has run;
+# a value that was exported before this file was sourced (even an empty one, which turns the constraints off) stays.
+if [ -z "${PI_OMNIGENT_UV_CONSTRAINTS+x}" ] && [ -r "${PI_AGENT_HOME}/omnigent/requirements.lock" ]; then
+    export PI_OMNIGENT_UV_CONSTRAINTS="${PI_AGENT_HOME}/omnigent/requirements.lock"
 fi
 
 # Plugin + runtime roots (match the k3s image ENV so the seeds/routes resolve).
