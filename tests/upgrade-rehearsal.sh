@@ -101,7 +101,7 @@
 #       plugin's operation lock and its owner.json, or between the removal of its owner.json and of the directory (the last change of
 #       a rollback), leaves a lock that the next start treats as alive for 60 s (it answers busy and changes nothing; the scenario
 #       checks that, waits and starts again). The temporary file of an atomic write that was killed before its rename is a leftover that is
-#       tolerated, and listed in the log.
+#       ignored as a state, and listed in the log of its point.
 #
 #   R2  the old copy cannot be kept after the new one was accepted. The record of the kept copy cannot be written because
 #       `replace/previous.json` is a directory that is not empty. Asserted: `install-dependencies --update` exits 0 with ok, the new
@@ -109,8 +109,8 @@
 #       copy still waits beside the tool folder and that `repair --rollback` is not available until then); the old copy is there as
 #       `omnigent.aside`, file for file, with its journal; `pi-omnigent status` says that the replacement is unfinished; `repair
 #       --rollback` answers that a replacement is not finished (OMNIGENT_UPGRADE_PENDING, not ROLLBACK_UNAVAILABLE) and changes
-#       nothing; an explicit `--update` is refused before anything is downloaded (the index sees no request) with the reason that the
-#       earlier replacement is not finished, and changes nothing; the next plain start, the cause still there, finishes in favour of
+#       nothing; an explicit `--update` is refused before anything is downloaded (the index sees no request) with the reason copy-waiting
+#       (the earlier replacement is not finished), and changes nothing; the next plain start, the cause still there, finishes in favour of
 #       the new copy and says again that the old one could not be kept; with the cause gone the next start keeps it
 #       (`omnigent.previous`, `previous.json` from the old release to the new one), and `--rollback` then goes back.
 #
@@ -1113,7 +1113,7 @@ scenario_r1() {
   if [ "$total" -lt 20 ]; then
     say "  the sweep is not run: the count is $total"
   else
-    local points="${UPGRADE_R1_POINTS:-}" n kinds_no=0 kinds_back=0 kinds_other=0 bad=0 requests_before requests_after trace state state_killed death kill_rc ran=0
+    local points="${UPGRADE_R1_POINTS:-}" n kinds_no=0 kinds_back=0 kinds_other=0 bad=0 requests_before requests_after trace state state_killed death kill_rc ran=0 left with_tmp=0
     if [ -z "$points" ]; then points="$(seq 1 "$total" | tr '\n' ' ')"; say "  sweep: killed before each of the $total changes, then a plain start (UPGRADE_R1_POINTS names other points)"
     else say "  sweep: only the points $points of $total (UPGRADE_R1_POINTS)"; fi
     for n in $points; do
@@ -1153,6 +1153,9 @@ scenario_r1() {
       fi
       requests_after="$(index_requests)"
       state="$(r1_end_state)"
+      # the temporary file of an atomic write that was killed before its rename is junk that no start removes: it is not a state, it is listed
+      left="$( { find "$STATE/replace" -maxdepth 1 -name '*.tmp'; find "$STATE/initialize.lock" -maxdepth 1 -name '*.tmp'; } 2>/dev/null | sed "s|^$STATE/||" | sort | tr '\n' ' ')"
+      [ -z "$left" ] || with_tmp=$((with_tmp + 1))
       [ "$kill_rc" = 137 ] || problem="$problem the stopped rollback ended with status $kill_rc, not 137 (killed): the run made fewer than $n changes;"
       [ "${RC:-1}" = 0 ] || problem="$problem the next start exited with status $RC;"
       [ "$(jfield "$nextjson" ok)" = true ] || problem="$problem the next start says ok=$(jfield "$nextjson" ok);"
@@ -1168,10 +1171,10 @@ scenario_r1() {
       case "$state_killed" in
         no-change|rolled-back) [ "$state" = "$state_killed" ] || problem="$problem the state was $state_killed when the process died and the next start left it $state;" ;;
       esac
-      if [ -z "$problem" ]; then pass "point $n/$total, killed before ${trace#* }: [$death] -> next start: $state$busy"
-      else bad=$((bad + 1)); fail "point $n/$total, killed before ${trace#* }: [$death] -> next start: $state$busy;$problem"; fi
+      if [ -z "$problem" ]; then pass "point $n/$total, killed before ${trace#* }: [$death] -> next start: $state$busy${left:+ [left behind, ignored: ${left% }]}"
+      else bad=$((bad + 1)); fail "point $n/$total, killed before ${trace#* }: [$death] -> next start: $state$busy${left:+ [left behind, ignored: ${left% }]};$problem"; fi
     done
-    say "  sweep result: $ran points, $kinds_no ended with no change (the new copy live, the old one kept under its own record), $kinds_back with the rollback done (the old release live, nothing kept, the newer one held back), $kinds_other otherwise; $bad of them with a problem"
+    say "  sweep result: $ran points, $kinds_no ended with no change (the new copy live, the old one kept under its own record), $kinds_back with the rollback done (the old release live, nothing kept, the newer one held back), $kinds_other otherwise; $bad of them with a problem; $with_tmp left a temporary file of a killed atomic write behind"
   fi
   stop_index
   unpoint_uv "$PI"
@@ -1221,6 +1224,7 @@ scenario_r2() {
   say "  an explicit --update while the old copy waits: status $RC, steps: $(steps_text "$LOGS/R2-again.json"); says: $(report_text "$LOGS/R2-again.json" "$LOGS/R2-again.err" | tr '\n' '|' | head -c 500)"
   expect_equal "--update while the old copy waits: exit status is not 0" "$([ "$RC" != 0 ] && echo yes || echo no)" yes
   expect_equal "--update while the old copy waits: ok" "$(jfield "$LOGS/R2-again.json" ok)" false
+  expect_equal "--update while the old copy waits: upgrade.reason" "$(jfield "$LOGS/R2-again.json" upgrade.reason)" copy-waiting
   if report_text "$LOGS/R2-again.json" "$LOGS/R2-again.err" | grep -Eiq 'earlier replacement was not finished'; then pass "--update while the old copy waits: it says that the earlier replacement was not finished"; else fail "--update while the old copy waits: no word about the unfinished replacement"; fi
   if report_text "$LOGS/R2-again.json" "$LOGS/R2-again.err" | grep -q 'pi-omnigent repair'; then pass "--update while the old copy waits: it names pi-omnigent repair"; else fail "--update while the old copy waits: it does not name pi-omnigent repair"; fi
   expect_equal "--update while the old copy waits: nothing was downloaded (requests to the index)" "$(($(index_requests) - before_requests))" 0
