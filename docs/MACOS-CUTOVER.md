@@ -190,8 +190,9 @@ afterwards (it is bound to the same host, so it comes back).
   because it refuses the `~/.omnigent` link for their folders. The 0.23.0 of 0.2.19 builds
   their folders below `OMNIGENT_DATA_DIR`, a real folder, once the host has been restarted
   (on a Mac the host is stopped by hand first, because the plugin cannot find it there, and then
-  `pi-omnigent repair --update` replaces Omnigent; `pi-agent doctor` checks the result). Measured on
-  Linux, not on a Mac: OPERATIONS-GOTCHAS.md section 28, "The one restart", "Mac".
+  `pi-omnigent repair --update` replaces Omnigent (plugin 0.3.45-antigravity.0); `pi-agent doctor`
+  checks the result). Measured on Linux, not on a Mac: OPERATIONS-GOTCHAS.md section 28, "The one
+  restart", "Mac".
 - **Your own jobs and scripts that rest on the old host.** Anything that names
   `ai.omnigent.host` or lives under `~/.omnigent` keeps running and sees the new layout.
   The dry run lists the launchd jobs among its notes ("launchd job … names
