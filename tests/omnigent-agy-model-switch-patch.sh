@@ -8,37 +8,51 @@
 #
 #   A  the fixtures are the release's own bytes (tests/fixtures/omnigent-0.23.0), and the patch's tables agree with them and
 #      with the pinned hashes of the result (model_option_routes.py, connect.py and app.py are the bytes of the 0.23.0 test
-#      bed of 2026-12-17; models.py, bridge.py and native_controls.py are those of the rewrites of 2026-12-18, which were
-#      not run on a test bed)
+#      bed of 2026-12-17; models.py, bridge.py and native_controls.py are those of the rewrites of 2026-12-18: the text of
+#      the morning of that day ran once on a real agy (docs/OMNIGENT-PATCHES.md, "What was checked"), the changes made
+#      after that run, which the pinned bytes of bridge.py and native_controls.py carry, were run only against fakes)
 #   B  it applies to the stock package: six files, the tested bytes, .orig of the five that existed, modes kept, a hard link
 #      into a package cache not written through, --check writes nothing, a second run is a no-op
 #   C  it coexists with omnigent-agy-onboarding-patch.py on bridge.py: either order gives the same bytes
 #   D  the guards: every file that is not exactly the release's own (or this patch's result), a foreign models.py, another
 #      inject_model_command, a missing anchor or helper, a version that is not 0.23.0 -- each refuses, writes NOTHING, exits
-#      0 (non-zero with --strict)
+#      0 (non-zero with --strict); and the state of the 0.23.0 test bed of 2026-12-17 (a hand-patched tree without .orig files for
+#      most of the files): refused, the documented recovery from the .orig files of an earlier build of this patch does not
+#      help there, the documented recovery for a hand-patched tree (delete models.py and the stale .orig, put the five
+#      files of a stock wheel back, run the step again) does
 #   E  the write: stopped part way (read-only directory) leaves a package that imports and the next run completes it, names
 #      somebody planted are not followed, concurrent runs always end in the tested bytes and readers never see a partial file
 #   F  the scope: --tool-dir, PI_AGENT_HOME, the default roots
 #   G  the wiring that the patch adds: every name the lazily imported statements need is defined, the function's own names
 #      resolve (checked with ast, independently of the patch's own check)
 #   H  the behaviour. inject_model_command driven against a fake agy terminal on a fake clock (a screen built from what was
-#      captured from agy 1.5.25 and from the strings of its binary): the input box before the command (empty, agy's own mode
-#      hints also wrapped over rows in a narrow pane, somebody's text, a paste placeholder), the list (never shown, another
-#      row highlighted, only the requested row, ids that are the end or start of other ids), the answer (the requested model,
-#      another model, "already set", a wrapped name, a stale answer, scroll-off), the two waits and the bound of the whole call,
-#      and the taking-out of what was typed on every failure before Enter (and after Enter when the command is still in the
-#      box), with Escape for a list that stays open and an honest message when nothing works. With the deadline that the
-#      runner gives it: a slow terminal, a slow list, a slow answer, a tmux call that hangs, and a sweep of 1080 combinations
-#      of deadline, terminal and tmux speed, none of which may end after the deadline, give a reason that is not true of what
-#      was typed, or leave the command in the box without saying so. The text of 2026-12-17
-#      (tests/fixtures/agy-inject-model-command.2026-12-17.py) is the CONTROL: these scenarios must catch it. The runner's
-#      handler cut out of the patched native_controls.py: the ONE deadline (14 s, answered by 15 s at the latest) with a slow
-#      `agy models`, a slow answer of the server for the session's labels and a thread that does not return; the catalog taken
-#      from the cache when it is known; the answer BEFORE the server is told the model (a mirror that never answers does not
-#      hold it, a failed one publishes as before); one change at a time for a conversation, also when a request was given up;
-#      a refusal's reason, status and code reach the caller, a refusal that waits for the person says so, every other error
-#      keeps the generic answer; and, together with the real inject_model_command on fake terminals on the real clock, the
-#      whole chain. models.py against a fake `agy models` (tabs, escape codes, duplicates, errors, the 300 s catalog, one run
+#      captured from agy 1.5.25 and from the strings of its binary; the screens of a terminal that is still starting and
+#      the layouts of the list under the box other than the adjacent rows are ASSUMPTIONS, nothing of them was captured):
+#      the input box before the command (empty, agy's own mode hints also wrapped over rows in a narrow pane, somebody's
+#      text, a paste placeholder), a terminal that is still starting (a blank pane, only the header, the header and one rule,
+#      the box without its footer; the idle footer comes after 0.7 s up to 9 s: it is waited for as long as the deadline
+#      leaves, 8.5 s of the runner's 14, and only agy's working marker means busy; a wait that runs out is "still starting"
+#      with its own code and nothing typed), the list (never shown, another row highlighted, only the requested row, ids that
+#      are the end or start of other ids, and every row under the box: blank rows between the rows, headings, the same row
+#      twice, a list above the box -- the highlight marker alone can pick there, never "the only row"), the answer (the
+#      requested model, another model, "already set", a wrapped name, a stale answer, scroll-off), the two waits and the bound
+#      of the whole call, and the taking-out of what was typed on every failure before Enter (and after Enter when the
+#      command is still in the box), with Escape for a list that stays open and an honest message when nothing works. With
+#      the deadline that the runner gives it: a slow terminal, a late footer, a slow list, a slow answer, a tmux call that
+#      hangs, and a sweep of 3240 combinations of deadline, terminal, footer delay and tmux speed, none of which may end after
+#      the deadline, give a reason that is not true of what was typed, or leave the command in the box without saying so. The
+#      text of 2026-12-17 (tests/fixtures/agy-inject-model-command.2026-12-17.py) is the CONTROL: these scenarios must catch
+#      it. The runner's handler cut out of the patched native_controls.py: the ONE deadline (14 s, answered by 15 s at the
+#      latest) with a slow `agy models`, a labels lookup that is slow, fails (error, refusal, a body that is not the labels)
+#      or is empty (not an error) and a thread that does not return; the catalog taken from the cache when it is known; the
+#      answer BEFORE the server is told the model (a mirror that never answers does not hold it, a failed one publishes as
+#      before), also when the thread confirms the switch after the request was answered, given up or cancelled (told once,
+#      never for a switch that was not confirmed); one change at a time for a conversation, also when a request was given up;
+#      no change while a message is delivered or waits for agy to turn idle (a queued message, a place in the ingest line,
+#      arriving while the labels or the list are waited for); a refusal's reason, status and code reach the caller, a refusal
+#      that waits for the person says so, every other error keeps the generic answer; and, together with the real
+#      inject_model_command on fake terminals on the real clock, the whole chain (also a terminal that starts after 2.5 s,
+#      and one that never gets its footer). models.py against a fake `agy models` (tabs, escape codes, duplicates, errors, the 300 s catalog, one run
 #      of `agy models` for any number of callers, a caller that runs out of time while the run goes on, failures shared and
 #      never cached)
 #   I  with PA_TEST_OMNIGENT_PYTHON (a python that has Omnigent 0.23.0 and its dependencies): the patched copy of the real
@@ -50,7 +64,8 @@
 #
 # Hermetic and offline: temp directories only (about 1 MB a tree, the five files of tests/fixtures/omnigent-0.23.0); nothing
 # outside them is touched, HOME is a temp directory too, and no agy, tmux or Omnigent is started. The terminal of section H is
-# a fake in Python; no tmux runs.
+# a fake in Python; no tmux runs. So none of this shows what a real agy, a real tmux or a real server does: the one run on
+# real ones (2026-12-18, docs/OMNIGENT-PATCHES.md, "What was checked") was made by hand, and is not repeated here.
 #
 # Environment (all optional):
 #   PA_TEST_PYTHON           python to use (default: python3)
@@ -105,14 +120,14 @@ SIX="$ANT/models.py $ANT/bridge.py runner/native_controls.py runner/model_option
 FIVE="$ANT/bridge.py runner/native_controls.py runner/model_option_routes.py host/connect.py runner/app.py"
 golden() { case "$1" in
   "$ANT/models.py")                  echo 50b86826bcee1db7ee4e3636f5a10f03287d840d94bbe600adb73ceb02aa1082;;
-  "$ANT/bridge.py")                  echo ce80fcadd38005cf731c014e9f933a10d86da32b784f8f2c78b335c3ecdce677;;
-  runner/native_controls.py)         echo ee1125e5f12a48058ce369c8b1b95a5d3c77ae95a793adf85f68b51c31db8a5e;;
+  "$ANT/bridge.py")                  echo 45cf3acf15b6ad7319da7069c807b43146392b28bd23ecbffe67d050553636cd;;
+  runner/native_controls.py)         echo c431f5eb5a0bb8d98455d4092d99d0c2900edee85babfff1ccef0cb7ee5cec96;;
   runner/model_option_routes.py)     echo 64ae1d5dc49a8c6e18596227ad46a6082d43aea7ed412719338210aab6a9a972;;
   host/connect.py)                   echo cb6a36cca9f8e65aa25486cfb15945c43dde4c3608b7d1eb02555ec1bb1b6e2c;;
   runner/app.py)                     echo 93ff11daf58d3e48aca97a3df5b3e8a32b4be79d81ae3d5a849f96027c61f6ce;;
 esac; }
 # bridge.py after BOTH patches (either order), and after the onboarding patch alone
-BRIDGE_BOTH=5e452f5f0cfc38c93afda8ef3c441cf824a4f14e3ebd1b5995be3bdeb1ca1b84
+BRIDGE_BOTH=2f8a851b3bee14aa69cc5e48fc9033c2be0568024dcc5f4df3f06fd68baa849a
 BRIDGE_ONBOARDING_ONLY=66ab6d9a1b316828dc0ebc8afa14b341a803d11f69882b123ea6bf17ae1690e0
 
 # mktree <dir> [omnigent version] -> prints the site-packages path of a throwaway copy of the stock 0.23.0 files
@@ -261,6 +276,29 @@ refuses "omnigent 0.24.0" "SKIPPING" ":" 0.24.0
 refuses "omnigent 0.99.0" "SKIPPING" ":" 0.99.0
 refuses "no dist-info" "omnigent unknown is installed" "rm -rf omnigent-*.dist-info"
 refuses "two dist-infos" "more than one omnigent-*.dist-info" "mkdir omnigent-0.22.0.dist-info"
+# A host that was patched by hand or by an earlier text (the state of the 0.23.0 test bed of 2026-12-17, MS-F): models.py and native_controls.py
+# are another text, bridge.py holds another inject_model_command and its .orig is that same file (so it is not the release's own), and the
+# files the earlier text and this patch agree on are already the result and have no .orig. The patch refuses it. What docs/OMNIGENT-PATCHES.md
+# says about it ("Upgrading a host that has the earlier text") must work on exactly that state: the restore from the .orig files that suits a
+# tree patched by the candidate of 3cc8977 does not (there is no native_controls.py.orig, and bridge.py.orig has the function), and the other
+# recipe does (delete models.py and the stale .orig, put the five files of a stock wheel back, run the step again).
+sp="$(mktree "$WORK/d-testbed")"; run --site-packages "$sp" >/dev/null
+(cd "$sp/omnigent" && printf 'x = 1\n' > "$ANT/models.py" && cp "$FIX/omnigent/runner/native_controls.py" runner/native_controls.py && echo '# an earlier text' >> runner/native_controls.py \
+  && rm -f runner/native_controls.py.orig runner/model_option_routes.py.orig host/connect.py.orig runner/app.py.orig \
+  && cp "$FIX/omnigent/$ANT/bridge.py" "$ANT/bridge.py" && printf '\n\ndef inject_model_command():\n    pass\n' >> "$ANT/bridge.py" && cp "$ANT/bridge.py" "$ANT/bridge.py.orig")
+before="$(snap "$sp")"; out="$(run --site-packages "$sp")"; run --site-packages "$sp" --strict >/dev/null; rc=$?
+if [ "$rc" = 1 ] && [ "$(snap "$sp")" = "$before" ]; then ok "the test bed's state (a foreign models.py, a hand-patched native_controls.py, a bridge.py with another function, no .orig for the rest): refused, nothing written, exit 1 with --strict"
+else no "the test bed's state is not refused cleanly" "exit $rc: $out"; fi
+cp -R "$sp" "$WORK/d-testbed-old" 2>/dev/null; o="$WORK/d-testbed-old"
+(cd "$o/omnigent" && cp "$ANT/bridge.py.orig" "$ANT/bridge.py" && rm -f "$ANT/models.py")
+out="$(run --site-packages "$o" --strict)"; rc=$?
+[ "$rc" = 1 ] && case "$out" in *"not patched"*) ok "... the restore from the .orig files (right for a tree that an earlier build of this patch wrote) does not help there: still refused";; *) no "the old recovery on the test bed's state" "$out";; esac || no "the old recovery on the test bed's state: exit $rc" "$out"
+(cd "$sp/omnigent" && rm -f "$ANT/models.py" "$ANT/bridge.py.orig" && for f in $FIVE; do cp "$FIX/omnigent/$f" "$f"; done)
+out="$(run --site-packages "$sp" --strict)"; rc=$?
+if [ "$rc" = 0 ] && is_golden "$sp"; then ok "... and the documented recipe (delete models.py and the stale bridge.py.orig, put the five files of a stock wheel back, run the step again) patches all six files to the tested bytes"
+else no "the documented recovery does not work on the test bed's state" "exit $rc: $out"; fi
+bad=""; for f in $FIVE; do [ "$(sha256_file "$sp/omnigent/$f.orig")" = "$(sha256_file "$FIX/omnigent/$f")" ] || bad="$bad $f"; done
+[ -z "$bad" ] && ok "... and every .orig is the release's own file again" || no "a .orig is not the release's own" "$bad"
 # the guards leave every byte alone, and a package that was not touched has no .orig either
 sp="$WORK/d-omnigent-0-16-0/lib/python3.12/site-packages"
 [ -z "$(find "$sp" -name '*.orig' | head -1)" ] && ok "a refusal leaves no .orig behind" || no "a refusal left an .orig"
@@ -439,7 +477,7 @@ assert not ({"_run_tmux", "_capture_pane", "_session_alive"} & free), free
 missing = free - top
 assert not missing, f"undefined in bridge.py: {sorted(missing)}"
 PYEOF
-pyt "$sp/omnigent/runner/native_controls.py" <<'PYEOF' && ok "the runner's handler and the function that tells the server the model: every name they use is a name of build_native_controls() (a parameter or a local), a module-level name of native_controls.py, or a builtin (a symtable check)" || no "the handler uses a name that build_native_controls() and native_controls.py lack" "$(pyt_err)"
+pyt "$sp/omnigent/runner/native_controls.py" <<'PYEOF' && ok "the runner's handler (with the functions inside it) and the function that tells the server the model: every name they use is a name of build_native_controls() (a parameter or a local), a local of the function around them, a module-level name of native_controls.py, or a builtin (a symtable check that goes into every nested function)" || no "the handler uses a name that build_native_controls() and native_controls.py lack" "$(pyt_err)"
 import builtins, symtable, sys
 src = open(sys.argv[1], encoding="utf-8").read()
 top = symtable.symtable(src, "native_controls.py", "exec")
@@ -453,18 +491,41 @@ def find(table, name):
         found = find(child, name)
         if found is not None:
             return found
+def walk(table, enclosing, fn, seen):
+    """Every scope inside a function: what it takes from outside is a name of an enclosing function, and every global is a name of the module or a builtin."""
+    seen.append(table.get_name())
+    free = {s.get_name() for s in table.get_symbols() if s.is_free()}
+    assert free <= enclosing, f"{fn}/{table.get_name()}: not names of the functions around it: {sorted(free - enclosing)}"
+    glob = {s.get_name() for s in table.get_symbols() if s.is_global() and s.is_referenced()}
+    missing = {n for n in glob if n not in module_names and not hasattr(builtins, n)}
+    assert not missing, f"{fn}/{table.get_name()}: not defined in native_controls.py: {sorted(missing)}"
+    own = {s.get_name() for s in table.get_symbols() if s.is_local() or s.is_parameter()}
+    for child in table.get_children():
+        walk(child, enclosing | own, fn, seen)
+    return glob
+globs = {}
 for fn in ("_record_antigravity_native_model", "_handle_antigravity_native_model_change"):
     table = find(build, fn)
     assert table is not None, fn
+    seen = []
+    globs[fn] = walk(table, build_names, fn, seen)
     free = {s.get_name() for s in table.get_symbols() if s.is_free()}
-    assert free <= build_names, f"{fn}: not names of build_native_controls(): {sorted(free - build_names)}"
-    glob = {s.get_name() for s in table.get_symbols() if s.is_global() and s.is_referenced()}
-    missing = {n for n in glob if n not in module_names and not hasattr(builtins, n)}
-    assert not missing, f"{fn}: not defined in native_controls.py: {sorted(missing)}"
     if fn == "_handle_antigravity_native_model_change":
-        want = {"_active_turns", "_background_tasks", "_native_pane_status", "server_client", "_record_antigravity_native_model"}
+        for inner in ("_not_idle", "_session_labels", "_mirror_once", "_injection_ended"):
+            assert inner in seen, f"the handler has no function {inner}: {seen}"
+        want = {"_active_turns", "_background_tasks", "_native_pane_status", "server_client", "_record_antigravity_native_model", "_session_message_buffers", "_ingest_next_seq", "_ingest_now_serving"}
         assert want <= free, f"the handler should use {sorted(want - free)}"
-        assert {"_antigravity_model_changes", "_ANTIGRAVITY_MODEL_CHANGE_BUDGET_S", "_ANTIGRAVITY_MODEL_CHANGE_SWITCH_S", "_ANTIGRAVITY_LABELS_WAIT_S", "_ANTIGRAVITY_MODEL_CHANGE_GRACE_S"} <= glob, sorted(glob)
+        assert {"_antigravity_model_changes", "_ANTIGRAVITY_MODEL_CHANGE_BUDGET_S", "_ANTIGRAVITY_MODEL_CHANGE_SWITCH_S", "_ANTIGRAVITY_LABELS_WAIT_S", "_ANTIGRAVITY_MODEL_CHANGE_GRACE_S"} <= globs[fn], sorted(globs[fn])
+        # the lookup of the labels is its own (the runner's stock helper returns {} for a failed lookup, which is not the same as no labels)
+        assert "_session_labels_for_runner_spawn" not in src[src.index("async def _handle_antigravity_native_model_change"):src.index("async def _handle_kiro_native_model_change")], "the handler still uses the stock helper that hides a failed lookup"
+        # what the nested functions use from the module (they are not in the handler's own table)
+        used = set()
+        def collect(table):
+            used.update(s.get_name() for s in table.get_symbols() if s.is_global() and s.is_referenced())
+            for child in table.get_children():
+                collect(child)
+        collect(table)
+        assert {"httpx", "urllib", "DatabricksAuthError", "JSONResponse", "Response", "asyncio", "time"} <= used, sorted(used)
 PYEOF
 text="$(cat "$sp/omnigent/runner/app.py" "$sp/omnigent/runner/native_controls.py" "$sp/omnigent/runner/model_option_routes.py" "$sp/omnigent/host/connect.py")"
 n1="$(grep -c 'handle_antigravity_native_model_change' "$sp/omnigent/runner/native_controls.py")"; n2="$(grep -c '_handle_antigravity_native_model_change' "$sp/omnigent/runner/app.py")"
@@ -486,8 +547,15 @@ The fake terminal is not agy. It is built from what was captured from agy 1.5.25
 notice block above it, the slash menu BELOW the box with the selected row marked "> ", the other rows indented, a blank row, the
 key hint "enter Select" and the "esc to cancel" footer, and the transcript rows "> /model" and "  ⎿  Model set to <name>") and from
 the strings of the agy binary (the four mode hints). What agy draws for the list of `/model <id>` itself (assumed: the same list
-under the box), whether it wraps or cuts a long row, and how it reacts to Home, kill-to-end and Escape were not captured; the
-scenarios that depend on that say so."""
+under the box; the real run of 2026-12-18 recognised the list of the text it ran but kept no capture), whether it wraps or cuts
+a long row, and how it reacts to Home, kill-to-end and Escape were not captured; the scenarios that depend on that say so.
+
+A terminal that is still starting is an assumption as well. No capture of a booting pane exists: the real run of 2026-12-18
+recorded only a pane with neither the working marker nor the idle footer at one sample and the footer 0.7 s later (and, in
+the server's log, "Native input ready" a little after that). `boot_screen` ("blank", "header", "rule") says what the fake
+draws before its box exists, `boot_delay` how long that lasts, `footer_delay` how long the box is drawn without its footer;
+the lists drawn with blank rows, headings or a gap (`list_gaps`, `list_heading`, `heading_gap`) are layouts that nobody has
+seen, built to show that the code does not press Enter on them."""
 import ast, inspect, re, subprocess, time, types
 from pathlib import Path
 
@@ -549,15 +617,20 @@ class Process:
 class FakeAgy:
     """The screen of agy: transcript, notice, input box, list under the box, footer; and what the keys do to them.
 
-    tmux_time: how long a tmux call takes, in seconds (a number, or a function of (this terminal, the tmux arguments))."""
+    tmux_time: how long a tmux call takes, in seconds (a number, or a function of (this terminal, the tmux arguments)).
+    A terminal that is starting (seconds after the terminal was made): boot_delay (nothing of the box yet: a blank pane, or only the
+    header, or the header and one rule -- boot_screen "blank", "header", "rule"), footer_delay (the box is drawn, the idle footer is
+    not), active_at (the working footer "esc to cancel" from then on), exit_at (the terminal is gone from then on).
+    The list: list_gaps (a blank row after every row), list_heading (a row of text above the rows, heading_gap: and a blank row after it)."""
     def __init__(self, clock, *, width=80, wrap_style="word", hint=None, hint_after_clear=False, box="", busy=False, history=(), history_rows=40,
                  menu_delay=0.0, answer_delay=0.0, marker=True, selected=0, menu_models=None, filter_menu=True, ctrl_keys=True,
                  escape_closes_menu=True, sticky_menu=False, enter_lost=False, applies=None, answer_style="set", answer_text=None, alive=True,
                  info_wait=0.0, info_error=None, footer_hidden=False, current=HIGH[1], show_hint_line=True, fail_on=None, box_after_enter="", answers_before=(), menu_above=False,
-                 tmux_time=0.0):
+                 tmux_time=0.0, boot_delay=0.0, boot_screen="blank", footer_delay=0.0, active_at=None, exit_at=None, list_gaps=False, list_heading=None,
+                 heading_gap=False):
         self.__dict__.update(locals())
         del self.__dict__["self"], self.__dict__["clock"]
-        self.clock = clock
+        self.clock, self.born = clock, clock.now
         self.history = list(history)
         self.menu_models = list(MODELS if menu_models is None else menu_models)
         self.cursor, self.typed_at, self.menu_open, self.touched = len(box), None, False, bool(box)
@@ -572,9 +645,24 @@ class FakeAgy:
             return [row for row in self.menu_models if not self.filter_menu or wanted in row[0]]
         return list(self.menu_models) if self.sticky_menu else None
 
+    def is_alive(self):
+        return self.alive and (self.exit_at is None or self.clock.now - self.born < self.exit_at)
+
+    def booting(self):
+        """What the pane shows while agy starts: nothing (a blank pane), the header without a box, or the header and one rule."""
+        header = ["", "  Antigravity CLI 1.5.25", f"  {self.current}", "  /work/session", ""]
+        if self.boot_screen == "header":
+            return "\n".join(header) + "\n"
+        if self.boot_screen == "rule":
+            return "\n".join([*header, "─" * self.width]) + "\n"
+        return "\n" * 24
+
     def render(self):
         if self.pending and self.clock.now >= self.pending[0]:
             self.history.extend(self.pending[1]); self.pending = None
+        age = self.clock.now - self.born
+        if age < self.boot_delay:
+            return self.booting()
         out = ["", "  Antigravity CLI 1.5.25", f"  {self.current}", "  /work/session", ""]
         for line in self.history[-self.history_rows:]:
             out.extend(wrap(line, self.width, "word", 5))
@@ -583,8 +671,14 @@ class FakeAgy:
         rows = self.menu()
         listing = []
         if rows:
+            if self.list_heading:
+                listing += wrap(self.list_heading, self.width, self.wrap_style)
+                if self.heading_gap:
+                    listing.append("")
             for index, (model_id, display) in enumerate(rows):
                 listing += wrap(("> " if self.marker and index == self.selected else "  ") + f"{display}   {model_id}", self.width, self.wrap_style)
+                if self.list_gaps:
+                    listing.append("")
             listing.append("")
             if self.show_hint_line:
                 listing += wrap(KEYHINT, self.width, self.wrap_style)
@@ -601,8 +695,10 @@ class FakeAgy:
         if not self.menu_above:
             out += listing
         tail = ("auto · " if self.hint and "Auto" in self.hint else "") + "Gemini 4 Hydrogen · high"
-        if rows is not None or self.busy or self.pending:
+        if (self.active_at is not None and age >= self.active_at) or rows is not None or self.busy or self.pending:
             out.append("esc to cancel" + " " * 40 + tail)        # a list is open, or agy is working
+        elif age < self.footer_delay:
+            out.append("")                                       # agy has drawn the box and not yet its footer
         elif self.footer_hidden or self.box:
             out.append("enter to send" + " " * 40 + tail)         # agy hides its idle footer while the box holds text
         else:
@@ -668,9 +764,9 @@ class FakeAgy:
             self.key("-l" in args, args[args.index("-l") + 1] if "-l" in args else args[-1])
             return Process()
         if args[0] == "has-session":
-            return Process(0 if self.alive else 1)
+            return Process(0 if self.is_alive() else 1)
         if args[0] == "capture-pane":
-            return Process(0, self.render())
+            return Process(0, self.render()) if self.is_alive() else Process(1, "", "can't find session")
         raise AssertionError(argv)
 
     def install(self, ns, clock):
@@ -687,7 +783,7 @@ class FakeAgy:
         ns["_wait_for_tmux_info"] = lambda bridge_dir, *, timeout_s: self.advertise(clock, timeout_s)
         ns["subprocess"] = types.SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired)
         ns["_TMUX_SEND_TIMEOUT_S"] = 10.0
-        ns["_session_alive"] = lambda socket_path, tmux_target: self.alive
+        ns["_session_alive"] = lambda socket_path, tmux_target: self.is_alive()
         ns["_capture_pane"] = lambda socket_path, tmux_target: self.render()
         ns["_run_tmux"] = run_tmux
         ns["_TMUX_POLL_INTERVAL_S"] = 0.2
@@ -739,9 +835,10 @@ class Got:
         self.took, self.agy, self.keys = took, agy, list(agy.keys)
 
 
-def call(ns, agy, clock, model=MODEL, display=DISPLAY, timeout_s=5.0, confirm_timeout_s=5.0, deadline_s=None):
+def call(ns, agy, clock, model=MODEL, display=DISPLAY, timeout_s=5.0, confirm_timeout_s=5.0, deadline_s=None, ready_timeout_s=None):
     """Run the function against the terminal. deadline_s: the whole call has to be over this many seconds from now (the function of
-    2026-12-17 has no such parameter, and is then run without one)."""
+    2026-12-17 has no such parameter, and is then run without one). ready_timeout_s: the wait for agy's prompt (the default of the
+    function when None; the function of 2026-12-17 has no such wait)."""
     saved = {name: ns[name] for name in SEAMS if name in ns}
     agy.install(ns, clock)
     function = ns["inject_model_command"]
@@ -749,6 +846,8 @@ def call(ns, agy, clock, model=MODEL, display=DISPLAY, timeout_s=5.0, confirm_ti
     kwargs = {"model": model, "display_name": display, "timeout_s": timeout_s}
     if "confirm_timeout_s" in parameters:
         kwargs["confirm_timeout_s"] = confirm_timeout_s
+    if "ready_timeout_s" in parameters and ready_timeout_s is not None:
+        kwargs["ready_timeout_s"] = ready_timeout_s
     if "deadline" in parameters and deadline_s is not None:
         kwargs["deadline"] = clock.monotonic() + deadline_s
     started, error = clock.now, None
@@ -818,7 +917,8 @@ def cases(ns):
       reason="input_not_empty", status=409, code="antigravity_native_input_not_empty", person=True, words=["Clear the text in the Antigravity terminal's input box"], keys=[], box="hello there")
     c("a turn is running", "kept", {"busy": True}, reason="busy", status=409, code="session_busy", person=False, words=["Wait until Antigravity is idle"], keys=[])
     c("running with text typed: still busy", "kept", {"box": "draft", "busy": True}, reason="busy", words=["Wait until Antigravity is idle"], keys=[])
-    c("no footer and no draft: not idle", "kept", {"footer_hidden": True}, reason="busy", words=["Wait until Antigravity is idle"], keys=[])
+    c("no idle footer ever and no draft (the box is drawn): not typed into; it is not busy, it is not ready (its own reason, see 'wake' below)", "kept", {"footer_hidden": True},
+      reason="starting", status=503, code="antigravity_native_not_ready", words=["still starting", "nothing was typed"], notwords=["Wait until Antigravity is idle"], keys=[], box="")
     c("the terminal has exited", "kept", {"alive": False}, reason="terminal_exited", status=503, code="antigravity_native_terminal_exited", words=["terminal exited"], keys=[])
     c("the terminal was never advertised", "kept", {"info_error": "antigravity-native tmux target was not advertised within 5s"}, reason="terminal_unavailable", status=503, words=["not advertised"], keys=[])
     for bad in ("", "bad id", "-x", ".hidden", "x;y", "x\ny", "x\n", "a b"):
@@ -853,6 +953,41 @@ def cases(ns):
             c(f"text {text[:30]!r} over {width} columns is refused and left alone", "text", {"box": text, "footer_hidden": True, "width": width, "hint": HINTS["auto"]},
               reason="input_not_empty", status=409, person=True, keys=[], box=text)
 
+    # ---- a terminal that is still starting is not busy (T-F1: on 2026-12-18 a real agy 1.5.25 refused the first model pick of a conversation that had
+    # just woken 3 of 3 times, as "busy", because the runner looked at the screen 0.1 s after the terminal started and agy drew its idle footer 0.6 s later)
+    D = 14.0
+    c("the box is drawn and the idle footer comes after 0.7 s: it is waited for, then the switch goes on", "wake", {"footer_delay": 0.7}, {"deadline_s": D}, ok=True, keys=[TYPED, ENTER], min_took=0.7, max_took=2.0)
+    c("... a blank pane for 0.7 s, then everything", "wake", {"boot_delay": 0.7}, {"deadline_s": D}, ok=True, keys=[TYPED, ENTER], min_took=0.7, max_took=2.0)
+    c("... only the header for 1.2 s (no input box yet: what is on the screen is not text in the box)", "wake", {"boot_delay": 1.2, "boot_screen": "header"}, {"deadline_s": D}, ok=True, keys=[TYPED, ENTER], min_took=1.2, max_took=2.5)
+    c("... the header and one rule for 1.2 s (the box is not drawn yet)", "wake", {"boot_delay": 1.2, "boot_screen": "rule"}, {"deadline_s": D}, ok=True, keys=[TYPED, ENTER], min_took=1.2, max_took=2.5)
+    c("... a blank pane for 1 s, then the box without its footer until 2.5 s", "wake", {"boot_delay": 1.0, "footer_delay": 2.5}, {"deadline_s": D}, ok=True, keys=[TYPED, ENTER], min_took=2.5, max_took=3.5)
+    c("... agy's own hint in the box and the footer late", "wake", {"hint": HINTS["auto"], "footer_delay": 0.7}, {"deadline_s": D}, ok=True, keys=[TYPED, ENTER], min_took=0.7, max_took=2.0)
+    c("... without a deadline the same", "wake", {"footer_delay": 3.0}, ok=True, keys=[TYPED, ENTER], min_took=3.0, max_took=4.0)
+    c("... the terminal was advertised late (4.9 s) and the footer comes 2 s after that", "wake", {"info_wait": 4.9, "footer_delay": 6.9}, {"deadline_s": D}, ok=True, keys=[TYPED, ENTER], min_took=6.9, max_took=8.0)
+    c("the footer at 8 s is inside the time that the 14 s deadline leaves for the wait (14 - 5.5 = 8.5 s)", "wake", {"footer_delay": 8.0}, {"deadline_s": D}, ok=True, keys=[TYPED, ENTER], min_took=8.0, max_took=9.5)
+    starting = dict(reason="starting", status=503, code="antigravity_native_not_ready", person=False, words=["still starting", "nothing was typed", "Try again in a moment"],
+                    notwords=["Wait until Antigravity is idle", "busy"], keys=[], box="")
+    c("the footer at 9 s is too late: refused as 'still starting', with its own code, nothing typed, after the 8.5 s that the deadline leaves", "wake", {"footer_delay": 9.0}, {"deadline_s": D}, min_took=8.4, max_took=8.8, **starting)
+    c("the box is drawn and the footer never comes", "wake", {"footer_delay": 99.0}, {"deadline_s": D}, min_took=8.4, max_took=8.8, **starting)
+    c("the pane stays blank", "wake", {"boot_delay": 99.0}, {"deadline_s": D}, min_took=8.4, max_took=8.8, **starting)
+    c("the pane stays blank, no deadline: the wait is its own 10 s", "wake", {"boot_delay": 99.0}, min_took=10.0, max_took=10.4, **starting)
+    c("... and the one that was asked for (2 s)", "wake", {"boot_delay": 99.0}, {"ready_timeout_s": 2.0}, min_took=2.0, max_took=2.4, **starting)
+    c("a 6 s deadline leaves 0.5 s for the wait: an idle footer at 0.4 s is in time", "wake", {"footer_delay": 0.4}, {"deadline_s": 6.0}, ok=True, keys=[TYPED, ENTER])
+    c("... and one at 3 s is not: refused after the 0.5 s", "wake", {"footer_delay": 3.0}, {"deadline_s": 6.0}, min_took=0.4, max_took=0.9, **starting)
+    c("a 5.4 s deadline leaves no time to wait at all: that is a lack of time, and it says so, not 'starting'", "wake", {"footer_delay": 99.0}, {"deadline_s": 5.4},
+      reason="timeout", status=503, code="antigravity_native_model_timeout", words=["Only 5.4 s were left", "nothing was typed"], notwords=["still starting"], keys=[], box="", max_took=0.01)
+    c("agy begins to work while it is waited for (the working marker at 1 s): busy, at once", "wake", {"footer_delay": 99.0, "active_at": 1.0}, {"deadline_s": D},
+      reason="busy", status=409, code="session_busy", words=["Wait until Antigravity is idle"], keys=[], min_took=1.0, max_took=1.4)
+    c("text in the box and no footer (agy hides it): refused at once, the wait is not spent on it", "wake", {"box": "hello", "footer_hidden": True, "footer_delay": 5.0}, {"deadline_s": D},
+      reason="input_not_empty", status=409, person=True, keys=[], box="hello", max_took=0.01)
+    c("text that shows up when the box is drawn (1 s): refused when it is seen", "wake", {"box": "hello", "boot_delay": 1.0}, {"deadline_s": D},
+      reason="input_not_empty", status=409, person=True, keys=[], box="hello", min_took=1.0, max_took=1.4)
+    c("the terminal exits while it is waited for: that is said, not 'starting'", "wake", {"footer_delay": 99.0, "exit_at": 1.0}, {"deadline_s": D},
+      reason="terminal_exited", status=503, code="antigravity_native_terminal_exited", words=["terminal exited"], keys=[], min_took=1.0, max_took=1.4)
+    c("tmux stops answering while it is waited for: bounded by the deadline, nothing typed", "wake",
+      {"footer_delay": 99.0, "tmux_time": lambda agy, args: 99.0 if args[0] == "capture-pane" and agy.clock.now - agy.born >= 1.0 else 0.0}, {"deadline_s": D},
+      reason="timeout", status=503, code="antigravity_native_model_timeout", words=["did not answer in time", "nothing was typed"], keys=[], max_took=D + 0.01)
+
     # ---- the list: shown, and the right row highlighted (or alone) before Enter
     c("the list never shows: nothing is submitted and the typed command is taken out", "clear", {"menu_delay": 99.0}, reason="picker_not_shown", status=503, code="antigravity_native_picker_not_shown",
       words=["did not show the requested model choice within 5 s", "no command was submitted"], notwords=["could not be removed"], keys=[TYPED, *CLEAR], box="", max_took=5.0 + 2.8)
@@ -878,6 +1013,25 @@ def cases(ns):
     c("the list at 5.4 s is too late, and the wait ends on time", "deadline", {"menu_delay": 5.4}, reason="picker_not_shown", keys=[TYPED, *CLEAR], max_took=5.0 + 2.8)
     c("a pane too narrow for the list row (44 columns): nothing is pressed, the command is taken out", "clear", {"width": 44, "wrap_style": "word"}, reason="picker_not_shown", keys=[TYPED, *CLEAR], box="")
     c("the picker row of a model whose display name is its id is not the typed command", "kept", {"menu_models": [("pro", "pro")]}, {"model": "pro", "display": "pro"}, ok=True, keys=[("text", "/model pro"), ENTER])
+
+    # ---- the list is read over EVERY row under the input box (SK-2-v2). The review's probe -- the four catalog rows, a blank row after each, the highlight on
+    # High, Low asked for -- made the text of 2026-12-18 press Enter on High (agy applied High): Low was "the only row" of its block of rows next to each other.
+    four = [HIGH, ("gemini-4-hydrogen-xhigh", "Gemini 4 Hydrogen (XHigh)"), ("gemini-4-hydrogen-medium", "Gemini 4 Hydrogen (Medium)"), LOW]
+    gaps = {"menu_models": four, "filter_menu": False, "list_gaps": True}
+    not_selected = dict(reason="row_not_selected", status=503, code="antigravity_native_model_not_selected", words=[DISPLAY, "no command was submitted"], keys=[TYPED, *CLEAR], box="")
+    c("four rows with a blank row after each, ANOTHER row highlighted: Enter is not pressed and the command is taken out", "list-area", {**gaps, "selected": 0}, **not_selected)
+    c("... the requested row highlighted: still refused, a list with blank rows between its rows is a layout that nobody has seen", "list-area", {**gaps, "selected": 3}, reason="row_not_selected", keys=[TYPED, *CLEAR], box="")
+    c("... and no row marked at all", "list-area", {**gaps, "marker": False}, reason="row_not_selected", keys=[TYPED, *CLEAR], box="")
+    c("the same four rows next to each other: the requested row highlighted is picked", "kept", {"menu_models": four, "filter_menu": False, "selected": 3}, ok=True, keys=[TYPED, ENTER])
+    c("... and another row highlighted is refused", "wrong-row", {"menu_models": four, "filter_menu": False, "selected": 0}, **not_selected)
+    c("the requested row first and another row after a blank row, nothing marked: it is not the only row", "list-area", {"menu_models": [LOW, HIGH], "filter_menu": False, "marker": False, "list_gaps": True},
+      reason="row_not_selected", keys=[TYPED, *CLEAR], box="")
+    c("a heading above the row and nothing marked: two rows, so the requested one is not the only row", "list-area", {"list_heading": "Select a model", "marker": False}, reason="row_not_selected", keys=[TYPED, *CLEAR], box="")
+    c("... with the requested row highlighted a heading does not matter", "list-area", {"list_heading": "Select a model"}, ok=True, keys=[TYPED, ENTER])
+    c("... a heading, a blank row and then the row: not trusted either", "list-area", {"list_heading": "Select a model", "heading_gap": True}, reason="row_not_selected", keys=[TYPED, *CLEAR], box="")
+    c("the same row twice: not one row that is the requested one", "list-area", {"menu_models": [LOW, LOW], "filter_menu": False, "selected": 0}, reason="row_not_selected", keys=[TYPED, *CLEAR], box="")
+    c("a list above the box with one row and no marker: nothing says that this is the whole list, so it is refused", "list-area", {"menu_above": True, "marker": False}, reason="row_not_selected", keys=[TYPED, *CLEAR], box="")
+    c("... and with the row marked it is picked", "list-area", {"menu_above": True}, ok=True, keys=[TYPED, ENTER])
 
     # ---- after Enter: agy's own answer, naming the requested model, with its own time
     c("the answer comes 4.6 s after Enter although the list took 4.4 s: the answer has its own deadline", "deadline", {"menu_delay": 4.4, "answer_delay": 4.6}, ok=True, keys=[TYPED, ENTER])
@@ -981,24 +1135,25 @@ def sweep(ns):
     problems, count = [], 0
     for deadline in (6.0, 8.0, 14.0):
         for info_wait in (0.0, 4.9, 99.0):
-            for menu_delay in (0.0, 1.0, 2.0, 4.4, 99.0):
-                for answer_delay in (0.0, 2.5, 4.6, 99.0):
-                    for name, tmux_time in slow.items():
-                        clock = Clock()
-                        agy = FakeAgy(clock, info_wait=info_wait, menu_delay=menu_delay, answer_delay=answer_delay, tmux_time=tmux_time)
-                        got = call(ns, agy, clock, deadline_s=deadline)
-                        count += 1
-                        where = f"deadline {deadline}, terminal after {info_wait}, list after {menu_delay}, answer after {answer_delay}, tmux {name}: "
-                        if got.took > deadline + 0.01:
-                            problems.append(where + f"took {got.took:.2f} s")
-                        if got.kind not in (None, "RuntimeError") or (got.kind and not got.info):
-                            problems.append(where + f"{got.kind} {got.message!r} without a reason")
-                        if got.kind is None and agy.applied != [DISPLAY]:
-                            problems.append(where + f"reported success but agy applied {agy.applied}")
-                        if got.kind and ENTER not in got.keys and agy.box == COMMAND and "could not be removed" not in got.message:
-                            problems.append(where + f"the command was left in the box without a word: {got.message!r}")
-                        if got.kind and (got.info or {}).get("reason") == "timeout" and ("nothing was typed" in got.message) != (not got.keys):
-                            problems.append(where + f"'nothing was typed' does not match the keys {got.keys}: {got.message!r}")
+            for footer_delay in (0.0, 1.0, 99.0):
+                for menu_delay in (0.0, 1.0, 2.0, 4.4, 99.0):
+                    for answer_delay in (0.0, 2.5, 4.6, 99.0):
+                        for name, tmux_time in slow.items():
+                            clock = Clock()
+                            agy = FakeAgy(clock, info_wait=info_wait, footer_delay=footer_delay, menu_delay=menu_delay, answer_delay=answer_delay, tmux_time=tmux_time)
+                            got = call(ns, agy, clock, deadline_s=deadline)
+                            count += 1
+                            where = f"deadline {deadline}, terminal after {info_wait}, footer after {footer_delay}, list after {menu_delay}, answer after {answer_delay}, tmux {name}: "
+                            if got.took > deadline + 0.01:
+                                problems.append(where + f"took {got.took:.2f} s")
+                            if got.kind not in (None, "RuntimeError") or (got.kind and not got.info):
+                                problems.append(where + f"{got.kind} {got.message!r} without a reason")
+                            if got.kind is None and agy.applied != [DISPLAY]:
+                                problems.append(where + f"reported success but agy applied {agy.applied}")
+                            if got.kind and ENTER not in got.keys and agy.box == COMMAND and "could not be removed" not in got.message:
+                                problems.append(where + f"the command was left in the box without a word: {got.message!r}")
+                            if got.kind and (got.info or {}).get("reason") in ("timeout", "starting") and ("nothing was typed" in got.message) != (not got.keys):
+                                problems.append(where + f"'nothing was typed' does not match the keys {got.keys}: {got.message!r}")
     return count, problems
 
 
@@ -1026,7 +1181,7 @@ control = run(control_ns)
 caught = {}
 for tag, label, behaviour, attributes in control:
     caught.setdefault(tag, [0, 0])[1 if behaviour else 0] += 1
-for tag in ("wrapped-hint", "hint-modes", "hint-redrawn", "wrong-row", "wrong-model", "clear", "deadline", "overall"):
+for tag in ("wrapped-hint", "hint-modes", "hint-redrawn", "wrong-row", "wrong-model", "clear", "deadline", "overall", "wake", "list-area"):
     if caught.get(tag, [0, 0])[1] == 0:
         problems.append(f"control: no scenario of the group {tag!r} catches the text of 2026-12-17")
 wrong = [label for tag, label, behaviour, attributes in control if tag == "kept" and behaviour and not label.startswith("known limit")]
@@ -1046,7 +1201,7 @@ PYEOF
 sp="$(mktree "$WORK/h")"; run --site-packages "$sp" >/dev/null
 OLDFN="$HERE/tests/fixtures/agy-inject-model-command.2026-12-17.py"
 [ -f "$OLDFN" ] || die "missing $OLDFN (the control of section H)"
-out="$("$PY" -I -B "$WORK/behave_inject.py" ast "$sp/omnigent/$ANT/bridge.py" "$OLDFN" 2>&1)" && ok "inject_model_command (cut out of the patched bridge.py, fake agy terminal on a fake clock): the box before the command, the row that is highlighted, the answer that names the model, the waits, the ONE deadline (a slow terminal, a slow list, a slow answer, a hung tmux, every combination of a sweep), the clearing of what was typed -- and the text of 2026-12-17 as the control: $out" || no "inject_model_command behaviour" "$out"
+out="$("$PY" -I -B "$WORK/behave_inject.py" ast "$sp/omnigent/$ANT/bridge.py" "$OLDFN" 2>&1)" && ok "inject_model_command (cut out of the patched bridge.py, fake agy terminal on a fake clock): the box before the command, a terminal that is still starting (the idle footer is waited for, only the working marker is busy), the row that is highlighted and every row under the box, the answer that names the model, the waits, the ONE deadline (a slow terminal, a late footer, a slow list, a slow answer, a hung tmux, every combination of a sweep), the clearing of what was typed -- and the text of 2026-12-17 as the control: $out" || no "inject_model_command behaviour" "$out"
 cat > "$WORK/behave_handler.py" <<'PYEOF'
 """The runner's handler for a model change of an Antigravity conversation (native_controls.py, patched).
 Usage: behave_handler.py ast <native_controls.py> <bridge.py> | module <native_controls.py of the real package> <bridge.py>
@@ -1137,8 +1292,10 @@ class Env:
         self.cached, self.listed, self.list_error, self.list_sleep = [dict(ROW)], [dict(ROW)], None, 0.0
         self.inject_error, self.inject_sleep, self.inject_gate, self.inject_started, self.inject_inner = None, 0.0, None, threading.Event(), None
         self.labels, self.labels_sleep, self.bridges = {"antigravity_native_bridge_id": "bridge_1"}, 0.0, None
+        self.labels_status, self.labels_body, self.labels_error, self.get_calls = 200, "labels", None, []
         self.post_gate, self.post_error, self.post_status_error = None, None, None
         self.turns, self.pane = (), None
+        self.buffers, self.next_seq, self.now_serving = {}, {}, {}      # the runner's queue of messages and its ingest tickets
         self.__dict__.update(kw)
 
     # the model list (models.py)
@@ -1163,12 +1320,20 @@ class Env:
         if self.inject_error is not None:
             raise self.inject_error
 
-    async def labels_of(self, *, server_client, session_id):
-        await asyncio.sleep(self.labels_sleep)
+    def labels_of(self, session_id):
         labels = dict(self.labels)
         if self.bridges is not None:
             labels["antigravity_native_bridge_id"] = self.bridges[session_id]
         return labels
+
+    def labels_json(self):
+        """The body of the server's answer for the labels (labels_body: what the answer is like)."""
+        kind = self.labels_body
+        if kind == "invalid":
+            raise ValueError("not json")
+        if kind == "labels":
+            return {"labels": self.labels_of(self.labels_session)}
+        return {"list": ["labels"], "string": "labels", "null": {"labels": None}, "missing": {}, "wrong": {"labels": ["a", "b"]}, "empty": {"labels": {}}}[kind]
 
     def install(self):
         class Client:
@@ -1183,6 +1348,13 @@ class Env:
                     if self.post_status_error is not None:
                         raise self.post_status_error
                 return types.SimpleNamespace(raise_for_status=raise_for_status)
+            async def get(client, url, timeout=None):
+                self.get_calls.append((url, timeout))
+                await asyncio.sleep(self.labels_sleep)
+                if self.labels_error is not None:
+                    raise self.labels_error
+                self.labels_session = urllib.parse.unquote(url.split("/")[3])
+                return types.SimpleNamespace(status_code=self.labels_status, json=self.labels_json)
         bridge = types.ModuleType(bridge_name); bridge.ANTIGRAVITY_NATIVE_BRIDGE_ID_LABEL_KEY = "antigravity_native_bridge_id"
         bridge.bridge_dir_for_bridge_id = lambda bridge_id: Dir(f"/bridges/{bridge_id}"); bridge.inject_model_command = self.inject
         models = types.ModuleType(models_name)
@@ -1193,7 +1365,7 @@ class Env:
         sys.modules[bridge_name], sys.modules[models_name] = bridge, models
         ns.update({"_active_turns": {t: 1 for t in self.turns}, "_native_pane_status": ({"conv_1": self.pane} if self.pane else {}), "server_client": Client(),
                    "_publish_event": lambda conv, event: self.published.append((conv, dict(event))), "_background_tasks": set(),
-                   "_session_labels_for_runner_spawn": self.labels_of,
+                   "_session_message_buffers": self.buffers, "_ingest_next_seq": self.next_seq, "_ingest_now_serving": self.now_serving,
                    "_client_safe_error_detail": lambda exc, *, context: f"Request failed on the runner; see the runner log for details: ~/log ({context})"})
         ns["_antigravity_model_changes"].clear()
         ns.update(DEFAULTS)
@@ -1303,6 +1475,56 @@ async def the_labels_are_slow(env):
     expect("... and the terminal was not touched", env.calls == [])
 
 @sc()
+async def the_labels_are_asked_for(env):
+    expect_answer("the labels are read from the server, and the bridge id in them names the terminal", await ask(env), 204, None)
+    expect("... one request, for this session, with the 1 s of the runner's own lookup", env.get_calls == [("/v1/sessions/conv_1/labels", 1.0)], str(env.get_calls))
+    expect("... and the terminal is the one of the label", env.calls[0][0] == "/bridges/bridge_1", str(env.calls))
+    await settle()
+
+@sc()
+async def the_session_id_is_quoted(env):
+    env.bridges = {"conv/1 x": "bridge_q"}
+    expect_answer("a session id with a slash and a space is quoted in the path", await ask(env, conv="conv/1 x"), 204, None)
+    expect("... the path has no raw slash of the id", env.get_calls == [("/v1/sessions/conv%2F1%20x/labels", 1.0)], str(env.get_calls))
+    await settle()
+
+# A lookup that failed is not a session without labels (MS-C): the terminal is found by the bridge id of the label, and a guess (the id of
+# the conversation) would have the call wait for a terminal that is not there. The refusal is the one of a server that does not answer in
+# time, it comes at once and without the wait for the terminal, and nothing is typed.
+LABELS_REFUSED = dict(words=["antigravity_native_model_timeout", "nothing was typed", "Try again"], notwords=["terminal was not found", "Request failed on the runner"])
+def labels_failure(label, **env_args):
+    @sc("labels, " + label, **env_args)
+    async def failing(env):
+        t0 = time.monotonic(); got = await ask(env); took = time.monotonic() - t0
+        expect_answer(f"labels: {label}: 503 as a server that does not answer, nothing typed", got, 503, **LABELS_REFUSED)
+        expect(f"labels: {label}: at once, and the terminal and the model list were not touched", took < 0.5 and env.calls == [] and env.list_calls == [], f"{took:.2f} s {env.calls}")
+        expect(f"labels: {label}: no marker is left, nothing is told to the server, and it is logged", not ns["_antigravity_model_changes"] and env.posts == [] and
+               any("labels of the session were not read" in line for line in records), str(records))
+labels_failure("the server answers 500", labels_status=500)
+labels_failure("the server answers 404", labels_status=404)
+labels_failure("a connection error", labels_error=HTTPErrorClass("connection lost"))
+labels_failure("a credential error", labels_error=AuthErrorClass("no credential"))
+labels_failure("a body that is not JSON", labels_body="invalid")
+labels_failure("a JSON body that is a list", labels_body="list")
+labels_failure("a JSON body that is a string", labels_body="string")
+labels_failure("labels that are a list", labels_body="wrong")
+
+def labels_empty(label, **env_args):
+    @sc("labels empty, " + label, **env_args)
+    async def empty(env):
+        expect_answer(f"labels: {label}: a session without labels is not a failure: the conversation's own id names the terminal", await ask(env), 204, None)
+        expect(f"labels: {label}: the terminal of that id was used", env.calls[0][0] == "/bridges/conv_1", str(env.calls))
+        await settle()
+labels_empty("an empty mapping", labels_body="empty")
+labels_empty("no labels key", labels_body="missing")
+labels_empty("labels null", labels_body="null")
+
+@sc(labels_error=RuntimeError(RAW))
+async def a_lookup_that_breaks_otherwise(env):
+    expect_answer("an error of the lookup that is none of the expected ones keeps the generic answer and hides the raw text", await ask(env), 503, GENERIC)
+    expect("... and the terminal was not touched", env.calls == [])
+
+@sc()
 async def the_answer_comes_before_the_mirror(env):
     env.post_gate = asyncio.Event()
     got = await ask(env)
@@ -1341,16 +1563,31 @@ async def the_thread_does_not_return(env):
     t0 = time.monotonic(); got = await ask(env); took = time.monotonic() - t0
     expect_answer("a call that does not stop by the deadline: the person is answered after the grace, 503 with the time as the reason", got, 503, words=["antigravity_native_model_timeout", "may still be applied", "check the model shown in the terminal"])
     expect("... at the deadline and the grace, not when the thread ends", 0.4 < took < 1.0, f"{took:.2f} s")
-    expect("... and the server is not told a model that was not confirmed", env.posts == [] and not ns["_background_tasks"])
+    expect("... and the server is not told a model while it is not confirmed", env.posts == [] and not ns["_background_tasks"])
     expect("the marker stays while the thread runs", ns["_antigravity_model_changes"] == {"conv_1"}, str(ns["_antigravity_model_changes"]))
     again = await ask(env)
     expect_answer("... so a second request is refused, and nothing is typed from it", again, 409, {"error": "antigravity_native_model_change_in_progress", "detail": "Another model change of this conversation is still running in its terminal; wait until it is over."})
     expect("... the terminal got one call only", len(env.calls) == 1, str(len(env.calls)))
     await asyncio.sleep(1.0)
     expect("the marker goes when the thread is over", not ns["_antigravity_model_changes"], str(ns["_antigravity_model_changes"]))
+    await settle()
+    expect("... and as the thread ended WITH agy's confirmation after the person had been answered, the server is told the model all the same (once)", env.posts == [(EVENTS, MIRROR)], str(env.posts))
     env.inject_sleep = 0.0
     expect_answer("... and then a request goes through", await ask(env), 204, None)
     await settle()
+    expect("... and tells the server again", env.posts == [(EVENTS, MIRROR)] * 2, str(env.posts))
+
+@sc(inject_sleep=1.2, inject_error=why("not_confirmed", 503, "antigravity_native_model_unconfirmed"))
+async def a_late_failure_is_not_told(env):
+    ns.update(_ANTIGRAVITY_MODEL_CHANGE_BUDGET_S=0.3, _ANTIGRAVITY_MODEL_CHANGE_GRACE_S=0.2)
+    problems_loop = []
+    asyncio.get_running_loop().set_exception_handler(lambda loop, context: problems_loop.append(context.get("message")))
+    got = await ask(env)
+    expect_answer("a call that does not stop by the deadline: the person is answered 503", got, 503, words=["antigravity_native_model_timeout"])
+    await asyncio.sleep(1.2)
+    await settle()
+    expect("... and when the thread ends WITHOUT agy's confirmation, the server is not told a model", env.posts == [] and env.published == [] and not ns["_background_tasks"], f"{env.posts} {env.published}")
+    expect("... the marker is gone and nothing is left unread", not ns["_antigravity_model_changes"] and not problems_loop, f"{ns['_antigravity_model_changes']} {problems_loop}")
 
 @sc()
 async def two_requests_at_once(env):
@@ -1395,6 +1632,54 @@ async def a_request_that_is_given_up(env):
     expect("... and its failure, which nobody waits for, is not left unread", not problems_loop, str(problems_loop))
 
 @sc()
+async def a_cancelled_request_whose_switch_works(env):
+    env.inject_gate = threading.Event()
+    task = asyncio.ensure_future(handler("conv_1", ROW["id"]))
+    for _ in range(200):
+        if env.inject_started.is_set():
+            break
+        await asyncio.sleep(0.01)
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    expect("a request that is cancelled while its thread types: the server has not been told anything yet", env.posts == [] and ns["_antigravity_model_changes"] == {"conv_1"}, f"{env.posts}")
+    env.inject_gate.set()
+    for _ in range(200):
+        if not ns["_antigravity_model_changes"]:
+            break
+        await asyncio.sleep(0.01)
+    await settle()
+    expect("... the thread ends WITH agy's confirmation: the server is told the model, once", env.posts == [(EVENTS, MIRROR)], str(env.posts))
+    expect("... and nothing is left behind", not ns["_antigravity_model_changes"] and not ns["_background_tasks"])
+
+@sc()
+async def a_cancellation_that_comes_after_the_thread_was_over(env):
+    real = ns["asyncio"]
+    class CancelledAfterwards:
+        """asyncio, but the wait for the thread ends in a cancellation AFTER the thread has finished (its callbacks have run)."""
+        def __getattr__(self, name):
+            return getattr(real, name)
+        async def wait(self, fs, timeout=None):
+            await real.wait(fs)
+            await real.sleep(0)
+            raise real.CancelledError()
+    ns["asyncio"] = CancelledAfterwards()
+    try:
+        try:
+            await handler("conv_1", ROW["id"])
+            cancelled = False
+        except real.CancelledError:
+            cancelled = True
+    finally:
+        ns["asyncio"] = real
+    await settle()
+    expect("a request that is cancelled just after its thread finished with agy's confirmation", cancelled)
+    expect("... still tells the server the model, once", env.posts == [(EVENTS, MIRROR)], str(env.posts))
+    expect("... and leaves no marker", not ns["_antigravity_model_changes"])
+
+@sc()
 async def the_marker_goes_after_a_refusal(env):
     env.inject_error = why("busy", 409, "session_busy")
     expect("a refusal of the terminal answers", (await ask(env))[0] == 409)
@@ -1411,6 +1696,8 @@ ERRORS = (
     ("not confirmed", why("not_confirmed", 503, "antigravity_native_model_unconfirmed"), 503, {"error": "antigravity_native_model_unconfirmed", "detail": "the words for the person"}),
     ("another model applied", why("wrong_model", 503, "antigravity_native_wrong_model"), 503, {"error": "antigravity_native_wrong_model", "detail": "the words for the person"}),
     ("out of time", why("timeout", 503, "antigravity_native_model_timeout"), 503, {"error": "antigravity_native_model_timeout", "detail": "the words for the person"}),
+    ("agy is still starting: 503 with its own code", why("starting", 503, "antigravity_native_not_ready"), 503, {"error": "antigravity_native_not_ready", "detail": "the words for the person"}),
+    ("the terminal exited", why("terminal_exited", 503, "antigravity_native_terminal_exited"), 503, {"error": "antigravity_native_terminal_exited", "detail": "the words for the person"}),
     ("a plain RuntimeError keeps the generic answer and hides the raw text", RuntimeError(RAW), 503, GENERIC),
     ("a ValueError keeps the generic answer", ValueError("model id"), 503, GENERIC),
     ("an OSError keeps the generic answer", OSError(RAW), 503, GENERIC),
@@ -1454,13 +1741,70 @@ async def checks_before_the_terminal(env):
     expect_answer("a model that is not in the catalog: 400", await ask(env, model="nope"), 400, {"error": "invalid_input", "detail": "Model is not in Antigravity's catalog."})
     expect("... and the terminal was not touched, and the list was not asked for (it was fresh)", env.calls == [] and env.list_calls == [], f"{env.calls} {env.list_calls}")
 
+# Omnigent delivers a message into the same input box (it clears the box, pastes, presses Enter), so a command must not be typed while
+# a message is being delivered or waits for agy to turn idle (MS-B). What the runner can see of that: the message that waits in its
+# queue, and a message that has taken a place in the ingest line and is not served yet.
+PENDING = dict(words=["antigravity_native_message_pending", "being delivered", "waiting for it to turn idle", "nothing was typed"], notwords=["session_busy"])
+def untouched(label, env):
+    expect(f"{label}: nothing reached the terminal, the catalog, the labels or the server, and no marker is left",
+           env.calls == [] and env.list_calls == [] and env.get_calls == [] and env.posts == [] and not ns["_antigravity_model_changes"],
+           f"{env.calls} {env.list_calls} {env.get_calls} {env.posts}")
+
+@sc(buffers={"conv_1": [{"type": "message", "role": "user"}]})
+async def a_message_waits_for_agy_to_turn_idle(env):
+    expect_answer("a message waits in the runner's queue: 409 with its own code, and nothing was typed", await ask(env), 409, **PENDING)
+    untouched("a queued message", env)
+
+@sc(next_seq={"conv_1": 4}, now_serving={"conv_1": 3})
+async def a_message_is_being_taken_in(env):
+    expect_answer("a message holds a place in the ingest line and is not served yet: 409 with the same code", await ask(env), 409, **PENDING)
+    untouched("a message that is being taken in", env)
+
+@sc(next_seq={"conv_1": 1}, now_serving={})
+async def a_first_message_is_being_taken_in(env):
+    expect_answer("the first message of a session (nothing served yet): the same", await ask(env), 409, **PENDING)
+
+@sc(next_seq={"conv_1": 4}, now_serving={"conv_1": 4}, buffers={"conv_1": []})
+async def nothing_waits(env):
+    expect_answer("no message waits (an empty queue, every place served): the switch goes on", await ask(env), 204, None)
+    await settle()
+
+@sc(next_seq={"conv_2": 4}, now_serving={"conv_2": 3}, buffers={"conv_2": [{"type": "message"}]})
+async def a_message_of_another_conversation(env):
+    expect_answer("a message that waits for ANOTHER conversation does not matter", await ask(env), 204, None)
+    await settle()
+
+@sc(labels_sleep=0.3)
+async def a_message_comes_in_while_the_labels_are_waited_for(env):
+    asyncio.get_running_loop().call_later(0.1, lambda: env.buffers.setdefault("conv_1", []).append({"type": "message"}))
+    expect_answer("a message that is queued while the labels are waited for: looked at again before the thread starts, refused", await ask(env), 409, **PENDING)
+    expect("... the terminal was not touched and no marker is left", env.calls == [] and not ns["_antigravity_model_changes"], f"{env.calls}")
+
+@sc(cached=None, list_sleep=0.3)
+async def a_message_is_taken_in_while_the_list_is_waited_for(env):
+    asyncio.get_running_loop().call_later(0.1, lambda: env.next_seq.__setitem__("conv_1", 1))
+    expect_answer("a message that takes its place in the ingest line while `agy models` is waited for: refused before the thread starts", await ask(env), 409, **PENDING)
+    expect("... the terminal was not touched and no marker is left", env.calls == [] and not ns["_antigravity_model_changes"], f"{env.calls}")
+
+@sc(labels_sleep=0.3)
+async def a_turn_starts_while_the_labels_are_waited_for(env):
+    asyncio.get_running_loop().call_later(0.1, lambda: ns["_active_turns"].__setitem__("conv_1", 1))
+    expect_answer("a turn that starts while the labels are waited for: refused as busy before the thread starts", await ask(env), 409, {"error": "session_busy", "detail": "Wait until Antigravity is idle."})
+    expect("... the terminal was not touched and no marker is left", env.calls == [] and not ns["_antigravity_model_changes"], f"{env.calls}")
+
+@sc(buffers={"conv_1": [{"type": "message"}]})
+async def a_pending_message_is_checked_after_the_model(env):
+    expect_answer("an empty model is still a 400 first (the person gets the more useful answer)", await ask(env, model=""), 400, {"error": "invalid_input", "detail": "Choose an Antigravity model explicitly."})
+
 
 # ---- the handler and the real inject_model_command together, on the real clock, each with a fake terminal of its own
 async def whole_chain():
     bridge_ns = BRIDGE_NS
     clock = agyfake.RealClock()
     agys = {"b_ok": agyfake.FakeAgy(clock), "b_hung": agyfake.FakeAgy(clock, tmux_time=99.0), "b_noanswer": agyfake.FakeAgy(clock, answer_delay=1e9),
-            "b_nolist": agyfake.FakeAgy(clock, menu_delay=1e9), "b_slowtmux": agyfake.FakeAgy(clock, tmux_time=lambda agy, args: 99.0 if args[0] == "capture-pane" and agy.typed_at is not None else 0.0)}
+            "b_nolist": agyfake.FakeAgy(clock, menu_delay=1e9), "b_slowtmux": agyfake.FakeAgy(clock, tmux_time=lambda agy, args: 99.0 if args[0] == "capture-pane" and agy.typed_at is not None else 0.0),
+            # a terminal that has just started: a blank pane for 0.8 s; a box that has no idle footer for 0.8 s; a box that never gets one
+            "b_blank": agyfake.FakeAgy(clock, boot_delay=0.8), "b_wake": agyfake.FakeAgy(clock, footer_delay=0.8), "b_starting": agyfake.FakeAgy(clock, footer_delay=1e9)}
     saved = {name: bridge_ns[name] for name in agyfake.SEAMS if name in bridge_ns}
     agyfake.install_many(bridge_ns, agys, clock)
     try:
@@ -1483,7 +1827,13 @@ async def whole_chain():
     answer = lambda name: results[name][0]
     took = lambda name: results[name][1]
     expect("whole chain, a normal switch: 204 at once", answer("b_ok") == (204, None) and took("b_ok") < 2.0, f"{answer('b_ok')} {took('b_ok'):.2f} s")
-    expect("... and the server is told", [url for url, _ in env.posts] == ["/v1/sessions/c_ok/events"], str(env.posts))
+    expect("... and the server is told (for the three that switched)", sorted(url for url, _ in env.posts) == ["/v1/sessions/c_blank/events", "/v1/sessions/c_ok/events", "/v1/sessions/c_wake/events"], str(env.posts))
+    expect_answer("whole chain, a terminal that was asleep (a blank pane for 0.8 s, then the box): waited for, then switched", answer("b_blank"), 204, None)
+    expect_answer("whole chain, a box without its idle footer for 0.8 s: waited for, then switched, and not refused as busy", answer("b_wake"), 204, None)
+    expect("... after about 0.8 s, not at once and not after seconds", 0.7 < took("b_blank") < 2.5 and 0.7 < took("b_wake") < 2.5, f"{took('b_blank'):.2f} s {took('b_wake'):.2f} s")
+    expect_answer("whole chain, a box that never gets its idle footer: 'still starting' with its own code, nothing typed", answer("b_starting"), 503,
+                  words=["antigravity_native_not_ready", "still starting", "nothing was typed"], notwords=["Wait until Antigravity is idle", "session_busy"])
+    expect("... after the 1.5 s that the 7 s deadline leaves for the wait (7 - 5.5), not at the deadline", 1.3 < took("b_starting") < 2.3, f"{took('b_starting'):.2f} s")
     expect_answer("whole chain, tmux that never answers: the FUNCTION stops by the deadline (7 s here) and says so", answer("b_hung"), 503,
                   words=["antigravity_native_model_timeout", "did not answer in time", "nothing was typed"], notwords=["did not finish the model change"])
     expect("... at the deadline, not at the handler's last resort (one more second) and not at tmux's own 10 s", 6.8 < took("b_hung") < 7.5, f"{took('b_hung'):.2f} s")
@@ -1541,6 +1891,38 @@ async def whole_chain_with_the_real_constants():
     expect("... at 14 s, and not later than the deadline plus the grace", 13.5 < slowlist[1] < 15.0, f"{slowlist[1]:.2f} s")
     expect("... after the one run of `agy models` that both used", env.list_calls and all(7.9 < budget <= 8.0 for budget in env.list_calls), str(env.list_calls))
 
+async def whole_chain_with_the_real_constants_and_a_terminal_that_starts():
+    """The constants as they are shipped, and a conversation whose terminal has just started (its box has no idle footer yet): waited for
+    for the 8.5 s that the 14 s deadline leaves (14 - 5.5), and then answered as 'still starting', long before the 15 s of the worst case."""
+    bridge_ns = BRIDGE_NS
+    clock = agyfake.RealClock()
+    saved = {name: bridge_ns[name] for name in agyfake.SEAMS if name in bridge_ns}
+    agyfake.install_many(bridge_ns, {"d_wake": agyfake.FakeAgy(clock, footer_delay=2.5), "d_blank": agyfake.FakeAgy(clock, boot_delay=2.5, boot_screen="header"),
+                                     "d_starting": agyfake.FakeAgy(clock, footer_delay=1e9)}, clock)
+    env = Env(bridges={"c_wake": "d_wake", "c_blank": "d_blank", "c_starting": "d_starting"})     # the list is known: the page's model menu has read it
+    env.inject_inner = bridge_ns["inject_model_command"]
+    env.install()
+    ns.update(DEFAULTS)
+    try:
+        started = time.monotonic()
+        async def one(conv):
+            got = await ask(env, conv=conv)
+            return got, time.monotonic() - started
+        wake, blank, starting = await asyncio.gather(one("c_wake"), one("c_blank"), one("c_starting"))
+        await settle()
+    finally:
+        for name in agyfake.SEAMS:
+            if name in saved:
+                bridge_ns[name] = saved[name]
+            else:
+                bridge_ns.pop(name, None)
+    expect("real constants, a box without its idle footer for 2.5 s: waited for, then switched, 204", wake[0] == (204, None) and 2.3 < wake[1] < 4.0, f"{wake[0]} {wake[1]:.2f} s")
+    expect("real constants, a pane that shows only the header for 2.5 s: waited for, then switched, 204", blank[0] == (204, None) and 2.3 < blank[1] < 4.0, f"{blank[0]} {blank[1]:.2f} s")
+    expect_answer("real constants, a box that never gets its idle footer: 'still starting', nothing typed", starting[0], 503,
+                  words=["antigravity_native_not_ready", "still starting", "nothing was typed"], notwords=["Wait until Antigravity is idle", "session_busy"])
+    expect("... after the 8.5 s that the deadline leaves for the wait, and well before the 15 s", 8.0 < starting[1] < 9.5, f"{starting[1]:.2f} s")
+    expect("... the server was told the two models that were switched, and no other", sorted(url for url, _ in env.posts) == ["/v1/sessions/c_blank/events", "/v1/sessions/c_wake/events"], str(env.posts))
+
 for name, function in SCENARIOS:
     try:
         function()
@@ -1549,12 +1931,13 @@ for name, function in SCENARIOS:
 asyncio.run(guarded("whole chain with a slow list", whole_chain_with_a_slow_list()))
 asyncio.run(guarded("whole chain", whole_chain()))
 asyncio.run(guarded("whole chain with the real constants", whole_chain_with_the_real_constants()))
+asyncio.run(guarded("whole chain with a terminal that starts", whole_chain_with_the_real_constants_and_a_terminal_that_starts()))
 ns.update(DEFAULTS)
 if problems:
     print("\n".join(problems)); sys.exit(1)
-print(f"ok ({checked[0]} answers checked in {len(SCENARIOS)} scenarios and three whole-chain runs on the real clock)")
+print(f"ok ({checked[0]} answers checked in {len(SCENARIOS)} scenarios and four whole-chain runs on the real clock)")
 PYEOF
-out="$("$PY" -I -B "$WORK/behave_handler.py" ast "$sp/omnigent/runner/native_controls.py" "$sp/omnigent/$ANT/bridge.py" 2>&1)" && ok "the runner's handler (cut out of the patched native_controls.py, stand-ins for what it uses, and together with the real inject_model_command on a fake terminal on the real clock): the one deadline, the shared catalog, the answer before the server is told, one change at a time, the reason, status and code of a refusal, the generic answer for everything else: $out" || no "the runner's handler" "$out"
+out="$("$PY" -I -B "$WORK/behave_handler.py" ast "$sp/omnigent/runner/native_controls.py" "$sp/omnigent/$ANT/bridge.py" 2>&1)" && ok "the runner's handler (cut out of the patched native_controls.py, stand-ins for what it uses, and together with the real inject_model_command on a fake terminal on the real clock): the one deadline, the shared catalog, a labels lookup that fails or is empty, no change while a message is being delivered, the answer before the server is told (also for a switch that was confirmed late), one change at a time, the reason, status and code of a refusal, the generic answer for everything else: $out" || no "the runner's handler" "$out"
 cat > "$WORK/behave_models.py" <<'PYEOF'
 """models.py against a fake `agy models`. Usage: behave_models.py <models.py> <work dir> [module]
 
