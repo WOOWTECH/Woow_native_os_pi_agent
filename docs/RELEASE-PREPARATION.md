@@ -8,14 +8,17 @@ Changes from 0.2.18:
   hosts follow the server from now on: one pin, one hash lock and the plugin's own pin move together, and
   `tests/omnigent-pin-consistency.sh` (in CI) names the pair that is wrong. The bundled Omnigent plugin must be a
   build made for 0.23.0, and it is: `0.3.45-antigravity.0` (`PIN_OMNIGENT_PLUGIN_*` in `lib/pins.sh`,
-  `candidate-packages/`, its manifest; sha256 `d372920e...23ca`, source commit `0aac1050...` of the branch
+  `candidate-packages/`, its manifest; sha256 `b93c654b...0154`, source commit `c8213d31...` of the branch
   `wip/omnigent-0.23.0` of the plugin's repository, which is local, not pushed, not merged and not read by a person).
   It pins Omnigent 0.23.0. It replaces the Omnigent it manages when that is another release, nothing runs from it and
   the room is there (the old copy, a new copy and 1 GiB free): it first downloads the new release against the lock,
   with its hashes, into a scratch folder of its own state directory, sets the old copy aside, installs the new one
   from that download without the network (`uv tool install --force` in copy mode), and deletes the old copy only when
   its maintenance guard accepts the new one; every failure puts the old copy back, and a replacement that was killed
-  half way is finished or undone at the next start. Otherwise the old one keeps serving and the plugin reports
+  half way is finished or undone at the next start, also while the killed command is still a defunct process that its
+  parent has not collected (the plugin's operation lock, the UI installer's lock and the host receipt count such an
+  owner as gone; the build of source commit `0aac1050...` answered `OPERATION_BUSY` for as long as the parent left it
+  there, 4.7 s in a rehearsal). Otherwise the old one keeps serving and the plugin reports
   `OMNIGENT_UPGRADE_PENDING` with the reason, which is a notice. `pi-omnigent repair --update` checks the disk first,
   then stops the plugin's own host (SIGTERM, up to 60 s), and starts it again when it cannot replace Omnigent. Its
   maintenance guard accepts 0.23.0 and, as already guarded, 0.16.0, and it gives the host a real `OMNIGENT_DATA_DIR`

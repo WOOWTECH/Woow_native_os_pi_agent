@@ -1149,7 +1149,7 @@ Omnigent at all). For the four limits above:
 
 **The one restart.** A running host keeps the code it started with, so after the upgrade it still runs 0.16.0 until
 it is restarted, and the restart ends the conversations that are running on it: do one host at a time. The plugin
-(0.3.45, the build of source commit 0aac105 that this release bundles) replaces its own Omnigent only when no
+(0.3.45, the build of source commit c8213d3 that this release bundles) replaces its own Omnigent only when no
 process runs from it and the disk has the room: the old copy, a new copy (at least 600 MiB) and 1 GiB beside them,
 which is 2189 MiB free for the 565 MiB environment of 0.16.0 (`replacementDisk` in its `src/upgrade.mjs`; the first
 candidate of this release asked for 1 GiB only). "No process runs from it" is looked at again every second for up to
@@ -1173,8 +1173,11 @@ folder to `uv/tools/omnigent.aside` (a rename, no copy), runs `uv tool install -
 the guard passes and the launcher reports the pinned version. A failed download changes nothing; a failure after the
 set-aside puts the old folder and its two launcher links back; a process that was killed in between is finished or
 undone by the next start, under the plugin's operation lock and after it has waited for uv's own lock.
-`pi-omnigent install-dependencies` takes that lock too and can answer `OPERATION_BUSY`. So the replacement and the
-restart are one step:
+`pi-omnigent install-dependencies` takes that lock too and can answer `OPERATION_BUSY`. The lock of a command that was
+killed is free as soon as the kernel has released it, even while the killed process is still defunct (state Z in
+`/proc/<pid>/stat`) because its parent has not collected it. The build of source commit 0aac105, which this release
+bundled before, held the lock until the parent did, and the next command answered `OPERATION_BUSY` meanwhile (4.7 s
+in a rehearsal here, 5.8 s when the plugin's fixer reproduced it). So the replacement and the restart are one step:
 
 - *Linux.* `pi-agent restart`, typed in a terminal on that machine and not in a conversation that runs on it: the
   host runs inside Pi Web's cgroup (section 22), so it stops with Pi Web, and at the start the plugin finds nothing

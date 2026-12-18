@@ -30,7 +30,7 @@
 #      lock and psutil, httpx and PyYAML; the plugin's maintenance guard passes, also when run again on its own; the kit's patches are
 #      in place; no omnigent 0.16.0 is left outside uv's cache; nothing is left beside the environment (no aside copy); a second
 #      `install-dependencies` finds nothing to do.
-#      Run against plugin 0.3.45-antigravity.0 (the final build, source commit 0aac105) this is expected to PASS.
+#      Run against plugin 0.3.45-antigravity.0 (the final build, source commit c8213d3) this is expected to PASS.
 #
 #   B  the download fails after the resolution. The index (tests/upgrade_rehearsal_index.py) serves every page and every file's
 #      metadata, so uv resolves, and then refuses the wheel of omnigent 0.23.0 after UPGRADE_STALL_SECONDS (default 20): the shape of a
@@ -38,7 +38,7 @@
 #      environment still works (Omnigent 0.16.0, the same files, byte for byte, the same commands); the command fails, with ok false;
 #      its output says why (the download failed: UPGRADE_REASON_PATTERN) and that the old Omnigent was kept (UPGRADE_KEPT_PATTERN);
 #      nothing is left behind; and a retry with a healthy index ends with 0.23.0.
-#      EXPECTED TO PASS against plugin 0.3.45-antigravity.0 as vendored since its final build (source commit 0aac105): it downloads
+#      EXPECTED TO PASS against plugin 0.3.45-antigravity.0 as vendored since its final build (source commit c8213d3): it downloads
 #      first (the cache is warmed with `uv pip install --target`, hash-checked when the lock is hash-locked), sets the old
 #      environment aside, installs offline, and puts the old environment back when anything fails. It FAILS against 0.3.44 and
 #      against the first candidate of 0.3.45 (source commit beda9dd, sha256 916b3f2c...), which replaced with

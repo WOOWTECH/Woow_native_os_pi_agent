@@ -17,9 +17,9 @@
     },
     {
       "file": "woowtech-pi-omnigent-plugin-0.3.45-antigravity.0.tgz",
-      "sha256": "d372920e3d22ce4ecf948df4c9be34413ddaf7fd0a0c769dc51c62775acb23ca",
-      "status": "bundled with this native release; built from a local, unpushed and unmerged branch of the component repository (wip/omnigent-0.23.0, pins Omnigent 0.23.0 and replaces a drifted managed Omnigent by fetching first and installing offline, keeping the old one until the new one passes its guard), AI-written and not reviewed by a person; not released separately",
-      "sourceCommit": "0aac10507e686d3bb91d7db6e45b18a72cdf1597"
+      "sha256": "b93c654bd9765068756635a75ba4999a367aa2276bd0574f599d7a82b8800154",
+      "status": "bundled with this native release; built from a local, unpushed and unmerged branch of the component repository (wip/omnigent-0.23.0, pins Omnigent 0.23.0 and replaces a drifted managed Omnigent by fetching first and installing offline, keeping the old one until the new one passes its guard, and treating the operation lock of a killed command as free even while its parent has not collected it), AI-written and not reviewed by a person; not released separately",
+      "sourceCommit": "c8213d3133339312c34ddab1fffa31d2326e4241"
     }
   ]
 }
