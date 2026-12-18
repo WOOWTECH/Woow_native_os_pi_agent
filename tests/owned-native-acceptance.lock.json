@@ -151,10 +151,10 @@
     },
     {
       "path": "rootfs/bin/omnigent-agy-model-switch-patch.py",
-      "bytes": 52116,
+      "bytes": 71099,
       "mode": 493,
-      "sha256": "687ca2fbcd295c7dea8e7b6aa3627c5b4f82170c52b05d84ff89e2bd7ab9fd7c",
-      "gitBlob": "5d7a2ee28f27439a8ee72290dea87497886fc066"
+      "sha256": "54170d4a598c9296cf2f9725970efc5a12acf593d161ec6174a8aa3e0e9521e4",
+      "gitBlob": "c54455f4358763fb10f1d39f583dc9d147382980"
     },
     {
       "path": "rootfs/bin/omnigent-agy-onboarding-patch.py",
@@ -186,10 +186,10 @@
     },
     {
       "path": "rootfs/bin/omnigent-plugin-darwin-patch.mjs",
-      "bytes": 16227,
+      "bytes": 16409,
       "mode": 420,
-      "sha256": "3328072efece3d31cdcbeef6408bd74cbc04878eb544ed5151a20867a85a0630",
-      "gitBlob": "18b53c8f16cd9d1846f79a348e763857b04ecc93"
+      "sha256": "0630b4c35df5654747cebc9820f3435a083e45f42ca3171e724bcf45960522c7",
+      "gitBlob": "75a5fcd3ea77a502c6990b34c112ebf6622387c7"
     },
     {
       "path": "rootfs/bin/omnigent-plugin-host-name-guard-patch.mjs",
@@ -200,10 +200,10 @@
     },
     {
       "path": "rootfs/bin/omnigent-plugin-model-options-hook-patch.mjs",
-      "bytes": 17295,
+      "bytes": 17478,
       "mode": 493,
-      "sha256": "8e65242f4b755ab4195a592dfeac41bf49354dc2f2696e09f0a9e1b677c10b3d",
-      "gitBlob": "f7b8fa5bfc88b2a94f5e1ec6b518f8f1c16716fe"
+      "sha256": "46aeaab934cddc97868415099c9b9d07ff70f9dfd13fbb5256d36091e876730a",
+      "gitBlob": "439687c0b37227908294c77a4c145be7a0fff2d9"
     },
     {
       "path": "rootfs/bin/omnigent-plugin-session-home-patch.mjs",
@@ -256,10 +256,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent-env.sh",
-      "bytes": 5740,
+      "bytes": 6200,
       "mode": 420,
-      "sha256": "86d05b1e98774756c7984b65fc5682e12facbb0994c3a72bf5fc8fdf9d8eb4c8",
-      "gitBlob": "c309bcdb0b437b48694faf781c3a1baac62fd818"
+      "sha256": "bd22893a6f432728e75e49e343dd957941ee9145bd6e66fb4616a7981248921f",
+      "gitBlob": "ecb5fc3bc0f42e62c8658f5bae856ce2340b4fa7"
     },
     {
       "path": "rootfs/bin/pi-agent-host-name",
@@ -284,10 +284,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent-resume.py",
-      "bytes": 12251,
+      "bytes": 12290,
       "mode": 420,
-      "sha256": "13a75487c9f7691ae72fc137a6cc38d4bbd6f2abec6ec1c979d9034fe0faca14",
-      "gitBlob": "68d49753de3f4ece98c3cce692f7265d60c7e7e0"
+      "sha256": "c50dbcac5a9ad79628c5c1631f17a9e458a80efaa3278235bcda3a93b0fd0fa6",
+      "gitBlob": "16adc0df43a45d2998a60f1dca96090e58d16ba9"
     },
     {
       "path": "rootfs/bin/pi-agent-session-home",
@@ -472,8 +472,8 @@
       "mode": 420
     },
     "src/installer.mjs": {
-      "sha256": "1c0b3ff5bb4c955e6fc814078df1df8eba697d631708737ab4688c6c0332dcf5",
-      "bytes": 29949,
+      "sha256": "5119389916b398845dd847d97adf04c2ffc942293b61686b1bcb6d078be9fadd",
+      "bytes": 30011,
       "mode": 420
     },
     "src/installer.mjs.orig": {
