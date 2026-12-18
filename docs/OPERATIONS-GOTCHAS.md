@@ -1077,7 +1077,8 @@ instead; the paragraphs below describe 0.16.0, and **What 0.2.19 changes**, at t
 what the move ends, what it does not, and the one restart that each host needs.
 
 **The model of an Antigravity conversation cannot be changed from the web page.** A server whose page
-offers a model menu for these conversations (omnigent.woowtech.io does) shows it empty: "No usable
+offers a model menu for these conversations (the page that comes with Omnigent has none; a server that has
+one added it itself) shows it empty: "No usable
 models are available for this session" and "Loading model… (current)". The page asks the host for the
 list, and Omnigent 0.16.0 answers that model options are unsupported for `antigravity-native`. No
 published Omnigent up to 0.26.0 can list or switch Antigravity's models from the page (read in the
@@ -1131,7 +1132,9 @@ instructions not delivered`, with `harness=antigravity-native` or `harness=pi-na
 `delivery=not-delivered`. Omnigent 0.16.0 gives them to neither engine; 0.23.0 gives them to Pi, and
 0.26.0 to both (read in the packages).
 
-**What 0.2.19 changes.** The kit installs Omnigent 0.23.0, the release that omnigent.woowtech.io runs. Four
+**What 0.2.19 changes.** The kit installs Omnigent 0.23.0, the release that its Antigravity model switching is
+written for: a server on 0.23.0 forwards a model change to the host (a `model_change` event), and the kit's patch makes
+the host answer it. Four
 places must name the same release or something fails further on: `lib/pins.sh`, the hash lock
 `vendor/omnigent-requirements.lock`, the plugin's own pin and the release its maintenance guard accepts, and
 `tests/omnigent-pin-consistency.sh` says which pair is wrong (the plugin's Omnigent is installed with `--constraints`
@@ -1153,14 +1156,15 @@ Omnigent at all). For the four limits above:
   MCP server started. Codex and Pi conversations go through the same check and were not tried, and no real host
   was: that is what `pi-agent doctor` is for, below.
 - *Choosing the model of an Antigravity conversation: not ended by 0.23.0.* The web page that comes with 0.23.0, and
-  with 0.26.0, has no model menu for Antigravity (read in the packages); the menu of omnigent.woowtech.io was made by
-  hand. The patches of this release that deal with it are other changes than the ones this section describes.
+  with 0.26.0, has no model menu for Antigravity (read in the packages); a server whose page has one has added it
+  itself, with its own page and routes. The host side of that, in the kit's patch, is another change than the ones this
+  section describes; what a server has to offer is under **What a server has to offer, and what follows it**, below.
 - *The instructions of an Omnigent agent: Pi gets them from 0.23.0, Antigravity does not until 0.26.0* (read in the
   packages). A patch of another change of this release writes them for Antigravity on 0.23.0.
 
 **The one restart.** A running host keeps the code it started with, so after the upgrade it still runs 0.16.0 until
 it is restarted, and the restart ends the conversations that are running on it: do one host at a time. The plugin
-(0.3.45, the build of source commit c8213d3 that this release bundles) replaces its own Omnigent only when no
+(0.3.45-antigravity.0, the build whose source commit `candidate-packages/manifest.json` names) replaces its own Omnigent only when no
 process runs from it and the disk has the room: the old copy, a new copy (at least 600 MiB) and 1 GiB beside them,
 which is 2189 MiB free for the 565 MiB environment of 0.16.0 (`replacementDisk` in its `src/upgrade.mjs`; the first
 candidate of this release asked for 1 GiB only). "No process runs from it" is looked at again every second for up to
@@ -1174,21 +1178,22 @@ minutes, after `verify-failed` or `rolled-back` 6 hours; `pi-omnigent repair --u
 
 *How the replacement is done, and what it risks.* The first candidate of this release ran `uv tool install --force`
 over the working environment, which removes the environment and its launchers before it fetches the new packages: a
-404 after the resolution, a network that goes away or a kill each left the host with no Omnigent at all (review
-finding upgrade-path F1; measured with uv 0.12.10; the plugin 0.3.44 of 0.2.18 still works this way). The bundled
+404 after the resolution, a network that goes away or a kill each left the host with no Omnigent at all (measured with
+uv 0.12.10; the plugin 0.3.44 of 0.2.18 still works this way). The bundled
 plugin fetches first. `uv pip install --target` into a scratch folder of hard links, deleted afterwards, fills the
 plugin's own uv cache (with `--require-hashes` against the kit's lock when that is hash-locked and pins this release,
 so that those downloads are checked against its hashes; with `--constraints` otherwise). Then it renames the old tool
 folder to `uv/tools/omnigent.aside` (a rename, no copy), runs `uv tool install --force` offline from that cache
 (`UV_OFFLINE=1`, `UV_LINK_MODE=copy`), runs the maintenance guard on the new copy and deletes the old one only when
-the guard passes and the launcher reports the pinned version. A failed download changes nothing; a failure after the
+the guard passes and the launcher reports the pinned version (plugin 0.3.45-antigravity.0; **The way back to 0.2.18**,
+below, says what the plugin keeps of the old copy after that). A failed download changes nothing; a failure after the
 set-aside puts the old folder and its two launcher links back; a process that was killed in between is finished or
 undone by the next start, under the plugin's operation lock and after it has waited for uv's own lock.
 `pi-omnigent install-dependencies` takes that lock too and can answer `OPERATION_BUSY`. The lock of a command that was
 killed is free as soon as the kernel has released it, even while the killed process is still defunct (state Z in
-`/proc/<pid>/stat`) because its parent has not collected it. The build of source commit 0aac105, which this release
-bundled before, held the lock until the parent did, and the next command answered `OPERATION_BUSY` meanwhile (4.7 s
-in a rehearsal here, 5.8 s when the plugin's fixer reproduced it). So the replacement and the restart are one step:
+`/proc/<pid>/stat`) because its parent has not collected it. An earlier build of the plugin (source commit 0aac105)
+held the lock until the parent did, and the next command answered `OPERATION_BUSY` meanwhile (4.7 s in a rehearsal,
+5.8 s when it was reproduced a second time). So the replacement and the restart are one step:
 
 - *Linux.* `pi-agent restart`, typed in a terminal on that machine and not in a conversation that runs on it: the
   host runs inside Pi Web's cgroup (section 22), so it stops with Pi Web, and at the start the plugin finds nothing
@@ -1197,19 +1202,35 @@ in a rehearsal here, 5.8 s when the plugin's fixer reproduced it). So the replac
   `tmux-spawn-*.scope` of its own, outlives the restart, belongs to a running conversation and counts as a process that
   runs from the old Omnigent; the notice then names its pid, and the replacement follows when that conversation has
   ended (read from the plugin's source and one live host's process layout; no real restart of Pi Web onto a replaced
-  Omnigent was done). The command that does it on any platform is `pi-omnigent repair --update`: it stops the plugin's
+  Omnigent was done). The command that does it by hand is `pi-omnigent repair --update`: it stops the plugin's
   own host (SIGTERM, up to 60 seconds, never SIGKILL) after the disk has been checked, waits up to 30 seconds for what
   the host left behind, replaces the files, runs the guard and starts the new host. When the replacement is refused or
   fails, the plugin starts the old host again from its receipts and says so (`hostRestarted: true`); if that is
   impossible it says plainly that the host was stopped and names the command that starts it, `pi-omnigent repair`.
 - *Mac.* The host outlives a Pi Web restart (section 21), so a restart of Pi Web alone leaves the upgrade pending, and
-  files must not be replaced under a running host (its zygote then refuses new conversations, section 24). Use
-  `pi-omnigent repair --update`. The plugin's notes say that its search for a process that runs from the old Omnigent
-  and its stop of the host on a Mac have only been exercised with test doubles, never on a real Mac.
+  files must not be replaced under a running host (its zygote then refuses new conversations, section 24). Do not
+  count on `pi-omnigent repair --update` to stop it: the plugin confirms and stops its host through `/proc/<pid>`,
+  which a Mac does not have (section 6), and its notes say that its search for a process that runs from the old
+  Omnigent and its stop of the host on a Mac have only been exercised with test doubles, never on a real Mac (plugin
+  0.3.45-antigravity.0). So the host is stopped by hand first, in a terminal on that Mac and not in a conversation that
+  runs on it, one host at a time (the conversations on it end). `A` is the install root, `$PI_AGENT_HOME`. **None of
+  these steps has been run on a Mac.**
+  1. `pi-agent stop`: Pi Web stops, and the host stays (section 21).
+  2. `HOME="$A/home" OMNIGENT_CONFIG_HOME="$A/home/.omnigent" "$A/data/omnigent-plugin/uv/tools/omnigent/bin/omnigent" host stop`
+     (section 5; with `PI_AGENT_DATA_DIR` set, its folder is the one that holds `omnigent-plugin`). That is the host of
+     this install. The owner's own daemon of section 8 is another one, and is not stopped.
+  3. Wait a few seconds, then look for what still runs from the old Omnigent: `ps -axww -o pid=,command= | grep -F
+     "$A/data/omnigent-plugin/uv/tools/omnigent/" | grep -v grep` must print nothing. A `_zygote` child of the host that
+     is still there is stopped the way section 21 says; files must not be replaced under it.
+  4. `pi-omnigent repair --update`. It finds nothing running from the old copy, replaces it and starts the host
+     (plugin 0.3.45-antigravity.0).
+  5. `pi-agent start`, then `pi-agent doctor` (a Mac has no `/proc`, so the doctor checks the folder
+     `$A/home/.omnigent` and says so).
 
 When the plugin has not done it, the installation says so at its end. After a run that included `fetch`, `wire` or
 `service`, `install.sh` asks `pi-omnigent status` and, when the plugin reports `OMNIGENT_UPGRADE_PENDING`, prints three
-warnings: which Omnigent is still installed and which one this kit expects (or, for a copy of the pinned release that
+warnings (four on a Mac, where the last one says that the host has to be stopped by hand before the command, as in the Mac
+route above): which Omnigent is still installed and which one this kit expects (or, for a copy of the pinned release that
 the plugin finds damaged, that it is damaged); the reason the plugin recorded, in its own words and in English (its
 status has the English sentence in `hints.en` and a Traditional Chinese one in `message`; for example that the disk
 has less than the room it wants, or that a process still runs from the old one), or that it has not tried yet and does
@@ -1220,7 +1241,7 @@ for a reason.
 Until 0.2.19 the only trace was a line in `pi-omnigent status` and a warning in `pi-agent doctor`, after an
 installation that had said "done". The report only reads, cleans what it prints of control characters, stays silent
 when nothing is pending, there is no plugin, no node, or no answer within 45 seconds, and cannot make an installation
-fail. `tests/omnigent-upgrade-report.sh` (in CI, 38 checks) checks it against answers written by hand and against the
+fail. `tests/omnigent-upgrade-report.sh` (in CI, 44 checks) checks it against answers written by hand and against the
 pinned plugin's own `status` over a stand-in Omnigent 0.16.0, with a refusal for the disk recorded the way the plugin
 records it; if the plugin changes the fields it answers with (`upgrade.code`, `upgrade.from`, `upgrade.to`,
 `upgrade.reason`, `upgrade.command`, `upgrade.hints`, `issue.code`, `issue.derived`, `issue.message`), that test fails
@@ -1278,13 +1299,15 @@ tests only: the host is then looked for below `DIR` instead of `/proc` (a `DIR` 
 is how the Mac branch is tested on Linux, and the output says in a NOTE that the setting is on. Nothing sets it in an
 installation.
 
-**What still differs from the server.** Hosts that have been restarted run the release that the server runs. Two
-things are not the server's: the Antigravity model menu of omnigent.woowtech.io is an overlay laid over its
-installation by hand on 2026-12-05 and kept in no repository, so it moves with that server and not with this kit;
-and a server that moves to a newer release (0.26.0 is out) is followed by the hosts in one change: pin, lock and
-plugin together, which `tests/omnigent-pin-consistency.sh` guards. Every patch of the kit is gated on the releases it
-was read against and reports and skips any other one, so on a release that was not read, a feature of the kit is
-missing and nothing else fails.
+**What a server has to offer, and what follows it.** A host that has been restarted runs Omnigent 0.23.0. Changing
+the model of an Antigravity conversation from the web page needs two things of the server that this kit does not
+supply: that it forwards the change to the host (a server on 0.23.0 does) and that its page offers a model list for
+Antigravity, which the page that comes with Omnigent does not have (0.23.0 and 0.26.0, read in the packages). A server
+whose page has one has added it itself, and it moves with that server and not with this kit. A server that moves to a
+newer release (0.26.0 is out) is followed by the hosts in one change: pin, lock and plugin together, which
+`tests/omnigent-pin-consistency.sh` guards. Every patch of the kit is gated on the releases it was read against and
+reports and skips any other one, so on a release that was not read, a feature of the kit is missing and nothing else
+fails.
 
 **Disk.** A new installation needs about 6 GB free (5769 MiB with Antigravity, 5136 MiB without) and an update over
 0.2.18 about 3.9 GiB (4033 MiB with Pi Web built from source, 3933 MiB with a prebuilt one); `install.sh` checks
@@ -1386,9 +1409,9 @@ So under a 0.23.0 server, archiving a Codex, Pi or Antigravity conversation remo
 the server keeps the transcript, the host's folder is gone. Whether a conversation that was unarchived can be continued
 was not tried. Pi can rebuild its session file from the items that the server keeps (`harnesses/pi_native/resume.py`),
 Codex partly (read in its code, not tried), and nothing in Omnigent restores the conversation database of Antigravity.
-This is not new in 0.2.19. The runner of 0.16.0 has the same function, and the server of omnigent.woowtech.io is 0.23.0
-already, so a host that has not been upgraded is asked to do it too; a 0.16.0 server did not ask on archive, only when
-a conversation was deleted. The plugin's `docs/maintenance-preservation.md` says "the protection is maintenance-only",
+This is not new in 0.2.19. The runner of 0.16.0 has the same function, so a host that has not been upgraded is asked to
+do it too by a server that already runs 0.23.0; a 0.16.0 server did not ask on archive, only when a conversation was
+deleted. The plugin's `docs/maintenance-preservation.md` says "the protection is maintenance-only",
 which is right and is the whole of what it protects. If you may want to continue a conversation, do not archive it.
 
 *Disk growth, for hosts that run tight.* Because the plugin keeps every folder that holds anything, the idle sweep never
@@ -1402,12 +1425,36 @@ check does not count this growth. To see where the space is, `du -sm "$PI_AGENT_
 removes their folders. Do not remove a folder by hand while a process runs from it (`owner.pid` names the runner's
 process), and remember that removing it has the same effect as the archive above.
 
-**The way back to 0.2.18.** Nothing in 0.2.19 undoes the move to Omnigent 0.23.0, and installing 0.2.18 over it does not.
+**The way back to 0.2.18.** Nothing in 0.2.19 undoes the move to Omnigent 0.23.0 by itself, and installing 0.2.18 over it does not.
 The plugin of 0.2.18 (0.3.44) has no logic for a managed Omnigent of another release: it installs one only when it
 finds none, and its maintenance guard accepts 0.16.0 only. Over the 0.23.0 that 0.2.19 left, it answers
 `MAINTENANCE_PRESERVATION_REQUIRED` with "Omnigent maintenance preservation could not be verified (reason:
-wrong-core-distribution-version-or-path)", the host does not start, and nothing repairs it by itself. These steps are for
-Linux, one host at a time, and every conversation that is running on the host ends at the first stop:
+wrong-core-distribution-version-or-path)", the host does not start, and nothing repairs it by itself. Do one host at
+a time: every conversation that is running on the host ends at the first stop. Two routes follow, for Linux, and then
+what a Mac needs on top of them. The second route needs nothing from the plugin of 0.2.19 and is the one that was run;
+the first is shorter and depends on a copy that the plugin keeps.
+
+*The kept copy, and `pi-omnigent repair --rollback` (plugin 0.3.45-antigravity.0).* The plugin keeps the Omnigent that
+it replaced (plugin 0.3.45-antigravity.0), and `pi-omnigent repair --rollback` puts that copy back (plugin
+0.3.45-antigravity.0). Where the copy is kept, for how long, what the command does to the host and when it refuses are
+in the plugin's own notes (its `docs/maintenance-preservation.md`) and not repeated here (plugin 0.3.45-antigravity.0).
+Until the replacement has passed the guard, the old copy is the folder `data/omnigent-plugin/uv/tools/omnigent.aside`
+and a failed or killed replacement puts it back by itself (plugin 0.3.45-antigravity.0). This route is not exercised
+by `tests/upgrade-rehearsal.sh`.
+
+**Route 1, with the kept copy (Linux).** Use it while the plugin still has the copy (plugin 0.3.45-antigravity.0).
+
+1. `pi-agent stop`, in a terminal on that machine. Pi Web and the host stop together.
+2. `pi-omnigent repair --rollback` (plugin 0.3.45-antigravity.0), and check with `pi-omnigent status` that it says
+   Omnigent 0.16.0. Do not start Pi Web yet: the plugin of 0.2.19 replaces a managed Omnigent of another release at
+   its next start (plugin 0.3.45-antigravity.0).
+3. Install 0.2.18 as you installed this release. Its omnigent stage rebuilds the kit's own venv with 0.16.0 from the lock
+   of 0.2.18 (`uv venv --clear`, then `uv pip sync`; about 160 MB to download and 480 MiB on disk, because 0.2.19
+   removed the stage's old wheel cache), its fetch stage puts the plugin of 0.2.18 back, and its service step starts
+   Pi Web again.
+4. `pi-omnigent status`.
+
+**Route 2, without it (Linux).** This is the route that was run, in pieces (below).
 
 1. `pi-agent stop`, in a terminal on that machine. Pi Web and the host stop together.
 2. Install 0.2.18 as you installed this release. Its omnigent stage rebuilds the venv with 0.16.0 from the lock of
@@ -1433,15 +1480,25 @@ until Omnigent works again, and delete it afterwards: it is about 540 MiB, and i
 works at the path it was made at, so restoring a copy that you kept before the upgrade means moving it back to
 exactly that path (that was not tried).
 
+**On a Mac,** both routes need the host stopped by hand wherever a step says `pi-agent stop`: the host outlives Pi Web
+there (section 21), and the plugin of 0.2.18 (0.3.44) cannot stop it, because it finds its host through `/proc`
+(section 6). So after `pi-agent stop`, do steps 2 and 3 of the Mac route under **The one restart**, above (the
+`host stop` command of section 5, then the `ps` check that nothing runs from `data/omnigent-plugin/uv/tools/omnigent`),
+and only then go on.
+Installing 0.2.18 on a Mac is the way that Mac was installed (the installer package or `install.sh`). **No way back has
+been run on a Mac**, and the plugin's own notes say that nothing it does to a host there was exercised except with
+test doubles (plugin 0.3.45-antigravity.0).
+
 What was run, on 2026-12-18, in a scratch folder with the pinned uv 0.12.10 and the real PyPI, and no kit installer, no
 Pi Web, no server: plugin 0.3.45 installed Omnigent 0.23.0 (18 seconds, guard `applied`); plugin 0.3.44 refused it
-(`MAINTENANCE_PRESERVATION_REQUIRED`, `wrong-core-distribution-version-or-path`, nothing changed); step 4 replaced it
-with 0.16.0 (9 seconds, 72 MiB more in the cache, guard `applied`); the alternative with the folder moved but the links
-left failed as described; with the links moved too it installed 0.16.0 in 4 seconds and a second run changed nothing.
-The times and sizes come from a fast connection and a cache that already held most wheels, and are not a prediction.
+(`MAINTENANCE_PRESERVATION_REQUIRED`, `wrong-core-distribution-version-or-path`, nothing changed); step 4 of route 2
+replaced it with 0.16.0 (9 seconds, 72 MiB more in the cache, guard `applied`); the alternative with the folder moved but
+the links left failed as described; with the links moved too it installed 0.16.0 in 4 seconds and a second run changed
+nothing. The times and sizes come from a fast connection and a cache that already held most wheels, and are not a
+prediction.
 Not run: the installer of 0.2.18 over an installation of 0.2.19, a host that is connected to a server, Pi Web, a Mac
-(there the host outlives Pi Web, section 21, plugin 0.3.44 has no command that stops it, and nothing was worked out),
-and restoring a kept copy.
+(the Mac steps above are reasoned from the plugin's source and from sections 5, 6 and 21, not run), route 1 (the kept
+copy and `pi-omnigent repair --rollback`, plugin 0.3.45-antigravity.0), and putting back a copy that you kept yourself.
 
 What a 0.16.0 host does with what a 0.23.0 host wrote could not be tested: no server was run. Read in the two packages
 (and the plugins): the folders of the three engines have the same root and names. 0.16.0 builds them under
@@ -1456,8 +1513,8 @@ releases mentions SQLite only in its local-server mode, and what the plugin's ho
 0.3.44 reads its `state.json` as a free-form object, so keys that 0.3.45 wrote do no harm. Not established: the fields of
 the per-conversation files (`bridge.json`, `state.json`, `owner.pid`, `tool_relay.json`) and of `config.yaml` entries
 that 0.23.0 wrote were not compared one by one, and whether a 0.16.0 host continues a conversation whose folder a 0.23.0
-host wrote was not run. What does not change is the server: omnigent.woowtech.io is on 0.23.0 already, and every host
-that has not been upgraded is a 0.16.0 host on it.
+host wrote was not run. What does not change is the server: one that already runs 0.23.0 serves a 0.16.0 host until that host is
+upgraded.
 
 **Written and checked by AI.** The changes of 0.2.19 were written by AI agents and checked by AI agents; no person has
 read them. What was run is in `docs/TESTING.md`.

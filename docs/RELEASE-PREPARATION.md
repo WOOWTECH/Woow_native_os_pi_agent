@@ -4,21 +4,22 @@
 
 Changes from 0.2.18:
 
-- **Omnigent 0.16.0 -> 0.23.0**, the release omnigent.woowtech.io runs (`PIN_OMNIGENT_VERSION` in `lib/pins.sh`). The
-  hosts follow the server from now on: one pin, one hash lock and the plugin's own pin move together, and
-  `tests/omnigent-pin-consistency.sh` (in CI) names the pair that is wrong. The bundled Omnigent plugin must be a
-  build made for 0.23.0, and it is: `0.3.45-antigravity.0` (`PIN_OMNIGENT_PLUGIN_*` in `lib/pins.sh`,
-  `candidate-packages/`, its manifest; sha256 `b93c654b...0154`, source commit `c8213d31...` of the branch
-  `wip/omnigent-0.23.0` of the plugin's repository, which is local, not pushed, not merged and not read by a person).
-  It pins Omnigent 0.23.0. It replaces the Omnigent it manages when that is another release, nothing runs from it and
+- **Omnigent 0.16.0 -> 0.23.0**, the release that the kit's Antigravity model switching is written for
+  (`PIN_OMNIGENT_VERSION` in `lib/pins.sh`). A server that moves to another release is followed by the hosts in one
+  change: one pin, one hash lock and the plugin's own pin move together, and `tests/omnigent-pin-consistency.sh` (in
+  CI) names the pair that is wrong. The bundled Omnigent plugin must be a build made for 0.23.0, and it is:
+  `0.3.45-antigravity.0` (`PIN_OMNIGENT_PLUGIN_*` in `lib/pins.sh`, `candidate-packages/`, and its manifest, which
+  names the package's sha256 and the source commit; the source is the branch `wip/omnigent-0.23.0` of the plugin's
+  repository, and no person has read it). It pins Omnigent 0.23.0. It replaces the Omnigent it manages when that is another release, nothing runs from it and
   the room is there (the old copy, a new copy and 1 GiB free): it first downloads the new release against the lock,
   with its hashes, into a scratch folder of its own state directory, sets the old copy aside, installs the new one
   from that download without the network (`uv tool install --force` in copy mode), and deletes the old copy only when
-  its maintenance guard accepts the new one; every failure puts the old copy back, and a replacement that was killed
+  its maintenance guard accepts the new one (plugin 0.3.45-antigravity.0; the way back, below, says what the plugin keeps
+  of the old copy after that); every failure puts the old copy back, and a replacement that was killed
   half way is finished or undone at the next start, also while the killed command is still a defunct process that its
   parent has not collected (the plugin's operation lock, the UI installer's lock and the host receipt count such an
-  owner as gone; the build of source commit `0aac1050...` answered `OPERATION_BUSY` for as long as the parent left it
-  there, 4.7 s in a rehearsal). Otherwise the old one keeps serving and the plugin reports
+  owner as gone; an earlier build (source commit `0aac1050...`) answered `OPERATION_BUSY` for as long as the parent
+  left it there, 4.7 s in a rehearsal). Otherwise the old one keeps serving and the plugin reports
   `OMNIGENT_UPGRADE_PENDING` with the reason, which is a notice. `pi-omnigent repair --update` checks the disk first,
   then stops the plugin's own host (SIGTERM, up to 60 s), and starts it again when it cannot replace Omnigent. Its
   maintenance guard accepts 0.23.0 and, as already guarded, 0.16.0, and it gives the host a real `OMNIGENT_DATA_DIR`
@@ -42,8 +43,10 @@ Changes from 0.2.18:
     and 4 move up (`docs/OPERATIONS-GOTCHAS.md` section 28, "Dependencies", lists them).
   - **Upgrade note: one restart per host.** A running host keeps the Omnigent it started with. Restart each one once,
     one host at a time, because the restart ends the conversations that are running on it: on Linux `pi-agent restart`
-    in a terminal on that machine, on a Mac `pi-omnigent repair --update`; then `pi-agent doctor`
-    (`docs/OPERATIONS-GOTCHAS.md` section 28). Pi Web's own restart after the upgrade is as in 0.2.18.
+    in a terminal on that machine; on a Mac stop the host by hand first (the plugin looks for its host in `/proc`, which
+    a Mac does not have, so `pi-omnigent repair --update` alone cannot stop it: `docs/OPERATIONS-GOTCHAS.md` section 28,
+    "The one restart", "Mac"; not run on a Mac) and then run `pi-omnigent repair --update`; then `pi-agent doctor`.
+    Pi Web's own restart after the upgrade is as in 0.2.18.
 - **`pi-agent doctor`.** A read-only check that the Omnigent host of this install builds its conversation folders in
   a real directory (`OMNIGENT_DATA_DIR`), that it started after the Omnigent that is installed now, and that the
   newest open Codex, Pi and Antigravity conversation has its `tool_relay.json` (the credential that gives the
@@ -70,10 +73,12 @@ Changes from 0.2.18:
   (`tests/omnigent-upgrade-report.sh`). The resume service reads a boot's failure reason from every place the plugin
   puts it and retries a busy or unfinished installation (`tests/test_local_resume.py`).
 - **The way back is written down, and was rehearsed in part.** `docs/OPERATIONS-GOTCHAS.md` section 28, "The way back
-  to 0.2.18". Run with the real plugins and uv: 0.3.44 refuses the 0.23.0 environment, `pi-omnigent
-  install-dependencies --update` puts 0.16.0 back, and moving only the tool folder away fails because its two links
-  stay. Not run: the 0.2.18 installer over 0.2.19, a Mac, and whether a 0.16.0 host continues a conversation that a
-  0.23.0 host wrote.
+  to 0.2.18", has a route for Linux that uses the copy the plugin keeps and `pi-omnigent repair --rollback` (plugin
+  0.3.45-antigravity.0), a route for Linux that needs neither, and what a Mac needs on top (the host stopped by hand). Run
+  with the real plugins and uv: 0.3.44 refuses the 0.23.0 environment, `pi-omnigent install-dependencies --update` puts
+  0.16.0 back, and moving only the tool folder away fails because its two links stay. Not run: the 0.2.18 installer over
+  0.2.19, the kept copy and `--rollback`, a Mac, and whether a 0.16.0 host continues a conversation that a 0.23.0 host
+  wrote.
 - **What removes the folders of Codex, Pi and Antigravity conversations is stated correctly.** Besides Omnigent's idle
   sweep, which the plugin stops, a 0.23.0 server makes the host delete the folder and the attachment caches when a
   conversation is archived, closed, or deleted (section 28, "Folders of conversations"). The same section says how
@@ -87,9 +92,19 @@ Changes from 0.2.18:
   patch was read against), and the macOS job's `tests/macos-installer.mjs`, which already compares with the pin.
 - **The pin chain** (`tests/owned-native-acceptance.lock.json`, the controller and driver constants, the component
   source, handoff and source archive) is recomputed with the repository's own tools, in a commit of its own.
-- **Who wrote and reviewed this.** AI agents wrote the changes of this release, and AI agents checked them. No person
-  has read them, and the owner has not yet accepted them on that basis (`docs/OWNED-DRAFT-AUTHORITY-REVIEW.md` is the
-  rule of 0.2.18; this release is not yet recorded under it).
+- **Who wrote and reviewed this, and when the release counts as accepted.** AI agents wrote the changes of this release,
+  and AI agents checked them. No person has read them. A release counts as accepted by the repository owner when the
+  review page of the tagged commit (`docs/OWNED-DRAFT-AUTHORITY-REVIEW.md`) says so in one sentence that names this
+  release and no other, and `/usr/bin/python3 -I -S -B scripts/owned-ubuntu-acceptance-ci.py release COMMIT` passes
+  for that commit; the gate cannot read what the owner decided, and it does not compare the date of the sentence with
+  the review rows. The gate holds, on purpose, for a commit whose review page is about another release
+  (`tests/test_owned_ci_authority.py` has one test that fails for that reason by design, for as long as the page in the
+  tree is about another release than `VERSION` names). The review page and the four
+  files that freeze it (the component source, its archive, the handoff and the CI lock: `REVIEW_FILES` in the
+  controller) are written last, in the commit that is tagged, and are the only files that may differ between the last
+  reviewed commit and that commit; any other difference is `CHANGED_AFTER_REVIEW`. **README.md and this page are bound
+  by no hash**: that rule is all that guards them, so a statement in either that depends on the day it was written has
+  to be true at the last reviewed commit, and one that is not has to be written as a procedure, as this one is.
 - **Not covered.** No macOS host and no Windows or WSL2 host was tried with these changes; `tests/macos-installer.mjs`
   and the macOS workflow were not run. The doctor was run on stand-in processes and folders only, never on a
   running host. No host was restarted onto 0.23.0 for this change. What the plugin does at that restart was run as its
@@ -131,10 +146,33 @@ Changes from 0.2.18:
   27). While the Omnigent the plugin manages is not the release this install pins, the boot may now use the 780 s
   of the service's budget; otherwise it keeps 180 s (`rootfs/bin/pi-agent-resume.py`, `tests/test_local_resume.py`).
   Reasoned from the plugin's source; which of the two boots takes the plugin's lock first was not seen on a host.
+- **Owned suites that fail under load: how to run them again.** Some process tests of the six owned suites give the
+  processes they start short time budgets, and on a loaded machine they have failed with `TEARDOWN_UNCERTAIN`,
+  `COMMAND_DEADLINE` or `CUSTODY_DEADLINE` and passed again without any change (`docs/TESTING.md`, "Time budgets").
+  The rule: run the failed job again on its own; record every failed run (run id, test, code) in the pull request; a
+  second failure of the same test on the same commit holds the release, and the job is not run a third time to get a
+  green one; a failure with another code (source or pin drift, `CHANGED_AFTER_REVIEW`) is a finding and is not run
+  again. The plugin's own tests are not run by this repository's CI; they count as passed in CI only where the plugin's
+  repository shows a run for the bundled source commit.
+- **The release gate and the workflow, as changed in this release.** `release COMMIT` reads at most 4 MiB of the output
+  of a Git command (it stops reading one byte past the limit and answers `GIT_OUTPUT_TOO_LARGE`), ends a Git command
+  after 10 seconds, and accepts an owner's acceptance sentence that names this release and no other (a sentence such as
+  "publish it as 0.2.18 (0.2.19 to follow)" is `REVIEW_PAGE_NOT_FOR_THIS_VERSION`: put "since 0.2.18" in another
+  paragraph). It cannot read what the owner decided. In `.github/workflows/deployment-ci.yml` the authority suite is
+  the last step of the job `recovery-and-plugin` and has no condition (it runs only when every step before it passed),
+  and the four steps after the native acceptance run even when an earlier step failed (`if: ${{ !cancelled() }}`), so
+  that one failure does not hide the others.
+- **The installer refuses an install location with a blank in its path, first of all.** A space, a tab or a line break
+  in `PI_AGENT_HOME` or `PI_AGENT_DATA_DIR` makes uv split the path of the constraints file, and the plugin's guard
+  refuses the launcher that uv writes there; until 0.2.18 the installer went on and Omnigent could not be set up. It
+  now says which variable holds the blank and changes nothing, for every list of stages (`pa_check_install_root` in
+  `lib/common.sh`, `tests/disk-preflight.sh` section K, `docs/OPERATIONS-GOTCHAS.md` section 27). A person whose home
+  folder has a blank in its name has to set `PI_AGENT_HOME` to another path. A path of more than 74 characters is not
+  checked.
 - **Not done.** Nothing here was run on a host: every patch was run on the wheels' own files, the plugin on
   stand-ins and, for the replacement of Omnigent, in a scratch folder with the real uv, and no host went from 0.16.0
-  to 0.23.0. The release tag is not made, and the AI reviews of this release
-  that the release route needs are not recorded.
+  to 0.23.0. Whether the release is tagged, and whether the AI reviews that the release route needs are recorded, is
+  shown by the tag and by the review page of the tagged commit (above), not by this page.
 
 ## 0.2.18
 
