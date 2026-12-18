@@ -47,6 +47,13 @@ printf 'Filesystem     1024-blocks      Used Available Capacity Mounted on\n'
 printf 'fake             999999999 111111111 %s      10%% /fake\n' "${FAKE_DF_JUNK:-$FAKE_DF_KIB}"
 EOF
 chmod 755 "$BIN/df"
+# The stand-in du: the real one, unless FAKE_DU_FAIL is set (a copy kept by the plugin whose size cannot be measured).
+cat > "$BIN/du" <<'EOF'
+#!/bin/sh
+[ -z "${FAKE_DU_FAIL:-}" ] || exit 1
+exec /usr/bin/du "$@"
+EOF
+chmod 755 "$BIN/du"
 
 PA="$WORK/under/pi-agent"            # does not exist: the check must look at its nearest parent that does
 SAFE_PATH="$BIN:/usr/bin:/bin"
@@ -152,7 +159,9 @@ echo "== D. the Omnigent that the plugin installs for itself"
 # line_of FRAGMENT prints the line it is on. The numbers are those of lib/common.sh (PA_PLUGIN_*, measured 2026-12-18):
 # the new environment 580, the old one 565, 325 of wheels that the cache of such a host does not have yet, and the room that
 # the plugin wants free before it starts, from its own rule (replacementDisk in src/upgrade.mjs): the old copy, a new copy
-# of at least 600, and 1 GiB beside them: 565 + 600 + 1024 = 2189.
+# of at least 600, the copy that an earlier replacement still keeps (none here) and 1 GiB beside them: 565 + 600 + 0 + 1024 =
+# 2189. The old copy is not deleted after a replacement (the plugin keeps it as the way back, for up to 7 days), so the
+# replacement row leaves the whole new environment: 580, and 325 more for the wheels that the cache lacks.
 row_of()  { printf '%s\n' "$OUT" | awk -v want="$1" '/^    / && index($0, want) { print $(NF-1), $NF; exit }'; }
 line_of() { printf '%s\n' "$OUT" | awk -v want="$1" '/^    / && index($0, want) { print NR; exit }'; }
 plugin_dir() { rm -rf "$PA/data"; [ -z "${1:-}" ] || mkdir -p "$PA/data/omnigent-plugin/uv/tools/omnigent/lib/python3.12/site-packages/omnigent-$1.dist-info"; }
@@ -164,8 +173,8 @@ need SAME wire service
 plugin_dir 0.16.0
 need OLD wire service
 [ "$(row_of 'the room the plugin wants')" = "0 2189" ] && ok "another release there: the plugin does not start unless the old copy, a new copy and 1 GiB are free (565 + 600 + 1024), a row of its own (nothing stays, 2189 extra)" || no "the room row" "$(row_of 'the room the plugin wants')"
-[ "$(row_of 'replaced by the plugin')" = "340 565" ] \
-  && ok "...and the replacement row has the measured numbers: 340 stay (580 - 565 for the environment, 325 for the wheels that the cache lacks), 565 extra (the old environment, until the new one is checked)" \
+[ "$(row_of 'replaced by the plugin')" = "905 0" ] \
+  && ok "...and the replacement row has the measured numbers: 905 stay (the whole new environment, 580, because the old copy is kept as the way back, and 325 for the wheels that the cache lacks), nothing extra" \
   || no "the replacement row" "$(row_of 'replaced by the plugin')"
 [ "$(line_of 'the room the plugin wants')" -lt "$(line_of 'replaced by the plugin')" ] && ok "...the room first: the plugin asks for it before it writes anything" || no "the room comes first" "$OUT"
 [ "$OLD" = "$((5 + 2189 + 256))" ] && ok "...so the need is what the steps before it leave (wire, 5), the 2189 the plugin wants, and 256 to spare: $OLD MiB" \
@@ -173,8 +182,31 @@ need OLD wire service
 [ "$((OLD - SAME))" -ge 2000 ] && ok "...$((OLD - SAME)) MiB more than with the pinned release there: the room that used to be missing, so that a disk passed and the plugin then deferred the replacement" || no "the plugin's room is in the need" "pinned $SAME, other release $OLD"
 
 need OLD_WARM wire omnigent service
-[ "$(row_of 'replaced by the plugin')" = "15 565" ] && ok "with an omnigent stage in the run the wheels are in the plugin's cache before it starts: the replacement leaves 15" || no "the replacement row with the cache filled first" "$(row_of 'replaced by the plugin')"
+[ "$(row_of 'replaced by the plugin')" = "580 0" ] && ok "with an omnigent stage in the run the wheels are in the plugin's cache before it starts: the replacement leaves the new environment, 580" || no "the replacement row with the cache filled first" "$(row_of 'replaced by the plugin')"
 [ "$OLD_WARM" = "$((5 + $(row_of 'the Omnigent venv' | cut -d' ' -f1) + 2189 + 256))" ] && ok "...the need is still the steps before it, the plugin's room and the margin: $OLD_WARM MiB" || no "the need with the cache filled first" "$OLD_WARM, omnigent row '$(row_of 'the Omnigent venv')'"
+
+# A copy that an earlier replacement still keeps (uv/tools/omnigent.previous) is counted by the plugin's own rule (keptBytes in
+# replacementDisk: old copy + the larger of that and 600 + the kept copy + 1 GiB), and is deleted when the new copy is accepted.
+# The real one is about 565 MiB; here a few MiB of zeros stand for it, and the expected size is read from the same du.
+plugin_dir 0.16.0
+KEPT_DIR="$PA/data/omnigent-plugin/uv/tools/omnigent.previous"
+mkdir -p "$KEPT_DIR"; dd if=/dev/zero of="$KEPT_DIR/blob" bs=1048576 count=7 2> /dev/null
+kept_mib="$(( ( $(du -sk "$KEPT_DIR" | cut -f1) + 1023) / 1024 ))"
+need KEPT wire service
+[ "$kept_mib" -ge 7 ] && [ "$kept_mib" -le 9 ] && [ "$(row_of 'the room the plugin wants')" = "0 $((2189 + kept_mib))" ] \
+  && ok "a copy kept by an earlier replacement ($kept_mib MiB here) is part of the room the plugin wants: 2189 + $kept_mib" || no "the room with a kept copy" "kept $kept_mib MiB, row '$(row_of 'the room the plugin wants')'"
+has "the room the plugin wants: old copy, new copy, the copy kept before, 1 GiB free" && ok "...and the row says so" || no "the room row names the kept copy" "$OUT"
+[ "$(row_of 'replaced by the plugin')" = "$((580 - kept_mib + 325)) $kept_mib" ] \
+  && ok "...the kept copy is deleted when the new one is accepted: it comes off what the replacement leaves ($((580 - kept_mib + 325))) and counts as extra until then ($kept_mib)" \
+  || no "the replacement row with a kept copy" "$(row_of 'replaced by the plugin')"
+[ "$KEPT" = "$((5 + 2189 + kept_mib + 256))" ] && ok "...so the need grows by that much: $KEPT MiB" || no "the need with a kept copy" "$KEPT vs $((5 + 2189 + kept_mib + 256))"
+ENVX=(FAKE_DU_FAIL=1); need KEPT_BLIND wire service; ENVX=()
+[ "$(row_of 'the room the plugin wants')" = "0 $((2189 + 600))" ] && [ "$(row_of 'replaced by the plugin')" = "325 580" ] \
+  && ok "a kept copy that cannot be measured counts as 600 MiB, as the plugin takes ENV_ESTIMATE_BYTES then: 2789 room, the new environment as extra until it is deleted" \
+  || no "an unmeasurable kept copy" "room '$(row_of 'the room the plugin wants')' replacement '$(row_of 'replaced by the plugin')'"
+rm -rf "$KEPT_DIR"
+need NOKEPT wire service
+[ "$NOKEPT" = "$OLD" ] && ok "...and without that folder the need is the one without a kept copy again ($OLD MiB)" || no "no kept copy, no change" "$NOKEPT vs $OLD"
 
 plugin_dir
 need NONE wire service
@@ -191,7 +223,7 @@ ENVX=(PI_AGENT_DATA_DIR="$PA/elsewhere")
 [ "$(needed wire service)" = "$SAME" ] && ok "PI_AGENT_DATA_DIR moves the place it looks (the pinned release found there: no allowance)" || no "PI_AGENT_DATA_DIR is followed" "$(needed wire service) vs $SAME"
 rm -rf "$PA/elsewhere"; mkdir -p "$PA/elsewhere/omnigent-plugin/uv/tools/omnigent/lib/python3.12/site-packages/omnigent-0.16.0.dist-info"
 needed wire omnigent service > /dev/null
-[ "$(row_of 'replaced by the plugin')" = "340 565" ] && ok "...and then the wheels that the stage fetches are not where the plugin looks: its row keeps its own 340" || no "a data directory elsewhere is not filled by the stage" "$(row_of 'replaced by the plugin')"
+[ "$(row_of 'replaced by the plugin')" = "905 0" ] && ok "...and then the wheels that the stage fetches are not where the plugin looks: its row keeps its own 905" || no "a data directory elsewhere is not filled by the stage" "$(row_of 'replaced by the plugin')"
 ENVX=(); rm -rf "$PA/elsewhere"
 
 echo "== E. the boundary, and what a refusal says"

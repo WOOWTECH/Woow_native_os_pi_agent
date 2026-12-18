@@ -106,7 +106,8 @@ case "$head1" in *"Omnigent $KIT runtime"*) ok "the lock's own header says Omnig
 
 echo "== the numbers that the kit copies from the plugin's own source"
 # The plugin decides whether a replacement of its Omnigent may start (src/upgrade.mjs replacementDisk: the old copy, the
-# larger of the old copy and ENV_ESTIMATE_BYTES, and UPGRADE_MIN_FREE_BYTES, all free before it begins) and which uv it
+# larger of the old copy and ENV_ESTIMATE_BYTES, the copy that an earlier replacement still keeps as the way back, and
+# UPGRADE_MIN_FREE_BYTES, all free before it begins) and which uv it
 # installs with (src/installer.mjs DEPENDENCY_VERSIONS.uv). The kit counts the same room in its disk check before the plugin
 # is ever started (lib/common.sh PA_PLUGIN_FLOOR_MIB and PA_PLUGIN_NEW_ENV_MIB) and pins the same uv (lib/pins.sh PIN_UV_VERSION).
 # A plugin build that moves its floor or its estimate leaves a kit that counts less than the plugin wants (the replacement then
@@ -136,10 +137,15 @@ else no "lib/common.sh PA_PLUGIN_NEW_ENV_MIB is the plugin's ENV_ESTIMATE_BYTES"
 if is_number "$KIT_ENV" && is_number "$KIT_ESTIMATE" && [ "$KIT_ENV" -le "$KIT_ESTIMATE" ]; then
   ok "what the kit measured for the new environment (${KIT_ENV} MiB) is not above the estimate that the plugin asks room for (${KIT_ESTIMATE} MiB)"
 else no "the new environment as the kit measured it is within the plugin's estimate" "PA_PLUGIN_ENV_MIB ${KIT_ENV:-?} MiB, PA_PLUGIN_NEW_ENV_MIB ${KIT_ESTIMATE:-?} MiB: the plugin would ask for less room than the environment takes"; fi
-# The sum itself: what lib/common.sh pa_disk_plugin_omnigent adds up is the old copy, the larger of that and the estimate, and the floor.
-if grep -q 'const needed = envBytes + Math.max(envBytes, ENV_ESTIMATE_BYTES) + UPGRADE_MIN_FREE_BYTES;' "$PLUGIN/src/upgrade.mjs"; then
-  ok "the plugin's rule is still the old copy, the larger of the old copy and the estimate, and the floor: the sum that pa_disk_plugin_omnigent counts"
-else no "the plugin's disk rule is the sum that lib/common.sh counts" "src/upgrade.mjs replacementDisk no longer has 'needed = envBytes + Math.max(envBytes, ENV_ESTIMATE_BYTES) + UPGRADE_MIN_FREE_BYTES': read it again and change pa_disk_plugin_omnigent (lib/common.sh) to count what it asks"; fi
+# The sum itself: what lib/common.sh pa_disk_plugin_omnigent adds up is the old copy, the larger of that and the estimate, the
+# copy that an earlier replacement still keeps (pa_plugin_kept_mib), and the floor.
+if grep -q 'const needed = envBytes + Math.max(envBytes, ENV_ESTIMATE_BYTES) + keptBytes + UPGRADE_MIN_FREE_BYTES;' "$PLUGIN/src/upgrade.mjs"; then
+  ok "the plugin's rule is still the old copy, the larger of the old copy and the estimate, the copy kept before and the floor: the sum that pa_disk_plugin_omnigent counts"
+else no "the plugin's disk rule is the sum that lib/common.sh counts" "src/upgrade.mjs replacementDisk no longer has 'needed = envBytes + Math.max(envBytes, ENV_ESTIMATE_BYTES) + keptBytes + UPGRADE_MIN_FREE_BYTES': read it again and change pa_disk_plugin_omnigent (lib/common.sh) to count what it asks"; fi
+# The copy it keeps lives in one folder, and the kit measures that folder: a plugin that keeps it elsewhere leaves the kit counting nothing.
+if grep -q "path.join(stateDir, 'uv', 'tools', 'omnigent.previous')" "$PLUGIN/src/upgrade.mjs" && grep -q 'omnigent-plugin/uv/tools/omnigent.previous' "$HERE/lib/common.sh"; then
+  ok "the folder in which the plugin keeps the copy it replaced (uv/tools/omnigent.previous of its state directory) is the one that pa_plugin_kept_mib measures"
+else no "the folder of the kept copy is the one the kit measures" "previousToolDir in the plugin's src/upgrade.mjs is not path.join(stateDir, 'uv', 'tools', 'omnigent.previous'), or lib/common.sh pa_plugin_kept_mib does not look at <data>/omnigent-plugin/uv/tools/omnigent.previous"; fi
 if [ -n "$PLUGIN_UV" ] && [ "$PLUGIN_UV" = "$PIN_UV_VERSION" ]; then ok "the uv that the kit pins is the plugin's ($PIN_UV_VERSION)"
 else no "lib/pins.sh PIN_UV_VERSION is the uv that the plugin installs with" "lib/pins.sh pins uv $PIN_UV_VERSION, plugin $PIN_OMNIGENT_PLUGIN_VERSION pins ${PLUGIN_UV:-?} (DEPENDENCY_VERSIONS.uv in its src/installer.mjs)"; fi
 
