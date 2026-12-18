@@ -200,10 +200,12 @@ class RecoveryTests(ResumeFixture):
 # real runtime.prepare() in a scratch home: the install step was replaced by one that fails, one that throws, and one
 # that reports the maintenance guard's refusal, and for the busy answer another process held initialize.lock.flock.
 # `startup` is the status() that boot() reads after the failed prepare(); it never carries a reason.
-# The plugin that is vendored now (commit c8213d3) did not touch src/web.mjs, and the answers of its prepare() and boot() have
-# the same shape (read from the diff of the two commits; they were not captured again). Since the build 0aac105 it changed
-# src/common.mjs (the operation lock no longer counts as held when its owner was killed and its parent has not collected it:
-# that changes when the busy answer below is given, not what it looks like), bin/install-ui.mjs and src/omnigent.py. The reasons that its replacement adds
+# The plugin that is vendored now (commit d23a1eb) did not touch src/web.mjs or prepare() in src/runtime.mjs, and the answers of
+# its prepare() and boot() have the same shape (read from the diff of the archives, which are the same in both functions; they
+# were not captured again). Since the build 0aac105 it changed src/common.mjs (the operation lock no longer counts as held when
+# its owner was killed and its parent has not collected it: that changes when the busy answer below is given, not what it looks
+# like), bin/install-ui.mjs and src/omnigent.py, and since the build c8213d3 the replacement and the rollback (src/replace.mjs,
+# src/installer.mjs, src/upgrade.mjs, src/runtime.mjs outside prepare()). The reasons that its replacement adds
 # (low-disk, in-use, download-failed, ...) are in the `upgrade` of its status and, as a sentence ending in
 # (OMNIGENT_UPGRADE_PENDING), in the issues that labels() reads; the resume script judges by that code.
 BUSY = {'initialization': {'ok': False, 'busy': True, 'phase': 'busy',
