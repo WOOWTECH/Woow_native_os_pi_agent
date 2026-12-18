@@ -27,32 +27,49 @@
 #      resolve (checked with ast, independently of the patch's own check)
 #   H  the behaviour. inject_model_command driven against a fake agy terminal on a fake clock (a screen built from what was
 #      captured from agy 1.5.25 and from the strings of its binary; the screens of a terminal that is still starting and
-#      the layouts of the list under the box other than the adjacent rows are ASSUMPTIONS, nothing of them was captured):
+#      the layouts of the list under the box other than the adjacent rows are ASSUMPTIONS, nothing of them was captured;
+#      the list for `/model <id>` as a real run drew it (the rows with their names padded to one column, the key hint, a
+#      footer with only the model, and after a wake "No matches") is built in as well, and a scenario compares the fake's
+#      screens with the captured text):
 #      the input box before the command (empty, agy's own mode hints also wrapped over rows in a narrow pane, somebody's
 #      text, a paste placeholder), a terminal that is still starting (a blank pane, only the header, the header and one rule,
 #      the box without its footer; the idle footer comes after 0.7 s up to 9 s: it is waited for as long as the deadline
-#      leaves, 8.5 s of the runner's 14, and only agy's working marker means busy; a wait that runs out is "still starting"
-#      with its own code and nothing typed), the list (never shown, another row highlighted, only the requested row, ids that
+#      leaves, 7.5 s of the runner's 13, and only agy's working marker means busy; a wait that runs out is "still starting"
+#      with its own code and nothing typed; the borders of a table or a code block that agy replays above a box that is not
+#      drawn yet are not the box), the list (never shown, another row highlighted, only the requested row, ids that
 #      are the end or start of other ids, and every row under the box: blank rows between the rows, headings, the same row
-#      twice, a list above the box -- the highlight marker alone can pick there, never "the only row"), the answer (the
-#      requested model, another model, "already set", a wrapped name, a stale answer, scroll-off), the two waits and the bound
+#      twice, a list above the box -- the highlight marker alone can pick there, never "the only row"; and a list that reads
+#      "No matches" because agy's catalog is not loaded after a wake, which agy reads again only at a key: about every 0.8 s a
+#      pair of keystrokes, Backspace and the id's last character, leaves the box as it was and makes agy read it; a catalog
+#      that loads at some moment succeeds, one that never loads gives up cleanly with nothing left in the box, a pair that
+#      garbles the box -- character lost, another one, Backspace deleting two, one that arrives late -- fails closed with
+#      its own code and no Enter), the answer (the requested model, another model, "already set", a wrapped name, a stale
+#      answer that never counts, scroll-off, and agy's own answer accepted as soon as it is on the screen and new since Enter
+#      while agy is still busy with a message), the runner asked again (idle_check: right before typing, at every look at the
+#      list, before every pair, right before Enter; a message or a turn gives 409 after the box was cleaned, a box that a
+#      delivery has taken over is left alone, an exception is not swallowed), the two waits and the bound
 #      of the whole call, and the taking-out of what was typed on every failure before Enter (and after Enter when the
 #      command is still in the box), with Escape for a list that stays open and an honest message when nothing works. With
 #      the deadline that the runner gives it: a slow terminal, a late footer, a slow list, a slow answer, a tmux call that
-#      hangs, and a sweep of 3240 combinations of deadline, terminal, footer delay and tmux speed, none of which may end after
-#      the deadline, give a reason that is not true of what was typed, or leave the command in the box without saying so. The
+#      hangs, a sweep of 3240 combinations of deadline, terminal, footer delay and tmux speed, none of which may end after
+#      the deadline, give a reason that is not true of what was typed, or leave the command in the box without saying so, and
+#      a sweep of 7200 combinations of deadline, footer, catalog, keystroke faults, tmux speed and a runner that finds a
+#      message or a turn at some moment, with the keys held to the command, whole pairs, Enter or the clean-up, Enter only
+#      with the command in the box and the requested row highlighted, and the runner's look right before every pair and Enter. The
 #      text of 2026-12-17 (tests/fixtures/agy-inject-model-command.2026-12-17.py) is the CONTROL: these scenarios must catch
-#      it. The runner's handler cut out of the patched native_controls.py: the ONE deadline (14 s, answered by 15 s at the
-#      latest) with a slow `agy models`, a labels lookup that is slow, fails (error, refusal, a body that is not the labels)
+#      it. The runner's handler cut out of the patched native_controls.py: the ONE deadline (13 s, answered by 14 s at the
+#      latest: a wake of up to 5 s and those 14 s fit in the 20 s the server waits) with a slow `agy models`, a labels lookup that is slow, fails (error, refusal, a body that is not the labels)
 #      or is empty (not an error) and a thread that does not return; the catalog taken from the cache when it is known; the
 #      answer BEFORE the server is told the model (a mirror that never answers does not hold it, a failed one publishes as
 #      before), also when the thread confirms the switch after the request was answered, given up or cancelled (told once,
 #      never for a switch that was not confirmed); one change at a time for a conversation, also when a request was given up;
 #      no change while a message is delivered or waits for agy to turn idle (a queued message, a place in the ingest line,
-#      arriving while the labels or the list are waited for); a refusal's reason, status and code reach the caller, a refusal
+#      arriving while the labels or the list are waited for, and, through the look that the thread that types is given,
+#      arriving after the command was typed); a refusal's reason, status and code reach the caller, a refusal
 #      that waits for the person says so, every other error keeps the generic answer; and, together with the real
 #      inject_model_command on fake terminals on the real clock, the whole chain (also a terminal that starts after 2.5 s,
-#      and one that never gets its footer). models.py against a fake `agy models` (tabs, escape codes, duplicates, errors, the 300 s catalog, one run
+#      one that never gets its footer, a wake whose catalog is not loaded when the list is first drawn, and a message that
+#      comes in after the command was typed). models.py against a fake `agy models` (tabs, escape codes, duplicates, errors, the 300 s catalog, one run
 #      of `agy models` for any number of callers, a caller that runs out of time while the run goes on, failures shared and
 #      never cached)
 #   I  with PA_TEST_OMNIGENT_PYTHON (a python that has Omnigent 0.23.0 and its dependencies): the patched copy of the real
@@ -114,20 +131,23 @@ export HOME="$WORK/home"; mkdir -p "$HOME"; unset PI_AGENT_HOME
 # the model named in agy's answer, the waits, the clearing, the reasons the runner returns, and for the page's model pick the one
 # deadline, the shared catalog with its single flight, the answer before the server is told the model): written and checked by AI
 # against fakes (a fake agy terminal, a fake `agy models`, stand-ins for the server) and the import of the real package, NOT run
-# on a test bed. The patch's data is checked against these, not against itself.
+# on a test bed. The two files that changed again after the second real run (bridge.py: the pair of keystrokes that makes agy read
+# an empty list again, agy's own answer taken as soon as it is seen, the box found at the composer, the runner asked again before
+# every key that matters; native_controls.py: the deadline of 13 s and the runner's check handed to the function) were checked the
+# same way and never met a real agy. The patch's data is checked against these, not against itself.
 ANT=harnesses/antigravity_native
 SIX="$ANT/models.py $ANT/bridge.py runner/native_controls.py runner/model_option_routes.py host/connect.py runner/app.py"
 FIVE="$ANT/bridge.py runner/native_controls.py runner/model_option_routes.py host/connect.py runner/app.py"
 golden() { case "$1" in
   "$ANT/models.py")                  echo 50b86826bcee1db7ee4e3636f5a10f03287d840d94bbe600adb73ceb02aa1082;;
-  "$ANT/bridge.py")                  echo 45cf3acf15b6ad7319da7069c807b43146392b28bd23ecbffe67d050553636cd;;
-  runner/native_controls.py)         echo c431f5eb5a0bb8d98455d4092d99d0c2900edee85babfff1ccef0cb7ee5cec96;;
+  "$ANT/bridge.py")                  echo 4fe84db1ace9644835086689addd772baa9271fa5a9b9aefd663efebb13ba6ef;;
+  runner/native_controls.py)         echo 11adbe738486ca896d9d3813404daf53927804b7f5d936a1792923f9c9db7971;;
   runner/model_option_routes.py)     echo 64ae1d5dc49a8c6e18596227ad46a6082d43aea7ed412719338210aab6a9a972;;
   host/connect.py)                   echo cb6a36cca9f8e65aa25486cfb15945c43dde4c3608b7d1eb02555ec1bb1b6e2c;;
   runner/app.py)                     echo 93ff11daf58d3e48aca97a3df5b3e8a32b4be79d81ae3d5a849f96027c61f6ce;;
 esac; }
 # bridge.py after BOTH patches (either order), and after the onboarding patch alone
-BRIDGE_BOTH=2f8a851b3bee14aa69cc5e48fc9033c2be0568024dcc5f4df3f06fd68baa849a
+BRIDGE_BOTH=0c05d9969ca7e7f492ce089c885bbb37652281bdbfd31d1092deb8a516084b40
 BRIDGE_ONBOARDING_ONLY=66ab6d9a1b316828dc0ebc8afa14b341a803d11f69882b123ea6bf17ae1690e0
 
 # mktree <dir> [omnigent version] -> prints the site-packages path of a throwaway copy of the stock 0.23.0 files
@@ -555,7 +575,18 @@ recorded only a pane with neither the working marker nor the idle footer at one 
 the server's log, "Native input ready" a little after that). `boot_screen` ("blank", "header", "rule") says what the fake
 draws before its box exists, `boot_delay` how long that lasts, `footer_delay` how long the box is drawn without its footer;
 the lists drawn with blank rows, headings or a gap (`list_gaps`, `list_heading`, `heading_gap`) are layouts that nobody has
-seen, built to show that the code does not press Enter on them."""
+seen, built to show that the code does not press Enter on them.
+
+What the second real run (2026-12-18) captured of the list for `/model <id>` is built in as well, and is what the scenarios of the
+refresh use (`align`, `list_footer="plain"`, `catalog_delay`): the list sits directly under the lower rule of the box, with no
+heading; the highlighted row starts with "> ", the others with two spaces, and the model names are padded to one column; one blank
+row follows the last row, then the key hint "  ↑/↓ Navigate · enter Select · tab Complete", then a footer that holds only the model
+at the right (no "? for shortcuts", no "esc to cancel" while a list is open). Right after a wake agy's catalog is not loaded yet,
+and the list it draws for a command that matches nothing reads "   No matches" (then the blank row and the key hint, the same
+way); agy reads its list again only when a key arrives, with what it knows by then. `catalog_delay` is the time (from the start of
+the terminal) at which the catalog is there; `refresh_garble` and `refresh_lag` say what a keystroke pair does to the box when
+it goes wrong (the character is lost, wrong, a Backspace deletes two, the character is late). LAYOUTS below holds the captures,
+and a scenario compares the fake's screens with them."""
 import ast, inspect, re, subprocess, time, types
 from pathlib import Path
 
@@ -572,6 +603,28 @@ COMMAND = "/model " + MODEL
 KEYHINT = "  ↑/↓ Navigate · enter Select · tab Complete"
 TYPED, ENTER = ("text", COMMAND), ("key", "Enter")
 CLEAR = [("key", "C-a"), ("key", "C-k")]
+BSPACE = ("key", "BSpace")
+PAIR = [BSPACE, ("text", MODEL[-1])]          # the pair that makes agy read its list again: Backspace, then the id's last character
+
+# The four rows of the real list (agy 1.5.25, captured 2026-12-18), and the model that the real run asked for.
+REAL_MODELS = [("gemini-4-hydrogen-high", "Gemini 4 Hydrogen (High)"), ("gemini-4-hydrogen-xhigh", "Gemini 4 Hydrogen (XHigh)"),
+               ("gemini-4-hydrogen-medium", "Gemini 4 Hydrogen (Medium)"), ("gemini-4-hydrogen-low", "Gemini 4 Hydrogen (Low)")]
+RMODEL, RDISPLAY = REAL_MODELS[2]
+RTYPED = ("text", "/model " + RMODEL)
+RPAIR = [BSPACE, ("text", RMODEL[-1])]
+REAL = dict(menu_models=REAL_MODELS, align=28, list_footer="plain", current="Gemini 4 Hydrogen (High)")   # how the fake draws what was captured
+RCALL = {"model": RMODEL, "display": RDISPLAY}
+RULE = "─" * 80
+FOOTER = "Gemini 4 Hydrogen · high"
+# The captures (the rows from the upper rule of the box down; the footer is compared without its blanks): A the prefix typed, B the full id,
+# C after Home and kill-to-end, D right after a wake.
+LAYOUTS = {
+    "A": [RULE, "> /model gemini-4-hyd", RULE, "> Gemini 4 Hydrogen (High)    gemini-4-hydrogen-high", "  Gemini 4 Hydrogen (XHigh)   gemini-4-hydrogen-xhigh",
+          "  Gemini 4 Hydrogen (Medium)  gemini-4-hydrogen-medium", "  Gemini 4 Hydrogen (Low)     gemini-4-hydrogen-low", "", KEYHINT, FOOTER],
+    "B": [RULE, "> /model gemini-4-hydrogen-low", RULE, "> Gemini 4 Hydrogen (Low)     gemini-4-hydrogen-low", "", KEYHINT, FOOTER],
+    "C": [RULE, ">", RULE, "? for shortcuts " + FOOTER],
+    "D": [RULE, "> /model gemini-4-hydrogen-medium", RULE, "   No matches", "", KEYHINT, FOOTER],
+}
 
 
 class Clock:
@@ -590,6 +643,18 @@ class RealClock:
         return time.monotonic()
     def sleep(self, seconds):
         time.sleep(seconds)
+
+
+# What agy replays of a transcript while it starts, before its box is drawn: the borders of a table and of a code block are rows of rule
+# glyphs, which is what the input box's two rules are made of; the "quote" has an input-like row between two plain rules.
+REPLAYED = {
+    "table": ["┌──────────────┬──────────────┐", "│ name         │ value        │", "├──────────────┼──────────────┤", "│ alpha        │ 1            │",
+              "└──────────────┴──────────────┘"],
+    "code": ["╭──────────────────────────────╮", "│ def parse(text):             │", "│     return text.split()      │", "╰──────────────────────────────╯"],
+    "quote": ["─" * 32, "> a quotation that starts like a prompt", "─" * 32],
+}
+TABLE = REPLAYED["table"]
+CODE = REPLAYED["code"]
 
 
 def wrap(text, width, style="word", indent=2):
@@ -614,6 +679,60 @@ class Process:
         self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
 
 
+class Idle:
+    """The runner's idle_check for a scenario: `kind` is what it says (None: the terminal is free, "message", "turn"), `calls` has what the
+    terminal had received (its keys) at each call, so that a scenario can say where the function asked."""
+    def __init__(self, kind=None):
+        self.kind, self.calls, self.answers, self.agy = kind, [], [], None
+    def attach(self, agy):
+        self.agy = agy
+    def __call__(self):
+        self.calls.append(list(self.agy.keys)); self.answers.append(self.kind)
+        return self.kind
+
+
+def after_captures(count, action):
+    """A hook (see FakeAgy): once the command is typed, the `count`-th look at the screen is followed by `action(terminal)`."""
+    state = {"seen": 0}
+    def hook(agy, args):
+        if args[0] == "capture-pane" and agy.typed_at is not None:
+            state["seen"] += 1
+            if state["seen"] == count:
+                action(agy)
+    return hook
+
+
+def after_typed(seconds, action):
+    """A hook: the first look at the screen that ends `seconds` or more after the command was typed is followed by `action(terminal)` (once);
+    with 0.8 that is the look after which the function decides to make agy read its list again."""
+    state = {"done": False}
+    def hook(agy, args):
+        if not state["done"] and args[0] == "capture-pane" and agy.typed_at is not None and agy.clock.now - agy.typed_at >= seconds:
+            state["done"] = True
+            action(agy)
+    return hook
+
+
+def at_time(seconds, action):
+    """A hook: the first tmux call that ends `seconds` or more after the terminal started is followed by `action(terminal)` (once)."""
+    state = {"done": False}
+    def hook(agy, args):
+        if not state["done"] and agy.clock.now - agy.born >= seconds:
+            state["done"] = True
+            action(agy)
+    return hook
+
+
+def when_keys(keys, action):
+    """A hook: when the terminal has received exactly this many keys, `action(terminal)` runs (once)."""
+    state = {"done": False}
+    def hook(agy, args):
+        if not state["done"] and len(agy.keys) >= keys:
+            state["done"] = True
+            action(agy)
+    return hook
+
+
 class FakeAgy:
     """The screen of agy: transcript, notice, input box, list under the box, footer; and what the keys do to them.
 
@@ -621,17 +740,27 @@ class FakeAgy:
     A terminal that is starting (seconds after the terminal was made): boot_delay (nothing of the box yet: a blank pane, or only the
     header, or the header and one rule -- boot_screen "blank", "header", "rule"), footer_delay (the box is drawn, the idle footer is
     not), active_at (the working footer "esc to cancel" from then on), exit_at (the terminal is gone from then on).
-    The list: list_gaps (a blank row after every row), list_heading (a row of text above the rows, heading_gap: and a blank row after it)."""
+    The list: list_gaps (a blank row after every row), list_heading (a row of text above the rows, heading_gap: and a blank row after it),
+    align (the names are padded to this column, as agy does), list_footer ("plain": the footer holds only the model while a list is open, as
+    in the captures; "cancel": "esc to cancel", the older assumption), catalog_delay (None: the list is drawn from the box at once; a number:
+    agy's catalog is there from that many seconds after the start, and the list is read again, with what agy knows then, only when a key
+    arrives -- before that it reads "No matches"). What goes wrong with a keystroke pair (Backspace, then one character): refresh_garble
+    ("drop": the character is lost, "wrong": another one arrives, "double": Backspace deletes two characters), refresh_lag (the character
+    arrives that many seconds late). busy_after_enter: agy is busy from Enter on (a message was sent right after the pick). hooks: functions
+    (terminal, tmux arguments) called after every tmux call; a scenario uses them to make something happen at a moment."""
     def __init__(self, clock, *, width=80, wrap_style="word", hint=None, hint_after_clear=False, box="", busy=False, history=(), history_rows=40,
                  menu_delay=0.0, answer_delay=0.0, marker=True, selected=0, menu_models=None, filter_menu=True, ctrl_keys=True,
                  escape_closes_menu=True, sticky_menu=False, enter_lost=False, applies=None, answer_style="set", answer_text=None, alive=True,
                  info_wait=0.0, info_error=None, footer_hidden=False, current=HIGH[1], show_hint_line=True, fail_on=None, box_after_enter="", answers_before=(), menu_above=False,
                  tmux_time=0.0, boot_delay=0.0, boot_screen="blank", footer_delay=0.0, active_at=None, exit_at=None, list_gaps=False, list_heading=None,
-                 heading_gap=False):
+                 heading_gap=False, catalog_delay=None, list_footer="cancel", align=None, refresh_garble=None, refresh_lag=0.0, busy_after_enter=False,
+                 hooks=()):
         self.__dict__.update(locals())
         del self.__dict__["self"], self.__dict__["clock"]
         self.clock, self.born = clock, clock.now
         self.history = list(history)
+        self.hooks = list(hooks)
+        self.cold, self.queue, self.after_bspace, self.key_times, self.enters = False, [], False, [], []
         self.menu_models = list(MODELS if menu_models is None else menu_models)
         self.cursor, self.typed_at, self.menu_open, self.touched = len(box), None, False, bool(box)
         self.pending, self.keys, self.info_calls, self.applied, self.tmux_calls = None, [], 0, [], []
@@ -641,9 +770,26 @@ class FakeAgy:
         if not self.menu_open or self.typed_at is None or self.clock.now - self.typed_at < self.menu_delay:
             return None
         if self.box.startswith("/model "):
+            if self.catalog_delay is not None and self.cold:
+                return []                    # the catalog was not there when the last key arrived: the list is empty, and stays so
             wanted = self.box[len("/model "):]
             return [row for row in self.menu_models if not self.filter_menu or wanted in row[0]]
         return list(self.menu_models) if self.sticky_menu else None
+
+    def evaluate(self):
+        """agy reads its list again when a key arrives, with the catalog it has at that moment."""
+        self.cold = self.catalog_delay is not None and self.clock.now - self.born < self.catalog_delay
+
+    def settle(self):
+        """A character that arrived late (refresh_lag) reaches the box when its time has come."""
+        while self.queue and self.queue[0][0] <= self.clock.now:
+            self.insert(self.queue.pop(0)[1])
+
+    def insert(self, text):
+        self.box = self.box[:self.cursor] + text + self.box[self.cursor:]
+        self.cursor += len(text); self.typed_at = self.clock.now; self.touched = True
+        self.menu_open = self.menu_open or self.box.startswith("/")
+        self.evaluate()
 
     def is_alive(self):
         return self.alive and (self.exit_at is None or self.clock.now - self.born < self.exit_at)
@@ -655,9 +801,12 @@ class FakeAgy:
             return "\n".join(header) + "\n"
         if self.boot_screen == "rule":
             return "\n".join([*header, "─" * self.width]) + "\n"
+        if self.boot_screen in REPLAYED:
+            return "\n".join([*header, *REPLAYED[self.boot_screen]]) + "\n"
         return "\n" * 24
 
     def render(self):
+        self.settle()
         if self.pending and self.clock.now >= self.pending[0]:
             self.history.extend(self.pending[1]); self.pending = None
         age = self.clock.now - self.born
@@ -676,10 +825,15 @@ class FakeAgy:
                 if self.heading_gap:
                     listing.append("")
             for index, (model_id, display) in enumerate(rows):
-                listing += wrap(("> " if self.marker and index == self.selected else "  ") + f"{display}   {model_id}", self.width, self.wrap_style)
+                name = display.ljust(self.align) if self.align else f"{display}   "
+                listing += wrap(("> " if self.marker and index == self.selected else "  ") + f"{name}{model_id}", self.width, self.wrap_style)
                 if self.list_gaps:
                     listing.append("")
             listing.append("")
+            if self.show_hint_line:
+                listing += wrap(KEYHINT, self.width, self.wrap_style)
+        elif rows == [] and self.catalog_delay is not None:
+            listing = ["   No matches", ""]
             if self.show_hint_line:
                 listing += wrap(KEYHINT, self.width, self.wrap_style)
         if self.menu_above:
@@ -695,8 +849,10 @@ class FakeAgy:
         if not self.menu_above:
             out += listing
         tail = ("auto · " if self.hint and "Auto" in self.hint else "") + "Gemini 4 Hydrogen · high"
-        if (self.active_at is not None and age >= self.active_at) or rows is not None or self.busy or self.pending:
-            out.append("esc to cancel" + " " * 40 + tail)        # a list is open, or agy is working
+        if (self.active_at is not None and age >= self.active_at) or self.busy or self.pending or (rows is not None and self.list_footer == "cancel"):
+            out.append("esc to cancel" + " " * 40 + tail)        # a list is open (list_footer "cancel"), or agy is working
+        elif rows is not None:
+            out.append(" " * (self.width - len(tail)) + tail)    # a list is open: the footer holds only the model (the captures)
         elif age < self.footer_delay:
             out.append("")                                       # agy has drawn the box and not yet its footer
         elif self.footer_hidden or self.box:
@@ -706,11 +862,23 @@ class FakeAgy:
         return "\n".join(out) + "\n"
 
     def key(self, literal, value):
-        self.keys.append(("text" if literal else "key", value))
+        self.settle()
+        self.keys.append(("text" if literal else "key", value)); self.key_times.append(self.clock.now)
         if literal:
-            self.box = self.box[:self.cursor] + value + self.box[self.cursor:]
-            self.cursor += len(value); self.typed_at = self.clock.now; self.touched = True
-            self.menu_open = self.menu_open or self.box.startswith("/")
+            if self.after_bspace and len(value) == 1:      # the character of a pair that follows its Backspace
+                self.after_bspace = False
+                if self.refresh_garble == "drop":
+                    return
+                if self.refresh_garble == "wrong":
+                    value = "x"
+                if self.refresh_lag:
+                    self.queue.append((self.clock.now + self.refresh_lag, value)); return
+            self.insert(value)
+        elif value == "BSpace":
+            cut = min(self.cursor, 2 if self.refresh_garble == "double" else 1)
+            self.box = self.box[:self.cursor - cut] + self.box[self.cursor:]
+            self.cursor -= cut
+            self.after_bspace = True; self.typed_at = self.clock.now; self.evaluate()
         elif value == "C-a" and self.ctrl_keys:
             self.cursor = 0
         elif value == "C-k" and self.ctrl_keys:
@@ -723,6 +891,7 @@ class FakeAgy:
 
     def enter(self):
         rows = self.menu()
+        self.enters.append((self.box, rows[min(self.selected, len(rows) - 1)][0] if rows else None))      # what the box and the highlighted row were
         if self.enter_lost or not self.box.startswith("/model"):
             return
         picked = self.applies or (rows[min(self.selected, len(rows) - 1)][1] if rows else None)
@@ -732,6 +901,7 @@ class FakeAgy:
             self.pending = (self.clock.now + self.answer_delay, ["  ⎿  Unknown model"]); return
         verb = "already set" if picked == self.current or self.answer_style == "already" else "set"
         self.current = picked; self.applied.append(picked)
+        self.busy = self.busy or self.busy_after_enter
         rows = [*self.answers_before, *wrap("  ⎿  " + (self.answer_text or f"Model {verb} to {picked}"), self.width, "word", 5)]
         self.pending = (self.clock.now + self.answer_delay, rows)
 
@@ -753,6 +923,8 @@ class FakeAgy:
         """subprocess.run of one tmux call: it takes its time, and is killed (TimeoutExpired) at the limit it was given."""
         args = tuple(argv[3:])
         self.tmux_calls.append((args, timeout))
+        if len(self.tmux_calls) > 4000:
+            raise AssertionError("more than 4000 tmux calls on this terminal: the function does not stop")
         took = self.took(args)
         if timeout is not None and took > timeout:
             clock.sleep(timeout)
@@ -762,12 +934,16 @@ class FakeAgy:
             if self.fail_on and self.fail_on(args):
                 return Process(1, "", "can't find pane")
             self.key("-l" in args, args[args.index("-l") + 1] if "-l" in args else args[-1])
-            return Process()
-        if args[0] == "has-session":
-            return Process(0 if self.is_alive() else 1)
-        if args[0] == "capture-pane":
-            return Process(0, self.render()) if self.is_alive() else Process(1, "", "can't find session")
-        raise AssertionError(argv)
+            result = Process()
+        elif args[0] == "has-session":
+            result = Process(0 if self.is_alive() else 1)
+        elif args[0] == "capture-pane":
+            result = Process(0, self.render()) if self.is_alive() else Process(1, "", "can't find session")
+        else:
+            raise AssertionError(argv)
+        for hook in list(self.hooks):
+            hook(self, args)
+        return result
 
     def install(self, ns, clock):
         """Put the seams into the namespace of the function: the terminal's advertisement, the tmux calls (the function runs
@@ -835,10 +1011,11 @@ class Got:
         self.took, self.agy, self.keys = took, agy, list(agy.keys)
 
 
-def call(ns, agy, clock, model=MODEL, display=DISPLAY, timeout_s=5.0, confirm_timeout_s=5.0, deadline_s=None, ready_timeout_s=None):
+def call(ns, agy, clock, model=MODEL, display=DISPLAY, timeout_s=5.0, confirm_timeout_s=5.0, deadline_s=None, ready_timeout_s=None, idle_check=None):
     """Run the function against the terminal. deadline_s: the whole call has to be over this many seconds from now (the function of
     2026-12-17 has no such parameter, and is then run without one). ready_timeout_s: the wait for agy's prompt (the default of the
-    function when None; the function of 2026-12-17 has no such wait)."""
+    function when None; the function of 2026-12-17 has no such wait). idle_check: the runner's look at its conversation (an Idle, or a
+    function), for a function that has the parameter."""
     saved = {name: ns[name] for name in SEAMS if name in ns}
     agy.install(ns, clock)
     function = ns["inject_model_command"]
@@ -850,6 +1027,10 @@ def call(ns, agy, clock, model=MODEL, display=DISPLAY, timeout_s=5.0, confirm_ti
         kwargs["ready_timeout_s"] = ready_timeout_s
     if "deadline" in parameters and deadline_s is not None:
         kwargs["deadline"] = clock.monotonic() + deadline_s
+    if "idle_check" in parameters and idle_check is not None:
+        if hasattr(idle_check, "attach"):
+            idle_check.attach(agy)
+        kwargs["idle_check"] = idle_check
     started, error = clock.now, None
     try:
         function(Path("/fake/bridge"), **kwargs)
@@ -876,8 +1057,30 @@ from agyfake import *
 mode, target, old_path = sys.argv[1], sys.argv[2], sys.argv[3]
 
 OUTCOMES = []   # (tag, label, what was wrong with the behaviour, what was wrong with the attributes) of the run that is on
+
+def refresh_problems(keys, times, lo, hi, tail, typed=TYPED, pair=PAIR):
+    """The keys must be: the command, then lo to hi pairs (Backspace, the id's last character) and then `tail`; the first pair 0.7 to 1.05 s
+    after the command was typed, and the pairs that far apart (about every 0.8 s)."""
+    if not keys or keys[0] != typed:
+        return [f"the keys do not start with the command: {keys}"]
+    rest = keys[1:]
+    body = rest[:len(rest) - len(tail)] if tail else rest
+    problems = []
+    if tail and rest[len(rest) - len(tail):] != tail:
+        problems.append(f"the keys do not end with {tail}: {keys}")
+    if len(body) % 2 or any(body[index:index + 2] != pair for index in range(0, len(body), 2)):
+        return problems + [f"between the command and the end there is not a series of {pair}: {body}"]
+    if not lo <= len(body) // 2 <= hi:
+        problems.append(f"{len(body) // 2} pairs of keystrokes, wanted {lo} to {hi}")
+    stamps = times[1:1 + len(body):2]            # when each Backspace arrived
+    gaps = [later - earlier for earlier, later in zip([times[0], *stamps[:-1]], stamps)]
+    if any(not 0.7 <= gap <= 1.05 for gap in gaps):
+        problems.append("the pairs are not 0.7 to 1.05 s apart: " + ", ".join(f"{gap:.2f}" for gap in gaps))
+    return problems
+
+
 def check(ns, label, tag, kw=None, call_kw=None, *, ok=False, reason=None, status=None, code=None, person=None, words=(), notwords=(),
-          keys=None, max_took=None, min_took=None, box=None):
+          keys=None, max_took=None, min_took=None, box=None, refresh=None, applied=None):
     clock = Clock(); agy = FakeAgy(clock, **(kw or {}))
     got = call(ns, agy, clock, **(call_kw or {}))
     behaviour, attributes = [], []
@@ -898,6 +1101,10 @@ def check(ns, label, tag, kw=None, call_kw=None, *, ok=False, reason=None, statu
             attributes.append(f"wanted the generic error, got {got.info}")
     if keys is not None and got.keys != keys:
         behaviour.append(f"keys {got.keys} != {keys}")
+    if refresh is not None:
+        behaviour += refresh_problems(got.keys, agy.key_times, **refresh)
+    if applied is not None and agy.applied != applied:
+        behaviour.append(f"agy applied {agy.applied}, wanted {applied}")
     if max_took is not None and got.took > max_took:
         behaviour.append(f"took {got.took:.1f} s on the fake clock, more than {max_took}")
     if min_took is not None and got.took < min_took:
@@ -955,7 +1162,7 @@ def cases(ns):
 
     # ---- a terminal that is still starting is not busy (T-F1: on 2026-12-18 a real agy 1.5.25 refused the first model pick of a conversation that had
     # just woken 3 of 3 times, as "busy", because the runner looked at the screen 0.1 s after the terminal started and agy drew its idle footer 0.6 s later)
-    D = 14.0
+    D = 13.0       # what the runner passes (docs/OMNIGENT-PATCHES.md, "Time"): the wait for the footer is 13 - 5.5 = 7.5 s
     c("the box is drawn and the idle footer comes after 0.7 s: it is waited for, then the switch goes on", "wake", {"footer_delay": 0.7}, {"deadline_s": D}, ok=True, keys=[TYPED, ENTER], min_took=0.7, max_took=2.0)
     c("... a blank pane for 0.7 s, then everything", "wake", {"boot_delay": 0.7}, {"deadline_s": D}, ok=True, keys=[TYPED, ENTER], min_took=0.7, max_took=2.0)
     c("... only the header for 1.2 s (no input box yet: what is on the screen is not text in the box)", "wake", {"boot_delay": 1.2, "boot_screen": "header"}, {"deadline_s": D}, ok=True, keys=[TYPED, ENTER], min_took=1.2, max_took=2.5)
@@ -964,12 +1171,12 @@ def cases(ns):
     c("... agy's own hint in the box and the footer late", "wake", {"hint": HINTS["auto"], "footer_delay": 0.7}, {"deadline_s": D}, ok=True, keys=[TYPED, ENTER], min_took=0.7, max_took=2.0)
     c("... without a deadline the same", "wake", {"footer_delay": 3.0}, ok=True, keys=[TYPED, ENTER], min_took=3.0, max_took=4.0)
     c("... the terminal was advertised late (4.9 s) and the footer comes 2 s after that", "wake", {"info_wait": 4.9, "footer_delay": 6.9}, {"deadline_s": D}, ok=True, keys=[TYPED, ENTER], min_took=6.9, max_took=8.0)
-    c("the footer at 8 s is inside the time that the 14 s deadline leaves for the wait (14 - 5.5 = 8.5 s)", "wake", {"footer_delay": 8.0}, {"deadline_s": D}, ok=True, keys=[TYPED, ENTER], min_took=8.0, max_took=9.5)
+    c("the footer at 7 s is inside the time that the 13 s deadline leaves for the wait (13 - 5.5 = 7.5 s)", "wake", {"footer_delay": 7.0}, {"deadline_s": D}, ok=True, keys=[TYPED, ENTER], min_took=7.0, max_took=8.5)
     starting = dict(reason="starting", status=503, code="antigravity_native_not_ready", person=False, words=["still starting", "nothing was typed", "Try again in a moment"],
                     notwords=["Wait until Antigravity is idle", "busy"], keys=[], box="")
-    c("the footer at 9 s is too late: refused as 'still starting', with its own code, nothing typed, after the 8.5 s that the deadline leaves", "wake", {"footer_delay": 9.0}, {"deadline_s": D}, min_took=8.4, max_took=8.8, **starting)
-    c("the box is drawn and the footer never comes", "wake", {"footer_delay": 99.0}, {"deadline_s": D}, min_took=8.4, max_took=8.8, **starting)
-    c("the pane stays blank", "wake", {"boot_delay": 99.0}, {"deadline_s": D}, min_took=8.4, max_took=8.8, **starting)
+    c("the footer at 8 s is too late: refused as 'still starting', with its own code, nothing typed, after the 7.5 s that the deadline leaves", "wake", {"footer_delay": 8.0}, {"deadline_s": D}, min_took=7.4, max_took=7.8, **starting)
+    c("the box is drawn and the footer never comes", "wake", {"footer_delay": 99.0}, {"deadline_s": D}, min_took=7.4, max_took=7.8, **starting)
+    c("the pane stays blank", "wake", {"boot_delay": 99.0}, {"deadline_s": D}, min_took=7.4, max_took=7.8, **starting)
     c("the pane stays blank, no deadline: the wait is its own 10 s", "wake", {"boot_delay": 99.0}, min_took=10.0, max_took=10.4, **starting)
     c("... and the one that was asked for (2 s)", "wake", {"boot_delay": 99.0}, {"ready_timeout_s": 2.0}, min_took=2.0, max_took=2.4, **starting)
     c("a 6 s deadline leaves 0.5 s for the wait: an idle footer at 0.4 s is in time", "wake", {"footer_delay": 0.4}, {"deadline_s": 6.0}, ok=True, keys=[TYPED, ENTER])
@@ -994,7 +1201,8 @@ def cases(ns):
     c("... with agy's hint in the box before", "clear", {"menu_delay": 99.0, "hint": HINTS["auto"]}, reason="picker_not_shown", keys=[TYPED, *CLEAR], box="")
     c("... and agy draws the hint again after the clear", "clear", {"menu_delay": 99.0, "hint": HINTS["auto"], "hint_after_clear": True}, reason="picker_not_shown", keys=[TYPED, *CLEAR], box="")
     c("... and the hint wrapped over rows comes back", "clear", {"menu_delay": 99.0, "hint": HINTS["auto"], "hint_after_clear": True, "width": 60}, reason="picker_not_shown", keys=[TYPED, *CLEAR], box="")
-    c("the list has no row of this model", "clear", {"menu_models": [HIGH, HELIUM], "filter_menu": False}, reason="picker_not_shown", keys=[TYPED, *CLEAR], box="")
+    c("the list is open and has no row of this model (rows of other models): agy is made to read it again every 0.8 s (a pair of keystrokes), and the same give-up", "clear",
+      {"menu_models": [HIGH, HELIUM], "filter_menu": False}, reason="picker_not_shown", refresh=dict(lo=4, hi=6, tail=CLEAR), box="", applied=[])
     c("the key hint 'enter Select' is missing", "clear", {"show_hint_line": False}, reason="picker_not_shown", keys=[TYPED, *CLEAR], box="")
     c("the list comes slowly (4.4 s), inside the wait", "deadline", {"menu_delay": 4.4}, ok=True, keys=[TYPED, ENTER])
     c("ANOTHER row is highlighted: Enter is not pressed, the command is taken out", "wrong-row", {"menu_models": [HIGH, LOW], "filter_menu": False, "selected": 0},
@@ -1011,7 +1219,8 @@ def cases(ns):
     c("the id is the start of another row's id and that row is marked", "wrong-row", {"menu_models": [("g", "G low"), ("gx", "GX")], "filter_menu": False, "selected": 0}, {"model": "gx", "display": "GX"}, reason="row_not_selected", keys=[("text", "/model gx"), *CLEAR])
     c("a long wait for the terminal (4.8 s), then a list at 4.7 s: each wait has its own time", "deadline", {"info_wait": 4.8, "menu_delay": 4.7}, ok=True, keys=[TYPED, ENTER])
     c("the list at 5.4 s is too late, and the wait ends on time", "deadline", {"menu_delay": 5.4}, reason="picker_not_shown", keys=[TYPED, *CLEAR], max_took=5.0 + 2.8)
-    c("a pane too narrow for the list row (44 columns): nothing is pressed, the command is taken out", "clear", {"width": 44, "wrap_style": "word"}, reason="picker_not_shown", keys=[TYPED, *CLEAR], box="")
+    c("a pane too narrow for the list row (44 columns): the row is not recognised, so it is as if the list had none: the pairs of keystrokes, never Enter, the command is taken out", "clear",
+      {"width": 44, "wrap_style": "word"}, reason="picker_not_shown", refresh=dict(lo=4, hi=6, tail=CLEAR), box="", applied=[])
     c("the picker row of a model whose display name is its id is not the typed command", "kept", {"menu_models": [("pro", "pro")]}, {"model": "pro", "display": "pro"}, ok=True, keys=[("text", "/model pro"), ENTER])
 
     # ---- the list is read over EVERY row under the input box (SK-2-v2). The review's probe -- the four catalog rows, a blank row after each, the highlight on
@@ -1059,7 +1268,8 @@ def cases(ns):
       reason="not_confirmed", keys=[TYPED, ENTER])
     c("answered, and agy's hint is back in the box: an empty box", "hint-redrawn", {"hint": HINTS["auto"], "hint_after_clear": True}, ok=True, keys=[TYPED, ENTER])
     c("... the hint wrapped over rows (60 columns)", "hint-redrawn", {"hint": HINTS["auto"], "hint_after_clear": True, "width": 60}, ok=True, keys=[TYPED, ENTER])
-    c("answered, and somebody typed text into the box: the answer decides (after the wait), the text is left alone", "kept", {"box_after_enter": "left over"}, ok=True, keys=[TYPED, ENTER], box="left over", min_took=5.0)
+    c("answered, and somebody typed text into the box: the answer (new since Enter, naming the requested model) counts at once, the text is left alone", "kept", {"box_after_enter": "left over"},
+      ok=True, keys=[TYPED, ENTER], box="left over", max_took=1.5)
     c("two new answers (somebody else switched too): the last one decides", "kept", {"answers_before": ["  ⎿  Model set to " + HELIUM[1]]}, ok=True, keys=[TYPED, ENTER])
     c("... the last one decides, whichever it names", "wrong-model", {"answers_before": ["  ⎿  Model set to " + DISPLAY], "applies": HELIUM[1]}, reason="wrong_model", words=["applied " + HELIUM[1]])
     c("the same, and the answer names another model: still not a success", "wrong-model", {"box_after_enter": "left over", "applies": HELIUM[1]}, reason="wrong_model", keys=[TYPED, ENTER], box="left over")
@@ -1081,8 +1291,8 @@ def cases(ns):
       words=["could not be removed"])
 
 
-    # ---- one deadline for the whole call (the runner passes 14 s): every wait gets the smaller of its own limit and the time left
-    D = 14.0
+    # ---- one deadline for the whole call (the runner passes 13 s): every wait gets the smaller of its own limit and the time left
+    D = 13.0
     c("a switch with a deadline is the same as one without", "overall", {}, {"deadline_s": D}, ok=True, keys=[TYPED, ENTER], max_took=1.0)
     c("the terminal is never advertised and 3 s are left: the wait is 3 s, nothing is typed", "overall", {"info_wait": 99.0}, {"deadline_s": 3.0},
       reason="terminal_unavailable", status=503, code="antigravity_native_terminal_unavailable", words=["within 3s"], keys=[], min_took=3.0, max_took=3.01)
@@ -1095,11 +1305,11 @@ def cases(ns):
     c("5.4 s are not: nothing is typed", "overall", {}, {"deadline_s": 5.4}, reason="timeout", code="antigravity_native_model_timeout",
       words=["Only 5.4 s were left", "nothing was typed"], keys=[], box="")
     c("a deadline that is already past: nothing is done", "overall", {}, {"deadline_s": -1.0}, reason="timeout", words=["nothing was typed"], keys=[], max_took=0.01)
-    c("the list never shows, 14 s: the wait is its own 5 s, then the text is taken out", "overall", {"menu_delay": 99.0}, {"deadline_s": D},
+    c("the list never shows, 13 s: the wait is its own 5 s, then the text is taken out", "overall", {"menu_delay": 99.0}, {"deadline_s": D},
       reason="picker_not_shown", words=["within 5 s", "no command was submitted"], notwords=["could not be removed"], keys=[TYPED, *CLEAR], box="", min_took=5.0, max_took=5.5)
     c("the list never shows, 8 s: the wait is cut to 3.5 s, so that agy's answer and the taking out still fit", "overall", {"menu_delay": 99.0}, {"deadline_s": 8.0},
       reason="picker_not_shown", words=["within 3.5 s"], keys=[TYPED, *CLEAR], box="", min_took=3.5, max_took=8.0)
-    c("the answer never comes, 14 s: the wait is its own 5 s", "overall", {"answer_delay": 99.0}, {"deadline_s": D},
+    c("the answer never comes, 13 s: the wait is its own 5 s", "overall", {"answer_delay": 99.0}, {"deadline_s": D},
       reason="not_confirmed", words=["within 5 s", "may still apply"], keys=[TYPED, ENTER], min_took=5.0, max_took=5.5)
     c("the answer never comes, 6.5 s: the wait is cut to 4 s, so that the taking out still fits", "overall", {"answer_delay": 99.0}, {"deadline_s": 6.5},
       reason="not_confirmed", words=["within 4 s", "may still apply"], keys=[TYPED, ENTER], min_took=4.0, max_took=6.5)
@@ -1125,6 +1335,159 @@ def cases(ns):
     c("every tmux call takes 3 s (not hung, slow): still over by the deadline, the wait for the list is what is left of it", "overall", {"tmux_time": 3.0}, {"deadline_s": D},
       reason="picker_not_shown", words=["could not be removed"], max_took=D + 0.01)
 
+    # ---- agy's list after a wake (F1, round 4): the catalog is not loaded when the list is first drawn, the list reads "No matches", and agy reads
+    # it again only when a key arrives. On 2026-12-18 a real agy 1.5.25 did that on 5 of 5 first picks on a sleeping conversation (the text before
+    # this change failed all five, 0.1 to 0.2 s too early for the one list that refreshed by itself); one extra pair of keystrokes made the same
+    # pick succeed in 2 of 2 scratch tries. The fakes here draw the captured layouts (agyfake.LAYOUTS) and make the list read again at a key.
+    def screen(**kw):
+        clock = Clock(); return FakeAgy(clock, **{**REAL, **kw})
+    layouts = {}
+    agy = screen(); agy.key(True, "/model gemini-4-hyd"); layouts["A"] = agy.render()
+    agy = screen(); agy.key(True, "/model gemini-4-hydrogen-low"); layouts["B"] = agy.render(); agy.key(False, "C-a"); agy.key(False, "C-k"); layouts["C"] = agy.render()
+    agy = screen(catalog_delay=1e9); agy.key(True, "/model " + RMODEL); layouts["D"] = agy.render()
+    squeeze = lambda row: " ".join(row.split()) if (FOOTER in row or "? for shortcuts" in row) else row.rstrip()
+    for name, pane in layouts.items():
+        rows = pane.splitlines(); rules = [index for index, row in enumerate(rows) if row == RULE]
+        got_rows = [squeeze(row) for row in rows[rules[0]:]]
+        want_rows = [squeeze(row) for row in LAYOUTS[name]]
+        OUTCOMES.append(("layout", f"the fake draws layout {name} of the real captures", [] if got_rows == want_rows and len(rules) == 2
+                         else [f"rows {got_rows} != {want_rows}"], []))
+    cold = {**REAL, "catalog_delay": 2.5}
+    c("the list reads 'No matches' (the catalog is not loaded) and is refreshed every 0.8 s: a pair of keystrokes (Backspace, the last character) that leaves the box as it was; "
+      "the catalog is there at 2.5 s, the row shows after the pair at about 3.2 s, and Enter is pressed for it", "refresh", cold, {**RCALL, "deadline_s": 13.0}, ok=True, applied=[RDISPLAY],
+      refresh=dict(lo=3, hi=5, tail=[ENTER], typed=RTYPED, pair=RPAIR), min_took=2.5, max_took=4.5)
+    c("the same with the footer late (0.7 s) as after a wake, inside the runner's 13 s", "refresh", {**cold, "footer_delay": 0.7}, {**RCALL, "deadline_s": 13.0}, ok=True, applied=[RDISPLAY],
+      refresh=dict(lo=3, hi=5, tail=[ENTER], typed=RTYPED, pair=RPAIR), max_took=5.0)
+    c("a catalog that is there at 0.5 s: the first pair (0.8 s) is enough", "refresh", {**REAL, "catalog_delay": 0.5}, RCALL, ok=True, applied=[RDISPLAY],
+      refresh=dict(lo=1, hi=1, tail=[ENTER], typed=RTYPED, pair=RPAIR), max_took=2.0)
+    c("a catalog that was there before the command was typed: no 'No matches', no pair", "refresh", {**REAL, "catalog_delay": 0.0}, RCALL, ok=True, applied=[RDISPLAY],
+      keys=[RTYPED, ENTER], max_took=0.5)
+    c("a catalog that never loads: pairs for the whole wait (5 s), never Enter, the command is taken out, and the answer is the one of a list that did not show", "refresh",
+      {**REAL, "catalog_delay": 1e9}, {**RCALL, "deadline_s": 13.0}, reason="picker_not_shown", status=503, code="antigravity_native_picker_not_shown",
+      words=["did not show the requested model choice within 5 s", "no command was submitted"], notwords=["could not be removed"],
+      refresh=dict(lo=4, hi=6, tail=CLEAR, typed=RTYPED, pair=RPAIR), box="", applied=[], min_took=5.0, max_took=5.0 + 2.8)
+    c("... and when only 8 s are left (the list wait is cut to 3.5 s): fewer pairs, the call is still over by the deadline", "refresh", {**REAL, "catalog_delay": 1e9}, {**RCALL, "deadline_s": 8.0},
+      reason="picker_not_shown", words=["within 3.5 s"], refresh=dict(lo=2, hi=4, tail=CLEAR, typed=RTYPED, pair=RPAIR), box="", applied=[], max_took=8.0)
+    garbled = dict(reason="input_changed", status=503, code="antigravity_native_input_changed", person=False, words=["did not read the command", "Enter was not pressed", "no command was submitted"],
+                   notwords=["could not be removed"], keys=[RTYPED, *RPAIR, *CLEAR], box="", applied=[], max_took=3.5)
+    c("a pair that garbles the box (the character is lost): Enter is not pressed, the box is cleared, and the answer says the box changed", "refresh", {**cold, "refresh_garble": "drop"}, RCALL, **garbled)
+    c("... another character arrives", "refresh", {**cold, "refresh_garble": "wrong"}, RCALL, **garbled)
+    c("... Backspace deletes two characters", "refresh", {**cold, "refresh_garble": "double"}, RCALL, **garbled)
+    c("a character that arrives 0.3 s late: the box is not judged before agy has had 0.6 s to draw it", "refresh", {**REAL, "catalog_delay": 0.5, "refresh_lag": 0.3}, RCALL, ok=True,
+      applied=[RDISPLAY], keys=[RTYPED, *RPAIR, ENTER])
+    c("... one that arrives 1 s late is too late: the box is cleared, nothing is pressed", "refresh", {**REAL, "catalog_delay": 0.5, "refresh_lag": 1.0}, RCALL, reason="input_changed", code="antigravity_native_input_changed",
+      keys=[RTYPED, *RPAIR, *CLEAR], applied=[])
+    c("somebody's text in the box while the list reads 'No matches': it is not the command, so no pair is sent (and the text is taken out like the command at the end)", "refresh",
+      {**cold, "hooks": [at_time(0.3, lambda agy: agy.insert("zz"))]}, RCALL, reason="picker_not_shown", keys=[RTYPED, *CLEAR], box="", applied=[])
+    c("a list with the row of another model first (highlighted) once agy has read it again: not the requested row, so Enter is not pressed", "refresh",
+      {**REAL, "catalog_delay": 0.5, "menu_models": [("gemini-4-hydrogen-medium-preview", "Gemini 4 Hydrogen (Medium) Preview"), REAL_MODELS[2]]}, RCALL,
+      reason="row_not_selected", status=503, code="antigravity_native_model_not_selected", refresh=dict(lo=1, hi=1, tail=CLEAR, typed=RTYPED, pair=RPAIR), box="", applied=[])
+    c("a slow tmux (0.15 s a call) changes nothing but the time", "refresh", {**cold, "tmux_time": 0.15}, {**RCALL, "deadline_s": 13.0}, ok=True, applied=[RDISPLAY], max_took=7.0)
+    c("tmux fails at the Backspace: the generic error goes on, and the command is taken out", "generic", {**cold, "fail_on": lambda args: args[-1:] == ("BSpace",)}, RCALL,
+      keys=[RTYPED, *CLEAR], box="", words=["can't find pane"])
+    c("tmux fails at the character after the Backspace: the generic error goes on, and the box (one character short) is taken out", "generic",
+      {**cold, "fail_on": lambda args: "-l" in args and len(args[-1]) == 1}, RCALL, keys=[RTYPED, BSPACE, *CLEAR], box="", words=["can't find pane"])
+
+    # ---- the box is looked for where agy draws it (R3K-2): a replayed table or code block above a box that is not drawn yet is not the box
+    for screen_name, what in (("table", "the borders of a table"), ("code", "the borders of a code block")):
+        c(f"agy replays a transcript with {what} (rule-like rows, no box yet) for 1.5 s, then draws its box: waited for, not taken for text in the box", "mounted",
+          {"boot_delay": 1.5, "boot_screen": screen_name}, {"deadline_s": D}, ok=True, keys=[TYPED, ENTER], min_took=1.5, max_took=3.0)
+        c(f"... and when the box does not come: 'still starting' after the wait, never 'clear the text in the input box'", "mounted", {"boot_delay": 99.0, "boot_screen": screen_name}, {"deadline_s": D},
+          reason="starting", status=503, code="antigravity_native_not_ready", words=["still starting", "nothing was typed"], notwords=["Clear the text"], keys=[], min_took=7.4, max_took=7.8)
+    c("a table in the transcript above a drawn box does not matter (the box is found between the lowest rules)", "mounted", {"history": TABLE, "footer_delay": 0.7}, {"deadline_s": D}, ok=True, keys=[TYPED, ENTER])
+    c("a code block above, and agy's own hint in the box", "mounted", {"history": CODE, "hint": HINTS["auto"]}, ok=True, keys=[TYPED, ENTER])
+    c("a draft below a table is still refused, and left alone", "mounted", {"history": TABLE, "box": "hello", "footer_hidden": True}, reason="input_not_empty", status=409, person=True, keys=[], box="hello")
+    c("a running turn below a code block is still busy", "mounted", {"history": CODE, "busy": True}, reason="busy", status=409, code="session_busy", keys=[])
+    c("known limit: a replayed block whose lowest two rules enclose a row that starts with '>' is taken for the box (fail closed: refused, nothing typed)", "mounted",
+      {"boot_delay": 99.0, "boot_screen": "quote"}, {"deadline_s": D}, reason="input_not_empty", status=409, person=True, keys=[])
+
+    # ---- the runner is asked again (R3K-3): right before the command is typed, while it is in the box, before each pair of keystrokes, right before Enter
+    free = Idle()
+    got, agy = c("a runner that has nothing against it is asked before the first key and right before Enter, and the switch is the same", "idle-check", {}, {"idle_check": free}, ok=True, keys=[TYPED, ENTER])
+    OUTCOMES.append(("idle-check", "... the first look is before any key, the last one is right before Enter (the command is typed, Enter is not)",
+                     [] if len(free.calls) >= 3 and free.calls[0] == [] and free.calls[-1] == [TYPED] else [f"calls with these keys already sent: {free.calls}"], []))
+    PENDING = dict(reason="message_pending", status=409, code="antigravity_native_message_pending", person=False)
+    BUSY = dict(reason="busy", status=409, code="session_busy", person=False)
+    c("a message is being delivered before anything is typed: refused, 409 with the code of a pending message, nothing typed", "idle-check", {}, {"idle_check": Idle("message")},
+      words=["being delivered", "waiting for it to turn idle", "nothing was typed"], notwords=["could not be removed"], keys=[], box="", max_took=0.01, **PENDING)
+    c("a turn is active before anything is typed: refused as busy, nothing typed", "idle-check", {}, {"idle_check": Idle("turn")}, words=["Wait until Antigravity is idle"], keys=[], box="", max_took=0.01, **BUSY)
+    idle = Idle()
+    c("a message that comes in while the idle footer is waited for: seen right before the typing, nothing typed", "idle-check",
+      {"footer_delay": 1.0, "hooks": [at_time(0.5, lambda agy: setattr(idle, "kind", "message"))]}, {"deadline_s": D, "idle_check": idle}, words=["nothing was typed"], keys=[], box="", **PENDING)
+    idle = Idle()
+    c("a message that comes in while the list has not shown: seen at the next look, Enter is not pressed, the command is taken out, 409", "idle-check",
+      {"menu_delay": 99.0, "hooks": [at_time(0.5, lambda agy: setattr(idle, "kind", "message"))]}, {"idle_check": idle},
+      words=["Enter was not pressed", "no command was submitted", "being delivered"], notwords=["nothing was typed"], keys=[TYPED, *CLEAR], box="", max_took=1.5, **PENDING)
+    idle = Idle()
+    c("... a turn that starts then: busy, the same", "idle-check", {"menu_delay": 99.0, "hooks": [at_time(0.5, lambda agy: setattr(idle, "kind", "turn"))]}, {"idle_check": idle},
+      words=["Wait until Antigravity is idle", "Enter was not pressed"], keys=[TYPED, *CLEAR], box="", max_took=1.5, **BUSY)
+    idle = Idle()
+    got, agy = c("a message that comes in right after the look that said the terminal was free and before the pair of keystrokes: no pair is sent, the command is taken out", "idle-check",
+                 {**cold, "hooks": [after_typed(0.8, lambda agy: setattr(idle, "kind", "message"))]}, {**RCALL, "idle_check": idle}, keys=[RTYPED, *CLEAR], box="", applied=[], **PENDING)
+    idle = Idle()
+    got, agy = c("... and right before Enter (the list shows, the highlighted row is the requested one): Enter is not pressed, the command is taken out", "idle-check",
+                 {"hooks": [after_captures(1, lambda agy: setattr(idle, "kind", "message"))]}, {"idle_check": idle}, keys=[TYPED, *CLEAR], box="", applied=[], **PENDING)
+    OUTCOMES.append(("idle-check", "... and that was the last look, so the runner is asked once more than before the capture (right before Enter)",
+                     [] if idle.calls and idle.calls[-1] == [TYPED] else [f"calls: {idle.calls}"], []))
+    # the delivery of the message has taken the box over: what is in it is not the command, and not ours
+    idle = Idle()
+    def delivered(agy):
+        agy.box, agy.cursor, agy.menu_open = "a message that is being pasted", 29, False
+        idle.kind = "message"
+    c("a message whose delivery has replaced the box (its own Home and kill-to-end, then the paste): the box is left alone, not cleared, and the answer says so", "idle-check",
+      {"hooks": [after_captures(1, delivered)]}, {"idle_check": idle}, words=["no longer held the command", "left alone", "Enter was not pressed"], notwords=["could not be removed"],
+      keys=[TYPED], box="a message that is being pasted", applied=[], **PENDING)
+    idle = Idle()
+    def emptied(agy):
+        agy.box, agy.cursor, agy.menu_open = "", 0, False
+        idle.kind = "message"
+    c("... or has emptied it (the paste is still to come): nothing is typed over it", "idle-check", {"hooks": [after_captures(1, emptied)]}, {"idle_check": idle}, words=["left alone"],
+      keys=[TYPED], box="", applied=[], **PENDING)
+    idle = Idle()
+    def pasted(agy):
+        agy.box, agy.cursor, agy.menu_open = "a message that is being pasted", 29, False
+        idle.kind = "message"
+    c("a delivery takes the box over right after the pair of keystrokes: the box does not read the command, but that is not a box that went wrong: left alone, 409 for the message", "idle-check",
+      {**cold, "hooks": [when_keys(3, pasted)]}, {**RCALL, "idle_check": idle}, words=["no longer held the command", "left alone"], keys=[RTYPED, *RPAIR],
+      box="a message that is being pasted", applied=[], **PENDING)
+    def broken():
+        raise ZeroDivisionError("idle_check is broken")
+    clock = Clock(); agy = FakeAgy(clock); got = call(ns, agy, clock, idle_check=broken)
+    OUTCOMES.append(("idle-check", "an idle_check that raises is not swallowed: nothing is typed",
+                     [] if (got.kind == "ZeroDivisionError" and got.keys == []) or "idle_check" not in inspect.signature(ns["inject_model_command"]).parameters
+                     else [f"got {got.kind} {got.message!r}, keys {got.keys}"], []))
+    idle = Idle()
+    def fails_later():
+        if len(agy_box[0].keys) >= 1:
+            raise ZeroDivisionError("idle_check is broken")
+    clock = Clock(); agy = FakeAgy(clock); agy_box = [agy]
+    got = call(ns, agy, clock, idle_check=fails_later)
+    OUTCOMES.append(("idle-check", "... and one that raises with the command in the box: the box is cleared (the generic error path)",
+                     [] if (got.kind == "ZeroDivisionError" and got.keys == [TYPED, *CLEAR] and agy.box == "") or "idle_check" not in inspect.signature(ns["inject_model_command"]).parameters
+                     else [f"got {got.kind} {got.message!r}, keys {got.keys}, box {agy.box!r}"], []))
+
+    # ---- agy's own answer counts as soon as it is seen intact, when it is new since Enter (F2, round 4). A message that was sent right after the pick keeps
+    # agy busy (no idle footer) for as long as its turn runs, and the answer used to be taken only when agy was idle or when the 5 s of the wait were over
+    # (the second real run, 2026-12-18, picks and messages sent at almost the same time: the picks that won were answered after 3.0 to 5.4 s, the
+    # same pick on an idle agy after 0.6 s).
+    stale = "  ⎿  Model set to " + DISPLAY
+    c("a message follows the pick at once, agy stays busy: its answer is taken as soon as it is on the screen (0.4 s), not after the 5 s", "answer",
+      {"busy_after_enter": True, "answer_delay": 0.4}, ok=True, keys=[TYPED, ENTER], applied=[DISPLAY], max_took=1.5)
+    c("... also when agy's hint or somebody's text is in the box", "answer", {"busy_after_enter": True, "box_after_enter": "left over"}, ok=True, keys=[TYPED, ENTER], max_took=1.5, box="left over")
+    c("an answer of an EARLIER switch, the same words, is on the screen and agy is busy: it does not count, and without a new one the pick is not confirmed after the 5 s", "answer",
+      {"history": [stale], "busy_after_enter": True, "answer_delay": 99.0}, reason="not_confirmed", status=503, code="antigravity_native_model_unconfirmed", keys=[TYPED, ENTER], min_took=5.0)
+    c("... a new answer with the same words does count, at once", "answer", {"history": [stale], "busy_after_enter": True, "current": "Other", "answer_delay": 0.4}, ok=True, keys=[TYPED, ENTER], max_took=1.5)
+    c("... a new answer that names ANOTHER model does not count: it is waited out (agy is busy, so for the whole window), then reported", "answer",
+      {"history": [stale], "busy_after_enter": True, "applies": HELIUM[1], "answer_delay": 0.4}, reason="wrong_model", status=503, code="antigravity_native_wrong_model",
+      words=[HELIUM[1], "instead of " + DISPLAY], min_took=5.0)
+    c("two new answers, the last one names the requested model: it counts at once", "answer", {"busy_after_enter": True, "answers_before": ["  ⎿  Model set to " + HELIUM[1]]}, ok=True, max_took=1.5)
+    c("two new answers, the last one names another model: reported after the window, never a success", "answer",
+      {"busy_after_enter": True, "answers_before": ["  ⎿  Model set to " + DISPLAY], "applies": HELIUM[1]}, reason="wrong_model", words=["applied " + HELIUM[1]], min_took=5.0)
+    c("an answer of an earlier switch that agy has pushed off the top while a long turn streams, and none of this one: not confirmed, never a success", "answer",
+      {"history": [stale, "x", "y", "z"], "history_rows": 4, "current": "Other", "busy_after_enter": True}, reason="not_confirmed", keys=[TYPED, ENTER])
+    c("the answer wrapped over two rows in a narrow pane (38 columns), agy busy: it counts once both rows are there", "answer",
+      {"width": 38, "menu_models": [("g4-low", DISPLAY)], "busy_after_enter": True}, {"model": "g4-low"}, ok=True, max_took=1.5)
+
 
 def sweep(ns):
     """Whatever the terminal does, with any deadline: the call is over by it, ends in success or in an answer with a reason, claims no
@@ -1139,6 +1502,8 @@ def sweep(ns):
                 for menu_delay in (0.0, 1.0, 2.0, 4.4, 99.0):
                     for answer_delay in (0.0, 2.5, 4.6, 99.0):
                         for name, tmux_time in slow.items():
+                            if len(problems) >= 40:      # a broken function: say so now instead of running the other combinations
+                                return count, problems
                             clock = Clock()
                             agy = FakeAgy(clock, info_wait=info_wait, footer_delay=footer_delay, menu_delay=menu_delay, answer_delay=answer_delay, tmux_time=tmux_time)
                             got = call(ns, agy, clock, deadline_s=deadline)
@@ -1157,6 +1522,71 @@ def sweep(ns):
     return count, problems
 
 
+def sweep_refresh(ns):
+    """The same for what this change adds: agy's list that is not loaded when it is drawn (the catalog comes at some moment), keystrokes that
+    go wrong, the runner that is asked again (a message or a turn that comes at some moment), whatever the terminal and the deadline. On top
+    of the claims of the first sweep: the keys are the command, whole pairs (Backspace, the id's last character), then Enter or the clean-up,
+    and nothing else; Enter comes only when the box reads exactly the command and the requested row is the highlighted one; and the runner
+    was asked, and said that nothing was against it, right before every pair and right before Enter."""
+    typed = lambda seconds: (lambda agy, args: seconds if args[0] == "capture-pane" and agy.typed_at is not None else 0.0)
+    slow = {"fast": 0.0, "each look takes 2 s once typed": typed(2.0), "each look hangs once typed": typed(99.0), "every call 3 s": 3.0,
+            "Enter hangs": lambda agy, args: 99.0 if args[-1] == "Enter" else 0.0}
+    flips = {"never": None, "a message at 0.5 s": ("message", 0.5), "a message at 2 s": ("message", 2.0), "a turn at 3 s": ("turn", 3.0)}
+    problems, count = [], 0
+    for deadline in (6.0, 8.0, 13.0):
+        for footer_delay in (0.0, 1.0):
+            for catalog_delay in (None, 0.5, 1.5, 4.0, 99.0):
+                for garble in (None, "drop", "wrong", "double"):
+                    for lag in (0.0, 0.3, 1.0):
+                        for name, tmux_time in slow.items():
+                            for flip_name, flip in flips.items():
+                                if len(problems) >= 40:  # a broken function: say so now instead of running the other combinations
+                                    return count, problems
+                                idle = Idle()
+                                hooks = [at_time(flip[1], lambda agy, kind=flip[0], idle=idle: setattr(idle, "kind", kind))] if flip else []
+                                clock = Clock()
+                                agy = FakeAgy(clock, **{**REAL, "footer_delay": footer_delay, "catalog_delay": catalog_delay, "refresh_garble": garble, "refresh_lag": lag,
+                                                        "tmux_time": tmux_time, "hooks": hooks})
+                                got = call(ns, agy, clock, deadline_s=deadline, idle_check=idle, **RCALL)
+                                count += 1
+                                keys = got.keys
+                                where = (f"deadline {deadline}, footer after {footer_delay}, catalog after {catalog_delay}, refresh {garble} lag {lag}, tmux {name}, "
+                                         f"runner says {flip_name}: ")
+                                if got.took > deadline + 0.01:
+                                    problems.append(where + f"took {got.took:.2f} s")
+                                if got.kind not in (None, "RuntimeError") or (got.kind and not got.info):
+                                    problems.append(where + f"{got.kind} {got.message!r} without a reason")
+                                if got.kind is None and agy.applied != [RDISPLAY]:
+                                    problems.append(where + f"reported success but agy applied {agy.applied}")
+                                if got.kind and agy.box and "could not be removed" not in got.message and "left alone" not in got.message:
+                                    problems.append(where + f"text was left in the box without a word: {agy.box!r}, {got.message!r}")
+                                first_clear = next((index for index, key in enumerate(keys) if key == CLEAR[0]), len(keys))
+                                body, after = keys[:first_clear], keys[first_clear:]
+                                if keys.count(RTYPED) > 1 or (keys and keys[0] != RTYPED):
+                                    problems.append(where + f"the command is not typed once, first: {keys}")
+                                if any(key in after for key in (RTYPED, BSPACE, RPAIR[1], ENTER)) or after not in ([], CLEAR[:1], CLEAR, [*CLEAR, ("key", "Escape")], [*CLEAR[:1], ("key", "Escape")]):
+                                    problems.append(where + f"the clean-up is not the last thing, or not Home and kill-to-end (and Escape): {keys}")
+                                pairs = body[1:-1] if body and body[-1] == ENTER else body[1:]
+                                if ENTER in keys and (keys[-1] != ENTER or ENTER in keys[:-1]):
+                                    problems.append(where + f"Enter is not the last key: {keys}")
+                                if any(pairs[index:index + 2] != RPAIR for index in range(0, len(pairs) - len(pairs) % 2, 2)) or (len(pairs) % 2 and pairs[-1] != BSPACE):
+                                    problems.append(where + f"the keys between the command and the end are not pairs of Backspace and the last character: {pairs}")
+                                if ENTER in keys and (keys[-2] == BSPACE or (agy.enters and agy.enters[0] != (RTYPED[1], RMODEL))):
+                                    problems.append(where + f"Enter was pressed with the box and the highlighted row {agy.enters}, after {keys[-3:-1]}")
+                                if flip is not None and idle.kind is not None and ENTER in keys:
+                                    pass                     # an Enter after the flip is possible only if the flip came after the last look: checked below
+                                looked = {}
+                                for seen, answer in zip(idle.calls, idle.answers):
+                                    looked.setdefault(len(seen), []).append(answer)   # the keys only grow: the same number of keys is the same keys
+                                for index, key in enumerate(keys):
+                                    if key == BSPACE or key == ENTER:
+                                        looks = looked.get(index, [])
+                                        if not looks or any(answer is not None for answer in looks[-1:]):
+                                            problems.append(where + f"{key[1]} (key {index + 1}) was sent without a look of the runner that found it free right before: looks {idle.calls}")
+                                            break
+    return count, problems
+
+
 def run(ns):
     del OUTCOMES[:]
     cases(ns)
@@ -1172,6 +1602,10 @@ swept, found = sweep(load(mode, target))
 problems += [f"sweep, {line}" for line in found[:20]]
 if len(found) > 20:
     problems.append(f"sweep: {len(found) - 20} more")
+swept_refresh, found_refresh = sweep_refresh(load(mode, target))
+problems += [f"sweep of the refresh, {line}" for line in found_refresh[:20]]
+if len(found_refresh) > 20:
+    problems.append(f"sweep of the refresh: {len(found_refresh) - 20} more")
 
 # The CONTROL: the text of 2026-12-17 (tests/fixtures/agy-inject-model-command.2026-12-17.py) over the same fake. The scenarios that
 # are about what it did wrong must catch it, and the ones about what it did right must not.
@@ -1196,7 +1630,8 @@ if not control_found:
     problems.append("control: the sweep does not catch the text of 2026-12-17")
 if problems:
     print("\n".join(problems)); sys.exit(1)
-print(f"ok ({len(patched)} scenarios and a sweep of {swept} combinations of deadline, terminal and tmux speed; the control of 2026-12-17 is caught by {sum(c[1] for c in caught.values())} of {len(control)} scenarios and by the sweep)")
+print(f"ok ({len(patched)} scenarios, a sweep of {swept} combinations of deadline, terminal and tmux speed and a sweep of {swept_refresh} combinations of catalog, keystroke faults and runner; "
+      f"the control of 2026-12-17 is caught by {sum(c[1] for c in caught.values())} of {len(control)} scenarios and by the sweep)")
 PYEOF
 sp="$(mktree "$WORK/h")"; run --site-packages "$sp" >/dev/null
 OLDFN="$HERE/tests/fixtures/agy-inject-model-command.2026-12-17.py"
@@ -1210,8 +1645,9 @@ The handler is a function inside build_native_controls(). It is cut out of the p
 tells the server the model and the module-level names it uses, and run here with its closure names supplied: `ast` gives it stand-ins
 for everything it uses (no Omnigent needed), `module` runs it in the namespace of the real module (real JSONResponse, Response,
 httpx, asyncio, logger) with only inject_model_command, the model list and the session labels replaced. What it must do:
-  - answer within one deadline (14 s from the request): the model list is waited for with the time that is left, the labels with at
-    most 2 s, the thread that types with the deadline it is given and one more second, and the person is answered by then;
+  - answer within one deadline (13 s from the request, so that a wake of up to 5 s and 14 s at the worst are inside the server's 20 s): the
+    model list is waited for with the time that is left, the labels with at most 2 s, the thread that types with the deadline it is
+    given and one more second, and the person is answered by then;
   - ask `agy models` only when no fresh list is known;
   - pass the reason, the status and the code that inject_model_command and the model list carry on to the caller (the server shows the
     detail to the person), mark a refusal that waits for the person, and keep the generic answer for every other error;
@@ -1221,7 +1657,7 @@ The last part runs the handler and the real inject_model_command together on the
 whole chain answering by the deadline."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import ast, asyncio, gc, json, logging, textwrap, threading, time, types, urllib.parse
+import ast, asyncio, concurrent.futures, gc, json, logging, textwrap, threading, time, types, urllib.parse
 import agyfake
 
 mode, path, bridge_path = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -1257,7 +1693,7 @@ else:
           "DatabricksAuthError": AuthError, "_logger": logging.getLogger(logger_name)}
     exec(compile(ast.Module(body=constants, type_ignores=[]), path, "exec"), ns)
 DEFAULTS = {name: ns[name] for name in ("_ANTIGRAVITY_MODEL_CHANGE_BUDGET_S", "_ANTIGRAVITY_MODEL_CHANGE_SWITCH_S", "_ANTIGRAVITY_LABELS_WAIT_S", "_ANTIGRAVITY_MODEL_CHANGE_GRACE_S")}
-assert DEFAULTS == {"_ANTIGRAVITY_MODEL_CHANGE_BUDGET_S": 14.0, "_ANTIGRAVITY_MODEL_CHANGE_SWITCH_S": 6.0, "_ANTIGRAVITY_LABELS_WAIT_S": 2.0, "_ANTIGRAVITY_MODEL_CHANGE_GRACE_S": 1.0}, DEFAULTS
+assert DEFAULTS == {"_ANTIGRAVITY_MODEL_CHANGE_BUDGET_S": 13.0, "_ANTIGRAVITY_MODEL_CHANGE_SWITCH_S": 6.0, "_ANTIGRAVITY_LABELS_WAIT_S": 2.0, "_ANTIGRAVITY_MODEL_CHANGE_GRACE_S": 1.0}, DEFAULTS
 exec(compile(text, path + "#handler", "exec"), ns)
 handler = ns["_handle_antigravity_native_model_change"]
 
@@ -1426,13 +1862,36 @@ async def a_switch_that_worked(env):
     expect_answer("a switch that worked answers 204", got, 204, None)
     bridge_dir, kwargs = env.calls[0]
     deadline = kwargs.pop("deadline")
+    idle_check = kwargs.pop("idle_check", None)
     expect("the call to inject_model_command", bridge_dir == "/bridges/bridge_1" and kwargs == {"model": ROW["id"], "display_name": ROW["displayName"], "timeout_s": 5.0, "confirm_timeout_s": 5.0}, f"{bridge_dir} {kwargs}")
-    expect("... carries the ONE deadline of the handler: 14 s from the request", t0 + 14.0 <= deadline <= t1 + 14.0, f"{deadline - t0:.3f} s from the request")
+    expect("... carries the ONE deadline of the handler: 13 s from the request", t0 + 13.0 <= deadline <= t1 + 13.0, f"{deadline - t0:.3f} s from the request")
+    expect("... and the runner's own look at its conversation, for the thread to ask again (idle_check)", callable(idle_check), str(idle_check))
     await settle()
     expect("the confirmed model was recorded", env.posts == [(EVENTS, MIRROR)], str(env.posts))
     expect("... and nothing was published as a fallback", env.published == [], str(env.published))
     expect("the marker of a model change in progress is gone", not ns["_antigravity_model_changes"], str(ns["_antigravity_model_changes"]))
     expect("the background task is dropped when it is done", not ns["_background_tasks"], str(ns["_background_tasks"]))
+
+@sc()
+async def the_thread_can_ask_the_runner_again(env):
+    seen = []
+    def inner(bridge_dir, **kwargs):
+        ask_again = kwargs["idle_check"]            # called here, in the thread that types, as inject_model_command does
+        seen.append(("free", ask_again()))
+        ns["_active_turns"]["conv_1"] = 1; seen.append(("a turn is active", ask_again())); del ns["_active_turns"]["conv_1"]
+        ns["_native_pane_status"]["conv_1"] = "running"; seen.append(("the pane says running", ask_again())); ns["_native_pane_status"]["conv_1"] = "waiting"
+        seen.append(("the pane says waiting", ask_again())); del ns["_native_pane_status"]["conv_1"]
+        env.buffers["conv_1"] = [{"type": "message"}]; seen.append(("a message waits", ask_again())); env.buffers.clear()
+        env.next_seq["conv_1"] = 3; env.now_serving["conv_1"] = 2; seen.append(("a message holds a place", ask_again()))
+        env.now_serving["conv_1"] = 3; seen.append(("... and was served", ask_again()))
+        env.next_seq["conv_2"] = 9; seen.append(("a message of another conversation", ask_again()))
+        ns["_active_turns"]["conv_1"] = 1; env.next_seq["conv_1"] = 4; seen.append(("a turn and a message: the turn", ask_again()))
+    env.inject_inner = inner
+    expect_answer("the thread is run, and the switch is answered", await ask(env), 204, None)
+    expect("idle_check reports what the runner sees when it is asked: None while free, 'turn' for a turn, 'message' for a message (queued or holding a place), per conversation",
+           seen == [("free", None), ("a turn is active", "turn"), ("the pane says running", "turn"), ("the pane says waiting", "turn"), ("a message waits", "message"),
+                    ("a message holds a place", "message"), ("... and was served", None), ("a message of another conversation", None), ("a turn and a message: the turn", "turn")], str(seen))
+    await settle()
 
 @sc(cached=[dict(ROW)])
 async def the_list_is_known(env):
@@ -1444,7 +1903,7 @@ async def the_list_is_known(env):
 async def the_list_is_not_known(env):
     t0 = time.monotonic(); got = await ask(env); t1 = time.monotonic()
     expect_answer("no fresh list: it is read, and the switch goes on", got, 204, None)
-    expect("... once, with the time that is left less what the switch needs (14 - 6 = 8 s)", len(env.list_calls) == 1 and 7.0 < env.list_calls[0] <= 8.0, str(env.list_calls))
+    expect("... once, with the time that is left less what the switch needs (13 - 6 = 7 s)", len(env.list_calls) == 1 and 6.0 < env.list_calls[0] <= 7.0, str(env.list_calls))
     await settle()
 
 @sc(cached=None, list_sleep=30.0)
@@ -1690,6 +2149,10 @@ async def the_marker_goes_after_a_refusal(env):
 
 ERRORS = (
     ("busy: 409 session_busy", why("busy", 409, "session_busy"), 409, {"error": "session_busy", "detail": "the words for the person"}),
+    ("a message came in after the command was typed: 409 with the code of a pending message", why("message_pending", 409, "antigravity_native_message_pending"), 409,
+     {"error": "antigravity_native_message_pending", "detail": "the words for the person"}),
+    ("the box changed when agy was made to read its list again: 503 with its own code", why("input_changed", 503, "antigravity_native_input_changed"), 503,
+     {"error": "antigravity_native_input_changed", "detail": "the words for the person"}),
     ("text in the input box: 409, waits for the person", why("input_not_empty", 409, "antigravity_native_input_not_empty", True), 409,
      {"error": "antigravity_native_input_not_empty", "detail": "the words for the person", "waiting_on_person": True}),
     ("the list did not show: 503 with its own code", why("picker_not_shown", 503, "antigravity_native_picker_not_shown"), 503, {"error": "antigravity_native_picker_not_shown", "detail": "the words for the person"}),
@@ -1799,12 +2262,15 @@ async def a_pending_message_is_checked_after_the_model(env):
 
 # ---- the handler and the real inject_model_command together, on the real clock, each with a fake terminal of its own
 async def whole_chain():
+    asyncio.get_running_loop().set_default_executor(concurrent.futures.ThreadPoolExecutor(max_workers=32))   # one thread per terminal, whatever the machine's core count
     bridge_ns = BRIDGE_NS
     clock = agyfake.RealClock()
     agys = {"b_ok": agyfake.FakeAgy(clock), "b_hung": agyfake.FakeAgy(clock, tmux_time=99.0), "b_noanswer": agyfake.FakeAgy(clock, answer_delay=1e9),
             "b_nolist": agyfake.FakeAgy(clock, menu_delay=1e9), "b_slowtmux": agyfake.FakeAgy(clock, tmux_time=lambda agy, args: 99.0 if args[0] == "capture-pane" and agy.typed_at is not None else 0.0),
             # a terminal that has just started: a blank pane for 0.8 s; a box that has no idle footer for 0.8 s; a box that never gets one
-            "b_blank": agyfake.FakeAgy(clock, boot_delay=0.8), "b_wake": agyfake.FakeAgy(clock, footer_delay=0.8), "b_starting": agyfake.FakeAgy(clock, footer_delay=1e9)}
+            "b_blank": agyfake.FakeAgy(clock, boot_delay=0.8), "b_wake": agyfake.FakeAgy(clock, footer_delay=0.8), "b_starting": agyfake.FakeAgy(clock, footer_delay=1e9),
+            # a message takes its place in the runner's ingest line right after the command was typed (the list never shows, so the call is still waiting)
+            "b_message": agyfake.FakeAgy(clock, menu_delay=1e9, hooks=[agyfake.after_captures(1, lambda agy: env.next_seq.__setitem__("c_message", 1))])}
     saved = {name: bridge_ns[name] for name in agyfake.SEAMS if name in bridge_ns}
     agyfake.install_many(bridge_ns, agys, clock)
     try:
@@ -1840,6 +2306,10 @@ async def whole_chain():
     expect_answer("whole chain, agy that never answers: the wait for the answer is cut to what leaves the taking out its time", answer("b_noanswer"), 503,
                   words=["antigravity_native_model_unconfirmed", "did not confirm the switch", "may still apply"])
     expect("... after about 4.5 s (7 s less the 2.5 s kept back)", 4.0 < took("b_noanswer") < 5.5, f"{took('b_noanswer'):.2f} s")
+    expect_answer("whole chain, a message that takes its place in the ingest line after the command was typed: the thread asks the runner again, Enter is not pressed, the command is taken out, 409", answer("b_message"), 409,
+                  words=["antigravity_native_message_pending", "Enter was not pressed", "no command was submitted"], notwords=["nothing was typed", "session_busy"])
+    expect("... at once (not after the wait for the list), and the box is empty", took("b_message") < 2.0 and agys["b_message"].box == "" and agys["b_message"].keys == [agyfake.TYPED, *agyfake.CLEAR],
+           f"{took('b_message'):.2f} s, box {agys['b_message'].box!r}, keys {agys['b_message'].keys}")
     expect_answer("whole chain, a list that never shows: the wait for it is cut too", answer("b_nolist"), 503, words=["antigravity_native_picker_not_shown", "did not show the requested model choice", "no command was submitted"])
     expect("... after about 2.5 s (7 - 2.5 - 2)", 2.0 < took("b_nolist") < 3.5, f"{took('b_nolist'):.2f} s")
     expect_answer("whole chain, tmux that hangs once the command is typed: the call ends at the deadline, and says the text could not be taken out", answer("b_slowtmux"), 503,
@@ -1855,14 +2325,14 @@ async def whole_chain_with_a_slow_list():
     expect("... after that 1 s", 0.8 < took < 1.6 and len(env.list_calls) == 1 and 0.8 < env.list_calls[0] <= 1.0, f"{took:.2f} s, {env.list_calls}")
 
 async def whole_chain_with_the_real_constants():
-    """The constants as they are shipped (a 14 s deadline, 1 s of grace, 6 s kept for the switch): the worst cases are over by 15 s."""
+    """The constants as they are shipped (a 13 s deadline, 1 s of grace, 6 s kept for the switch): the worst cases are over by 14 s."""
     bridge_ns = BRIDGE_NS
     clock = agyfake.RealClock()
     hung = agyfake.FakeAgy(clock, tmux_time=99.0)
     saved = {name: bridge_ns[name] for name in agyfake.SEAMS if name in bridge_ns}
     agyfake.install_many(bridge_ns, {"d_slowlist": hung}, clock)
     release = threading.Event()
-    env = Env(cached=None, list_sleep=7.5, bridges={"c_stuck": "d_stuck", "c_slowlist": "d_slowlist"})
+    env = Env(cached=None, list_sleep=6.5, bridges={"c_stuck": "d_stuck", "c_slowlist": "d_slowlist"})
     real = bridge_ns["inject_model_command"]
     def inner(bridge_dir, **kwargs):
         if bridge_dir.name == "d_stuck":
@@ -1886,20 +2356,24 @@ async def whole_chain_with_the_real_constants():
             else:
                 bridge_ns.pop(name, None)
     expect_answer("real constants, a call that never returns: the person is answered, 503 with the time as the reason", stuck[0], 503, words=["antigravity_native_model_timeout", "may still be applied"])
-    expect("... at the deadline plus the grace: 15 s, and not later", 14.5 < stuck[1] < 15.5, f"{stuck[1]:.2f} s")
-    expect_answer("real constants, `agy models` that takes 7.5 s and a terminal that does not answer: stopped by the function at the deadline", slowlist[0], 503, words=["antigravity_native_model_timeout", "did not answer in time"], notwords=["did not finish the model change"])
-    expect("... at 14 s, and not later than the deadline plus the grace", 13.5 < slowlist[1] < 15.0, f"{slowlist[1]:.2f} s")
-    expect("... after the one run of `agy models` that both used", env.list_calls and all(7.9 < budget <= 8.0 for budget in env.list_calls), str(env.list_calls))
+    expect("... at the deadline plus the grace: 14 s, and not later", 13.5 < stuck[1] < 14.5, f"{stuck[1]:.2f} s")
+    expect_answer("real constants, `agy models` that takes 6.5 s and a terminal that does not answer: stopped by the function at the deadline", slowlist[0], 503, words=["antigravity_native_model_timeout", "did not answer in time"], notwords=["did not finish the model change"])
+    expect("... at 13 s, and not later than the deadline plus the grace", 12.5 < slowlist[1] < 14.0, f"{slowlist[1]:.2f} s")
+    expect("... after the one run of `agy models` that both used", env.list_calls and all(6.9 < budget <= 7.0 for budget in env.list_calls), str(env.list_calls))
 
 async def whole_chain_with_the_real_constants_and_a_terminal_that_starts():
     """The constants as they are shipped, and a conversation whose terminal has just started (its box has no idle footer yet): waited for
-    for the 8.5 s that the 14 s deadline leaves (14 - 5.5), and then answered as 'still starting', long before the 15 s of the worst case."""
+    for the 7.5 s that the 13 s deadline leaves (13 - 5.5), and then answered as 'still starting', long before the 14 s of the worst case.
+    One terminal is a wake as the real run saw it: the idle footer comes 0.55 s after the start, and agy's catalog is not loaded until 2 s,
+    so the list the command opens reads 'No matches' until agy is made to read it again."""
     bridge_ns = BRIDGE_NS
     clock = agyfake.RealClock()
     saved = {name: bridge_ns[name] for name in agyfake.SEAMS if name in bridge_ns}
+    agys_cold = agyfake.FakeAgy(clock, footer_delay=0.55, catalog_delay=2.0, **agyfake.REAL)
     agyfake.install_many(bridge_ns, {"d_wake": agyfake.FakeAgy(clock, footer_delay=2.5), "d_blank": agyfake.FakeAgy(clock, boot_delay=2.5, boot_screen="header"),
-                                     "d_starting": agyfake.FakeAgy(clock, footer_delay=1e9)}, clock)
-    env = Env(bridges={"c_wake": "d_wake", "c_blank": "d_blank", "c_starting": "d_starting"})     # the list is known: the page's model menu has read it
+                                     "d_starting": agyfake.FakeAgy(clock, footer_delay=1e9),
+                                     "d_cold": agys_cold}, clock)
+    env = Env(bridges={"c_wake": "d_wake", "c_blank": "d_blank", "c_starting": "d_starting", "c_cold": "d_cold"})     # the list is known: the page's model menu has read it
     env.inject_inner = bridge_ns["inject_model_command"]
     env.install()
     ns.update(DEFAULTS)
@@ -1908,7 +2382,7 @@ async def whole_chain_with_the_real_constants_and_a_terminal_that_starts():
         async def one(conv):
             got = await ask(env, conv=conv)
             return got, time.monotonic() - started
-        wake, blank, starting = await asyncio.gather(one("c_wake"), one("c_blank"), one("c_starting"))
+        wake, blank, starting, cold = await asyncio.gather(one("c_wake"), one("c_blank"), one("c_starting"), one("c_cold"))
         await settle()
     finally:
         for name in agyfake.SEAMS:
@@ -1920,8 +2394,13 @@ async def whole_chain_with_the_real_constants_and_a_terminal_that_starts():
     expect("real constants, a pane that shows only the header for 2.5 s: waited for, then switched, 204", blank[0] == (204, None) and 2.3 < blank[1] < 4.0, f"{blank[0]} {blank[1]:.2f} s")
     expect_answer("real constants, a box that never gets its idle footer: 'still starting', nothing typed", starting[0], 503,
                   words=["antigravity_native_not_ready", "still starting", "nothing was typed"], notwords=["Wait until Antigravity is idle", "session_busy"])
-    expect("... after the 8.5 s that the deadline leaves for the wait, and well before the 15 s", 8.0 < starting[1] < 9.5, f"{starting[1]:.2f} s")
-    expect("... the server was told the two models that were switched, and no other", sorted(url for url, _ in env.posts) == ["/v1/sessions/c_blank/events", "/v1/sessions/c_wake/events"], str(env.posts))
+    expect("... after the 7.5 s that the deadline leaves for the wait, and well before the 14 s", 7.0 < starting[1] < 8.5, f"{starting[1]:.2f} s")
+    expect("real constants, a wake as the real run saw it (idle footer at 0.55 s, a list that reads 'No matches' until agy is made to read it again): switched, 204, after about 2.5 s",
+           cold[0] == (204, None) and 2.0 < cold[1] < 4.5, f"{cold[0]} {cold[1]:.2f} s")
+    expect("... by a pair of keystrokes that leaves the box as it was (more than one, since the first came before the catalog), then Enter",
+           agys_cold.keys[0] == agyfake.TYPED and agys_cold.keys[-1] == agyfake.ENTER and 2 <= (len(agys_cold.keys) - 2) // 2 <= 3 and
+           all(agys_cold.keys[index:index + 2] == [agyfake.BSPACE, ("text", agyfake.MODEL[-1])] for index in range(1, len(agys_cold.keys) - 1, 2)), str(agys_cold.keys))
+    expect("... the server was told the three models that were switched, and no other", sorted(url for url, _ in env.posts) == ["/v1/sessions/c_blank/events", "/v1/sessions/c_cold/events", "/v1/sessions/c_wake/events"], str(env.posts))
 
 for name, function in SCENARIOS:
     try:
