@@ -28,8 +28,10 @@
 #
 #   A  clean replacement. Exit status 0, ok, `upgrade` says applied from 0.16.0 to 0.23.0; Omnigent 0.23.0 runs, with every pin of the
 #      lock and psutil, httpx and PyYAML; the plugin's maintenance guard passes, also when run again on its own; the kit's patches are
-#      in place; no omnigent 0.16.0 is left outside uv's cache; nothing is left beside the environment (no aside copy); a second
-#      `install-dependencies` finds nothing to do.
+#      in place; the old copy is KEPT as the way back (the plugin build that lib/pins.sh pins): it is the one thing beside
+#      the environment, `uv/tools/omnigent.previous`, file for file as the old environment was, with `replace/previous.json` and a
+#      `previousOmnigent` in `pi-omnigent status`; no omnigent 0.16.0 is left anywhere else outside uv's cache and no aside copy
+#      is; a second `install-dependencies` finds nothing to do and leaves the kept copy alone.
 #      Run against plugin 0.3.45-antigravity.0 (the build that lib/pins.sh pins; its source commit is in
 #      candidate-packages/manifest.json) this is expected to PASS.
 #
@@ -330,9 +332,10 @@ PYEOF
 guard_json() {      # guard_json OUT: the plugin's maintenance guard, run on its own, the way the plugin runs it
   in_world "$TOOL/bin/python" -I -B "$PI/plugins/pi-omnigent-plugin/src/maintenance_preservation.py" --omnigent-bin "$LAUNCHER" --state-dir "$STATE" > "$1" 2>"$1.err"
 }
-stray_omnigent() {  # old-version dist-info of the omnigent family anywhere in the state, except uv's cache (which keeps what it unpacked)
-  find "$STATE" -path "$STATE/uv-cache" -prune -o -name "omnigent*-$OLD_OMNIGENT.dist-info" -print 2>/dev/null
+stray_omnigent() {  # old-version dist-info of the omnigent family anywhere in the state, except uv's cache (which keeps what it unpacked) and the copy the plugin keeps as the way back
+  find "$STATE" \( -path "$STATE/uv-cache" -o -path "$STATE/uv/tools/omnigent.previous" \) -prune -o -name "omnigent*-$OLD_OMNIGENT.dist-info" -print 2>/dev/null
 }
+tools_with_kept() { printf '%somnigent.previous ' "$1"; }   # tools_with_kept NAMES: the listing of uv/tools after a replacement that was accepted: the environment and the old copy kept beside it
 
 install_dependencies() {  # install_dependencies PI TAG [--update] [NAME=VALUE ...]: foreground, logs <TAG>.json/.err, sets RC
   local pi="$1" tag="$2" flag="" ; shift 2
@@ -444,14 +447,26 @@ scenario_a() {
   fi
   expect_equal "no omnigent $OLD_OMNIGENT dist-info outside uv's cache" "$(stray_omnigent | tr '\n' ' ')" ""
   expect_equal "launcher points into the tool environment" "$(readlink "$LAUNCHER" 2>/dev/null | sed "s#^$TOOL/##")" "bin/omnigent"
-  expect_equal "nothing beside the environment under uv/tools" "$(names_in "$STATE/uv/tools")" "$tools_before"
+  expect_equal "beside the environment under uv/tools: the old copy, kept, and nothing else" "$(names_in "$STATE/uv/tools")" "$(tools_with_kept "$tools_before")"
   expect_equal "nothing new in bin" "$(names_in "$STATE/bin")" "$bin_before"
+  manifest "$STATE/uv/tools/omnigent.previous" "$LOGS/A-kept.manifest" >/dev/null
+  if cmp -s "$LOGS/A-old-tool.manifest" "$LOGS/A-kept.manifest"; then pass "the kept copy is the old environment, file for file ($(wc -l < "$LOGS/A-old-tool.manifest") entries)"
+  else fail "the kept copy is not the old environment: $(wc -l < "$LOGS/A-kept.manifest") entries, $(wc -l < "$LOGS/A-old-tool.manifest") before; $(diff "$LOGS/A-old-tool.manifest" "$LOGS/A-kept.manifest" | grep -c '^<') of them gone or changed"; fi
+  expect_equal "replace/previous.json: the version it keeps" "$(jfield "$STATE/replace/previous.json" from)" "$OLD_OMNIGENT"
+  expect_equal "replace/previous.json: the version that replaced it" "$(jfield "$STATE/replace/previous.json" to)" "$NEW_OMNIGENT"
+  if [ -e "$STATE/uv/tools/omnigent.aside" ] || [ -e "$STATE/replace/journal.json" ]; then fail "an aside copy or a journal is left"; else pass "no aside copy and no journal are left"; fi
+  in_world "$PI/bin/pi-omnigent" status > "$LOGS/A-status.json" 2> "$LOGS/A-status.err"
+  expect_equal "pi-omnigent status: previousOmnigent.version" "$(jfield "$LOGS/A-status.json" previousOmnigent.version)" "$OLD_OMNIGENT"
+  expect_equal "pi-omnigent status: previousOmnigent.replacedBy" "$(jfield "$LOGS/A-status.json" previousOmnigent.replacedBy)" "$NEW_OMNIGENT"
+  expect_equal "pi-omnigent status: previousOmnigent.command" "$(jfield "$LOGS/A-status.json" previousOmnigent.command)" "pi-omnigent repair --rollback"
 
   install_dependencies "$PI" A-again
   expect_equal "a second install-dependencies: exit status" "$RC" 0
   expect_equal "a second install-dependencies: changed" "$(jfield "$LOGS/A-again.json" changed)" false
   case "$(jfield "$LOGS/A-again.json" upgrade)" in null|'<missing>') pass "a second install-dependencies: no upgrade reported" ;; *) fail "a second install-dependencies reports an upgrade: $(jfield "$LOGS/A-again.json" upgrade)" ;; esac
   expect_equal "a second install-dependencies: guard" "$(jfield "$LOGS/A-again.json" maintenancePreservation.ok)" true
+  manifest "$STATE/uv/tools/omnigent.previous" "$LOGS/A-kept-again.manifest" >/dev/null
+  if cmp -s "$LOGS/A-old-tool.manifest" "$LOGS/A-kept-again.manifest"; then pass "a second install-dependencies: the kept copy is still there, as it was"; else fail "a second install-dependencies changed or lost the kept copy"; fi
   if [ "$SC_FAIL" != 0 ]; then tail_of "$json" 40; tail_of "$LOGS/A-upgrade.err" 10; fi
   end_scenario
 }
@@ -534,8 +549,11 @@ scenario_b() {
   expect_equal "retry: ok" "$(jfield "$LOGS/B-retry.json" ok)" true
   expect_equal "retry: omnigent of the tool environment" "$(tool_version)" "$NEW_OMNIGENT"
   expect_equal "retry: maintenance guard" "$(jfield "$LOGS/B-retry.json" maintenancePreservation.ok)" true
-  expect_equal "retry: no omnigent $OLD_OMNIGENT dist-info outside uv's cache" "$(stray_omnigent | tr '\n' ' ')" ""
-  expect_equal "retry: nothing beside the environment under uv/tools" "$(names_in "$STATE/uv/tools")" "$tools_before"
+  expect_equal "retry: no omnigent $OLD_OMNIGENT dist-info outside uv's cache and the kept copy" "$(stray_omnigent | tr '\n' ' ')" ""
+  expect_equal "retry: beside the environment under uv/tools: the old copy, kept, and nothing else" "$(names_in "$STATE/uv/tools")" "$(tools_with_kept "$tools_before")"
+  manifest "$STATE/uv/tools/omnigent.previous" "$LOGS/B-kept.manifest" >/dev/null
+  if cmp -s "$LOGS/B-old-tool.manifest" "$LOGS/B-kept.manifest"; then pass "retry: the kept copy is the old environment, file for file ($(wc -l < "$LOGS/B-old-tool.manifest") entries)"
+  else fail "retry: the kept copy is not the old environment ($(wc -l < "$LOGS/B-kept.manifest") entries, $(wc -l < "$LOGS/B-old-tool.manifest") before)"; fi
   if [ "$SC_FAIL" != 0 ]; then tail_of "$json" 30; tail_of "$LOGS/B-upgrade.err" 10; fi
   end_scenario
 }
