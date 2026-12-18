@@ -1076,8 +1076,9 @@ report_omnigent_upgrade() {
   while IFS= read -r line; do warn "$line"; done <<< "$out"
   # On a Mac the host outlives Pi Web, and the plugin's own stop of it looks for the process in /proc, which a Mac does not have
   # (docs/OPERATIONS-GOTCHAS.md section 28, "On a Mac"): the command above cannot stop the host there, so the host is stopped by hand first.
+  # (plugin 0.3.45-antigravity.0): the sentence below depends on how that plugin build finds and stops its host; check it against that build.
   if [ "$(pa_os)" = macos ]; then
-    warn "On a Mac the plugin ($PIN_OMNIGENT_PLUGIN_VERSION) cannot find its own host to stop it, so the command above leaves the host running and the replacement stays pending: stop the host by hand first, with HOME=\"$PA_HOME_DIR\" OMNIGENT_CONFIG_HOME=\"$PA_HOME_DIR/.omnigent\" \"${PI_AGENT_DATA_DIR:-$PA_DATA_DIR}/omnigent-plugin/uv/tools/omnigent/bin/omnigent\" host stop, and then run the command above (docs/OPERATIONS-GOTCHAS.md section 28, \"On a Mac\")."
+    warn "On a Mac the plugin cannot find its own host to stop it (plugin $PIN_OMNIGENT_PLUGIN_VERSION), so the command above leaves the host running and the replacement stays pending: stop the host by hand first, with HOME=\"$PA_HOME_DIR\" OMNIGENT_CONFIG_HOME=\"$PA_HOME_DIR/.omnigent\" \"${PI_AGENT_DATA_DIR:-$PA_DATA_DIR}/omnigent-plugin/uv/tools/omnigent/bin/omnigent\" host stop, and then run the command above (docs/OPERATIONS-GOTCHAS.md section 28, \"On a Mac\")."
   fi
   return 0
 }

@@ -72,7 +72,7 @@ PA_ENVX=(PA_TEST_OS=macos)
 out="$(run report_omnigent_upgrade)"
 n="$(printf '%s\n' "$out" | grep -c 'WARN')"
 [ "$n" = 4 ] && ok "on a Mac the same three lines and a fourth, each a warning" || no "four warning lines on a Mac" "$n: $out"
-case "$out" in *"On a Mac the plugin ($PIN_OMNIGENT_PLUGIN_VERSION) cannot find its own host to stop it, so the command above leaves the host running and the replacement stays pending: stop the host by hand first, with HOME=\"$PA/home\" OMNIGENT_CONFIG_HOME=\"$PA/home/.omnigent\" \"$PA/data/omnigent-plugin/uv/tools/omnigent/bin/omnigent\" host stop, and then run the command above (docs/OPERATIONS-GOTCHAS.md section 28, \"On a Mac\")."*)
+case "$out" in *"On a Mac the plugin cannot find its own host to stop it (plugin $PIN_OMNIGENT_PLUGIN_VERSION), so the command above leaves the host running and the replacement stays pending: stop the host by hand first, with HOME=\"$PA/home\" OMNIGENT_CONFIG_HOME=\"$PA/home/.omnigent\" \"$PA/data/omnigent-plugin/uv/tools/omnigent/bin/omnigent\" host stop, and then run the command above (docs/OPERATIONS-GOTCHAS.md section 28, \"On a Mac\")."*)
   ok "...naming the plugin, the host stop of this install (HOME, OMNIGENT_CONFIG_HOME and the Omnigent of the plugin's own folder), the command above and where it is written" ;;
   *) no "the line for a Mac" "$out" ;; esac
 case "$out" in *"$BIN repair --update"*"On a Mac"*) ok "...after the command it refers to" ;; *) no "the Mac line comes after the command" "$out" ;; esac
