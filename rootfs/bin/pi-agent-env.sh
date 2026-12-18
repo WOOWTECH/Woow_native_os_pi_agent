@@ -65,8 +65,12 @@ fi
 # every dependency of it afresh, to its newest release that day: releases that nobody has run together with this
 # Omnigent -- and on an Intel Mac, ones that publish no x86_64 macOS wheel (cryptography >= 49,
 # argon2-cffi-bindings 26), which uv then builds from source and a Mac cannot finish. So that install resolves
-# against the hash-locked requirements the omnigent stage installed from, on every platform (before 0.2.19:
-# on Intel Macs only); they carry Intel-only pins for those two packages. The variable is read only by the edit
+# against the requirements lock that the omnigent stage installed from (vendor/omnigent-requirements.lock, kept as
+# omnigent/requirements.lock), on every platform (before 0.2.19: on Intel Macs only); it carries Intel-only pins for
+# those two packages. The lock has hashes, but this use of it does not check them: it reaches uv as --constraints,
+# which pins versions and verifies nothing (`uv tool install` has no --require-hashes). Hashes are checked by the
+# omnigent stage's own `uv pip sync --require-hashes` and by the plugin's download before it replaces an Omnigent
+# that it already manages, not by the plugin's first installation. The variable is read only by the edit
 # that the plugin patches (omnigent-plugin-model-options-hook-patch.mjs, on a Mac the darwin patch as well) make to
 # the plugin's installer, which hands it to that one `uv tool install` as --constraints, so no other uv on this PATH
 # is affected. Set only while that file is readable, so nothing is passed before the omnigent stage has run;

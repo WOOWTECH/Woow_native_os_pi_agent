@@ -46,8 +46,10 @@
  * sdists, and the cryptography build fails even with the Command Line Tools:
  * there are no OpenSSL headers to find. The edit adds
  * `--constraints $PI_OMNIGENT_UV_CONSTRAINTS` to that command when the variable
- * is set. pi-agent-env.sh sets it to the hash-locked requirements the omnigent
- * stage installed from, which pin wheel-backed releases for that platform.
+ * is set. pi-agent-env.sh sets it to the requirements lock the omnigent stage
+ * installed from, which pins wheel-backed releases for that platform. The lock
+ * has hashes, but as constraints it pins versions only: uv tool install has no
+ * --require-hashes and checks none.
  * Measured on an Intel Mac (macOS 13.7, uv 0.12.10) with source builds
  * forbidden: the install succeeds with the constraints and resolves
  * cryptography 48.0.1 and argon2-cffi-bindings 25.1.0. Since 0.2.19 the
@@ -120,9 +122,9 @@ const BWRAP_NEW = "if (platform !== 'darwin' && !discovery.bwrap?.available) war
 const UV_MARKER = 'uv-constraints (Woow native installer)';
 const UV_OLD = "if (action === 'update') args.push('--force');";
 const UV_NEW = `if (action === 'update') args.push('--force');
-      // ${UV_MARKER}: pi-agent-env.sh sets this, on every platform, to the hash-locked
-      // requirements the omnigent stage installed from. Resolved afresh, the install would take
-      // the newest release of every dependency, and on an Intel Mac some with no x86_64 wheel.
+      // ${UV_MARKER}: pi-agent-env.sh sets this, on every platform, to the kit's requirements lock (the file
+      // the omnigent stage installed from). As constraints it pins versions and checks no hash. Resolved afresh,
+      // the install would take the newest release of every dependency, and on an Intel Mac some with no x86_64 wheel.
       if (env.PI_OMNIGENT_UV_CONSTRAINTS) args.push('--constraints', env.PI_OMNIGENT_UV_CONSTRAINTS);`;
 
 // src/installer.mjs: the re-discovery right after that install.

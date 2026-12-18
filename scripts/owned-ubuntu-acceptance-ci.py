@@ -35,7 +35,7 @@ HANDOFF = 'tests/owned-acceptance-component-handoff.json'
 # The page that records the review, and the only files that may change between the last reviewed commit and a release.
 REVIEW = 'docs/OWNED-DRAFT-AUTHORITY-REVIEW.md'
 REVIEW_FILES = {REVIEW, LOCK, FREEZE, HANDOFF, 'tests/owned-acceptance-component-source.tar.gz'}
-INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': '169fd1adc1f0d19c6184fcfd2a7015c00dd3c5bb31f78b6170d6567d153ec067', 'count': 51, 'bytes': 20550}
+INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': '3683ce252bdb88748458e0d20917416695d470144d5df16be37c7069d23aa87a', 'count': 51, 'bytes': 20550}
 PLUGIN_SHA = 'd372920e3d22ce4ecf948df4c9be34413ddaf7fd0a0c769dc51c62775acb23ca'
 PACKAGER = {'path': 'scripts/build-piweb-artifact.sh',
             'sha256': '157eae7044a6dcb641f60306fb60cf1e2d024be9c64130ca714a170648ad0263',
@@ -383,11 +383,21 @@ def save(directory, name, value):
         os.fsync(out.fileno())
 
 
+# The most that git() accepts from one Git command. The longest answer it is asked for is the list of files that
+# changed between the last reviewed commit and a release (`git diff -z --name-only`): one path for each file. For
+# 0.2.19 that was 116 files and 4,330 bytes when this was written, just over the old limit of 4096 bytes, and the
+# release then held with GIT_IDENTITY, which names neither the files nor the cause (CHANGED_AFTER_REVIEW). Four MiB is
+# room for tens of thousands of paths; an answer beyond it is a hold of its own, GIT_OUTPUT_TOO_LARGE.
+GIT_OUTPUT_MAXIMUM = 4 * 1024 * 1024
+
+
 def git(*args, source=None):
     result = subprocess.run(['/usr/bin/git', '-C', str(SOURCE if source is None else source), *args],
                             env=MINIMAL, stdin=subprocess.DEVNULL,
                             capture_output=True, timeout=10, check=False)
-    need(result.returncode == 0 and len(result.stdout) <= 4096, 'GIT_IDENTITY')
+    need(result.returncode == 0, 'GIT_IDENTITY')
+    need(len(result.stdout) <= GIT_OUTPUT_MAXIMUM,
+         'GIT_OUTPUT_TOO_LARGE: `git %s` printed %d bytes, and this check reads at most %d.' % (args[0], len(result.stdout), GIT_OUTPUT_MAXIMUM))
     return result.stdout.decode().rstrip('\n')
 
 

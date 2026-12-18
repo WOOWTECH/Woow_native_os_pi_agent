@@ -66,12 +66,12 @@
       "sha256": "18e0cb8434c66629fa556750bfccd33948e8535c907eb33d4dd150abcced79a0"
     },
     {
-      "bytes": 161988,
-      "gitBlob": "2035025fe2f21184f617d56ab39781753c5a2f5d",
+      "bytes": 181572,
+      "gitBlob": "85100540da7ffb9ad2e74bd98bbcf2fe50b2b2b7",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/TESTING.md",
-      "sha256": "0bcda2f7739d41107be3eea35524097f6353044b9c614049a7fe59bfe13dd4d0"
+      "sha256": "ba0c3eaa27e0e4a722efdcd897b2fbee0c0f88a3dc4a17aaa4cdc6242b8e0b5c"
     },
     {
       "bytes": 3477,
@@ -98,12 +98,12 @@
       "sha256": "481dd5c7f22126af7ae950a22fe049a8d5a02ca21d1b8f32e2ac733045b2fb4d"
     },
     {
-      "bytes": 41049,
-      "gitBlob": "b7189be2a2a1a6448f375c43f74dd2a5d018afd0",
+      "bytes": 41817,
+      "gitBlob": "d7b5a2601c33e64a54fd8a4c62291af80ac9516f",
       "gitMode": "100644",
       "mode": 420,
       "path": "scripts/owned-ubuntu-acceptance-ci.py",
-      "sha256": "fd26f35bda49ccc12e35a0c974e9cec45e603f611baf19cae9349c5be317d6a9"
+      "sha256": "cb76796ad67dc7a33b3b47c886ddeaa7c9fd5f4d8eafbf3d69b68947bf6a16ab"
     },
     {
       "bytes": 18566,
@@ -203,11 +203,11 @@
     },
     {
       "bytes": 67428,
-      "gitBlob": "b7c9c5d2cf2bde181a0e4c2952c2da984b4f8e67",
+      "gitBlob": "1deef9e20330f74d719cae297da08a9df861f4c8",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/owned_native_acceptance.py",
-      "sha256": "3d09148153e54dc7cf5843076dedf5e3573973458c3c1c35de76a8fc1abfd02e"
+      "sha256": "f44851c1cca633a86446c422ac00fb4efb0a3e26b2daa2f6c479f5720b9d87b1"
     },
     {
       "bytes": 47284,
@@ -234,12 +234,12 @@
       "sha256": "2023ab29ae20656a3adfa1b646342c4ca515759b07337c56adc5cbd27429e6dd"
     },
     {
-      "bytes": 76659,
-      "gitBlob": "b149413c10105398819dfb4e2611c899e9e4a960",
+      "bytes": 82842,
+      "gitBlob": "7fca89569ed7525c7cb585c4c7d5957699a764ac",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/test_owned_ci_authority.py",
-      "sha256": "535454ca6cd6a6bc25c8d7cce9afe8320b10ad2bba9d5d5b3284149d156b142f"
+      "sha256": "54d1296a357c88c1968630ae660454641b83bae8aa07b77da704e0254f6842d2"
     },
     {
       "bytes": 82780,
@@ -352,5 +352,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "e8bf0f2d195fead56029e9311aa73293e108cac5c1c1467d1ee313341f4f6995"
+  "sourceRowsSha256": "b0b409d96622122adcd62bf76f2c883eaeea99bcc852224fd8b04fa0beea0527"
 }
