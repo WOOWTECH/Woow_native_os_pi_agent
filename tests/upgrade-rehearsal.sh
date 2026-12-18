@@ -53,18 +53,63 @@
 #      the old environment is untouched while the download runs, and a failed run reports the cause and that the old Omnigent
 #      stays. Where a wording differs, set the two patterns.
 #
-# NOT COVERED: SIGTERM of the command in the middle of the download or of the install, a cold cache with the network cut off
-# (review upgrade-path M3 asks for both), `pi-omnigent repair --update` and the whole thing on a Mac, a running host or a process that
-# runs from the old environment, and the dependency set of a real host (the old world is built from the lock of v0.2.18, so only four
+# MORE SCENARIOS, for a person to run by hand: UPGRADE_SCENARIOS="G1 G2 G3 G4 K" (the CI job runs A and B only, one invocation each).
+# Each builds its own old world and puts the new kit and plugin over it, as A and B do, and deletes both when it ends; the scenarios
+# are written against the plugin that lib/pins.sh pins (its source commit is in candidate-packages/manifest.json), which keeps the old
+# copy of Omnigent beside the new one, so a replacement that ended is checked with that copy kept, file for file.
+#
+#   G1  the network is cut: HTTPS_PROXY, HTTP_PROXY and ALL_PROXY (both spellings) point at a port where nothing listens, and the uv
+#       cache is removed first. The command fails within 240 s with ok false, says why (UPGRADE_REASON_PATTERN) and that the old
+#       Omnigent was kept (UPGRADE_KEPT_PATTERN); the old environment is file for file as it was, with nothing beside it; with the
+#       network back an `install-dependencies --update` ends on 0.23.0 (exit 0, ok, every pin of the lock, the guard verified).
+#   G2  SIGKILL to the whole process group while the packages are downloading (the index of B holds the wheel of omnigent 0.23.0 back
+#       for 240 s): status 137, no process of the group left, the old environment file for file; the next plain
+#       `install-dependencies` leaves a whole environment, the old one or the new one; an `--update` after it ends on 0.23.0 (on a host
+#       that is on 0.23.0 already it is a reinstall, and what the plugin then does with the kept copy is only reported).
+#   G3  SIGKILL after uv has installed the new copy and before the old copy is dropped (the old copy is aside, uv's receipt is
+#       written). The next plain `install-dependencies` finishes the replacement (step `recovery` `committed`): 0.23.0, every pin, the
+#       guard verified, the old copy kept; a further run finds nothing to do.
+#   G4  the index goes away at the moment the old copy has been set aside. The replacement still succeeds, because the install after
+#       the download is offline: exit 0, `upgrade` applied from 0.16.0 to 0.23.0, the guard verified, the old copy kept.
+#   K   SIGKILL UPGRADE_K_DELAY seconds (1.0) after the old copy was set aside, sent by a parent that does not collect the killed
+#       command for UPGRADE_K_HOLD seconds (90): tests/upgrade_rehearsal_zombie_parent.py. The owner of the plugin's lock is then a
+#       zombie (state Z) while the next plain run starts and while it ends. Asserted: that run does not answer OPERATION_BUSY, exits 0,
+#       puts the old copy back (step `recovery` `restored`) and leaves a whole environment (a plugin that tries again at once ends on
+#       0.23.0 in the same run); when the zombie is gone a plain run works as well; an `--update` ends on 0.23.0.
+#       UPGRADE_K_EXPECT=busy is the control for a plugin that does not free the lock of a killed command: the first plain run must
+#       then answer OPERATION_BUSY while the old copy is still aside, and the run after the zombie's end must work.
+#
+# DONE BY HAND ONLY, no script is kept (docs/TESTING.md has what each measured on 2026-12-18 against the plugin's source commit d23a1eb):
+#   L  the kept copy. After a replacement the old environment is kept, file for file (A and B check that), with `replace/previous.json`
+#      (A checks `from` and `to`; L also read `schema`, `keptAt` and `links`) and `pi-omnigent status` shows `previousOmnigent` (A checks
+#      the version, `replacedBy` and the command; L also checked that `since` and `until` are exactly 604,800 s = 7 days apart); the
+#      doctor's `omnigent` check stays ok and reports `previous.version`; a plain `install-dependencies` leaves the copy; with
+#      `keptAt` edited to 8 days ago the next plain run lets it go.
+#   M  `pi-omnigent repair --rollback`: refused while a process runs from the new copy (OMNIGENT_UPGRADE_PENDING, naming what runs,
+#      nothing changed); with none, in about 4 s the old environment is back file for file and the guard verifies it, no copy and no
+#      record are kept, the update is held back with the reason `rollback-requested`; a second `--rollback` answers
+#      ROLLBACK_UNAVAILABLE; a plain `install-dependencies` does not update (step `omnigent update blocked`); `--update` goes to
+#      0.23.0 again and keeps the old copy again.
+#   N  a host that connects from the new copy: `connect` to a port where nothing listens fails with SERVER_UNREACHABLE, the kept copy
+#      stays, and the error that is left says that `pi-omnigent repair --rollback` puts the old copy back; `connect` to a real
+#      Omnigent 0.23.0 server on the loopback interface (accounts auth) succeeds, the host runs from the new copy, and the plugin lets
+#      the kept copy and its record go (`--rollback` then answers ROLLBACK_UNAVAILABLE).
+#
+# NOT COVERED by any scenario: SIGTERM of the command in the middle of the download or of the install (G2 and G3 send SIGKILL),
+# `pi-omnigent repair --update` and the whole thing on a Mac, a running host or a process that runs from the old environment (M and N
+# were done by hand), and the dependency set of a real host (the old world is built from the lock of v0.2.18, so only four
 # pins differ from the new one; UPGRADE_OLD_RESOLUTION=fresh resolves the old pins afresh, as a host did, 45 of 94 differed on
 # 2026-12-18, but then the old world moves with PyPI).
 #
 # Exit status: 0 every selected scenario passed; 1 an assertion failed (the lines starting with FAIL say which); 2 the rehearsal could
 # not be set up (a world could not be built, no clone of the commit, no network): that says nothing about the code under test.
 #
-# Settings (environment): UPGRADE_SCENARIOS, UPGRADE_OLD_COMMIT (default the commit of v0.2.18), UPGRADE_OLD_RESOLUTION (locked|fresh),
-# UPGRADE_STALL_SECONDS, UPGRADE_TIMEOUT_SECONDS (per command, 900), UPGRADE_MIN_FREE_MB (the scenario does not start below it, 3000),
-# UPGRADE_REASON_PATTERN, UPGRADE_KEPT_PATTERN (egrep, case-insensitive), UPGRADE_PLUGINS_WITHOUT_RESTORE, UPGRADE_KEEP=1 (keep
+# Settings (environment): UPGRADE_SCENARIOS (A B G1 G2 G3 G4 K, default "A B"), UPGRADE_OLD_COMMIT (default the commit of v0.2.18),
+# UPGRADE_OLD_RESOLUTION (locked|fresh), UPGRADE_STALL_SECONDS, UPGRADE_TIMEOUT_SECONDS (per command, 900), UPGRADE_MIN_FREE_MB (the
+# scenario does not start below it, 3000), UPGRADE_REASON_PATTERN, UPGRADE_KEPT_PATTERN (egrep, case-insensitive),
+# UPGRADE_PLUGINS_WITHOUT_RESTORE, for K: UPGRADE_K_DELAY (seconds from the set-aside of the old copy to the SIGKILL, 1.0),
+# UPGRADE_K_HOLD (seconds that the parent leaves the killed command uncollected, 90), UPGRADE_K_EXPECT (free|busy, free) and
+# UPGRADE_ZOMBIE_PARENT (the parent's program, default tests/upgrade_rehearsal_zombie_parent.py), UPGRADE_KEEP=1 (keep
 # the worlds of the scenarios, for a look afterwards; the logs are always kept), and UPGRADE_NEW_PLUGIN_TGZ=FILE: rehearse this
 # plugin archive as the new one, before lib/pins.sh pins it (the kit's patches are applied to it as to a pinned one; its sha256 is
 # printed and not compared with any pin; scenario B is then judged without the "known gap" label, whatever its version).
@@ -81,6 +126,11 @@ REASON_PATTERN="${UPGRADE_REASON_PATTERN:-download|404|not found|HTTP}"
 KEPT_PATTERN="${UPGRADE_KEPT_PATTERN:-kept|keeps|restored|unchanged|still|previous|intact|in place|remains|stays|rolled back}"
 WITHOUT_RESTORE="${UPGRADE_PLUGINS_WITHOUT_RESTORE:-0.3.44-antigravity.0}"
 KEEP="${UPGRADE_KEEP:-0}"
+K_DELAY="${UPGRADE_K_DELAY:-1.0}"
+K_HOLD="${UPGRADE_K_HOLD:-90}"
+K_EXPECT="${UPGRADE_K_EXPECT:-free}"
+ZOMBIE_PARENT="${UPGRADE_ZOMBIE_PARENT:-$REPO/tests/upgrade_rehearsal_zombie_parent.py}"
+KNOWN_SCENARIOS="A B G1 G2 G3 G4 K"
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'upgrade-rehearsal: %s\n' "$*" >&2; exit 2; }
@@ -90,6 +140,14 @@ for tool in git node python3 curl setsid timeout sha256sum tar; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool is needed and not on PATH"
 done
 case "$OLD_RESOLUTION" in locked|fresh) ;; *) die "UPGRADE_OLD_RESOLUTION is locked or fresh" ;; esac
+[ -n "$SCENARIOS" ] || die "UPGRADE_SCENARIOS names no scenario (one or more of: $KNOWN_SCENARIOS)"
+for scenario in $SCENARIOS; do
+  case " $KNOWN_SCENARIOS " in *" $scenario "*) ;; *) die "unknown scenario '$scenario' (one or more of: $KNOWN_SCENARIOS)" ;; esac
+done
+case "$K_EXPECT" in free|busy) ;; *) die "UPGRADE_K_EXPECT is free or busy" ;; esac
+case "$K_DELAY" in ''|*[!0-9.]*) die "UPGRADE_K_DELAY is a number of seconds (like 1.0)" ;; esac
+case "$K_HOLD" in ''|*[!0-9]*) die "UPGRADE_K_HOLD is a whole number of seconds (like 90)" ;; esac
+case " $SCENARIOS " in *" K "*) [ -f "$ZOMBIE_PARENT" ] || die "no $ZOMBIE_PARENT (UPGRADE_ZOMBIE_PARENT): scenario K needs it" ;; esac
 NODE="$(command -v node)"
 NODE_MAJOR="$("$NODE" -p 'process.versions.node.split(".")[0]')"
 [ "$NODE_MAJOR" -ge 20 ] 2>/dev/null || die "node 20 or newer is needed (found $("$NODE" --version))"
@@ -118,10 +176,11 @@ remove_tree() {  # remove_tree PATH: only below the directory of this run, and n
 cleanup() {
   local pid
   for pid in ${PIDS[@]+"${PIDS[@]}"}; do kill -TERM -- "-$pid" 2>/dev/null; done
+  [ "${#PIDS[@]}" -gt 0 ] && sleep 1       # the parent of scenario K kills the group of its command when it is told to stop
   for pid in ${PIDS[@]+"${PIDS[@]}"}; do kill -KILL -- "-$pid" 2>/dev/null; done
   if [ "$KEEP" != 1 ]; then
     local scenario
-    for scenario in A B; do remove_tree "$WORK/$scenario"; done
+    for scenario in $KNOWN_SCENARIOS; do remove_tree "$WORK/$scenario"; done
   fi
 }
 trap cleanup EXIT
@@ -558,13 +617,316 @@ scenario_b() {
   end_scenario
 }
 
+# ---- helpers of the scenarios beyond A and B ----------------------------------------------------------------------------------------
+tools_before=""; bin_before=""; launcher_before=""     # set by prepare_world: what the old world has beside its environment
+file_part() { printf '%s' "$1" | tr -c 'A-Za-z0-9' '-'; }     # a label as a part of a file name
+proc_state() {   # proc_state PID: the one-letter state in /proc/PID/stat (Z = killed and not yet collected by its parent), or gone
+  if [ -r "/proc/$1/stat" ]; then sed -E 's/^.*\) (.) .*$/\1/' "/proc/$1/stat" 2>/dev/null || echo gone; else echo gone; fi
+}
+live_in_group() {   # live_in_group PGID: the pids of that process group that are not zombies, on one line
+  local p out=""
+  for p in $(pgrep -g "$1" 2>/dev/null); do [ "$(proc_state "$p")" = Z ] || out="$out$p "; done
+  printf '%s' "$out"
+}
+group_after() {     # group_after PGID SECONDS: what is still alive in that group after at most that long (a zombie does not count)
+  local i=0 max=$(($2 * 10))
+  while [ -n "$(live_in_group "$1")" ] && [ "$i" -lt "$max" ]; do sleep 0.1; i=$((i + 1)); done
+  live_in_group "$1"
+}
+step_status() {  # step_status JSON DEPENDENCY ACTION: the status of the first step of the report with that dependency and action, or <none>
+  python3 -I -B - "$1" "$2" "$3" <<'PYEOF'
+import json, sys
+try:
+    value = json.load(open(sys.argv[1], encoding='utf-8'))
+except Exception:
+    print('<none>'); raise SystemExit
+for step in value.get('steps') or []:
+    if isinstance(step, dict) and step.get('dependency') == sys.argv[2] and step.get('action') == sys.argv[3]:
+        print(step.get('status')); raise SystemExit
+print('<none>')
+PYEOF
+}
+steps_text() {   # steps_text JSON: the steps of a report on one line
+  python3 -I -B - "$1" <<'PYEOF'
+import json, sys
+try:
+    value = json.load(open(sys.argv[1], encoding='utf-8'))
+except Exception:
+    print('<no json>'); raise SystemExit
+print('; '.join('%s %s %s' % (s.get('dependency'), s.get('action'), s.get('status')) for s in value.get('steps') or [] if isinstance(s, dict)) or '<no steps>')
+PYEOF
+}
+dead_port() { python3 -I -B -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'; }
+
+prepare_world() {   # the old world, a picture of its state, then the new kit and plugin on top (what the installer does)
+  build_old_world "$PI"
+  manifest "$TOOL" "$LOGS/$SC-old-tool.manifest" >/dev/null
+  tools_before="$(names_in "$STATE/uv/tools")"; bin_before="$(names_in "$STATE/bin")"; launcher_before="$(readlink "$LAUNCHER")"
+  upgrade_kit "$PI"
+}
+assert_old_intact() {   # assert_old_intact LABEL: the tool environment is the old one, file for file, and works; nothing beside it
+  local label="$1" part; part="$(file_part "$1")"
+  manifest "$TOOL" "$LOGS/$SC-$part.manifest" >/dev/null
+  if cmp -s "$LOGS/$SC-old-tool.manifest" "$LOGS/$SC-$part.manifest"; then pass "$label: the tool environment is the old one, file for file ($(wc -l < "$LOGS/$SC-old-tool.manifest") entries)"
+  else fail "$label: the tool environment is not the old one: $(wc -l < "$LOGS/$SC-$part.manifest") entries now, $(wc -l < "$LOGS/$SC-old-tool.manifest") before; $(diff "$LOGS/$SC-old-tool.manifest" "$LOGS/$SC-$part.manifest" | grep -c '^<') gone or changed"; fi
+  expect_equal "$label: omnigent of the tool environment" "$(tool_version)" "$OLD_OMNIGENT"
+  case "$(launcher_version)" in *"$OLD_OMNIGENT"*) pass "$label: the launcher reports $OLD_OMNIGENT" ;; *) fail "$label: the launcher reports: $(launcher_version | head -2 | tr '\n' ' ')" ;; esac
+  check "$label: omnigent, psutil, httpx and yaml import" in_world "$TOOL/bin/python" -I -B -c 'import omnigent, psutil, httpx, yaml'
+  expect_equal "$label: nothing beside the environment under uv/tools" "$(names_in "$STATE/uv/tools")" "$tools_before"
+  expect_equal "$label: nothing new in bin" "$(names_in "$STATE/bin")" "$bin_before"
+}
+assert_new_done() {     # assert_new_done LABEL: the host ends on the new Omnigent, complete and guarded; the old environment is kept beside it, file for file; nothing else is left
+  local label="$1" part; part="$(file_part "$1")"
+  expect_equal "$label: omnigent of the tool environment" "$(tool_version)" "$NEW_OMNIGENT"
+  case "$(launcher_version)" in *"$NEW_OMNIGENT"*) pass "$label: the launcher reports $NEW_OMNIGENT" ;; *) fail "$label: the launcher reports: $(launcher_version | head -2 | tr '\n' ' ')" ;; esac
+  if pins_differ "$PI/omnigent/requirements.lock" > "$LOGS/$SC-$part.pins.txt" 2>&1; then pass "$label: every pin of the lock is installed ($(cat "$LOGS/$SC-$part.pins.txt"))"; else fail "$label: pins: $(cat "$LOGS/$SC-$part.pins.txt")"; fi
+  if guard_json "$LOGS/$SC-$part.guard.json"; then expect_equal "$label: the maintenance guard, run on its own: state" "$(jfield "$LOGS/$SC-$part.guard.json" state)" verified
+  else fail "$label: the maintenance guard refused: $(head -c 300 "$LOGS/$SC-$part.guard.json" 2>/dev/null) $(head -c 300 "$LOGS/$SC-$part.guard.json.err" 2>/dev/null)"; fi
+  expect_equal "$label: no omnigent $OLD_OMNIGENT dist-info outside uv's cache and the kept copy" "$(stray_omnigent | tr '\n' ' ')" ""
+  expect_equal "$label: beside the environment under uv/tools: the old copy, kept, and nothing else" "$(names_in "$STATE/uv/tools")" "$(tools_with_kept "$tools_before")"
+  expect_equal "$label: nothing new in bin" "$(names_in "$STATE/bin")" "$bin_before"
+  manifest "$STATE/uv/tools/omnigent.previous" "$LOGS/$SC-$part.kept.manifest" >/dev/null
+  if cmp -s "$LOGS/$SC-old-tool.manifest" "$LOGS/$SC-$part.kept.manifest"; then pass "$label: the kept copy is the old environment, file for file ($(wc -l < "$LOGS/$SC-old-tool.manifest") entries)"
+  else fail "$label: the kept copy is not the old environment: $(wc -l < "$LOGS/$SC-$part.kept.manifest") entries, $(wc -l < "$LOGS/$SC-old-tool.manifest") before"; fi
+}
+which_state() {         # old, new or broken: what the host has now
+  local v; v="$(tool_version)"
+  if [ "$v" = "$OLD_OMNIGENT" ]; then
+    manifest "$TOOL" "$WORK/tmp/which.manifest" >/dev/null
+    if cmp -s "$LOGS/$SC-old-tool.manifest" "$WORK/tmp/which.manifest"; then echo old; else echo broken; fi
+  elif [ "$v" = "$NEW_OMNIGENT" ] && guard_json "$WORK/tmp/which.guard.json" && [ "$(jfield "$WORK/tmp/which.guard.json" state)" = verified ]; then echo new
+  else echo broken; fi
+}
+wait_for() {            # wait_for SECONDS PID CONDITION...: until the condition holds (0), the process ends (1) or the time is up (2); polls every 20 ms
+  local limit="$1" pid="$2" i=0; shift 2
+  local max=$((limit * 50))
+  while [ "$i" -lt "$max" ]; do
+    if "$@"; then return 0; fi
+    kill -0 "$pid" 2>/dev/null || return 1
+    sleep 0.02; i=$((i + 1))
+  done
+  return 2
+}
+background_update() {   # background_update TAG [NAME=VALUE ...]: pi-omnigent install-dependencies --update in a process group of its own; sets BG_PID
+  local tag="$1"; shift
+  world_env "$PI"
+  setsid env "${WENV[@]}" "$@" timeout --kill-after=15 "$TIMEOUT_SECONDS" "$PI/bin/pi-omnigent" install-dependencies --update > "$LOGS/$tag.json" 2> "$LOGS/$tag.err" &
+  BG_PID=$!; PIDS+=("$BG_PID")
+}
+retry_to_new() {        # retry_to_new TAG: an explicit update from where the failure left the host (on the old Omnigent) must end on the new one
+  install_dependencies "$PI" "$1" --update
+  expect_equal "$1: exit status" "$RC" 0
+  expect_equal "$1: ok" "$(jfield "$LOGS/$1.json" ok)" true
+  expect_equal "$1: maintenance guard" "$(jfield "$LOGS/$1.json" maintenancePreservation.ok)" true
+  assert_new_done "$1"
+}
+update_again() {        # update_again TAG: an explicit update of a host that is on the new Omnigent already must end whole; what the plugin then does with the kept copy is reported, not judged
+  install_dependencies "$PI" "$1" --update
+  expect_equal "$1: exit status" "$RC" 0
+  expect_equal "$1: ok" "$(jfield "$LOGS/$1.json" ok)" true
+  expect_equal "$1: maintenance guard" "$(jfield "$LOGS/$1.json" maintenancePreservation.ok)" true
+  expect_equal "$1: omnigent of the tool environment" "$(tool_version)" "$NEW_OMNIGENT"
+  if guard_json "$LOGS/$1.guard.json"; then expect_equal "$1: the maintenance guard, run on its own: state" "$(jfield "$LOGS/$1.guard.json" state)" verified
+  else fail "$1: the maintenance guard refused: $(head -c 300 "$LOGS/$1.guard.json" 2>/dev/null) $(head -c 300 "$LOGS/$1.guard.json.err" 2>/dev/null)"; fi
+  local kept="none"
+  if [ -d "$STATE/uv/tools/omnigent.previous" ]; then
+    manifest "$STATE/uv/tools/omnigent.previous" "$LOGS/$1.kept.manifest" >/dev/null
+    if cmp -s "$LOGS/$SC-old-tool.manifest" "$LOGS/$1.kept.manifest"; then kept="the old environment ($OLD_OMNIGENT), file for file"
+    else kept="not the old environment ($(wc -l < "$LOGS/$1.kept.manifest") entries; replace/previous.json says from $(jfield "$STATE/replace/previous.json" from) to $(jfield "$STATE/replace/previous.json" to))"; fi
+  fi
+  say "  OBSERVED after an explicit --update of a host that is on $NEW_OMNIGENT already: kept copy: $kept; steps: $(steps_text "$LOGS/$1.json")"
+}
+
+# ---- G1 ------------------------------------------------------------------------------------------------------------------------------
+scenario_g1() {
+  begin_scenario G1 "the network is cut (every proxy at a closed port) and the uv cache is cold, plugin $NEW_PLUGIN_VERSION"
+  prepare_world
+  remove_tree "$STATE/uv-cache"
+  local port proxy started=$SECONDS; port="$(dead_port)"; proxy="http://127.0.0.1:$port"
+  say "  uv cache removed; HTTPS_PROXY, HTTP_PROXY and ALL_PROXY point at $proxy, where nothing listens; pi-omnigent install-dependencies --update ..."
+  install_dependencies "$PI" G1-cut --update "HTTPS_PROXY=$proxy" "HTTP_PROXY=$proxy" "ALL_PROXY=$proxy" "https_proxy=$proxy" "http_proxy=$proxy" "all_proxy=$proxy"
+  local took=$((SECONDS - started)) json="$LOGS/G1-cut.json"
+  say "  the command ended with status $RC after $took s"
+  [ "$RC" != 0 ] && pass "the command failed (status $RC)" || fail "the command did not fail (status 0)"
+  [ "$took" -lt 240 ] && pass "it gave up in $took s (limit 240)" || fail "it took $took s to give up"
+  expect_equal "ok" "$(jfield "$json" ok)" false
+  local text; text="$(report_text "$json" "$LOGS/G1-cut.err")"
+  say "  what the command says: $(printf '%s' "$text" | tr '\n' '|' | head -c 500)"
+  if printf '%s' "$text" | grep -Eiq -- "$REASON_PATTERN"; then pass "the output says why (matches '$REASON_PATTERN')"; else fail "the output does not say why it failed (no match for '$REASON_PATTERN')"; fi
+  if printf '%s' "$text" | grep -Eiq -- "$KEPT_PATTERN"; then pass "the output says that the old Omnigent was kept (matches '$KEPT_PATTERN')"; else fail "the output does not say that the old Omnigent was kept (no match for '$KEPT_PATTERN')"; fi
+  say "  the attempt record: $(head -c 300 "$STATE/replace/attempt.json" 2>/dev/null)"
+  assert_old_intact "after the cut"
+  retry_to_new G1-retry
+  if [ "$SC_FAIL" != 0 ]; then tail_of "$json" 30; tail_of "$LOGS/G1-cut.err" 10; fi
+  end_scenario
+}
+
+# ---- G2 ------------------------------------------------------------------------------------------------------------------------------
+scenario_g2() {
+  begin_scenario G2 "SIGKILL of the whole process group while the packages are downloading, plugin $NEW_PLUGIN_VERSION"
+  prepare_world
+  start_index G2 --fail-file "omnigent-$NEW_OMNIGENT-*.whl" --fail-status 404 --stall 240
+  point_uv_at "$PI" "$INDEX_URL"
+  background_update G2-killed "UV_DEFAULT_INDEX=$INDEX_URL"
+  local pid="$BG_PID" started=$SECONDS got
+  wait_for 300 "$pid" grep -q '"event": "stall"' "$INDEX_LOG"; got=$?
+  if [ "$got" != 0 ]; then
+    kill -KILL -- "-$pid" 2>/dev/null; stop_index; unpoint_uv "$PI"; tail_of "$LOGS/G2-killed.json" 20; tail_of "$LOGS/G2-killed.err" 10
+    die "scenario G2: the download of omnigent $NEW_OMNIGENT was never reached (wait_for returned $got)"
+  fi
+  say "  the download of omnigent $NEW_OMNIGENT is in flight after $((SECONDS - started)) s: SIGKILL to the whole process group $pid"
+  kill -KILL -- "-$pid" 2>/dev/null
+  wait "$pid" 2>/dev/null; local rc=$?
+  stop_index; unpoint_uv "$PI"
+  expect_equal "the command was killed (status 137)" "$rc" 137
+  expect_equal "no process of the killed group is left (10 s allowed, zombies do not count)" "$(group_after "$pid" 10)" ""
+  assert_old_intact "after the kill"
+  say "  journal: $(head -c 200 "$STATE/replace/journal.json" 2>/dev/null); attempt: $(head -c 300 "$STATE/replace/attempt.json" 2>/dev/null)"
+  install_dependencies "$PI" G2-next
+  say "  the next plain run: status $RC, steps: $(steps_text "$LOGS/G2-next.json"); says: $(report_text "$LOGS/G2-next.json" "$LOGS/G2-next.err" | tr '\n' '|' | head -c 400)"
+  expect_equal "the next plain run: exit status" "$RC" 0
+  local kind; kind="$(which_state)"
+  case "$kind" in
+    old) pass "after the next plain run the host has a whole environment: the old one"
+         expect_equal "the next plain run: nothing beside the environment under uv/tools" "$(names_in "$STATE/uv/tools")" "$tools_before"
+         retry_to_new G2-update ;;
+    new) pass "after the next plain run the host has a whole environment: the new one"
+         assert_new_done "after the next plain run"
+         update_again G2-update ;;
+    *)   fail "after the next plain run the host has a broken environment" ;;
+  esac
+  if [ "$SC_FAIL" != 0 ]; then tail_of "$LOGS/G2-next.json" 30; tail_of "$LOGS/G2-next.err" 10; fi
+  end_scenario
+}
+
+# ---- G3 ------------------------------------------------------------------------------------------------------------------------------
+scenario_g3() {
+  begin_scenario G3 "SIGKILL after uv has installed the new copy and before the old copy is dropped, plugin $NEW_PLUGIN_VERSION"
+  prepare_world
+  background_update G3-killed
+  local pid="$BG_PID" started=$SECONDS got
+  wait_for 600 "$pid" test -e "$STATE/uv/tools/omnigent.aside" -a -e "$TOOL/uv-receipt.toml"; got=$?
+  if [ "$got" != 0 ]; then
+    kill -KILL -- "-$pid" 2>/dev/null; wait "$pid" 2>/dev/null; tail_of "$LOGS/G3-killed.json" 20; tail_of "$LOGS/G3-killed.err" 10
+    die "scenario G3: the window (old copy aside, new copy installed) was not seen (wait_for returned $got)"
+  fi
+  kill -KILL -- "-$pid" 2>/dev/null
+  say "  the old copy is aside and uv has written the receipt of the new one, $((SECONDS - started)) s after the start: SIGKILL to the group $pid"
+  wait "$pid" 2>/dev/null; local rc=$?
+  expect_equal "the command was killed (status 137)" "$rc" 137
+  say "  after the kill: aside copy $([ -e "$STATE/uv/tools/omnigent.aside" ] && echo present || echo absent), journal phase $(jfield "$STATE/replace/journal.json" phase), tool omnigent $(tool_version)"
+  [ -e "$STATE/uv/tools/omnigent.aside" ] && pass "the old copy is still beside the tool directory after the kill" || fail "the old copy is not beside the tool directory: the window was missed"
+  install_dependencies "$PI" G3-next
+  say "  the next plain run: status $RC, steps: $(steps_text "$LOGS/G3-next.json"); says: $(report_text "$LOGS/G3-next.json" "$LOGS/G3-next.err" | tr '\n' '|' | head -c 400)"
+  expect_equal "the next plain run: exit status" "$RC" 0
+  expect_equal "the next plain run: the interrupted replacement is" "$(step_status "$LOGS/G3-next.json" omnigent recovery)" committed
+  expect_equal "the next plain run: maintenance guard" "$(jfield "$LOGS/G3-next.json" maintenancePreservation.ok)" true
+  assert_new_done "after the next plain run"
+  install_dependencies "$PI" G3-again
+  expect_equal "a further install-dependencies: exit status" "$RC" 0
+  expect_equal "a further install-dependencies: changed" "$(jfield "$LOGS/G3-again.json" changed)" false
+  if [ "$SC_FAIL" != 0 ]; then tail_of "$LOGS/G3-next.json" 30; tail_of "$LOGS/G3-next.err" 10; fi
+  end_scenario
+}
+
+# ---- G4 ------------------------------------------------------------------------------------------------------------------------------
+scenario_g4() {
+  begin_scenario G4 "the index disappears when the old copy has been set aside, plugin $NEW_PLUGIN_VERSION"
+  prepare_world
+  start_index G4
+  point_uv_at "$PI" "$INDEX_URL"
+  background_update G4-upgrade "UV_DEFAULT_INDEX=$INDEX_URL"
+  local pid="$BG_PID" started=$SECONDS got
+  wait_for 600 "$pid" test -e "$STATE/uv/tools/omnigent.aside"; got=$?
+  if [ "$got" != 0 ]; then
+    kill -KILL -- "-$pid" 2>/dev/null; stop_index; unpoint_uv "$PI"; wait "$pid" 2>/dev/null; tail_of "$LOGS/G4-upgrade.json" 20; tail_of "$LOGS/G4-upgrade.err" 10
+    die "scenario G4: the old copy was never set aside (wait_for returned $got)"
+  fi
+  local requests; requests="$(wc -l < "$INDEX_LOG")"
+  stop_index
+  say "  the old copy was set aside $((SECONDS - started)) s after the start; the index ($requests logged requests) was stopped at that moment, nothing listens any more"
+  wait "$pid" 2>/dev/null; local rc=$?
+  unpoint_uv "$PI"
+  say "  the command ended with status $rc after $((SECONDS - started)) s; steps: $(steps_text "$LOGS/G4-upgrade.json")"
+  expect_equal "exit status" "$rc" 0
+  expect_equal "ok" "$(jfield "$LOGS/G4-upgrade.json" ok)" true
+  expect_equal "upgrade.state" "$(jfield "$LOGS/G4-upgrade.json" upgrade.state)" applied
+  expect_equal "upgrade.from" "$(jfield "$LOGS/G4-upgrade.json" upgrade.from)" "$OLD_OMNIGENT"
+  expect_equal "upgrade.to" "$(jfield "$LOGS/G4-upgrade.json" upgrade.to)" "$NEW_OMNIGENT"
+  expect_equal "maintenance guard" "$(jfield "$LOGS/G4-upgrade.json" maintenancePreservation.ok)" true
+  assert_new_done "after the update"
+  if [ "$SC_FAIL" != 0 ]; then tail_of "$LOGS/G4-upgrade.json" 30; tail_of "$LOGS/G4-upgrade.err" 10; fi
+  end_scenario
+}
+
+# ---- K -------------------------------------------------------------------------------------------------------------------------------
+scenario_k() {
+  local mode="$K_EXPECT"
+  begin_scenario K "SIGKILL after the old copy was set aside; the parent does not collect the killed command for $K_HOLD s (expect: $mode), plugin $NEW_PLUGIN_VERSION"
+  prepare_world
+  local status="$LOGS/K-helper.status"; rm -f "$status"
+  world_env "$PI"
+  setsid python3 -I -B "$ZOMBIE_PARENT" --watch "$STATE/uv/tools/omnigent.aside" --delay "$K_DELAY" --hold "$K_HOLD" --status "$status" \
+    --out "$LOGS/K-killed.json" --err "$LOGS/K-killed.err" -- env "${WENV[@]}" PYTHONDONTWRITEBYTECODE=1 "$PI/bin/pi-omnigent" install-dependencies --update \
+    > "$LOGS/K-helper.out" 2>&1 &
+  local helper=$! started=$SECONDS got; PIDS+=("$helper")
+  wait_for 600 "$helper" grep -qs killed_after_watch_s "$status"; got=$?
+  if [ "$got" != 0 ]; then
+    kill -KILL -- "-$helper" 2>/dev/null; tail_of "$status" 5; tail_of "$LOGS/K-helper.out" 10; tail_of "$LOGS/K-killed.err" 10
+    die "scenario K: the helper never killed the command (wait_for returned $got)"
+  fi
+  local zpid; zpid="$(python3 -I -B -c 'import json,sys; print(json.loads(open(sys.argv[1]).readline())["pid"])' "$status")"
+  say "  SIGKILL sent to the group of the command (pid $zpid) $K_DELAY s after the old copy was set aside, $((SECONDS - started)) s after the start; $(head -1 "$status")"
+  say "  the lock owner's state now: $(proc_state "$zpid") (Z = killed, not collected by its parent); aside copy $([ -e "$STATE/uv/tools/omnigent.aside" ] && echo present || echo absent), journal phase $(jfield "$STATE/replace/journal.json" phase)"
+  expect_equal "the killed command is a zombie (state Z) when the first plain run starts" "$(proc_state "$zpid")" Z
+  local t0=$SECONDS first_rc first_code first_took
+  install_dependencies "$PI" K-first
+  first_rc="$RC"; first_took=$((SECONDS - t0)); first_code="$(jfield "$LOGS/K-first.json" error.code)"
+  say "  the first plain run: status $first_rc after $first_took s; error.code $first_code; steps: $(steps_text "$LOGS/K-first.json"); says: $(report_text "$LOGS/K-first.json" "$LOGS/K-first.err" | tr '\n' '|' | head -c 500)"
+  expect_equal "the killed command was still a zombie when the first plain run ended" "$(proc_state "$zpid")" Z
+  if [ "$mode" = free ]; then
+    [ "$first_code" != OPERATION_BUSY ] && pass "the first plain run did not answer OPERATION_BUSY (error.code $first_code)" || fail "the first plain run answered OPERATION_BUSY although its owner was only a zombie"
+    expect_equal "the first plain run: exit status" "$first_rc" 0
+    expect_equal "the first plain run: the interrupted replacement is" "$(step_status "$LOGS/K-first.json" omnigent recovery)" restored
+    case "$(which_state)" in
+      old) pass "after the first plain run the host has the old environment (the plugin holds the next try back)"; assert_old_intact "after the first plain run" ;;
+      new) pass "after the first plain run the host has the new environment (the plugin tries again at once)"; assert_new_done "after the first plain run" ;;
+      *)   fail "after the first plain run the host has a broken environment" ;;
+    esac
+  else
+    expect_equal "control (a plugin that does not free the lock of a killed command): the first plain run answers" "$first_code" OPERATION_BUSY
+    expect_equal "control: the old copy is still aside while it answers busy" "$([ -e "$STATE/uv/tools/omnigent.aside" ] && echo present || echo absent)" present
+  fi
+  # the zombie goes away when its parent (the helper) ends: wait for that, then everything must work in both modes
+  local waited=0
+  while [ "$(proc_state "$zpid")" != gone ] && [ "$waited" -lt $((K_HOLD * 10 + 300)) ]; do sleep 0.1; waited=$((waited + 1)); done
+  expect_equal "the zombie was collected when its parent ended" "$(proc_state "$zpid")" gone
+  install_dependencies "$PI" K-second
+  say "  a plain run after the zombie is gone: status $RC, steps: $(steps_text "$LOGS/K-second.json"); says: $(report_text "$LOGS/K-second.json" "$LOGS/K-second.err" | tr '\n' '|' | head -c 400)"
+  expect_equal "a plain run after the zombie is gone: exit status" "$RC" 0
+  expect_equal "a plain run after the zombie is gone: error.code is not OPERATION_BUSY" "$([ "$(jfield "$LOGS/K-second.json" error.code)" = OPERATION_BUSY ] && echo busy || echo free)" free
+  if [ "$mode" = busy ]; then expect_equal "control: the interrupted replacement is undone by the run after" "$(step_status "$LOGS/K-second.json" omnigent recovery)" restored; fi
+  case "$(which_state)" in
+    old) pass "after the second plain run the host has the old environment"; assert_old_intact "after the second plain run"; retry_to_new K-update ;;
+    new) pass "after the second plain run the host has the new environment"; assert_new_done "after the second plain run"; update_again K-update ;;
+    *)   fail "after the second plain run the host has a broken environment" ;;
+  esac
+  if [ "$SC_FAIL" != 0 ]; then tail_of "$LOGS/K-first.json" 30; tail_of "$LOGS/K-first.err" 10; fi
+  end_scenario
+}
+
 # ---- run -------------------------------------------------------------------------------------------------------------------------
 RAN=""
 for scenario in $SCENARIOS; do
   case "$scenario" in
     A) scenario_a; RAN="$RAN A" ;;
     B) scenario_b; RAN="$RAN B" ;;
-    *) die "unknown scenario '$scenario' (A and B)" ;;
+    G1) scenario_g1; RAN="$RAN G1" ;;
+    G2) scenario_g2; RAN="$RAN G2" ;;
+    G3) scenario_g3; RAN="$RAN G3" ;;
+    G4) scenario_g4; RAN="$RAN G4" ;;
+    K) scenario_k; RAN="$RAN K" ;;
+    *) die "unknown scenario '$scenario' (one or more of: $KNOWN_SCENARIOS)" ;;
   esac
 done
 
