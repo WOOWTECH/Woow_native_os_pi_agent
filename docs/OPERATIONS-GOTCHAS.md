@@ -1464,9 +1464,11 @@ finds none, and its maintenance guard accepts 0.16.0 only. Over the 0.23.0 that 
 `MAINTENANCE_PRESERVATION_REQUIRED` with "Omnigent maintenance preservation could not be verified (reason:
 wrong-core-distribution-version-or-path)", the host does not start, and nothing repairs it by itself. Do one host at
 a time: every conversation that is running on the host ends at the first stop. Two routes follow, for Linux, and then
-what a Mac needs on top of them. The second route needs nothing from the plugin of 0.2.19 and is the one that was run
-(TODO-REHEARSAL: say what ran of the first); the first is shorter and depends on a copy that the plugin keeps only
-until a host has connected from the new Omnigent.
+what a Mac needs on top of them. The second route needs nothing from the plugin of 0.2.19 and is the one that was run, in pieces (below).
+Of the first, the part that belongs to this release was run, with the real plugin and uv in a scratch folder: the
+replacement that keeps the copy, and `pi-omnigent repair --rollback` with its refusals ("What was run", below).
+The installer of 0.2.18 was run over neither. The first route is shorter and depends on a copy that the plugin
+keeps only until a host has connected from the new Omnigent.
 
 *The kept copy, and `pi-omnigent repair --rollback`.* After a replacement that it accepted, the plugin keeps the
 Omnigent that it replaced: the folder `data/omnigent-plugin/uv/tools/omnigent.previous` (a rename, no copy) with a
@@ -1474,8 +1476,9 @@ record of what it was (`replace/previous.json`), about 565 MiB. It keeps it unti
 connected from the new copy (at the connect and at the resume from the receipts; a host that a supervisor runs is not
 started from this folder and does not count), for 7 days at the most (looked at at every start), or until the next
 replacement is accepted. **For an ordinary Linux install of this kit that is a short time:** the plugin resumes the
-host in the boot that replaced Omnigent, so the copy is released as soon as that host is online again from 0.23.0.
-It is still there when the host does not come up from the new copy (the error then ends with "pi-omnigent repair
+host in the boot that replaced Omnigent, so the copy is released as soon as that host is online again from 0.23.0
+(the connect was run against a real server on the loopback interface; the resume from the receipts is read in the
+plugin's source and covered by its own tests, and was not run here). It is still there when the host does not come up from the new copy (the error then ends with "pi-omnigent repair
 --rollback puts it back"), when the boot could not reach the server, or when Pi Web is stopped before the host has
 connected; once a host has connected from the new copy, Route 2 below is the way. `pi-omnigent status` has
 `previousOmnigent` (`version`, `replacedBy`, `since`, `until`, `command`) while a copy is kept, and `pi-omnigent
@@ -1493,11 +1496,14 @@ copy is deleted. The newer release is **on hold** (`rollback-requested`): a star
 again from the new copy and the kept one stays (`in-use`, `back-failed`). If the guard refuses the copy that is back,
 the host stays stopped and the answer says so. A rollback does not undo what the newer Omnigent did to its own data:
 conversations that a 0.23.0 host started stay as they are. A copy that was never kept (an installation whose
-replacement was done by a plugin before this one, or a kept copy older than 7 days) cannot be gone back to.
+replacement was done by a plugin before this one, or a kept copy older than 7 days) cannot be gone back to, and a
+copy is let go by the next replacement that the plugin accepts, an explicit `repair --update` on an install that is
+already on 0.23.0 included (it reinstalls 0.23.0 and keeps that).
 
 Until the replacement has been accepted, the old copy is the folder `data/omnigent-plugin/uv/tools/omnigent.aside`, and
-a failed or killed replacement puts it back by itself. This route is not exercised by `tests/upgrade-rehearsal.sh`
-(TODO-REHEARSAL: say where it was run).
+a failed or killed replacement puts it back by itself. `tests/upgrade-rehearsal.sh` shows the kept copy after a
+replacement (scenarios A and B) and does not run `--rollback`; that was run in scratch scenarios, which are not in the
+repository (`docs/TESTING.md`, "Integration of review round 3 of 0.2.19").
 
 **Route 1, with the kept copy (Linux).** Use it while the plugin still has the copy: `pi-omnigent status` shows
 `previousOmnigent`, or the folder `data/omnigent-plugin/uv/tools/omnigent.previous` exists.
@@ -1557,11 +1563,24 @@ nothing. The times and sizes come from a fast connection and a cache that alread
 prediction.
 Not run in that run: the installer of 0.2.18 over an installation of 0.2.19, a host that is connected to a server, Pi
 Web, a Mac (the Mac steps above are reasoned from the plugin's source and from sections 5, 6 and 21, not run), route 1
-(the kept copy and `pi-omnigent repair --rollback`), and putting back a copy that you kept yourself. The kept copy and
-`--rollback` were run later, with the plugin of this release, against the real uv and PyPI in a scratch folder
-(`docs/TESTING.md`, "Integration of review round 3 of 0.2.19"): after a replacement the old copy is kept, `--rollback`
-restores a working 0.16.0 and holds the newer release, and a host that connects from the new copy releases the kept one.
-A copy that was kept by hand, and a host that is connected to a server, are still not run.
+(the kept copy and `pi-omnigent repair --rollback`), and putting back a copy that you kept yourself.
+
+The kept copy and `--rollback` were run later, with the plugin of this release, against the real uv and PyPI in scratch
+folders (`docs/TESTING.md`, "Integration of review round 3 of 0.2.19"): after a replacement the old copy is kept, file
+for file as the old environment was (7,993 entries), with its record and the `previousOmnigent` of `pi-omnigent status`;
+`--rollback` refuses while a process runs from the new copy and changes nothing, and otherwise puts back a working 0.16.0
+(it imports, the guard passes, the launcher reports it) in about 4 seconds, holds the newer release (a plain
+`install-dependencies` leaves 0.16.0 alone, `--update` installs 0.23.0 again and keeps the old copy again), and a second
+`--rollback` answers `ROLLBACK_UNAVAILABLE`; a plugin host that connected from the new copy to a real Omnigent 0.23.0
+server on the loopback interface released the kept copy (`--rollback` then answers `ROLLBACK_UNAVAILABLE`), and when
+the connect failed (nothing listened) the copy stayed and the error said that `pi-omnigent repair --rollback` puts it
+back; a copy kept for more than 7 days is let go at the next start (the record was edited to say 8 days). The same runs
+showed that **any later accepted replacement lets the kept copy go, and that includes `pi-omnigent repair --update`
+(or `install-dependencies --update`) on an install that is already on 0.23.0**: it reinstalls 0.23.0 (a whole replacement,
+`"changed": true`, no `upgrade` in the answer), keeps *that* copy, and the way back to 0.16.0 is gone. If you may want to
+go back, run `pi-omnigent repair --rollback` before any further `--update`. Still not run: a copy kept by hand, a host
+that the plugin of 0.2.18 started and that the new plugin then replaced (the host of these runs started from the new
+copy), the resume of a host from its receipts, a server of yours, Pi Web and a Mac.
 
 What a 0.16.0 host does with what a 0.23.0 host wrote could not be tested: no server was run. Read in the two packages
 (and the plugins): the folders of the three engines have the same root and names. 0.16.0 builds them under

@@ -93,9 +93,11 @@ Changes from 0.2.18:
   exists only until a host has connected from the new copy), a route for Linux that needs neither, and what a Mac needs
   on top (the host stopped by hand). Run
   with the real plugins and uv: 0.3.44 refuses the 0.23.0 environment, `pi-omnigent install-dependencies --update` puts
-  0.16.0 back, and moving only the tool folder away fails because its two links stay. Not run: the 0.2.18 installer over
-  0.2.19, the kept copy and `--rollback`, a Mac, and whether a 0.16.0 host continues a conversation that a 0.23.0 host
-  wrote.
+  0.16.0 back, and moving only the tool folder away fails because its two links stay. The kept copy and
+  `--rollback` were run later, with the plugin of this release, in scratch scenarios (`docs/TESTING.md`, "Integration of
+  review round 3 of 0.2.19"; not in the repository except the kept copy in `tests/upgrade-rehearsal.sh`). Not run: the
+  0.2.18 installer over 0.2.19, a Mac, a server of yours, and whether a 0.16.0 host continues a conversation that a
+  0.23.0 host wrote.
 - **What removes the folders of Codex, Pi and Antigravity conversations is stated correctly.** Besides Omnigent's idle
   sweep, which the plugin stops, a 0.23.0 server makes the host delete the folder and the attachment caches when a
   conversation is archived, closed, or deleted (section 28, "Folders of conversations"). The same section says how
@@ -127,8 +129,10 @@ Changes from 0.2.18:
   running host. No host was restarted onto 0.23.0 for this change. What the plugin does at that restart was run as its
   own `pi-omnigent install-dependencies` command, with the real uv and the real network, in a scratch folder and with
   no Omnigent server (`tests/upgrade-rehearsal.sh`, and the by-hand runs in `docs/TESTING.md`): the replacement of a
-  0.16.0 that the 0.3.44 plugin installed, a download that fails, a command killed half way. Not seen: a Pi Web or
-  host that starts the plugin, the maintenance of a running host, a Mac.
+  0.16.0 that the 0.3.44 plugin installed, a download that fails, a command killed half way, the copy that the
+  plugin keeps and `pi-omnigent repair --rollback`; and once, in a scratch folder, the plugin's own host started from
+  the new copy against a real Omnigent 0.23.0 server on the loopback interface. Not seen: a Pi Web that starts the
+  plugin, a host of 0.2.18 that is replaced while it runs, the maintenance of a running host, a Mac.
 - **The kit's patches to Omnigent are applied by one step** (`rootfs/bin/omnigent-apply-patches.py`,
   `docs/OMNIGENT-PATCHES.md`). The step holds the list and the order. `pi-web-start.sh` (every service start) and the
   plugin hook (right after the plugin's own install of Omnigent, before a host can start from it, with
