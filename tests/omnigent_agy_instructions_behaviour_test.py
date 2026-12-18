@@ -648,13 +648,14 @@ def section_structure():
 
 # --------------------------------------------------------------------------------------------------------------------
 def apply_by_content(source: str, diff: str) -> str:
-    """Apply the hunks of a unified diff where their old text is found (once), whatever line numbers they carry."""
+    """Apply the hunks of a unified diff where their old text is found (once), whatever line numbers they carry.
+    A blank context line may be an empty line (the model-switch patch's own diffs write it so, and its apply_diff reads it so)."""
     hunks = re.split(r"(?m)^@@ .*@@.*\n", diff)[1:]
     out = source
     for hunk in hunks:
         old, new = [], []
         for line in hunk.splitlines(keepends=True):
-            tag, rest = line[:1], line[1:]
+            tag, rest = (line[:1], line[1:]) if line.strip("\r\n") else (" ", line)
             if tag == " ":
                 old.append(rest), new.append(rest)
             elif tag == "-":
@@ -669,15 +670,16 @@ def apply_by_content(source: str, diff: str) -> str:
 
 
 def apply_by_line(source: str, diff: str) -> str:
-    """Strictly apply a unified diff: every hunk's context must sit at the line the header says (what the model-switch patch does)."""
+    """Strictly apply a unified diff: every hunk's context must sit at the line the header says (what the model-switch patch does;
+    a blank context line may be an empty line, as the patch's apply_diff reads it)."""
     lines = source.splitlines(keepends=True)
     out, cursor = [], 0
-    for match in re.finditer(r"(?m)^@@ -(\d+)(?:,\d+)? \+\d+(?:,\d+)? @@.*\n((?:[ +\-\\].*\n?)*)", diff):
+    for match in re.finditer(r"(?m)^@@ -(\d+)(?:,\d+)? \+\d+(?:,\d+)? @@.*\n((?:[ +\-\\].*\n?|\n)*)", diff):
         start = int(match.group(1)) - 1
         out.extend(lines[cursor:start])
         cursor = start
         for line in match.group(2).splitlines(keepends=True):
-            tag, rest = line[:1], line[1:]
+            tag, rest = (line[:1], line[1:]) if line.strip("\r\n") else (" ", line)
             if tag in " -":
                 if cursor >= len(lines) or lines[cursor] != rest:
                     raise ValueError(f"context does not match at line {cursor + 1}")
