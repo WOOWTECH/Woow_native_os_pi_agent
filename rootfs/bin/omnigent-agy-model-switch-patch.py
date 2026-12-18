@@ -70,9 +70,10 @@ reasons), and then again for the page's model pick (the one deadline, the shared
 live and single flight, the answer before the server is told the model, one change at a time per
 conversation, models.py itself). That text was then run for real, once, the same day: real agy 1.5.25 in
 real tmux, a host started the way the plugin starts it with this kit's five patches applied, and a local
-copy of the production server code (the stock 0.23.0 package with the add-on's common.py and
-orchestration.py) on the loopback interface, with the page's calls replayed over HTTP (create a session,
-PATCH a model_override, send a message, read the stream: no real browser, no Mac, no production server).
+copy of a 0.23.0 server's code (the stock 0.23.0 package with a layer of that server's own laid over it,
+which offers the model menu and the routes for it) on the loopback interface, with the page's calls
+replayed over HTTP (create a session, PATCH a model_override, send a message, read the stream: no real
+browser, no Mac, no real server).
 Agy's model list was recognised and picks were switched, and 12 of 13 cases passed (a pick on an idle
 agy, the model that is already set, a pick while agy works (409, nothing typed), text in the box (409,
 draft untouched), a model that is not in the catalog (400), two picks one millisecond apart (both 200,

@@ -6,7 +6,7 @@ whatever an agent's author wrote as its instructions, the framework guidance for
 memory index never reach agy, and every launch logs "agent instructions not delivered ...
 harness=antigravity-native". Omnigent 0.24.0 delivers them as an always-on agy "rule" (a markdown file
 with `trigger: always_on`) in the conversation's isolated Gemini dir. This patch backports that to 0.23.0,
-the release the Omnigent server runs, so hosts and server can stay on one version. From 0.24.0 on the
+so that a host that runs 0.23.0 delivers the instructions without waiting for 0.24.0. From 0.24.0 on the
 backport is not needed and not applied.
 
 What the patch changes (five files, written in this order so that every intermediate state imports):

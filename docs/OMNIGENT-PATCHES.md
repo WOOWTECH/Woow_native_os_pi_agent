@@ -153,8 +153,8 @@ patch.
 (`agy --model <id>`), but afterwards neither the host nor the conversation's runner can list agy's models or change
 them: the host answers "model options are unsupported for harness 'antigravity-native'" and a model change is not
 forwarded to agy. Omnigent 0.26.0 does not have it either (read in the package), and the page that ships in the 0.23.0
-and 0.26.0 packages has no model menu for Antigravity at all. A server that offers one (omnigent.woowtech.io does)
-carries its own page and server routes.
+and 0.26.0 packages has no model menu for Antigravity at all. A server that offers one carries its own page and
+server routes.
 
 **What it adds, on the host side only.**
 
@@ -313,10 +313,10 @@ handler, still gets the route's generic answer.
 
 **What the page shows, case by case.** Read in the 0.23.0 server package (`server/routes/sessions/routes_core.py`, the
 `PATCH` of a session; `server/routes/_sessions/helpers.py`, `_surface_model_change_forward_failure`). The real run of
-2026-12-18 (see "What was checked") saw the 409 and 400 rows on a local copy of the production server code, with the page's
+2026-12-18 (see "What was checked") saw the 409 and 400 rows on a local copy of a 0.23.0 server's code, with the page's
 calls replayed over HTTP: the `PATCH` answered 503 with the generic sentence and the live error carried the status and the
-detail, as the table says; **no real browser and no production server** were involved, and the page that the production
-server serves was not read here and may differ. The page is not part of this kit. The case that matters is a conversation that is bound to a host (`host_id` set) and has a native terminal,
+detail, as the table says; **no real browser and no real server** were involved, and the page of a server that has its own
+model menu was not read here and may differ. The page is not part of this kit. The case that matters is a conversation that is bound to a host (`host_id` set) and has a native terminal,
 which an Antigravity conversation of this kit's host is. The server forwards the pick to the runner as a `model_change`
 event and waits up to 20 s (`_TUI_INJECT_FORWARD_TIMEOUT_S`) for the answer.
 
@@ -461,14 +461,14 @@ classes). The text of 2026-12-17 is run over the same scenarios as a control and
 a host started the way the plugin starts it, on an Omnigent 0.23.0 environment built from the kit's hash-locked
 requirements with the kit's five patches applied the way `pi-web-start.sh` applies them (kit commit bb99148, whose file
 `omnigent-agy-model-switch-patch.py` is the same file as the one reviewed before this change); and, as the server, a
-**local copy of the production server code** (the stock 0.23.0 package with the add-on's `common.py` and
-`orchestration.py` laid over it), on the loopback interface. The page's calls were **replayed over HTTP** from the
-add-on's web bundle (create a session, read its snapshot, `PATCH` a `model_override`, send a message, read the SSE
-stream): **no real browser, no Mac and no production server were used**, so what "the page shows" below is the HTTP answer
-and the stream items that the page renders, not a screen that anybody looked at. Of its 13 cases 12 passed:
+**local copy of a 0.23.0 server's code** (the stock 0.23.0 package with a layer of that server's own laid over it, which
+offers the model menu and its routes), on the loopback interface. The page's calls were **replayed over HTTP** from that
+page's code (create a session, read its snapshot, `PATCH` a `model_override`, send a message, read the SSE stream):
+**no real browser, no Mac and no real server were used**, so what "the page shows" below is the HTTP answer and the stream
+items that the page renders, not a screen that anybody looked at. Of its 13 cases 12 passed:
 
-- a conversation started the way the page starts it and a short turn answered (case 1); the model menu cold (the add-on's
-  cold path after a server restart: `[]` at first, the four rows 1.75 s later) and warm (the four rows of agy's
+- a conversation started the way the page starts it and a short turn answered (case 1); the model menu cold (that
+  server's cold path after a restart: `[]` at first, the four rows 1.75 s later) and warm (the four rows of agy's
   catalog, in agy's order, in 0.02 to 0.16 s);
 - a pick on an idle agy, High to Low: the list was recognised and the switch confirmed, HTTP 200 in 2.389 s of the 20 s
   that the server allows, and the next turn answered with the server's model following; the next pick, Medium, took
@@ -538,7 +538,7 @@ lost. Closing that would mean holding the ingest line for the length of a switch
 rare, not measured, and not reproduced. Do not change the model while a message is being sent.
 
 **Not done.** A real browser and a Mac (the page's calls were replayed over HTTP, so the picker's own state and the
-notice were read from the add-on's bundle and not seen); the list for `/model <id>` as agy draws it, captured verbatim;
+notice were read from the page's code and not seen); the list for `/model <id>` as agy draws it, captured verbatim;
 this change on a real agy, in particular the wake case again and a pick in the first seconds after agy's footer shows;
 a real agy that is slow to start (the wait is at most 8.5 s from the request with the runner's 14 s, and a slower start
 ends with "still starting"); other agy versions; a host that `install.sh` installed (the real run applied the patches
@@ -589,7 +589,7 @@ cold-start decision table and the untouched exact attribution. Not done: a host 
 author of an agent wrote as its instructions, the framework guidance for the session and the memory index never reach agy, and
 every launch logs "agent instructions not delivered ... harness=antigravity-native". Omnigent 0.24.0 delivers them as an
 always-on agy "rule" (a markdown file with `trigger: always_on`) in the conversation's isolated Gemini directory. The patch
-backports that to 0.23.0, the release the Omnigent server runs, so that hosts and server stay on one release. From 0.24.0 on it is
+backports that to 0.23.0, so that a host that runs 0.23.0 delivers the instructions without waiting for 0.24.0. From 0.24.0 on it is
 not needed and not applied.
 
 **What it changes** (five files, written in this order so that every intermediate state imports):

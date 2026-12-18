@@ -11,17 +11,30 @@ Changes from 0.2.18:
   `0.3.45-antigravity.0` (`PIN_OMNIGENT_PLUGIN_*` in `lib/pins.sh`, `candidate-packages/`, and its manifest, which
   names the package's sha256 and the source commit; the source is the branch `wip/omnigent-0.23.0` of the plugin's
   repository, and no person has read it). It pins Omnigent 0.23.0. It replaces the Omnigent it manages when that is another release, nothing runs from it and
-  the room is there (the old copy, a new copy and 1 GiB free): it first downloads the new release against the lock,
-  with its hashes, into a scratch folder of its own state directory, sets the old copy aside, installs the new one
-  from that download without the network (`uv tool install --force` in copy mode), and deletes the old copy only when
-  its maintenance guard accepts the new one (plugin 0.3.45-antigravity.0). The way back, below, says what the plugin
-  keeps of the old copy after that. Every failure puts the old copy back, and a replacement that was killed
-  half way is finished or undone at the next start, also while the killed command is still a defunct process that its
-  parent has not collected (the plugin's operation lock, the UI installer's lock and the host receipt count such an
-  owner as gone; an earlier build (source commit `0aac1050...`) answered `OPERATION_BUSY` for as long as the parent
-  left it there, 4.7 s in a rehearsal). Otherwise the old one keeps serving and the plugin reports
-  `OMNIGENT_UPGRADE_PENDING` with the reason, which is a notice. `pi-omnigent repair --update` checks the disk first,
-  then stops the plugin's own host (SIGTERM, up to 60 s), and starts it again when it cannot replace Omnigent. Its
+  the room is there (the old copy, a new copy, the copy that an earlier replacement still keeps and 1 GiB free): it
+  first downloads the new release against the lock, with its hashes, into a scratch folder of its own state directory,
+  sets the old copy aside, installs the new one from that download without the network (`uv tool install --force` in
+  copy mode), and accepts the new one only when its maintenance guard passes, its launcher reports the pinned version
+  and its own interpreter can import what a host needs (13 modules, `src/smoke.mjs`). **The old copy is not deleted
+  then.** It is renamed to `uv/tools/omnigent.previous` and kept as the way back until a host that the plugin started
+  has connected from the new copy (at the connect and at the resume from the receipts), for 7 days at most (checked at
+  every start), or until the next replacement is accepted; meanwhile it costs one more environment on the disk, about
+  565 MiB. `pi-omnigent repair --rollback` puts it back (it takes no other argument; see the way back, below), and a
+  host that does not come up from the new copy says so in its error. Every failure of a replacement puts the old copy
+  back, and a replacement that was killed half way is finished or undone at the next start, also while the killed
+  command is still a defunct process that its parent has not collected (the plugin's operation lock, the UI installer's
+  lock and the host receipt count such an owner as gone; an earlier build (source commit `0aac1050...`) answered
+  `OPERATION_BUSY` for as long as the parent left it there, 4.7 s in a rehearsal). Otherwise the old one keeps serving
+  and the plugin reports `OMNIGENT_UPGRADE_PENDING` with the reason, which is a notice. After a failed automatic
+  attempt the plugin waits before it tries again by itself: 10 minutes after a failed download, 6 hours after a new
+  copy that failed its checks or a replacement that was put back, counted from the failure and not moved by later
+  starts; an attempt that was only interrupted is no failure, and `pi-omnigent repair --update` always tries.
+  `pi-omnigent repair --update` checks the disk first; then, before it stops anything, it looks once for what the stop
+  would not end (a person's own `omnigent` command, another host, the MCP bridge of a native terminal in its own tmux
+  scope, a leftover) and refuses, naming it, when something would keep the old copy in use, and it refuses when it is
+  typed inside a conversation that runs on the plugin's own host (the stop would end the command half way; a command
+  typed into the tmux pane of a native terminal is not recognised); only then does it stop the plugin's own host
+  (SIGTERM, up to 60 s), and it starts it again when it cannot replace Omnigent. Its
   maintenance guard accepts 0.23.0 and, as already guarded, 0.16.0, and it gives the host a real `OMNIGENT_DATA_DIR`
   (`DATA_DIR_UNSAFE` when it cannot). `tests/omnigent-pin-consistency.sh` passes all its checks again. A plugin
   pinned to another release cannot be installed against this lock: uv answers "no solution", on every platform.
@@ -43,9 +56,10 @@ Changes from 0.2.18:
     and 4 move up (`docs/OPERATIONS-GOTCHAS.md` section 28, "Dependencies", lists them).
   - **Upgrade note: one restart per host.** A running host keeps the Omnigent it started with. Restart each one once,
     one host at a time, because the restart ends the conversations that are running on it: on Linux `pi-agent restart`
-    in a terminal on that machine; on a Mac stop the host by hand first (the plugin looks for its host in `/proc`, which
-    a Mac does not have, so `pi-omnigent repair --update` alone cannot stop it: `docs/OPERATIONS-GOTCHAS.md` section 28,
-    "The one restart", "Mac"; not run on a Mac) and then run `pi-omnigent repair --update`; then `pi-agent doctor`.
+    in a terminal on that machine; on a Mac stop the host by hand first, once (a host that the plugin of 0.2.18 started
+    left a receipt without a start time, because a Mac has no `/proc`, and the new plugin signals only a process that it
+    can prove is its own host, so `pi-omnigent repair --update` alone answers `HOST_PROCESS_MISMATCH`: `docs/OPERATIONS-GOTCHAS.md`
+    section 28, "The one restart", "Mac"; not run on a Mac) and then run `pi-omnigent repair --update`; then `pi-agent doctor`.
     Pi Web's own restart after the upgrade is as in 0.2.18.
 - **`pi-agent doctor`.** A read-only check that the Omnigent host of this install builds its conversation folders in
   a real directory (`OMNIGENT_DATA_DIR`), that it started after the Omnigent that is installed now, and that the
@@ -58,9 +72,11 @@ Changes from 0.2.18:
   with Antigravity, 5.0 GiB without), an update over 0.2.18 about 3.9 GiB (4033 MiB; 3.8 GiB with a prebuilt Pi Web);
   it refuses with the numbers when they are not there (`PI_AGENT_MIN_FREE_MB`; `docs/OPERATIONS-GOTCHAS.md` section
   28). The update figure includes what the plugin needs after the installation: it replaces its Omnigent only when
-  the old copy, a new copy and 1 GiB are free at that moment (565 + 600 + 1024 = 2189 MiB), so the plan has that as a
-  row of its own (`PA_PLUGIN_*` in `lib/common.sh`; they model the plugin's gate of `0.3.45-antigravity.0` and must be
-  read again when the plugin changes how it replaces). Before, 2059 to 2321 MiB passed, the installation said "done"
+  the old copy, a new copy and 1 GiB are free at that moment (565 + 600 + 1024 = 2189 MiB, plus the copy that an earlier
+  replacement still keeps, which the plan measures when there is one), so the plan has that as a row of its own
+  (`PA_PLUGIN_*` and `pa_plugin_kept_mib` in `lib/common.sh`; they model the plugin's gate of `0.3.45-antigravity.0` and
+  `tests/omnigent-pin-consistency.sh` compares them with its source). After a replacement the old copy is kept (about 565
+  MiB for the time described above), so what stays on the disk is both environments. Before, 2059 to 2321 MiB passed, the installation said "done"
   and Omnigent stayed on 0.16.0; a first correction that counted only the 1 GiB (2868 MiB) still let up to 3776 MiB
   through, which the plugin would have deferred as well.
   A full disk also used to show up half way through, and the plugin's message blamed the network. The plugin's failure
@@ -73,8 +89,9 @@ Changes from 0.2.18:
   (`tests/omnigent-upgrade-report.sh`). The resume service reads a boot's failure reason from every place the plugin
   puts it and retries a busy or unfinished installation (`tests/test_local_resume.py`).
 - **The way back is written down, and was rehearsed in part.** `docs/OPERATIONS-GOTCHAS.md` section 28, "The way back
-  to 0.2.18", has a route for Linux that uses the copy the plugin keeps and `pi-omnigent repair --rollback`
-  (plugin 0.3.45-antigravity.0), a route for Linux that needs neither, and what a Mac needs on top (the host stopped by hand). Run
+  to 0.2.18", has a route for Linux that uses the copy the plugin keeps and `pi-omnigent repair --rollback` (which
+  exists only until a host has connected from the new copy), a route for Linux that needs neither, and what a Mac needs
+  on top (the host stopped by hand). Run
   with the real plugins and uv: 0.3.44 refuses the 0.23.0 environment, `pi-omnigent install-dependencies --update` puts
   0.16.0 back, and moving only the tool folder away fails because its two links stay. Not run: the 0.2.18 installer over
   0.2.19, the kept copy and `--rollback`, a Mac, and whether a 0.16.0 host continues a conversation that a 0.23.0 host
@@ -125,12 +142,18 @@ Changes from 0.2.18:
     Antigravity conversation's model (the host side only: the page and the server routes of a server that offers a
     model menu are not part of Omnigent 0.23.0). It answers a model pick from the page within one deadline of 14 s
     (15 s at the very worst; the server asks 20), reads agy's model list at most once for the page's menu and the
-    switch together (300 s), and tells the server the model only after it has answered; what the page shows for each
-    refusal is in `docs/OMNIGENT-PATCHES.md`. The *port detection* makes a conversation find its own agy instead
+    switch together (300 s), and tells the server the model only after it has answered; it waits for the input box of
+    a terminal that is still starting (503 `antigravity_native_not_ready` when agy has not drawn it within about 8.5 s
+    of the 14), refuses the switch while a message of Omnigent is being delivered to the terminal (409
+    `antigravity_native_message_pending`), answers a failed lookup of the conversation's labels at once (503
+    `antigravity_native_model_timeout`) and passes a switch that agy confirmed after the request was answered on to the
+    server once; what the page shows for each refusal is in `docs/OMNIGENT-PATCHES.md`. The *port detection* makes a conversation find its own agy instead
     of scanning the host's loopback listeners too early, 32 at a time and the wrong ones. The *instructions* patch
     delivers an agent's instructions to agy as an always-on rule file in the conversation's private agy home, as
     0.24.0 does. Each has fixtures taken from the 0.23.0 wheel (`tests/fixtures/omnigent-0.23.0/`) and its own test.
-    That agy 1.5.25 reads the rule file was not verified.
+    That agy 1.5.25 reads the rule file was not verified. The model switch, in its text of 2026-12-18 before the
+    changes above that belong to the wait and the message, was run once against a real agy 1.5.25 (12 of 13 cases; the
+    one that failed is what the wait is for); those changes were run only with fakes (`docs/TESTING.md`).
   - **The Pi model picker on 0.23.0.** `omnigent-model-options-patch.py` knows 0.16.0 and 0.23.0. On 0.23.0 upstream
     lists the declared providers that have an `apiKey` itself; the patch only asks `pi --list-models` for the ones it
     skips, and gives the CLI 9 s (`docs/OPERATIONS-GOTCHAS.md` section 21).
@@ -173,9 +196,10 @@ Changes from 0.2.18:
   `lib/common.sh`, `tests/disk-preflight.sh` section K, `docs/OPERATIONS-GOTCHAS.md` section 27). A person whose home
   folder has a blank in its name has to set `PI_AGENT_HOME` to another path. A path of more than 74 characters is not
   checked.
-- **Not done.** Nothing here was run on a host: every patch was run on the wheels' own files, the plugin on
-  stand-ins and, for the replacement of Omnigent, in a scratch folder with the real uv, and no host went from 0.16.0
-  to 0.23.0. Whether the release is tagged, and whether the AI reviews that the release route needs are recorded, is
+- **Not done.** Nothing here was run on a host that `install.sh` installed: every patch was run on the wheels' own
+  files, the model switch of the morning of 2026-12-18 also once against a real agy in a scratch environment, the
+  plugin on stand-ins and, for the replacement of Omnigent, in a scratch folder with the real uv, and no host went
+  from 0.16.0 to 0.23.0. Whether the release is tagged, and whether the AI reviews that the release route needs are recorded, is
   shown by the tag and by the review page of the tagged commit (above), not by this page.
 
 ## 0.2.18
