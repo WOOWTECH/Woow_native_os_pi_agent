@@ -1076,10 +1076,12 @@ report_omnigent_upgrade() {
   while IFS= read -r line; do warn "$line"; done <<< "$out"
   # On a Mac the host outlives Pi Web, and the plugin of this release stops a host only when it can prove from the receipt that the
   # process is its own (a start time). The host that is running now was started by the plugin of 0.2.18, which wrote no start time on a
-  # Mac (it read it from /proc, which a Mac does not have), so the command above would answer HOST_PROCESS_MISMATCH and change nothing:
-  # the host is stopped by hand first, once (docs/OPERATIONS-GOTCHAS.md section 28, "The one restart", Mac; read against plugin d23a1eb, not run on a Mac).
+  # Mac (it read it from /proc, which a Mac does not have), so the command above refuses and changes nothing: the plugin turns the
+  # adapter's HOST_PROCESS_MISMATCH into OMNIGENT_UPGRADE_PENDING with the reason quit-by-hand, which says to quit the host by hand
+  # once, and the host is stopped by hand first (docs/OPERATIONS-GOTCHAS.md section 28, "The one restart", Mac; read against plugin
+  # bf82010, not run on a Mac).
   if [ "$(pa_os)" = macos ]; then
-    warn "On a Mac a host that the plugin of 0.2.18 started cannot be proven to be the plugin's own (its receipt has no start time, because a Mac has no /proc), so the command above refuses to stop it (HOST_PROCESS_MISMATCH) and changes nothing: stop the host by hand first, with HOME=\"$PA_HOME_DIR\" OMNIGENT_CONFIG_HOME=\"$PA_HOME_DIR/.omnigent\" \"${PI_AGENT_DATA_DIR:-$PA_DATA_DIR}/omnigent-plugin/uv/tools/omnigent/bin/omnigent\" host stop, and then run the command above (docs/OPERATIONS-GOTCHAS.md section 28, \"The one restart\", Mac)."
+    warn "On a Mac a host that the plugin of 0.2.18 started cannot be proven to be the plugin's own (its receipt has no start time, because a Mac has no /proc), so the command above refuses to stop it (it answers OMNIGENT_UPGRADE_PENDING with the reason quit-by-hand) and changes nothing: stop the host by hand first, with HOME=\"$PA_HOME_DIR\" OMNIGENT_CONFIG_HOME=\"$PA_HOME_DIR/.omnigent\" \"${PI_AGENT_DATA_DIR:-$PA_DATA_DIR}/omnigent-plugin/uv/tools/omnigent/bin/omnigent\" host stop, and then run the command above (docs/OPERATIONS-GOTCHAS.md section 28, \"The one restart\", Mac)."
   fi
   return 0
 }

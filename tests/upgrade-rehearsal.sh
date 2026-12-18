@@ -53,7 +53,7 @@
 #      the old environment is untouched while the download runs, and a failed run reports the cause and that the old Omnigent
 #      stays. Where a wording differs, set the two patterns.
 #
-# MORE SCENARIOS, for a person to run by hand: UPGRADE_SCENARIOS="G1 G2 G3 G4 K" (the CI job runs A and B only, one invocation each).
+# MORE SCENARIOS, for a person to run by hand: UPGRADE_SCENARIOS="G1 G2 G3 G4 K R1 R2 R3" (the CI job runs A and B only, one invocation each).
 # Each builds its own old world and puts the new kit and plugin over it, as A and B do, and deletes both when it ends; the scenarios
 # are written against the plugin that lib/pins.sh pins (its source commit is in candidate-packages/manifest.json), which keeps the old
 # copy of Omnigent beside the new one, so a replacement that ended is checked with that copy kept, file for file.
@@ -79,7 +79,49 @@
 #       UPGRADE_K_EXPECT=busy is the control for a plugin that does not free the lock of a killed command: the first plain run must
 #       then answer OPERATION_BUSY while the old copy is still aside, and the run after the zombie's end must work.
 #
-# DONE BY HAND ONLY, no script is kept (docs/TESTING.md has what each measured on 2026-12-18 against the plugin's source commit d23a1eb):
+#
+#   R1  `pi-omnigent repair --rollback` stopped at every change it makes (the way back to the kept copy, for the plugin that lib/pins.sh
+#       pins: it records its request, the hold of the newer release, before the first copy moves). A world with the replacement done and the
+#       old copy kept is copied once; a first rollback that is not stopped counts the changes that the plugin's command makes to files
+#       below its state directory (tests/upgrade_rehearsal_crash_at.mjs, loaded with NODE_OPTIONS=--import into the plugin's own
+#       command: mkdir, rename, unlink, rm, symlink, write and an open for writing; it counts, and when told to it sends SIGKILL to
+#       its process just before change number N, which is a dead process: nothing runs after it) and is checked as the way back (the
+#       old environment is live, file for file, the guard accepts it, nothing is kept, the newer release is held back, a second
+#       --rollback answers ROLLBACK_UNAVAILABLE, a plain start does not install the newer release, --update does and keeps the old
+#       copy again). Then, for every N from 1 to the count, the copy of the world is put back, the rollback is killed before change N,
+#       the picture right after the kill is printed, and a plain `install-dependencies` (the next start of Pi Web) follows. Asserted at
+#       every N: the start exits 0 with ok, asks the index for nothing (the index of the scenario logs every request: nothing is
+#       downloaded or installed), and leaves exactly one of two things, never a third: NO CHANGE (the new copy live, the old one kept
+#       under `omnigent.previous` with `replace/previous.json` byte for byte as it was before the rollback: from the old release, to the
+#       new one, the same keptAt, no request recorded, no journal) or THE ROLLBACK DONE (the old environment live, file for file, the
+#       guard accepts it, nothing kept, the newer release held back with the reason rollback-requested from the old release to the
+#       new one, no journal). A rollback that the next start undoes (the newer release installed again) shows as the index being asked,
+#       and as a kept copy with another record. The count is 34 (the plugin's own sweep on test doubles counts 43); a sweep is about
+#       30 s a point (UPGRADE_R1_POINTS="3 17" runs only those points). A kill that lands between the making of the directory of the
+#       plugin's operation lock and its owner.json, or between the removal of its owner.json and of the directory (the last change of
+#       a rollback), leaves a lock that the next start treats as alive for 60 s (it answers busy and changes nothing; the scenario
+#       checks that, waits and starts again). The temporary file of an atomic write that was killed before its rename is a leftover that is
+#       tolerated, and listed in the log.
+#
+#   R2  the old copy cannot be kept after the new one was accepted. The record of the kept copy cannot be written because
+#       `replace/previous.json` is a directory that is not empty. Asserted: `install-dependencies --update` exits 0 with ok, the new
+#       copy works (every pin, the guard), and it REPORTS what could not be done (a step `keep` that failed and a warning that the old
+#       copy still waits beside the tool folder and that `repair --rollback` is not available until then); the old copy is there as
+#       `omnigent.aside`, file for file, with its journal; `pi-omnigent status` says that the replacement is unfinished; `repair
+#       --rollback` answers that a replacement is not finished (OMNIGENT_UPGRADE_PENDING, not ROLLBACK_UNAVAILABLE) and changes
+#       nothing; an explicit `--update` is refused before anything is downloaded (the index sees no request) with the reason that the
+#       earlier replacement is not finished, and changes nothing; the next plain start, the cause still there, finishes in favour of
+#       the new copy and says again that the old one could not be kept; with the cause gone the next start keeps it
+#       (`omnigent.previous`, `previous.json` from the old release to the new one), and `--rollback` then goes back.
+#
+#   R3  an explicit `--update` on an install that is on 0.23.0 already, with the old 0.16.0 copy kept. Asserted: the command ends
+#       whole (exit 0, ok, every pin, the guard); the kept copy is still the old environment, file for file; its record
+#       (`replace/previous.json`) is byte for byte what it was, so that the window of 7 days is the same (`since` and `until` of
+#       `pi-omnigent status` as before); nothing of the copy that the reinstall replaced is left (no aside copy, no discarded one, no
+#       journal); a plain start after it leaves the kept copy alone; and `--rollback` still goes back to 0.16.0.
+#
+# DONE BY HAND ONLY, no script is kept (docs/TESTING.md has what each measured on 2026-12-18 against the plugin's source commit d23a1eb;
+# A and R3 now check part of L, and the first run of R1 is M with the plugin that lib/pins.sh pins now; N has no script):
 #   L  the kept copy. After a replacement the old environment is kept, file for file (A and B check that), with `replace/previous.json`
 #      (A checks `from` and `to`; L also read `schema`, `keptAt` and `links`) and `pi-omnigent status` shows `previousOmnigent` (A checks
 #      the version, `replacedBy` and the command; L also checked that `since` and `until` are exactly 604,800 s = 7 days apart); the
@@ -96,20 +138,22 @@
 #      the kept copy and its record go (`--rollback` then answers ROLLBACK_UNAVAILABLE).
 #
 # NOT COVERED by any scenario: SIGTERM of the command in the middle of the download or of the install (G2 and G3 send SIGKILL),
-# `pi-omnigent repair --update` and the whole thing on a Mac, a running host or a process that runs from the old environment (M and N
-# were done by hand), and the dependency set of a real host (the old world is built from the lock of v0.2.18, so only four
+# `pi-omnigent repair --update` and the whole thing on a Mac, a running host or a process that runs from the old environment (N was
+# done by hand; R1 runs the way back with no host and nothing running from either copy), and the dependency set of a real host (the old world is built from the lock of v0.2.18, so only four
 # pins differ from the new one; UPGRADE_OLD_RESOLUTION=fresh resolves the old pins afresh, as a host did, 45 of 94 differed on
 # 2026-12-18, but then the old world moves with PyPI).
 #
 # Exit status: 0 every selected scenario passed; 1 an assertion failed (the lines starting with FAIL say which); 2 the rehearsal could
 # not be set up (a world could not be built, no clone of the commit, no network): that says nothing about the code under test.
 #
-# Settings (environment): UPGRADE_SCENARIOS (A B G1 G2 G3 G4 K, default "A B"), UPGRADE_OLD_COMMIT (default the commit of v0.2.18),
+# Settings (environment): UPGRADE_SCENARIOS (A B G1 G2 G3 G4 K R1 R2 R3, default "A B"), UPGRADE_OLD_COMMIT (default the commit of v0.2.18),
 # UPGRADE_OLD_RESOLUTION (locked|fresh), UPGRADE_STALL_SECONDS, UPGRADE_TIMEOUT_SECONDS (per command, 900), UPGRADE_MIN_FREE_MB (the
 # scenario does not start below it, 3000), UPGRADE_REASON_PATTERN, UPGRADE_KEPT_PATTERN (egrep, case-insensitive),
 # UPGRADE_PLUGINS_WITHOUT_RESTORE, for K: UPGRADE_K_DELAY (seconds from the set-aside of the old copy to the SIGKILL, 1.0),
 # UPGRADE_K_HOLD (seconds that the parent leaves the killed command uncollected, 90), UPGRADE_K_EXPECT (free|busy, free) and
-# UPGRADE_ZOMBIE_PARENT (the parent's program, default tests/upgrade_rehearsal_zombie_parent.py), UPGRADE_KEEP=1 (keep
+# UPGRADE_ZOMBIE_PARENT (the parent's program, default tests/upgrade_rehearsal_zombie_parent.py), for R1: UPGRADE_CRASH_AT (the program
+# that kills the plugin's command, default tests/upgrade_rehearsal_crash_at.mjs) and UPGRADE_R1_POINTS (the numbers of the changes
+# before which it is killed, default all of them), UPGRADE_KEEP=1 (keep
 # the worlds of the scenarios, for a look afterwards; the logs are always kept), and UPGRADE_NEW_PLUGIN_TGZ=FILE: rehearse this
 # plugin archive as the new one, before lib/pins.sh pins it (the kit's patches are applied to it as to a pinned one; its sha256 is
 # printed and not compared with any pin; scenario B is then judged without the "known gap" label, whatever its version).
@@ -130,7 +174,8 @@ K_DELAY="${UPGRADE_K_DELAY:-1.0}"
 K_HOLD="${UPGRADE_K_HOLD:-90}"
 K_EXPECT="${UPGRADE_K_EXPECT:-free}"
 ZOMBIE_PARENT="${UPGRADE_ZOMBIE_PARENT:-$REPO/tests/upgrade_rehearsal_zombie_parent.py}"
-KNOWN_SCENARIOS="A B G1 G2 G3 G4 K"
+CRASH_AT="${UPGRADE_CRASH_AT:-$REPO/tests/upgrade_rehearsal_crash_at.mjs}"
+KNOWN_SCENARIOS="A B G1 G2 G3 G4 K R1 R2 R3"
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'upgrade-rehearsal: %s\n' "$*" >&2; exit 2; }
@@ -148,6 +193,7 @@ case "$K_EXPECT" in free|busy) ;; *) die "UPGRADE_K_EXPECT is free or busy" ;; e
 case "$K_DELAY" in ''|*[!0-9.]*) die "UPGRADE_K_DELAY is a number of seconds (like 1.0)" ;; esac
 case "$K_HOLD" in ''|*[!0-9]*) die "UPGRADE_K_HOLD is a whole number of seconds (like 90)" ;; esac
 case " $SCENARIOS " in *" K "*) [ -f "$ZOMBIE_PARENT" ] || die "no $ZOMBIE_PARENT (UPGRADE_ZOMBIE_PARENT): scenario K needs it" ;; esac
+case " $SCENARIOS " in *" R1 "*) [ -f "$CRASH_AT" ] || die "no $CRASH_AT (UPGRADE_CRASH_AT): scenario R1 needs it" ;; esac
 NODE="$(command -v node)"
 NODE_MAJOR="$("$NODE" -p 'process.versions.node.split(".")[0]')"
 [ "$NODE_MAJOR" -ge 20 ] 2>/dev/null || die "node 20 or newer is needed (found $("$NODE" --version))"
@@ -298,6 +344,15 @@ if value.get('upgrade'):
 for key in ('error', 'reason', 'message'):
     if value.get(key):
         print('%s: %s' % (key, value[key] if isinstance(value[key], str) else json.dumps(value[key])))
+issue = value.get('issue')
+if isinstance(issue, dict):       # the answer of a refused `repair --rollback`: its code, its message and its details
+    print('issue: %s' % issue.get('code'))
+    for key in ('message', 'details'):
+        for item in (issue[key] if isinstance(issue.get(key), list) else [issue.get(key)] if issue.get(key) else []):
+            print(item if isinstance(item, str) else json.dumps(item))
+    hints = issue.get('hints')
+    if isinstance(hints, dict) and hints.get('en'):
+        print(hints['en'])
 PYEOF
   [ -f "$2" ] && cat "$2"
   return 0
@@ -915,6 +970,343 @@ scenario_k() {
   end_scenario
 }
 
+# ---- helpers of R1 to R3 ----------------------------------------------------------------------------------------------------------
+light_manifest() {  # light_manifest DIR OUTFILE: every file below DIR with mode and size (no hash: the files are only ever renamed), every link with its target
+  python3 -I -B - "$1" "$2" <<'PYEOF'
+import os, stat, sys
+root, out = sys.argv[1], sys.argv[2]
+rows = []
+for base, dirs, files in os.walk(root):
+    dirs[:] = sorted(d for d in dirs if d != '__pycache__')
+    for name in sorted(dirs + files):
+        path = os.path.join(base, name)
+        info = os.lstat(path)
+        rel = os.path.relpath(path, root)
+        if stat.S_ISLNK(info.st_mode):
+            rows.append('%s\tlink\t%s' % (rel, os.readlink(path)))
+        elif stat.S_ISDIR(info.st_mode):
+            rows.append('%s\tdir' % rel)
+        elif stat.S_ISREG(info.st_mode):
+            rows.append('%s\tfile\t%o\t%d' % (rel, info.st_mode & 0o7777, info.st_size))
+        else:
+            rows.append('%s\tother\t%o' % (rel, info.st_mode))
+rows.sort()
+with open(out, 'w', encoding='utf-8') as handle:
+    handle.write('\n'.join(rows) + '\n')
+print(len(rows))
+PYEOF
+}
+dist_version() {    # dist_version DIR: the omnigent version that the environment DIR carries (from its dist-info folder, nothing is run), or none
+  local d; d="$(ls -d "$1"/lib/python*/site-packages/omnigent-*.dist-info 2>/dev/null | head -1)"
+  [ -n "$d" ] && basename "$d" | sed -E 's/^omnigent-(.*)\.dist-info$/\1/' || echo none
+}
+without_tmp() { tr ' ' '\n' | grep -v '\.tmp$' | grep -v '^$' | tr '\n' ' '; }   # the temporary file of an atomic write that was killed is a leftover, not a state
+repair_run() {      # repair_run TAG [NAME=VALUE ...] -- ARGS: pi-omnigent repair ARGS in the world, foreground, logs TAG.json/.err, sets RC
+  local tag="$1" extra=(); shift
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do extra+=("$1"); shift; done
+  shift
+  run_in "$PI" ${extra[@]+"${extra[@]}"} -- timeout --kill-after=15 "$TIMEOUT_SECONDS" "$PI/bin/pi-omnigent" repair "$@" > "$LOGS/$tag.json" 2> "$LOGS/$tag.err"
+  RC=$?
+}
+status_json() {     # status_json TAG: pi-omnigent status into TAG.json
+  in_world "$PI/bin/pi-omnigent" status > "$LOGS/$1.json" 2> "$LOGS/$1.err"
+}
+index_requests() { grep -c '"method"' "$INDEX_LOG" 2>/dev/null || true; }
+assert_old_back() { # assert_old_back LABEL: after a completed way back: the old environment is live, file for file, guarded, and nothing is kept
+  local label="$1" part; part="$(file_part "$1")"
+  manifest "$TOOL" "$LOGS/$SC-$part.manifest" >/dev/null
+  if cmp -s "$LOGS/$SC-old-tool.manifest" "$LOGS/$SC-$part.manifest"; then pass "$label: the live environment is the old one, file for file ($(wc -l < "$LOGS/$SC-old-tool.manifest") entries)"
+  else fail "$label: the live environment is not the old one ($(wc -l < "$LOGS/$SC-$part.manifest") entries now, $(wc -l < "$LOGS/$SC-old-tool.manifest") before)"; fi
+  expect_equal "$label: omnigent of the tool environment" "$(tool_version)" "$OLD_OMNIGENT"
+  if guard_json "$LOGS/$SC-$part.guard.json"; then pass "$label: the maintenance guard, run on its own, accepts it (state $(jfield "$LOGS/$SC-$part.guard.json" state))"
+  else fail "$label: the maintenance guard refused it: $(head -c 300 "$LOGS/$SC-$part.guard.json" 2>/dev/null)"; fi
+  expect_equal "$label: nothing beside the environment under uv/tools" "$(names_in "$STATE/uv/tools")" "$tools_before"
+  expect_equal "$label: nothing is kept (no replace/previous.json)" "$([ -e "$STATE/replace/previous.json" ] && echo present || echo absent)" absent
+  expect_equal "$label: the newer release is held back (replace/attempt.json reason)" "$(jfield "$STATE/replace/attempt.json" upgrade.reason)" rollback-requested
+}
+
+# ---- R1 ------------------------------------------------------------------------------------------------------------------------------
+r1_end_state() {    # r1_end_state: what a start left, as "no-change", "rolled-back" or "BAD: why"
+  local v names rn why="" reason
+  v="$(tool_version)"; names="$(names_in "$STATE/uv/tools")"; rn="$(names_in "$STATE/replace" | without_tmp)"
+  reason="$(jfield "$STATE/replace/attempt.json" upgrade.reason)"
+  [ -e "$STATE/replace/journal.json" ] && why="$why a journal is left;"
+  case "$v" in
+    "$NEW_OMNIGENT")      # the rollback did not happen: the new copy is live, the old one is kept under its own record, no request is left
+      light_manifest "$TOOL" "$WORK/tmp/r1.live.lst" >/dev/null
+      cmp -s "$WORK/tmp/r1.live.lst" "$LOGS/R1-ref-new.lst" || why="$why the live copy is not the new one as it was;"
+      light_manifest "$STATE/uv/tools/omnigent.previous" "$WORK/tmp/r1.kept.lst" >/dev/null 2>&1
+      cmp -s "$WORK/tmp/r1.kept.lst" "$LOGS/R1-ref-old.lst" || why="$why the kept copy is not the old one as it was;"
+      [ "$names" = "$(tools_with_kept "$tools_before")" ] || why="$why uv/tools holds: $names;"
+      [ "$rn" = "previous.json " ] || why="$why replace holds: $rn;"
+      if ! cmp -s "$STATE/replace/previous.json" "$LOGS/R1-ref-previous.json"; then
+        why="$why previous.json says $(jfield "$STATE/replace/previous.json" from) -> $(jfield "$STATE/replace/previous.json" to) kept at $(jfield "$STATE/replace/previous.json" keptAt) (wanted: as before the rollback, $OLD_OMNIGENT -> $NEW_OMNIGENT at $(jfield "$LOGS/R1-ref-previous.json" keptAt));"
+      fi
+      [ "$reason" = rollback-requested ] && why="$why the request is still recorded;"
+      [ -z "$why" ] && echo no-change || echo "BAD:$why" ;;
+    "$OLD_OMNIGENT")      # the rollback happened: the old release is live, nothing is kept, the newer one is held back
+      light_manifest "$TOOL" "$WORK/tmp/r1.live.lst" >/dev/null
+      cmp -s "$WORK/tmp/r1.live.lst" "$LOGS/R1-ref-old.lst" || why="$why the live copy is not the old one as it was;"
+      [ "$names" = "$tools_before" ] || why="$why uv/tools holds: $names;"
+      [ "$rn" = "attempt.json " ] || why="$why replace holds: $rn;"
+      [ "$reason" = rollback-requested ] || why="$why the request is not recorded (reason '$reason');"
+      [ "$(jfield "$STATE/replace/attempt.json" upgrade.from)" = "$OLD_OMNIGENT" ] && [ "$(jfield "$STATE/replace/attempt.json" upgrade.to)" = "$NEW_OMNIGENT" ] \
+        || why="$why the request is for $(jfield "$STATE/replace/attempt.json" upgrade.from) -> $(jfield "$STATE/replace/attempt.json" upgrade.to);"
+      guard_json "$WORK/tmp/r1.guard.json" || why="$why the guard refuses it;"
+      [ -z "$why" ] && echo rolled-back || echo "BAD:$why" ;;
+    *) echo "BAD: the live environment reports '$v'; uv/tools holds: $names" ;;
+  esac
+}
+r1_death() {        # r1_death: the picture right after the kill, on one line (nothing is run)
+  local d="$STATE/uv/tools" j="$STATE/replace/journal.json" parts=""
+  parts="live $(dist_version "$TOOL"), aside $([ -e "$d/omnigent.aside" ] && dist_version "$d/omnigent.aside" || echo no)"
+  parts="$parts, kept $([ -e "$d/omnigent.previous" ] && dist_version "$d/omnigent.previous" || echo no), discard $([ -e "$d/omnigent.discard" ] && echo yes || echo no)"
+  parts="$parts, previous.json $([ -f "$STATE/replace/previous.json" ] && echo "$(jfield "$STATE/replace/previous.json" from)->$(jfield "$STATE/replace/previous.json" to)" || echo no)"
+  parts="$parts, journal $([ -f "$j" ] && echo "$(jfield "$j" phase)/$([ "$(jfield "$j" rollback)" = true ] && echo way-back || echo replacement)" || echo no)"
+  parts="$parts, request $([ -f "$STATE/replace/attempt.json" ] && jfield "$STATE/replace/attempt.json" upgrade.reason || echo no)"
+  printf '%s' "$parts"
+}
+restore_snapshot() { remove_tree "$PI"; cp -a "$WORK/R1/snapshot" "$PI" || die "scenario R1: cannot copy the snapshot of the world"; }
+
+scenario_r1() {
+  begin_scenario R1 "pi-omnigent repair --rollback killed (SIGKILL) just before each change it makes below the state directory, the next start follows, plugin $NEW_PLUGIN_VERSION"
+  prepare_world
+  start_index R1
+  point_uv_at "$PI" "$INDEX_URL"
+  install_dependencies "$PI" R1-upgrade --update "UV_DEFAULT_INDEX=$INDEX_URL"
+  expect_equal "the replacement before the sweep: exit status" "$RC" 0
+  expect_equal "the replacement before the sweep: omnigent of the tool environment" "$(tool_version)" "$NEW_OMNIGENT"
+  [ "$(index_requests)" -ge 1 ] && pass "the index was used by the replacement ($(index_requests) requests): a start that asks it for nothing is a start that downloads nothing" || fail "the index saw no request of the replacement: the checks of the sweep that nothing is downloaded would mean nothing"
+  expect_equal "the old copy is kept: replace/previous.json from" "$(jfield "$STATE/replace/previous.json" from)" "$OLD_OMNIGENT"
+  expect_equal "the old copy is kept: replace/previous.json to" "$(jfield "$STATE/replace/previous.json" to)" "$NEW_OMNIGENT"
+  light_manifest "$TOOL" "$LOGS/R1-ref-new.lst" >/dev/null
+  light_manifest "$STATE/uv/tools/omnigent.previous" "$LOGS/R1-ref-old.lst" >/dev/null
+  cp -p "$STATE/replace/previous.json" "$LOGS/R1-ref-previous.json"
+  cp -a "$PI" "$WORK/R1/snapshot" || die "scenario R1: cannot copy the world ($(free_mb) MiB free)"
+  say "  world after the replacement: $(du -sm "$PI" | cut -f1) MiB; a copy of it is restored before every run; $(free_mb) MiB free"
+
+  # one rollback that is not stopped: it counts the changes, and it is the way back that M of the earlier rehearsals did by hand
+  restore_snapshot
+  local preload="NODE_OPTIONS=--import=$CRASH_AT" count_log="$LOGS/R1-count.log"
+  rm -f "$count_log"
+  repair_run R1-count "$preload" "REHEARSAL_CRASH_ROOT=$STATE" REHEARSAL_CRASH_AT=0 "REHEARSAL_CRASH_LOG=$count_log" -- --rollback
+  local total; total="$(grep -Ec '^[0-9]+ [0-9]+ ' "$count_log" 2>/dev/null || true)"; total="${total:-0}"
+  say "  the rollback that is not stopped: status $RC, $total changes below the state directory (made by $(grep -c ' end ' "$count_log" 2>/dev/null || true) process(es) of the command: its own and the helper that takes the kernel lock)"
+  expect_equal "an unstopped rollback: exit status" "$RC" 0
+  expect_equal "an unstopped rollback: ok" "$(jfield "$LOGS/R1-count.json" ok)" true
+  expect_equal "an unstopped rollback: rolledBack.from" "$(jfield "$LOGS/R1-count.json" rolledBack.from)" "$NEW_OMNIGENT"
+  expect_equal "an unstopped rollback: rolledBack.to" "$(jfield "$LOGS/R1-count.json" rolledBack.to)" "$OLD_OMNIGENT"
+  [ "$total" -ge 20 ] && pass "the rollback makes $total changes below the state directory (the plugin's own sweep on test doubles: 43)" || fail "only $total changes were counted: the count does not work"
+  assert_old_back "after an unstopped rollback"
+  repair_run R1-second -- --rollback
+  expect_equal "a second --rollback: exit status is not 0" "$([ "$RC" != 0 ] && echo yes || echo no)" yes
+  expect_equal "a second --rollback answers" "$(jfield "$LOGS/R1-second.json" issue.code)" ROLLBACK_UNAVAILABLE
+  install_dependencies "$PI" R1-plain "UV_DEFAULT_INDEX=$INDEX_URL"
+  expect_equal "a plain start after the rollback: exit status" "$RC" 0
+  say "  a plain start after the rollback: steps: $(steps_text "$LOGS/R1-plain.json")"
+  case "$(steps_text "$LOGS/R1-plain.json")" in *"omnigent update blocked"*) pass "a plain start after the rollback does not install the newer release (omnigent update blocked)" ;; *) fail "a plain start after the rollback: no 'omnigent update blocked' step" ;; esac
+  assert_old_back "after a plain start"
+  install_dependencies "$PI" R1-update --update "UV_DEFAULT_INDEX=$INDEX_URL"
+  expect_equal "--update after the rollback: exit status" "$RC" 0
+  assert_new_done "after --update following the rollback"
+
+  if [ "$total" -lt 20 ]; then
+    say "  the sweep is not run: the count is $total"
+  else
+    local points="${UPGRADE_R1_POINTS:-}" n kinds_no=0 kinds_back=0 kinds_other=0 bad=0 requests_before requests_after trace state state_killed death kill_rc ran=0
+    if [ -z "$points" ]; then points="$(seq 1 "$total" | tr '\n' ' ')"; say "  sweep: killed before each of the $total changes, then a plain start (UPGRADE_R1_POINTS names other points)"
+    else say "  sweep: only the points $points of $total (UPGRADE_R1_POINTS)"; fi
+    for n in $points; do
+      case "$n" in ''|*[!0-9]*) die "UPGRADE_R1_POINTS names '$n', which is not a number" ;; esac
+      [ "$n" -ge 1 ] && [ "$n" -le "$total" ] || die "UPGRADE_R1_POINTS names point $n, and the rollback makes $total changes"
+      restore_snapshot
+      rm -f "$LOGS/R1-p$n.log"
+      repair_run "R1-p$n-kill" "$preload" "REHEARSAL_CRASH_ROOT=$STATE" "REHEARSAL_CRASH_AT=$n" "REHEARSAL_CRASH_LOG=$LOGS/R1-p$n.log" -- --rollback
+      kill_rc="$RC"
+      trace="$(grep -E '^[0-9]+ [0-9]+ ' "$LOGS/R1-p$n.log" 2>/dev/null | tail -1 | cut -d' ' -f2-)"
+      death="$(r1_death)"
+      state_killed="$(r1_end_state)"
+      requests_before="$(index_requests)"
+      install_dependencies "$PI" "R1-p$n-next" "UV_DEFAULT_INDEX=$INDEX_URL"
+      local problem="" nextjson="$LOGS/R1-p$n-next.json" busy=""
+      if [ "$(jfield "$nextjson" error.code)" = OPERATION_BUSY ]; then
+        # The killed command left the directory of the operation lock without its owner.json: it had made the directory and not yet the file
+        # (a kill at the start), or it had taken the file away and not yet the directory (a kill at the very end, after the last change). The
+        # plugin counts such a directory as alive for 60 seconds (it cannot tell whose it is), answers busy and changes nothing; the same start
+        # after them goes on. The state must be one of the two valid ones, and the start that answered busy must not have changed it.
+        local lock="$STATE/initialize.lock" mtime wait_s state_busy
+        if [ -d "$lock" ] && [ ! -f "$lock/owner.json" ]; then
+          state_busy="$(r1_end_state)"
+          case "$state_busy" in
+            no-change|rolled-back) ;;
+            *) problem="$problem busy, and the state is neither of the two: ${state_busy#BAD:};" ;;
+          esac
+          [ "$state_busy" = "$state_killed" ] || problem="$problem the start that answered busy changed the state ($state_killed -> $state_busy);"
+          mtime="$(stat -c %Y "$lock" 2>/dev/null || echo 0)"; wait_s=$((mtime + 61 - $(date +%s)))
+          [ "$wait_s" -gt 0 ] && sleep "$wait_s"
+          busy=" [the first start answered OPERATION_BUSY: the lock directory had no owner.json (not yet, or no longer); the second start, 61 s after the lock was made, follows]"
+          install_dependencies "$PI" "R1-p$n-next2" "UV_DEFAULT_INDEX=$INDEX_URL"
+          nextjson="$LOGS/R1-p$n-next2.json"
+        else
+          problem="$problem the next start answered OPERATION_BUSY and the lock has an owner;"
+        fi
+      fi
+      requests_after="$(index_requests)"
+      state="$(r1_end_state)"
+      [ "$kill_rc" = 137 ] || problem="$problem the stopped rollback ended with status $kill_rc, not 137 (killed): the run made fewer than $n changes;"
+      [ "${RC:-1}" = 0 ] || problem="$problem the next start exited with status $RC;"
+      [ "$(jfield "$nextjson" ok)" = true ] || problem="$problem the next start says ok=$(jfield "$nextjson" ok);"
+      [ "$requests_after" = "$requests_before" ] || problem="$problem the next start asked the index $((requests_after - requests_before)) time(s) (it downloads or installs);"
+      ran=$((ran + 1))
+      case "$state" in
+        no-change)   kinds_no=$((kinds_no + 1)) ;;
+        rolled-back) kinds_back=$((kinds_back + 1)) ;;
+        *)           kinds_other=$((kinds_other + 1)); problem="$problem ${state#BAD:};" ;;
+      esac
+      # a state that was already one of the two valid ones when the process died (a kill before the first change, or after the last) is not
+      # changed by the start that follows: in particular a rollback that was already done is not undone
+      case "$state_killed" in
+        no-change|rolled-back) [ "$state" = "$state_killed" ] || problem="$problem the state was $state_killed when the process died and the next start left it $state;" ;;
+      esac
+      if [ -z "$problem" ]; then pass "point $n/$total, killed before ${trace#* }: [$death] -> next start: $state$busy"
+      else bad=$((bad + 1)); fail "point $n/$total, killed before ${trace#* }: [$death] -> next start: $state$busy;$problem"; fi
+    done
+    say "  sweep result: $ran points, $kinds_no ended with no change (the new copy live, the old one kept under its own record), $kinds_back with the rollback done (the old release live, nothing kept, the newer one held back), $kinds_other otherwise; $bad of them with a problem"
+  fi
+  stop_index
+  unpoint_uv "$PI"
+  if [ "$SC_FAIL" != 0 ]; then tail_of "$LOGS/R1-count.json" 20; tail_of "$LOGS/R1-count.err" 10; fi
+  end_scenario
+}
+
+# ---- R2 ------------------------------------------------------------------------------------------------------------------------------
+scenario_r2() {
+  begin_scenario R2 "the old copy cannot be kept after the new one was accepted (replace/previous.json is a directory), plugin $NEW_PLUGIN_VERSION"
+  prepare_world
+  start_index R2
+  point_uv_at "$PI" "$INDEX_URL"
+  mkdir -p "$STATE/replace/previous.json/in-the-way"     # the record of the kept copy cannot be written: a file cannot be renamed over a directory that is not empty
+  install_dependencies "$PI" R2-update --update "UV_DEFAULT_INDEX=$INDEX_URL"
+  local json="$LOGS/R2-update.json"
+  say "  the update: status $RC, steps: $(steps_text "$json"); says: $(report_text "$json" "$LOGS/R2-update.err" | tr '\n' '|' | head -c 600)"
+  expect_equal "the update: exit status (the new copy is accepted)" "$RC" 0
+  expect_equal "the update: ok" "$(jfield "$json" ok)" true
+  expect_equal "the update: a step 'keep' that failed is reported" "$(step_status "$json" omnigent keep)" failed
+  expect_equal "the update: maintenance guard" "$(jfield "$json" maintenancePreservation.ok)" true
+  if report_text "$json" "$LOGS/R2-update.err" | grep -q 'still waits beside the tool folder'; then pass "the update says that the old copy still waits beside the tool folder"; else fail "the update does not say that the old copy waits"; fi
+  if report_text "$json" "$LOGS/R2-update.err" | grep -q 'repair --rollback is not available until then'; then pass "the update says that --rollback is not available until then"; else fail "the update does not say that --rollback is not available"; fi
+  expect_equal "omnigent of the tool environment: the new copy works" "$(tool_version)" "$NEW_OMNIGENT"
+  if pins_differ "$PI/omnigent/requirements.lock" > "$LOGS/R2-pins.txt" 2>&1; then pass "every pin of the lock is installed ($(cat "$LOGS/R2-pins.txt"))"; else fail "pins: $(cat "$LOGS/R2-pins.txt")"; fi
+  manifest "$STATE/uv/tools/omnigent.aside" "$LOGS/R2-aside.manifest" >/dev/null
+  if cmp -s "$LOGS/R2-old-tool.manifest" "$LOGS/R2-aside.manifest"; then pass "the old copy waits beside the tool folder (omnigent.aside), file for file as it was"; else fail "omnigent.aside is not the old environment"; fi
+  expect_equal "no omnigent.previous" "$([ -e "$STATE/uv/tools/omnigent.previous" ] && echo present || echo absent)" absent
+  expect_equal "the journal of the unfinished replacement is there" "$([ -f "$STATE/replace/journal.json" ] && echo present || echo absent)" present
+  status_json R2-status
+  expect_equal "pi-omnigent status: the replacement is unfinished (upgrade.reason)" "$(jfield "$LOGS/R2-status.json" upgrade.reason)" replacing
+  expect_equal "pi-omnigent status: ...from" "$(jfield "$LOGS/R2-status.json" upgrade.from)" "$OLD_OMNIGENT"
+  expect_equal "pi-omnigent status: ...to" "$(jfield "$LOGS/R2-status.json" upgrade.to)" "$NEW_OMNIGENT"
+  expect_equal "pi-omnigent status: no previousOmnigent (nothing is kept yet)" "$(jfield "$LOGS/R2-status.json" previousOmnigent.version)" '<missing>'
+  light_manifest "$TOOL" "$LOGS/R2-live-1.lst" >/dev/null
+
+  repair_run R2-rollback -- --rollback
+  say "  repair --rollback while the old copy waits: status $RC; says: $(report_text "$LOGS/R2-rollback.json" "$LOGS/R2-rollback.err" | tr '\n' '|' | head -c 500)"
+  expect_equal "--rollback while the old copy waits: exit status is not 0" "$([ "$RC" != 0 ] && echo yes || echo no)" yes
+  expect_equal "--rollback while the old copy waits: it answers OMNIGENT_UPGRADE_PENDING (not ROLLBACK_UNAVAILABLE)" "$(jfield "$LOGS/R2-rollback.json" issue.code)" OMNIGENT_UPGRADE_PENDING
+  if report_text "$LOGS/R2-rollback.json" "$LOGS/R2-rollback.err" | grep -Eiq 'earlier replacement|not finished|pi-omnigent repair'; then pass "--rollback while the old copy waits: it says that a replacement is not finished and what finishes it"; else fail "--rollback while the old copy waits: no word about the unfinished replacement"; fi
+  light_manifest "$TOOL" "$LOGS/R2-live-2.lst" >/dev/null
+  cmp -s "$LOGS/R2-live-1.lst" "$LOGS/R2-live-2.lst" && [ "$(tool_version)" = "$NEW_OMNIGENT" ] && [ -e "$STATE/uv/tools/omnigent.aside" ] && pass "--rollback while the old copy waits changed nothing" || fail "--rollback while the old copy waits changed something"
+
+  local before_requests; before_requests="$(index_requests)"
+  install_dependencies "$PI" R2-again --update "UV_DEFAULT_INDEX=$INDEX_URL"
+  say "  an explicit --update while the old copy waits: status $RC, steps: $(steps_text "$LOGS/R2-again.json"); says: $(report_text "$LOGS/R2-again.json" "$LOGS/R2-again.err" | tr '\n' '|' | head -c 500)"
+  expect_equal "--update while the old copy waits: exit status is not 0" "$([ "$RC" != 0 ] && echo yes || echo no)" yes
+  expect_equal "--update while the old copy waits: ok" "$(jfield "$LOGS/R2-again.json" ok)" false
+  if report_text "$LOGS/R2-again.json" "$LOGS/R2-again.err" | grep -Eiq 'earlier replacement was not finished'; then pass "--update while the old copy waits: it says that the earlier replacement was not finished"; else fail "--update while the old copy waits: no word about the unfinished replacement"; fi
+  if report_text "$LOGS/R2-again.json" "$LOGS/R2-again.err" | grep -q 'pi-omnigent repair'; then pass "--update while the old copy waits: it names pi-omnigent repair"; else fail "--update while the old copy waits: it does not name pi-omnigent repair"; fi
+  expect_equal "--update while the old copy waits: nothing was downloaded (requests to the index)" "$(($(index_requests) - before_requests))" 0
+  light_manifest "$TOOL" "$LOGS/R2-live-3.lst" >/dev/null
+  cmp -s "$LOGS/R2-live-1.lst" "$LOGS/R2-live-3.lst" && [ -e "$STATE/uv/tools/omnigent.aside" ] && pass "--update while the old copy waits changed nothing" || fail "--update while the old copy waits changed something"
+
+  install_dependencies "$PI" R2-next "UV_DEFAULT_INDEX=$INDEX_URL"
+  say "  the next plain start, the cause still there: status $RC, steps: $(steps_text "$LOGS/R2-next.json"); says: $(report_text "$LOGS/R2-next.json" "$LOGS/R2-next.err" | tr '\n' '|' | head -c 400)"
+  expect_equal "the next start, the cause still there: exit status" "$RC" 0
+  expect_equal "the next start, the cause still there: the interrupted replacement is" "$(step_status "$LOGS/R2-next.json" omnigent recovery)" committed
+  expect_equal "the next start, the cause still there: it says again that the old copy could not be kept (step keep)" "$(step_status "$LOGS/R2-next.json" omnigent keep)" failed
+  expect_equal "the next start, the cause still there: the new copy stays" "$(tool_version)" "$NEW_OMNIGENT"
+  expect_equal "the next start, the cause still there: the old copy still waits" "$([ -e "$STATE/uv/tools/omnigent.aside" ] && echo present || echo absent)" present
+
+  remove_tree "$STATE/replace/previous.json"           # the cause goes away
+  install_dependencies "$PI" R2-fixed "UV_DEFAULT_INDEX=$INDEX_URL"
+  say "  the next plain start, the cause gone: status $RC, steps: $(steps_text "$LOGS/R2-fixed.json")"
+  expect_equal "the next start, the cause gone: exit status" "$RC" 0
+  expect_equal "the next start, the cause gone: the interrupted replacement is" "$(step_status "$LOGS/R2-fixed.json" omnigent recovery)" committed
+  expect_equal "the next start, the cause gone: no failed step 'keep'" "$(step_status "$LOGS/R2-fixed.json" omnigent keep)" '<none>'
+  assert_new_done "after the next start, the cause gone"
+  expect_equal "replace/previous.json: from" "$(jfield "$STATE/replace/previous.json" from)" "$OLD_OMNIGENT"
+  expect_equal "replace/previous.json: to" "$(jfield "$STATE/replace/previous.json" to)" "$NEW_OMNIGENT"
+  expect_equal "no aside copy and no journal are left" "$([ -e "$STATE/uv/tools/omnigent.aside" ] || [ -e "$STATE/replace/journal.json" ] && echo left || echo none)" none
+  status_json R2-status2
+  expect_equal "pi-omnigent status: previousOmnigent.version" "$(jfield "$LOGS/R2-status2.json" previousOmnigent.version)" "$OLD_OMNIGENT"
+  expect_equal "pi-omnigent status: the replacement is no longer unfinished" "$(jfield "$LOGS/R2-status2.json" upgrade.reason)" '<missing>'
+  repair_run R2-back -- --rollback
+  expect_equal "--rollback after the old copy was kept: exit status" "$RC" 0
+  expect_equal "--rollback after the old copy was kept: ok" "$(jfield "$LOGS/R2-back.json" ok)" true
+  assert_old_back "after --rollback"
+  stop_index
+  unpoint_uv "$PI"
+  if [ "$SC_FAIL" != 0 ]; then tail_of "$json" 30; tail_of "$LOGS/R2-update.err" 10; fi
+  end_scenario
+}
+
+# ---- R3 ------------------------------------------------------------------------------------------------------------------------------
+scenario_r3() {
+  begin_scenario R3 "an explicit --update on an install that is on $NEW_OMNIGENT already, the old copy kept, plugin $NEW_PLUGIN_VERSION"
+  prepare_world
+  install_dependencies "$PI" R3-upgrade --update
+  expect_equal "the replacement: exit status" "$RC" 0
+  assert_new_done "after the replacement"
+  cp -p "$STATE/replace/previous.json" "$LOGS/R3-previous-before.json"
+  status_json R3-status-before
+  expect_equal "the kept copy's record: schema" "$(jfield "$STATE/replace/previous.json" schema)" 1
+  expect_equal "the kept copy's record: from" "$(jfield "$STATE/replace/previous.json" from)" "$OLD_OMNIGENT"
+  expect_equal "the kept copy's record: to" "$(jfield "$STATE/replace/previous.json" to)" "$NEW_OMNIGENT"
+  expect_equal "the kept copy's record: links is a list" "$(jfield "$STATE/replace/previous.json" links | cut -c1-1)" '['
+  local kept_since kept_until; kept_since="$(jfield "$LOGS/R3-status-before.json" previousOmnigent.since)"; kept_until="$(jfield "$LOGS/R3-status-before.json" previousOmnigent.until)"
+  expect_equal "the kept copy's window: until is since + 7 days" "$(python3 -I -B -c 'import sys,datetime as d; p=lambda s: d.datetime.fromisoformat(s.replace("Z","+00:00")); print(int((p(sys.argv[2])-p(sys.argv[1])).total_seconds()))' "$kept_since" "$kept_until" 2>/dev/null)" 604800
+  say "  the kept copy: $OLD_OMNIGENT, replaced by $NEW_OMNIGENT, kept since $kept_since until $kept_until"
+
+  install_dependencies "$PI" R3-again --update
+  local json="$LOGS/R3-again.json"
+  say "  an explicit --update on the install that is on $NEW_OMNIGENT already: status $RC, steps: $(steps_text "$json"); says: $(report_text "$json" "$LOGS/R3-again.err" | tr '\n' '|' | head -c 400)"
+  expect_equal "the explicit --update: exit status" "$RC" 0
+  expect_equal "the explicit --update: ok" "$(jfield "$json" ok)" true
+  expect_equal "the explicit --update: maintenance guard" "$(jfield "$json" maintenancePreservation.ok)" true
+  expect_equal "the explicit --update: no step 'keep' failed" "$(step_status "$json" omnigent keep)" '<none>'
+  assert_new_done "after the explicit --update"
+  if cmp -s "$STATE/replace/previous.json" "$LOGS/R3-previous-before.json"; then pass "the record of the kept copy (replace/previous.json) is byte for byte as it was"
+  else fail "the record of the kept copy changed: before $(tr -d '\n ' < "$LOGS/R3-previous-before.json" | head -c 200); now $(tr -d '\n ' < "$STATE/replace/previous.json" | head -c 200)"; fi
+  status_json R3-status-after
+  expect_equal "pi-omnigent status: previousOmnigent.version" "$(jfield "$LOGS/R3-status-after.json" previousOmnigent.version)" "$OLD_OMNIGENT"
+  expect_equal "pi-omnigent status: previousOmnigent.replacedBy" "$(jfield "$LOGS/R3-status-after.json" previousOmnigent.replacedBy)" "$NEW_OMNIGENT"
+  expect_equal "pi-omnigent status: the window (since) is the same" "$(jfield "$LOGS/R3-status-after.json" previousOmnigent.since)" "$kept_since"
+  expect_equal "pi-omnigent status: the window (until) is the same" "$(jfield "$LOGS/R3-status-after.json" previousOmnigent.until)" "$kept_until"
+  expect_equal "nothing of the same-release copy is left (no aside copy, no journal, nothing discarded)" "$([ -e "$STATE/uv/tools/omnigent.aside" ] || [ -e "$STATE/uv/tools/omnigent.discard" ] || [ -e "$STATE/replace/journal.json" ] && echo left || echo none)" none
+
+  install_dependencies "$PI" R3-plain
+  expect_equal "a plain start after it: exit status" "$RC" 0
+  expect_equal "a plain start after it: changed" "$(jfield "$LOGS/R3-plain.json" changed)" false
+  manifest "$STATE/uv/tools/omnigent.previous" "$LOGS/R3-kept-plain.manifest" >/dev/null
+  if cmp -s "$LOGS/R3-old-tool.manifest" "$LOGS/R3-kept-plain.manifest"; then pass "a plain start after it: the kept copy is still the old environment, file for file"; else fail "a plain start after it changed the kept copy"; fi
+
+  repair_run R3-back -- --rollback
+  expect_equal "--rollback after the explicit --update: exit status" "$RC" 0
+  expect_equal "--rollback after the explicit --update: ok" "$(jfield "$LOGS/R3-back.json" ok)" true
+  expect_equal "--rollback after the explicit --update: rolledBack.to" "$(jfield "$LOGS/R3-back.json" rolledBack.to)" "$OLD_OMNIGENT"
+  assert_old_back "after --rollback"
+  if [ "$SC_FAIL" != 0 ]; then tail_of "$json" 30; tail_of "$LOGS/R3-again.err" 10; fi
+  end_scenario
+}
+
 # ---- run -------------------------------------------------------------------------------------------------------------------------
 RAN=""
 for scenario in $SCENARIOS; do
@@ -926,6 +1318,9 @@ for scenario in $SCENARIOS; do
     G3) scenario_g3; RAN="$RAN G3" ;;
     G4) scenario_g4; RAN="$RAN G4" ;;
     K) scenario_k; RAN="$RAN K" ;;
+    R1) scenario_r1; RAN="$RAN R1" ;;
+    R2) scenario_r2; RAN="$RAN R2" ;;
+    R3) scenario_r3; RAN="$RAN R3" ;;
     *) die "unknown scenario '$scenario' (one or more of: $KNOWN_SCENARIOS)" ;;
   esac
 done
