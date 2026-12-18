@@ -152,7 +152,11 @@ Changes from 0.2.18:
   The rule: run the failed job again on its own; record every failed run (run id, test, code) in the pull request; a
   second failure of the same test on the same commit holds the release, and the job is not run a third time to get a
   green one; a failure with another code (source or pin drift, `CHANGED_AFTER_REVIEW`) is a finding and is not run
-  again. The plugin's own tests are not run by this repository's CI; they count as passed in CI only where the plugin's
+  again. `CUSTODY_READ_BOUND` is the exception: it comes from the size of `/proc/net/tcp` on the machine and not from the
+  commit or from time (four tests of `tests/test_owned_native_acceptance.py` failed at 1.17 to 1.19 MB, with thousands of
+  sockets in `TIME_WAIT` left by other test runs, and passed at 0.93 MB); read `wc -c < /proc/net/tcp` before an owned
+  suite is run by hand, and run it when that is well under 1,000,000 (`docs/TESTING.md`, "Re-run policy for the owned
+  suites"). On a GitHub runner it is a finding. The plugin's own tests are not run by this repository's CI; they count as passed in CI only where the plugin's
   repository shows a run for the bundled source commit.
 - **The release gate and the workflow, as changed in this release.** `release COMMIT` reads at most 4 MiB of the output
   of a Git command (it stops reading one byte past the limit and answers `GIT_OUTPUT_TOO_LARGE`), ends a Git command
