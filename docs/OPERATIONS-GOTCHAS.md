@@ -1185,7 +1185,8 @@ Omnigent at all). For the four limits above:
 
 **The one restart.** A running host keeps the code it started with, so after the upgrade it still runs 0.16.0 until
 it is restarted, and the restart ends the conversations that are running on it: do one host at a time. The plugin
-(0.3.45-antigravity.0, the build whose source commit `candidate-packages/manifest.json` names) replaces its own Omnigent only when no
+(0.3.46-antigravity.0 in 0.2.20, which is the code of the 0.3.45-antigravity.0 that 0.2.19 bundled with its documents cleaned;
+`candidate-packages/manifest.json` names its source commit) replaces its own Omnigent only when no
 process runs from it and the disk has the room: the old copy, a new copy (at least 600 MiB), the copy that an earlier
 replacement still keeps (see "The way back to 0.2.18") and 1 GiB beside them, which is 2189 MiB free for the 565 MiB
 environment of 0.16.0, of which no plugin has kept a copy (`replacementDisk` in its `src/upgrade.mjs`; the first
@@ -1638,7 +1639,7 @@ back; a copy kept for more than 7 days is let go at the next start (the record w
 plugin of source commit d23a1eb, showed that any later accepted replacement lets the kept copy go, and that included
 `pi-omnigent repair --update` (or `install-dependencies --update`) on an install that is already on 0.23.0: it reinstalled
 0.23.0 (a whole replacement, `"changed": true`, no `upgrade` in the answer), kept *that* copy, and the way back to 0.16.0 was
-gone. The plugin that this release bundles (source commit bf82010) does not: the same command reinstalls 0.23.0, deletes the
+gone. The plugin that 0.2.19 bundled (source commit bf82010) does not, and neither does 0.3.46-antigravity.0 of 0.2.20, the same code: the same command reinstalls 0.23.0, deletes the
 copy that it replaced and leaves the kept 0.16.0 copy, its record and its window as they were (scenario R3 of
 `tests/upgrade-rehearsal.sh`, "Integration of review round 4 of 0.2.19" in `docs/TESTING.md`, where `--rollback` killed at each of
 its changes and a copy that cannot be kept were run as well, scenarios R1 and R2). The release of the kept copy by the connect of a

@@ -13,21 +13,22 @@
  * nothing" just as well when the first one did nothing; tests/native-maintenance-consumers.test.py named one
  * archive and its sha256 itself and never looked at the pin).
  *
- * What it checks, for the plugin version lib/pins.sh pins and for every omnigent plugin archive vendored in
- * candidate-packages/:
+ * What it checks, for the plugin version lib/pins.sh pins, for every omnigent plugin archive vendored in
+ * candidate-packages/ and for the older plugins of HISTORY below:
  *   1. the pinned archive is vendored, has the pinned sha256 and says the pinned version in package.json
  *   2. every one of the four scripts lists that version in EXPECTED_VERSIONS (and the pinned one also in
  *      MAINTENANCE_AWARE_VERSIONS), and the four lists agree with each other
  *   3. the pinned plugin installs the Omnigent the kit pins (PIN_OMNIGENT_VERSION)
  *   4. each script, run on its own on a fresh copy of the pinned plugin, exits 0, prints no skip or warning,
  *      writes the markers it owns, leaves valid JavaScript behind, and a second run changes nothing
- *   5. (unless --pinned-only) the four scripts also run clean, twice, on every older vendored archive: an older
- *      plugin must keep working when a newer one is added
+ *   5. (unless --pinned-only) the four scripts also run clean, twice, on every older vendored archive and on every
+ *      older plugin of HISTORY: an older plugin must keep working when a newer one is added
  * The lists are read from the scripts' own source, so there is no second copy to forget.
  *
  * Output: "ok <name>" / "no <name><TAB><detail>" lines (the relay format of tests/intel-mac.sh), then
  * "SUMMARY passed=N failed=M skipped=0" (the format tests/host-name.sh tallies). Exit status 1 on any "no".
- * Nothing outside a temporary directory is written; nothing is fetched.
+ * Nothing outside a temporary directory is written; nothing is fetched. The older plugins of HISTORY are read from the
+ * kit's own git history (git show), so a run without --pinned-only needs a clone with that history.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -50,6 +51,19 @@ const EXTRA_TGZ = value('--tgz');
 const PATCHES = ['darwin', 'host-name-guard', 'model-options-hook', 'session-home'];
 const script = name => `omnigent-plugin-${name}-patch.mjs`;
 const PLUGIN_TGZ = /^woowtech-pi-omnigent-plugin-(.+)\.tgz$/;
+// Older plugins that the four scripts still list, read from the kit's own history. Kit 0.2.20 took their archives out of
+// candidate-packages/: the documents inside them carried details of the maintainers' own deployments and test hosts, and an
+// install uses the pinned plugin alone. Each one is read with `git show` from the commit of kit 0.2.19 (tag v0.2.19), which
+// still holds it, and checked by the sha256 recorded here before it is used. A copy of the kit without that history (an
+// archive of the tree, a shallow clone) fails on them: run it with --pinned-only there, as every caller but
+// tests/native-maintenance-consumers.test.py does (CI runs that one in a clone with the whole history).
+const HISTORY_COMMIT = 'ac3c0345c992203a04c09c7ebc56b6d1d0b25a89';
+const HISTORY = [
+  ['0.3.34', 'e9e80783881f8a036cbf922d2f50fad860dac3bd23e170dda768ab3c56107945'],
+  ['0.3.43', 'a6a30b4f1180ab9f4efae91bda63a2d94cda0ee60e2714e8422addef3478e420'],
+  ['0.3.44-antigravity.0', '24e4d03b6451283dd4fdadae8adda69acaf7c8d52424af914ede5b07a7690e83'],
+  ['0.3.45-antigravity.0', '9dedec54d9709ee0426a4cb30c66afdaecd0d3e29040cada19e2de4ca82334d2'],
+];
 
 // What a patch writes into a maintenance-aware plugin (0.3.35 and later), by script.
 const OWN_MARKERS = {
@@ -133,6 +147,28 @@ attempt('the vendored omnigent plugin archives can be read', () => {
     vendored.push({ file, version });
   }
 });
+const older = [];   // { archive, version, where }: every plugin but the pinned one that section 5 runs the scripts on
+for (const { file, version } of vendored) if (version !== pinned) older.push({ archive: path.join(vendoredDir, file), version, where: 'vendored' });
+if (!PINNED_ONLY) {
+  for (const [version, want] of HISTORY) {
+    if (version === pinned || older.some(item => item.version === version)) continue;
+    const member = `candidate-packages/woowtech-pi-omnigent-plugin-${version}.tgz`;
+    attempt(`older plugin ${version} from the kit's history`, () => {
+      const read = spawnSync('git', ['-C', ROOT, 'show', `${HISTORY_COMMIT}:${member}`], { maxBuffer: 64 * 1024 * 1024 });
+      if (read.status !== 0) {
+        say(false, `plugin ${version} can be read from the kit's history (${HISTORY_COMMIT.slice(0, 7)}:${member})`,
+            `${String(read.stderr || read.error || 'git failed').trim()}; this needs a clone with the whole history, or --pinned-only`);
+        return;
+      }
+      const archive = path.join(scratch('pa-history-'), path.basename(member));
+      fs.writeFileSync(archive, read.stdout);
+      const got = sha256(archive);
+      say(got === want, `plugin ${version} from the kit's history has the sha256 recorded in HISTORY`, `recorded ${want}, read ${got}`);
+      say(versionOf(archive) === version, `...and its package.json says ${version}`, `package.json says ${versionOf(archive)}`);
+      if (got === want) older.push({ archive, version, where: 'from the history' });
+    });
+  }
+}
 say(fs.existsSync(pinnedArchive), `lib/pins.sh pins plugin ${pinned}: candidate-packages/${path.basename(pinnedArchive)} is vendored`,
     `no such file; vendor the archive when the pin is bumped`);
 if (fs.existsSync(pinnedArchive)) {
@@ -166,8 +202,9 @@ for (const name of PATCHES) {
         `the plugin has the maintenance-aware layout (src/maintenance.mjs), so it needs this list too. Listed: ${aware.join(', ')}`);
     say(aware.every(version => expected.includes(version)), `${script(name)}: every maintenance-aware version is also an expected version`,
         aware.filter(version => !expected.includes(version)).join(', '));
-    for (const { version } of vendored) {
-      if (version !== pinned) say(expected.includes(version), `${script(name)} still lists the vendored plugin ${version}`, `an older vendored archive would be skipped; keep older versions working`);
+    const olderVersions = [...new Set([...vendored.map(item => item.version), ...HISTORY.map(([version]) => version)])].filter(version => version !== pinned);
+    for (const version of olderVersions) {
+      say(expected.includes(version), `${script(name)} still lists the older plugin ${version}`, `an older plugin would be skipped; keep older versions working`);
     }
   });
 }
@@ -218,14 +255,14 @@ if (fs.existsSync(pinnedArchive)) {
   }
 }
 
-// ---- 5. older vendored archives keep working ----------------------------------------------------------------
+// ---- 5. older plugins keep working ---------------------------------------------------------------------------
 if (!PINNED_ONLY) {
-  for (const { file, version } of vendored.filter(item => item.version !== pinned)) {
+  for (const { archive, version, where } of older) {
     attempt(`older plugin ${version}`, () => {
-      const dir = unpack(path.join(vendoredDir, file));
+      const dir = unpack(archive);
       const outputs = PATCHES.map(name => ({ name, ...run(name, dir) }));
       const bad = outputs.filter(item => item.code !== 0 || NOT_APPLIED.test(item.out));
-      say(bad.length === 0, `the four scripts apply to the older vendored plugin ${version} without skipping or warning`,
+      say(bad.length === 0, `the four scripts apply to the older plugin ${version} (${where}) without skipping or warning`,
           bad.map(item => `${script(item.name)} exit ${item.code}: ${item.out.split('\n').filter(line => NOT_APPLIED.test(line)).join(' | ')}`).join('; '));
       const before = snapshot(dir);
       const again = PATCHES.map(name => ({ name, ...run(name, dir) }));
