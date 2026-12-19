@@ -1,5 +1,5 @@
 #!/bin/bash
-# pi-agent-litellm against a gateway that answers the way the one behind the H618 boards did: what goes into
+# pi-agent-litellm against a gateway that answers the way a real one did for 4 GB ARM boards: what goes into
 # models.json, how much output the probe asks each model for, and which model Pi starts with afterwards.
 #
 # Why this exists. Found on Allwinner H618 4 GB boards (v0.3.0-rc.3, pi 1.4.0), 2026-11-09/10:
@@ -7,8 +7,8 @@
 #     turn: qwen3-4b-local (24,576 tokens) behind an MCP server's 8.2k-token tool prompt failed every turn with
 #     ContextWindowExceededError;
 #   * `probe --apply` asked for 96 tokens, so models passed it that answered every real Pi turn with HTTP 402
-#     (OpenRouter's billing refusal: anthropic/claude-haiku-5.5 took max_tokens 16 and refused 8000);
-#   * with no default set, Pi took the first model listed, anthropic/claude-fable-5.1 -- one of those.
+#     (a billing refusal that the upstream decides from max_tokens: one model took max_tokens 16 and refused 8000);
+#   * with no default set, Pi took the first model listed -- one of those.
 #
 #   A  set: the limits from /model/info go into models.json and models-store.json; the key stays a reference
 #   B  a gateway without /model/info: entries as before, and a warning

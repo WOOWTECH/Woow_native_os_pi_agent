@@ -853,15 +853,16 @@ class FakeAgy:
     nothing is drawn under the box while it holds text and no list is open (no footer either; a layout that no capture of a real agy has
     shown, the one of R6-1 of the 0.2.19 review). gap_above_list: that many blank rows between the box and the rows of an open list.
     box_vanishes: while the box holds text, the pane shows only the header and the transcript (no rule, no box, no footer; no capture
-    shows it). hooks: functions (terminal, tmux arguments) called after every tmux call; a scenario uses
-    them to make something happen at a moment."""
+    shows it). under_box: rows drawn under the box while it holds text and no list is open (a layout no capture shows; a scenario
+    draws a frame row there with rows under it that look like a list, and the key hint). hooks: functions (terminal, tmux arguments) called after every tmux call; a
+    scenario uses them to make something happen at a moment."""
     def __init__(self, clock, *, width=80, wrap_style="word", hint=None, hint_after_clear=False, box="", busy=False, history=(), history_rows=40,
                  menu_delay=0.0, answer_delay=0.0, marker=True, selected=0, menu_models=None, filter_menu=True, ctrl_keys=True,
                  escape_closes_menu=True, sticky_menu=False, enter_lost=False, applies=None, answer_style="set", answer_text=None, alive=True,
                  info_wait=0.0, info_error=None, footer_hidden=False, current=HIGH[1], show_hint_line=True, fail_on=None, box_after_enter="", answers_before=(), menu_above=False,
                  tmux_time=0.0, boot_delay=0.0, boot_screen="blank", footer_delay=0.0, active_at=None, exit_at=None, list_gaps=False, list_heading=None,
                  heading_gap=False, catalog_delay=None, list_footer="cancel", align=None, refresh_garble=None, refresh_lag=0.0, busy_after_enter=False,
-                 blank_under_box=False, gap_above_list=0, box_vanishes=False, hooks=()):
+                 blank_under_box=False, gap_above_list=0, box_vanishes=False, under_box=(), hooks=()):
         self.__dict__.update(locals())
         del self.__dict__["self"], self.__dict__["clock"]
         self.clock, self.born = clock, clock.now
@@ -958,6 +959,8 @@ class FakeAgy:
         out.append(rule)
         if not self.menu_above:
             out += listing
+        if rows is None and self.under_box and self.box:
+            out += list(self.under_box)                          # under_box: drawn under the box while it holds text, no list open
         tail = ("auto · " if self.hint and "Auto" in self.hint else "") + "Gemini 4 Hydrogen · high"
         if (self.active_at is not None and age >= self.active_at) or self.busy or self.pending or (rows is not None and self.list_footer == "cancel"):
             out.append("esc to cancel" + " " * 40 + tail)        # a list is open (list_footer "cancel"), or agy is working
@@ -1566,6 +1569,9 @@ def cases(ns):
     c("... and without that message: the key hint in the transcript is no open list, so no pair of keystrokes and no Escape; the box is cleared", "clear",
       {"menu_delay": 99.0, "blank_under_box": True, "history": [KEYHINT]}, reason="picker_not_shown", status=503,
       code="antigravity_native_picker_not_shown", notwords=["could not be removed"], keys=[TYPED, *CLEAR], box="", applied=[])
+    c("a rule as the first row under the box, and under it rows that look like agy's list -- the row of the id highlighted -- and its key hint (no capture shows it): a frame row first means that nothing is drawn under the box, so no Enter, no Escape, the box is cleared and the answer is that the list was not shown", "row-id",
+      {"menu_delay": 99.0, "under_box": [RULE, "> " + DISPLAY + "   " + MODEL, "  " + HIGH[1] + "   " + HIGH[0], "", KEYHINT]}, reason="picker_not_shown",
+      status=503, code="antigravity_native_picker_not_shown", notwords=["could not be removed"], forbid_keys=[ENTER, ("key", "Escape")], box="", applied=[])
     c("no box is drawn once the command is typed (no capture shows it), and the transcript holds a message that ends with the id and agy's key hint: no list of agy, so no Enter, no Escape, and the answer is that the list was not shown", "row-id",
       {"box_vanishes": True, "history": ["> please use " + MODEL, "  ok", KEYHINT]}, reason="picker_not_shown", status=503, code="antigravity_native_picker_not_shown",
       notwords=["did not read the command"], forbid_keys=[("key", "Escape"), ENTER], applied=[])

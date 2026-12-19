@@ -74,6 +74,8 @@ mode_file = os.path.join(here, name + ".mode")
 mode = open(mode_file).read().strip() if os.path.exists(mode_file) else "ok"
 with open(os.path.join(here, "calls.log"), "a") as handle:
     handle.write(" ".join([name, *sys.argv[1:]]) + "\n")
+with open(os.path.join(here, "flags.log"), "a") as handle:
+    handle.write(f"{name} isolated={sys.flags.isolated} dont_write_bytecode={sys.flags.dont_write_bytecode}\n")
 prefix = "[" + name[:-3] + "]"
 if mode == "hang":
     time.sleep(120)
@@ -215,6 +217,9 @@ done
 [ -z "$bad" ] && ok "--tool-dir (twice) and --expected-version (twice) are handed to every patch, in that order, and nothing else is" || no "arguments handed on" "$bad: $(calls "$b")"
 want="$(for name in $exp_names; do echo "[${name%.py}] already patched -- no change"; done)"
 [ "$out" = "$want" ] && [ "$rc" = 0 ] && ok "the patches' lines are passed on unchanged, the step adds none of its own when all is well, exit 0" || no "output" "rc=$rc $out"
+want_flags="$(for name in $exp_names; do echo "$name isolated=1 dont_write_bytecode=1"; done)"
+[ "$(cat "$b/flags.log" 2>/dev/null)" = "$want_flags" ] && ok "every patch runs under -I -B: isolated, and it writes no bytecode (pi-agent doctor runs --check beside a running host)" \
+  || no "the flags of a patch's interpreter" "$(cat "$b/flags.log" 2>&1 | tr '\n' '|')"
 clearmodes "$b"; out="$(runstep "$PY" - "$b" --site-packages /sp/x --strict)"; rc=$?
 bad=""; for name in $exp_names; do [ "$(callof "$b" "$name")" = "$name --site-packages /sp/x --strict" ] || bad="$bad $name"; done
 [ -z "$bad" ] && [ "$rc" = 0 ] && ok "--site-packages and --strict are handed on too (exit 0 when every patch is fine)" || no "--site-packages / --strict" "$bad rc=$rc"
@@ -754,6 +759,47 @@ $PAH/data/omnigent-plugin/uv/tools/omnigent" ] && ok "... with --tool-dir <PI_AG
   out="$(HOME="$e/home" PI_AGENT_HOME="$PAH" STUB_OUT="$e/args" bash "$e/run.sh" 2>&1)"
   [ "$out" = "BLOCK_DONE" ] && ok "... or while the step file is not installed (an older install)" || no "block without the step" "$out"
 fi
+
+# `pi-web-start.sh --omnigent-patches`, the Linux unit's ExecStartPre= (install.sh): the step and nothing else, and exit 0,
+# so that systemd starts the connection service, which starts the host, only after the step has ended.
+f="$WORK/f"; PAH="$f/pah"; mkdir -p "$PAH/bin" "$PAH/data/omnigent-plugin/uv/tools/omnigent/bin"
+cp "$HERE/rootfs/bin/pi-agent-env.sh" "$PAH/bin/"
+cat > "$PAH/bin/omnigent-apply-patches.py" <<'STUBEOF'
+import os, sys
+with open(os.environ["STUB_OUT"], "w") as handle:
+    handle.write("\n".join(sys.argv[1:]) + "\n")
+print("[stub] one")
+sys.exit(int(os.environ.get("STUB_EXIT", "0")))
+STUBEOF
+ln -s "$PYABS" "$PAH/data/omnigent-plugin/uv/tools/omnigent/bin/python"
+start_only() { env -i PATH=/usr/bin:/bin LANG=C.UTF-8 PI_AGENT_HOME="$PAH" STUB_OUT="$f/args" "$@" bash "$START" --omnigent-patches 2>&1; }
+mkdir -p "$PAH/home/.pi/agent/skills"   # a real folder: a whole start moves what is in it and leaves a link
+out="$(start_only)"; rc=$?
+[ "$rc" = 0 ] && [ "$out" = "[pi-web] [stub] one" ] && ok "pi-web-start.sh --omnigent-patches runs the step under the tool's interpreter, logs what it prints, and exits 0" || no "--omnigent-patches" "rc=$rc $out"
+[ "$(cat "$f/args" 2>/dev/null)" = "--tool-dir
+$PAH/data/omnigent-plugin/uv/tools/omnigent" ] && ok "... with the same arguments as the block in a whole start" || no "--omnigent-patches: the step's arguments" "$(cat "$f/args" 2>&1)"
+[ -d "$PAH/home/.pi/agent/skills" ] && [ ! -L "$PAH/home/.pi/agent/skills" ] && ok "... and does nothing else of the start (the skills folder is not moved, Pi Web is not looked for)" || no "--omnigent-patches went on with the start" "$(ls -la "$PAH/home/.pi/agent" 2>&1 | tr '\n' ' ')"
+out="$(start_only STUB_EXIT=1)"; rc=$?
+[ "$rc" = 0 ] && [ "$out" = "[pi-web] [stub] one" ] && ok "... a step that fails still exits 0 (the unit's \"-\" would allow it, and the start itself never fails on the step either)" || no "--omnigent-patches with a failing step" "rc=$rc $out"
+rm -f "$f/args" "$PAH/data/omnigent-plugin/uv/tools/omnigent/bin/python"
+out="$(start_only)"; rc=$?
+[ "$rc" = 0 ] && [ -z "$out" ] && [ ! -e "$f/args" ] && ok "... and with no tool interpreter yet (the plugin has not installed Omnigent) it does nothing and exits 0" || no "--omnigent-patches without a tool interpreter" "rc=$rc $out"
+ln -s "$PYABS" "$PAH/data/omnigent-plugin/uv/tools/omnigent/bin/python"
+out="$(env -i PATH=/usr/bin:/bin LANG=C.UTF-8 PI_AGENT_HOME="$PAH" STUB_OUT="$f/args" bash "$START" --no-omnigent-patches 2>&1)"; rc=$?
+case "$out" in
+  "[pi-web] the Omnigent patch step ran before this start"*"migrating existing skills"*"cannot find pi-web.js"*)
+    [ "$rc" = 127 ] && [ ! -e "$f/args" ] && [ -L "$PAH/home/.pi/agent/skills" ] \
+      && ok "pi-web-start.sh --no-omnigent-patches, the unit's ExecStart=: the step does not run again, and the start goes on (the skills folder moved, then no Pi Web here: exit 127)" \
+      || no "--no-omnigent-patches" "rc=$rc args:$(cat "$f/args" 2>&1)";;
+  *) no "--no-omnigent-patches" "rc=$rc $out";;
+esac
+rm -rf "${PAH:?}/home/.pi"; mkdir -p "$PAH/home/.pi/agent/skills"
+out="$(env -i PATH=/usr/bin:/bin LANG=C.UTF-8 PI_AGENT_HOME="$PAH" STUB_OUT="$f/args" bash "$START" 2>&1)"; rc=$?
+case "$out" in
+  "[pi-web] [stub] one"*"migrating existing skills"*"cannot find pi-web.js"*)
+    [ "$rc" = 127 ] && [ -L "$PAH/home/.pi/agent/skills" ] && ok "the control: with no argument (launchd, no systemd, an older unit) the same script runs the step and goes on with the start (exit 127: no Pi Web here)" || no "the control: a whole start" "rc=$rc";;
+  *) no "the control: a whole start" "rc=$rc $out";;
+esac
 
 echo
 printf '%d passed, %d failed\n' "$pass" "$fail"

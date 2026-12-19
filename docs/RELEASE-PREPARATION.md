@@ -36,10 +36,29 @@ Changes from 0.2.19. AI agents wrote them and AI agents checked them; no person 
   restart of each host (`docs/OPERATIONS-GOTCHAS.md` section 28), which the installer does not do for a Pi Web that runs.
   Found by the AI review of this release: that restart is not always enough. The MCP bridge of a native terminal (Claude
   Code, for one) outlives it while its conversation is open and runs from this Omnigent, so the patch waits for a later start
-  (the same process can keep the replacement of Omnigent pending, section 28); and on Linux the connection service can start
-  the host again before Pi Web comes to the patches (`woow-native-connection.service` is ordered after `pi-web.service`, which
-  systemd counts as started at once; read from the unit files, not seen on a host). Pi Web's log says "NOT applied now" with
-  the pids, and `pi-agent doctor` now says it too (next item). The order of the two units is not changed in this release.
+  (the same process can keep the replacement of Omnigent pending, section 28). Pi Web's log says "NOT applied now" with the
+  pids, and `pi-agent doctor` now says it too (next item). The same review found that on Linux the connection service could
+  start the host before Pi Web came to the patches; the unit is changed so that it cannot (the item after the next).
+- **On Linux the patch step runs before anything can start the host** (`install.sh`, stage `service`;
+  `rootfs/bin/pi-web-start.sh`; `tests/omnigent-fresh-install.sh`, `tests/omnigent-apply-patches.sh`). The connection service
+  (`woow-native-connection.service`), which starts the host, is ordered after `pi-web.service`, and systemd counts a
+  `Type=simple` service as started as soon as its `ExecStart=` is forked. In 0.2.19 the step ran inside `ExecStart=`, so the
+  host could load Omnigent while the step was still to come or writing; the step reads the process list once, at the first
+  patch that the host loads (found by the AI review of this release, in the unit files). `pi-web.service` now runs
+  `pi-web-start.sh --omnigent-patches`, the step and nothing else, as `ExecStartPre=-…`, and `pi-web-start.sh
+  --no-omnigent-patches`, the start without the step, as `ExecStart=`, with `TimeoutStartSec=180` (the step allows itself
+  90 s, and systemd's default of 90 s for the whole start would leave nothing for the rest). systemd does not count the unit
+  as started before `ExecStartPre=` has ended, so the connection service waits for the step, which runs once per start. The
+  "-" keeps a failure of the step from stopping Pi Web, as the step inside the start never did either. Without an argument
+  the start script runs the step itself, as before: launchd on a Mac (which runs only this script), `pi-agent start` where
+  there is no systemd, and a unit that an older installer wrote. A unit written by this installer and a start script of an
+  older kit do not go together (the older script ignores the argument and would run all of Pi Web as `ExecStartPre=`); the
+  installer puts both in place in one run. Checked with the real systemd user manager of an Ubuntu machine (systemd 255):
+  two transient units, the second ordered after the first, the first running this start script from a root with a blank
+  and a stand-in patch step that sleeps 4 s. With the new lines the second unit started 0.03 s after the step ended, and the
+  step ran once; with the lines of 0.2.19 it started 3.02 s before the step ended. Not seen on a host with a real Omnigent.
+  The installer writes the new unit and reloads systemd; a Pi Web that is running keeps its old start until the one restart
+  of section 28.
 - **`pi-agent doctor` no longer reports failures that are not real** (`rootfs/bin/pi-agent-doctor.mjs`,
   `tests/pi-agent-doctor.test.mjs`). Only folders named the way Omnigent names a conversation folder (32 hexadecimal digits)
   are judged, so Omnigent's own entries (`.locks`; in `codex-native` also `process-owners` and `process-registry.json`) are
@@ -84,7 +103,7 @@ Changes from 0.2.19. AI agents wrote them and AI agents checked them; no person 
   runtime `0.1.7-antigravity.1` (source commit `1a1c1772c0b607856d6fb2d1576da01a3d2208ab`, sha256
   `103184cedd040cb7361300479ac623593fb1baa6789bbf45e43f3742ac4a6b61`; 8 files against
   `d82f9eccd531d2ca532d7dbfb4d2381c8e06ef06`, the source of `0.1.7-antigravity.0`): its packaged documents no longer name
-  the maintainers' machines, services or skills (`PI5-E2E.md` is `GUI-E2E.md`), the manual live probe calls
+  the maintainers' machines, services or skills, the manual live probe calls
   `pi_shared_status` and what `PI_SHARED_LIVE_PROBE_CALLS` names instead of three tools of the maintainers' deployment, and
   the manual terminal probe is gone: it could not run, because it imports an export of `src/host.mjs` that an earlier
   commit removed. No code changes; a new version because 0.2.19 pins the package of `0.1.7-antigravity.0` by its digest; 42
@@ -107,6 +126,20 @@ Changes from 0.2.19. AI agents wrote them and AI agents checked them; no person 
 - **R6-2** (documents only): in the tables of the fifth real run of the model switch, in `docs/OMNIGENT-PATCHES.md` and
   `docs/TESTING.md`, the row of the way back to the starting model is one of the 22 woken first actions, shown on its own;
   the rows add up to 27 picks.
+- **What the cleanup keeps on purpose, and what a second AI review found.** The hardware that tests ran on (a board or Mac
+  model and its year, the CPU, the memory) stays in the records of the tests (`docs/TESTING.md`, `docs/MACOS.md`), in
+  `docs/n100-deployment.md` and in comments that quote a measurement, because the measurements depend on it; it names a kind
+  of machine, not whose. The notes of earlier releases and the review page of 0.2.19 keep their text. A second AI review of
+  this release found, in test scripts and comments, a quotation of a billing refusal of the maintainers' account
+  (`rootfs/bin/pi-agent-litellm`, `tests/litellm.sh`), a sentence on the quota of the account that a real run of the model
+  switch used (`rootfs/bin/omnigent-agy-model-switch-patch.py`, in its own documentation, not in the code it inserts), "the
+  real MacBook" (`tests/session-home-macos.sh`) and, in a plan of Agent Connect that is not in its package, where the source
+  of another repository is kept (`docs/plans/2026-11-21-agent-connect.md`, a commit on top of the package's source commit,
+  which builds the same package); all are worded generally now. It also found that the manual live probe of the shared
+  runtime (`tests/live-probe.mjs`, not run by `npm test`) reads `PI_SHARED_LIVE_PROBE_CALLS` only after it has started the
+  bridge: a value that is not valid JSON still overwrites `live-probe.json` with what the probe has, and the JSON error is
+  not worded. Left for the next version of the shared runtime: it is in the package, and changing it would mean another
+  package for a probe that only a person runs.
 - **What this release does not change.** The other minor findings of the review of 0.2.19 that were left for later stay
   open: N5-1 (a pick right after an agent's MCP servers changed is answered with the release's own 204, counted as applied
   and not typed; read in the code), N5-2, N5-3, R4K-1, R4K-3, R4K-4, M4-3, R4K-7, R4P-1 to R4P-4, the open items of round 4

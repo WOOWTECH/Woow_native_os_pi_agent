@@ -212,17 +212,29 @@ else
   UNITS="$BH/.config/systemd/user"
   want_env="Environment=\"PI_AGENT_HOME=$BL\""
   if grep -q -x "$want_env" "$UNITS/pi-web.service" && grep -q -x "$want_env" "$UNITS/woow-native-connection.service" \
-     && grep -q -x "ExecStart=\"$BL/bin/pi-web-start.sh\"" "$UNITS/pi-web.service" \
+     && grep -q -x "ExecStart=\"$BL/bin/pi-web-start.sh\" --no-omnigent-patches" "$UNITS/pi-web.service" \
+     && grep -q -x "ExecStartPre=-\"$BL/bin/pi-web-start.sh\" --omnigent-patches" "$UNITS/pi-web.service" \
      && grep -q -x "ExecStart=/usr/bin/python3 \"$BL/bin/pi-agent-resume.py\"" "$UNITS/woow-native-connection.service"; then
-    ok "...and its unit files hold the root in quotes, which systemd needs: it splits ExecStart= and Environment= at blanks"
-  else no "the unit files quote the root" "$(grep -h -E '^(Environment|ExecStart)=' "$UNITS"/*.service 2>&1 | tr '\n' '|')"; fi
+    ok "...and its unit files hold the root in quotes, which systemd needs: it splits ExecStart= and Environment= at blanks (ExecStartPre= too, after its \"-\")"
+  else no "the unit files quote the root" "$(grep -h -E '^(Environment|ExecStart|ExecStartPre)=' "$UNITS"/*.service 2>&1 | tr '\n' '|')"; fi
+  # The patch step before the host (0.2.20): systemd counts the Type=simple pi-web.service as started once ExecStart= is
+  # forked, which is after ExecStartPre= has ended, and starts the connection service, which starts the host, after it.
+  if grep -q -x 'Type=simple' "$UNITS/pi-web.service" && grep -q -x 'TimeoutStartSec=180' "$UNITS/pi-web.service" \
+     && [ "$(grep -c -E '^ExecStartPre=' "$UNITS/pi-web.service")" = 1 ] \
+     && [ "$(grep -n -E '^ExecStartPre=' "$UNITS/pi-web.service" | cut -d: -f1)" -lt "$(grep -n -E '^ExecStart=' "$UNITS/pi-web.service" | cut -d: -f1)" ] \
+     && grep -q -x 'After=pi-web.service omnigent-server.service' "$UNITS/woow-native-connection.service" \
+     && grep -q -x 'PartOf=pi-web.service' "$UNITS/woow-native-connection.service" \
+     && ! grep -q -E '^ExecStartPre=' "$UNITS/woow-native-connection.service"; then
+    ok "...and pi-web.service runs the patch step as its one ExecStartPre= (with 180 s to start) and the rest as ExecStart=, and the connection service, ordered after pi-web.service, waits for both"
+  else no "the patch step before the host" "$(grep -h -E '^(Type|TimeoutStartSec|ExecStartPre|ExecStart|After|PartOf)=' "$UNITS"/*.service 2>&1 | tr '\n' '|')"; fi
   grep -q 'systemctl --user enable --now pi-web.service' "$W/stub.log" && ok "...and the service is enabled and started as it is over any root" || no "the service is enabled and started" "$(tr '\n' '|' < "$W/stub.log")"
   if command -v systemd-analyze > /dev/null 2>&1; then
     vcheck() { env -i HOME="$BH" PATH=/usr/bin:/bin XDG_RUNTIME_DIR="$W" systemd-analyze --user verify "$@" 2>&1; }
     complaint='Invalid environment assignment|is not executable|Neither a valid executable name|Failed to parse|is not absolute'
     mkdir -p "$W/unquoted"
     for unit in pi-web woow-native-connection; do   # the same files, as they were written before this change: no quotes
-      sed -e 's/^Environment="\(.*\)"$/Environment=\1/' -e 's/^ExecStart="\(.*\)"$/ExecStart=\1/' -e 's#^\(ExecStart=/usr/bin/python3 \)"\(.*\)"$#\1\2#' "$UNITS/$unit.service" > "$W/unquoted/$unit.service"
+      sed -e 's/^Environment="\(.*\)"$/Environment=\1/' -e 's/^ExecStart="\(.*\)" --no-omnigent-patches$/ExecStart=\1 --no-omnigent-patches/' -e 's#^\(ExecStart=/usr/bin/python3 \)"\(.*\)"$#\1\2#' \
+          -e 's/^ExecStartPre=-"\(.*\)" --omnigent-patches$/ExecStartPre=-\1 --omnigent-patches/' "$UNITS/$unit.service" > "$W/unquoted/$unit.service"
     done
     # (read into variables, not piped to grep -q: with pipefail an early exit of grep ends systemd-analyze with SIGPIPE)
     out_unquoted="$(vcheck "$W/unquoted/pi-web.service" "$W/unquoted/woow-native-connection.service")"
@@ -241,11 +253,27 @@ else
   if env -i HOME="$W/plain-home" USER=blanktest LOGNAME=blanktest PATH="$SB:/usr/bin:/bin:/usr/sbin:/sbin" STUB_LOG="$W/stub.log" PI_AGENT_HOME="$W/plain-root" PI_AGENT_MIN_FREE_MB=0 \
        /bin/bash "$HERE/install.sh" service > "$W/blank.log" 2>&1 \
      && grep -q -x "Environment=PI_AGENT_HOME=$W/plain-root" "$W/plain-home/.config/systemd/user/pi-web.service" \
-     && grep -q -x "ExecStart=$W/plain-root/bin/pi-web-start.sh" "$W/plain-home/.config/systemd/user/pi-web.service" \
+     && grep -q -x "ExecStart=$W/plain-root/bin/pi-web-start.sh --no-omnigent-patches" "$W/plain-home/.config/systemd/user/pi-web.service" \
+     && grep -q -x "ExecStartPre=-$W/plain-root/bin/pi-web-start.sh --omnigent-patches" "$W/plain-home/.config/systemd/user/pi-web.service" \
      && grep -q -x "ExecStart=/usr/bin/python3 $W/plain-root/bin/pi-agent-resume.py" "$W/plain-home/.config/systemd/user/woow-native-connection.service" \
      && ! grep -q 'the install location has a blank' "$W/blank.log"; then
     ok "the control: over a root without a blank the unit files have no quotes, as in every release before, and there is no warning"
-  else no "the control: the unit files over a root without a blank" "$(grep -h -E '^(Environment|ExecStart)=' "$W/plain-home/.config/systemd/user/"*.service 2>&1 | tr '\n' '|') $(brief)"; fi
+  else no "the control: the unit files over a root without a blank" "$(grep -h -E '^(Environment|ExecStart|ExecStartPre)=' "$W/plain-home/.config/systemd/user/"*.service 2>&1 | tr '\n' '|') $(brief)"; fi
+  # A start script of an older kit (it ignores --omnigent-patches) under the unit of this installer would run all of Pi
+  # Web as ExecStartPre=: the stage service refuses that pair before it writes anything.
+  mkdir -p "$W/old-root/bin" "$W/old-home"
+  printf '#!/bin/bash\necho "the start script of an older kit"\n' > "$W/old-root/bin/pi-web-start.sh"; chmod 755 "$W/old-root/bin/pi-web-start.sh"
+  : > "$W/stub-old.log"
+  if env -i HOME="$W/old-home" USER=blanktest LOGNAME=blanktest PATH="$SB:/usr/bin:/bin:/usr/sbin:/sbin" STUB_LOG="$W/stub-old.log" PI_AGENT_HOME="$W/old-root" PI_AGENT_MIN_FREE_MB=0 \
+       /bin/bash "$HERE/install.sh" service > "$W/old.log" 2>&1; then
+    no "service over an older start script is refused" "it exited 0: $(tail -3 "$W/old.log" | tr '\n' '|')"
+  elif grep -q 'is the start script of an older kit (it has no --omnigent-patches)' "$W/old.log" && grep -q 'run ./install.sh wire service' "$W/old.log" \
+       && [ ! -e "$W/old-home/.config/systemd/user/pi-web.service" ] && ! grep -q 'enable' "$W/stub-old.log"; then
+    ok "service over an install whose start script is older (no --omnigent-patches) refuses, says to run wire service, and writes or enables no unit"
+  else no "the refusal of an older start script" "$(tail -3 "$W/old.log" | tr '\n' '|') units: $(ls "$W/old-home/.config/systemd/user" 2>&1) stub: $(tr '\n' '|' < "$W/stub-old.log")"; fi
+  # ...and the script of this kit passes the same check (the control): the root with a blank above has it, and got its units
+  grep -q -e '--no-omnigent-patches)' "$BL/bin/pi-web-start.sh" && [ -f "$UNITS/pi-web.service" ] \
+    && ok "...the control: the start script of this kit has the argument, and service over it wrote the units (above)" || no "the control of the start-script check" "$(ls "$BL/bin" 2>&1 | head -3)"
 fi
 
 echo

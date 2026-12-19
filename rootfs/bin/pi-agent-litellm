@@ -286,8 +286,8 @@ case "$cmd" in
       // (pi-ai api/simple-options.js). The prompt stays tiny, so a probe costs
       // little; the ceiling has to be the real one, because upstreams decide from
       // it whether to serve the request at all. Probed at 96 tokens, models passed
-      // that then answered every real Pi turn with HTTP 402 (OpenRouter: "declined
-      // the request for a billing reason").
+      // that then answered every real Pi turn with HTTP 402 (a billing refusal,
+      // which such an upstream decides from max_tokens).
       const promptTokens=Math.ceil(PROMPT.length/3.5);
       for(const m of ((c.providers.litellm||{}).models||[])){
         if(!m||typeof m.id!=="string"||!m.id||/[\t\r\n]/.test(m.id)) continue;

@@ -79,7 +79,7 @@ SB="$(mktemp -d "$ROOT/pa-shtest.XXXXXX")" || exit 2
 SB="$(cd "$SB" && pwd -P)"
 TAG="pa-shtest.$$"
 L_OLD="io.woowtech.$TAG.oldhost"; L_WATCH="io.woowtech.$TAG.watch"; L_SVC="io.woowtech.$TAG.svc"; WPFX="io.woowtech.$TAG.worker"
-L_DEP="io.woowtech.$TAG.health"      # an owner's own job that rests on the old host (a health check)
+L_DEP="io.woowtech.$TAG.health"      # a user's own job that rests on the old host (a health check)
 REAL="$SB/real"; PA="$SB/pa"; LA="$REAL/Library/LaunchAgents"; ST="$SB/state"
 OLD_ID=aaaaaaaa11111111aaaaaaaa11111111; NEW_ID=bbbbbbbb22222222bbbbbbbb22222222; OTH_ID=cccccccc33333333cccccccc33333333
 OLD_NAME="TestMac.local"; NEW_NAME="TestMac.local (pi-agent)"
@@ -341,7 +341,7 @@ EOF
 </dict></plist>
 EOF
   chmod 600 "$LA/$L_OLD.plist"
-  # an owner's own job that rests on the old host, as the health check on the real MacBook does:
+  # a user's own job that rests on the old host, as a health check of the user's can:
   # it asks launchd whether the old job runs, and logs under ~/.omnigent. Never loaded here.
   cat > "$REAL/.local/bin/fake-health" <<EOS
 #!/bin/bash
@@ -542,7 +542,7 @@ t "a plugin that is not patched to hand the real HOME to its host blocks it" rcn
 mv "$SB/omnigent.py.keep" "$PA/plugins/pi-omnigent-plugin/src/omnigent.py"
 out="$("$SH" cutover --dry-run 2>&1)"; rc=$?
 t "all three put back: ready again" test "$rc" = 0
-t "...and the owner's own job that rests on the old host (a health check) is named as a note, not a blocker" has "note:.*launchd job $L_DEP"
+t "...and the user's own job that rests on the old host (a health check) is named as a note, not a blocker" has "note:.*launchd job $L_DEP"
 tn "(precondition) this install's directory has no health/ yet" test -d "$PA/home/.omnigent/health"
 
 # ----------------------------------------------------------------------------------
@@ -567,7 +567,7 @@ t "the old directory is parked, not deleted" test -d "$PARKED"
 t "...and is whole (everything but its own bookkeeping unchanged)" test "$(snap_old "$PARKED")" = "$(cat "$SNAP_OLD")"
 t "codex-native is hard-linked into this install" test "$(stat -f %i "$PARKED/codex-native/rollout-a/rollout.jsonl")" = "$(stat -f %i "$PA/home/.omnigent/codex-native/rollout-a/rollout.jsonl")"
 t "pi-native and attachments carried over" eval "test -f '$PA/home/.omnigent/pi-native/s1/session.jsonl' && test -f '$PA/home/.omnigent/attachments/a.bin'"
-t "the owner's own job that logs under the old directory can still start: its log directory exists" test -d "$PA/home/.omnigent/health"
+t "the user's own job that logs under the old directory can still start: its log directory exists" test -d "$PA/home/.omnigent/health"
 t "the user's own Pi data (~/.pi/agent) was backed up before anything could write to it" eval "tar tzf '$(ls -d "$PA"/backups/cutover-*/ | tail -1)pi-agent-dir.tgz' | grep -q '.pi/agent/models.json'"
 t "...and that job's plist was left alone, byte for byte" test "$(sha "$LA/$L_DEP.plist")" = "$SHA_PLIST_DEP"
 

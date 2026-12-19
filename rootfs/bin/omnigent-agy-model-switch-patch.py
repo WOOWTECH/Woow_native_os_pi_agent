@@ -162,8 +162,8 @@ not name the conversation's harness).
 This text was run on a real agy again on 2026-12-19 (agy 1.5.25 in real tmux, a host started the way the
 plugin starts it with this kit's five patches, a local copy of a 0.23.0 server's code with the routes of
 the model menu on the loopback interface, the page's calls replayed over HTTP; no real browser, no Mac, no
-real server). With agy's quota used up no turn could be answered, so the history of a conversation was
-that of a turn that failed with the quota error. The pick on a conversation with such a history passed on
+real server). No turn could be answered on that test bed (agy answered each with an error), so the history
+of a conversation was that of a turn that failed. The pick on a conversation with such a history passed on
 the first try 6 times out of 6 (right after the failed turn; two wakes after `stop_session` that resumed
 the conversation; one wake after `stop_session` that started afresh; two wakes after a restart of the
 host that resumed it), where the text before it refused the pick right after a failed turn (503 after
@@ -176,7 +176,7 @@ had ended. 9 picks 50 to 150 ms after the first message of a new conversation we
 runner had waited 0.05 to 0.06 s for the harness; the text before it answered 2 of 6 such picks with 200
 and nothing typed. Not tried: a real browser, a Mac, a host installed by this kit, any other agy version,
 a turn that really runs on a model, and the replay of a long history while the command is typed.
-A fifth real run followed the same day (the same arrangement, the quota still used up; the text of the change
+A fifth real run followed the same day (the same arrangement, turns still not answered; the text of the change
 that makes the model's id the key of a row). 27 picks were all answered 200, with the command typed once and
 Enter pressed once (7 of them needed the one pair of keystrokes of the empty list, as above): 17 with agy's
 own names, 10 with the output of `agy models` made to spell the names otherwise by a wrapper of the test bed

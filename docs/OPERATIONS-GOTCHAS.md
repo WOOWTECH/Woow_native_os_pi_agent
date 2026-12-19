@@ -1351,9 +1351,10 @@ the server named `omnigent` and a count, not the error text). It reports PASS, W
   file of that Omnigent. Pi Web writes a patch that the host loads only at a start at which nothing runs from that
   Omnigent, so a restart does not always bring it: the MCP bridge of a native terminal (Claude Code, for one) outlives
   the restart in a `tmux-spawn-*.scope` of its own while its conversation is open, the same process that can keep the
-  replacement of Omnigent pending ("The one restart", above), and on Linux the connection service can start the host
-  again before Pi Web comes to the patches (`docs/OMNIGENT-PATCHES.md`, "A running host"). Pi Web's log then says
-  "NOT applied now" with the pids; close those conversations and restart again. Kit 0.2.19 had no such check, and its
+  replacement of Omnigent pending ("The one restart", above). Pi Web's log then says "NOT applied now" with the pids;
+  close those conversations and restart again. (With kit 0.2.19 on Linux, the connection service could also start the
+  host before Pi Web came to the patches; from 0.2.20 on, `pi-web.service` runs the patch step as its `ExecStartPre=`,
+  and the connection service waits for it: `docs/OMNIGENT-PATCHES.md`, "A running host".) Kit 0.2.19 had no such check, and its
   notes said that a fix of the patches reaches a host at its next restart;
 - for the newest open conversation of each engine, judged by the runner pid in its `owner.pid`: `tool_relay.json`
   is there as a regular owner-only file, and for Codex `mcp_startup.json` says that the MCP server `omnigent` is

@@ -38,7 +38,10 @@ Command Line Tools `/usr/bin/python3` is an installer stub and this runs at ever
 else knows the list of patches:
 
 * `pi-web-start.sh`, at every service start, between `# omnigent-patches: begin` and `end`. Nothing runs while the
-  plugin has not installed Omnigent yet, or when the step is not installed.
+  plugin has not installed Omnigent yet, or when the step is not installed. On Linux `pi-web.service` runs that block on
+  its own first, as its `ExecStartPre=` (`pi-web-start.sh --omnigent-patches`), and the rest of the start after it
+  (`--no-omnigent-patches`), so that the block has ended before the connection service, which starts the host, can
+  start ("A running host"). Without an argument the script runs the block itself, as on a Mac.
 * the plugin hook, `omnigent-plugin-model-options-hook-patch.mjs`, which edits the plugin's `src/installer.mjs` so that
   the plugin runs the step right after its own `uv tool install` of Omnigent, before it looks at the result and so
   before anything can start a host from it. It passes `--running-host ignore` (the venv is new, whatever host ran from
@@ -82,14 +85,16 @@ not write it there:
 * the patch is applied at the next Pi Web start after the host has been stopped. On Linux a Pi Web restart stops the
   host with it (the host runs inside Pi Web's cgroup). On macOS the host survives a Pi Web restart, so stop it first:
   `omnigent host stop` (section 5), then restart Pi Web. It stops every conversation that host is running.
-* two things can keep it out at that start too, and the step says "NOT applied now" again, with the pids. The MCP
+* one thing can keep it out at that start too, and the step says "NOT applied now" again, with the pids. The MCP
   bridge of a native terminal (Claude Code, for one) runs from this Omnigent in a `tmux-spawn-*.scope` of its own and
   outlives the restart while its conversation is open: the same process that can keep the plugin's replacement of
-  Omnigent pending (`docs/OPERATIONS-GOTCHAS.md` section 28, "The one restart"). And on Linux the connection service
-  (`woow-native-connection.service`, ordered after `pi-web.service`, which systemd counts as started as soon as
-  `pi-web-start.sh` runs) can start the host again before `pi-web-start.sh` comes to this step; the step reads the
-  process list once, at the first patch that the host loads. The first is in the plugin's notes and one live host's
-  process layout; the second was read from the unit files and has not been seen on a host. `pi-agent doctor` says
+  Omnigent pending (`docs/OPERATIONS-GOTCHAS.md` section 28, "The one restart"). This is in the plugin's notes and one
+  live host's process layout. Kit 0.2.19 had a second one on Linux: the connection service
+  (`woow-native-connection.service`, ordered after `pi-web.service`, which systemd counts as started as soon as its
+  `ExecStart=` is forked) could start the host before `pi-web-start.sh` came to this step, or while it wrote; the step
+  reads the process list once, at the first patch that the host loads. From 0.2.20 on `pi-web.service` runs the step as
+  its `ExecStartPre=`, and systemd does not count the unit as started, so does not start the connection service, before
+  that has ended (checked with a real systemd user manager and two test units, not on a host). `pi-agent doctor` says
   which patches are not in place (it asks this step with `--check`) and whether the host started before they were last
   written. The patch is then applied at a later start at which nothing runs from this Omnigent: close those
   conversations, and restart again.

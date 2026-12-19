@@ -748,7 +748,8 @@ function tool(pa, { out = FIVE.map(IN_PLACE).join(''), code = 0, step = true, in
   const old = new Date(Date.now() - installedAgoMs);
   fs.utimesSync(distInfo, old, old);
   fs.mkdirSync(path.join(toolDir, 'bin'), { recursive: true });
-  fs.writeFileSync(path.join(toolDir, 'bin', 'python'), '#!/bin/sh\nd=$(dirname "$0")\nprintf \'%s\\n\' "$@" > "$d/args.txt"\ncat "$d/out.txt"\nexit "$(cat "$d/code.txt")"\n', { mode: 0o755 });
+  // code.txt "KILL": the stand-in kills itself with SIGKILL, as a step stopped by a signal ends
+  fs.writeFileSync(path.join(toolDir, 'bin', 'python'), '#!/bin/sh\nd=$(dirname "$0")\nprintf \'%s\\n\' "$@" > "$d/args.txt"\ncat "$d/out.txt"\nc=$(cat "$d/code.txt")\n[ "$c" = KILL ] && kill -KILL $$\nexit "$c"\n', { mode: 0o755 });
   fs.writeFileSync(path.join(toolDir, 'bin', 'out.txt'), out);
   fs.writeFileSync(path.join(toolDir, 'bin', 'code.txt'), String(code));
   if (step) {
@@ -770,6 +771,7 @@ describe('the Omnigent patches of this kit: in place, and written before the hos
     assert.deepEqual(args.slice(0, 3), ['-I', '-B', path.join(pa, 'bin', 'omnigent-apply-patches.py')]);   // isolated, and no bytecode written
     assert.ok(args.includes('--check') && args.includes('--strict'), args.join(' '));
     assert.equal(args[args.indexOf('--tool-dir') + 1], t.toolDir);
+    assert.equal(args[args.indexOf('--total-timeout') + 1], '45');          // the step ends within the 60 s that the doctor gives it
     assert.ok(!args.some(a => /running-host|ignore/.test(a)), `nothing that writes or skips the look for a host: ${args.join(' ')}`);
     const j = JSON.parse(doctor(pa, ['--no-host', '--json']).stdout);
     assert.deepEqual(j.patches, { checked: true, inPlace: [...FIVE].sort(), notInPlace: [], problems: [] });
@@ -780,8 +782,10 @@ describe('the Omnigent patches of this kit: in place, and written before the hos
       ? said(n, 'omnigent 0.23.0 needs the patch (1 files: omnigent/harnesses/antigravity_native/bridge.py) -- --check, nothing written') : IN_PLACE(n)).join('') });
     const r = doctor(pa);
     assert.equal(r.status, 0, r.stdout);
-    assert.ok(has(r, 'WARN', /^an Omnigent patch of this kit is not in place yet \(omnigent-agy-model-switch-patch\): Pi Web writes them at a start at which nothing runs from this Omnigent\. A conversation of a native terminal \(Claude, Codex, Antigravity\) that is still open keeps a process of it running across a restart, .*"NOT applied now"\. Close those conversations, then restart \(docs\/OPERATIONS-GOTCHAS\.md section 28, "The one restart"\)$/), r.stdout);
+    assert.ok(has(r, 'WARN', /^an Omnigent patch of this kit is not in place yet \(omnigent-agy-model-switch-patch\): Pi Web writes them at a start at which nothing runs from this Omnigent\. A conversation of a native terminal \(Claude, Codex, Antigravity\) that is still open keeps a process of it running across a restart; Pi Web's log then says "NOT applied now"\. Close those conversations, then restart \(docs\/OPERATIONS-GOTCHAS\.md section 28, "The one restart"\)$/), r.stdout);
     assert.ok(!has(r, 'PASS', /patches of this kit are in place/), r.stdout);
+    // the Linux unit runs the patch step as its ExecStartPre= (0.2.20), so the host is no longer named as started before it
+    assert.doesNotMatch(r.stdout, /started again before Pi Web/);
     assert.match(r.stdout, /RESULT: nothing failed, but see the WARN lines\./);
     assert.deepEqual(JSON.parse(doctor(pa, ['--no-host', '--json']).stdout).patches.notInPlace, ['omnigent-agy-model-switch-patch']);
     const two = install();
@@ -799,6 +803,27 @@ describe('the Omnigent patches of this kit: in place, and written before the hos
     const bare = install();
     tool(bare.pa, { code: 1, out: '' });
     assert.ok(has(doctor(bare.pa), 'WARN', /reported a problem: it ended with exit status 1$/));
+    // the patch said why (another Omnigent): its own last line follows the step's word; a long one is cut at 240 characters
+    const why = install();
+    const skip = "omnigent 0.24.0 is installed but this patch was validated against ['0.23.0'] -- SKIPPING. Check whether Antigravity conversations still log '(restricted /proc)'";
+    tool(why.pa, { code: 1, out: FIVE.filter(n => !/rpc-port/.test(n)).map(IN_PLACE).join('') + said('omnigent-agy-rpc-port-patch', skip)
+      + '[omnigent-apply-patches] omnigent-agy-rpc-port-patch.py: exit status 1\n[omnigent-apply-patches] not everything was applied: omnigent-agy-rpc-port-patch.py: exit 1\n' });
+    const w = doctor(why.pa);
+    const esc = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    assert.ok(has(w, 'WARN', new RegExp('reported a problem: omnigent-agy-rpc-port-patch\\.py: exit status 1 \\(its last line: ' + esc(skip) + '\\)$')), w.stdout);
+    assert.deepEqual(JSON.parse(doctor(why.pa, ['--no-host', '--json']).stdout).patches.problems, [`omnigent-agy-rpc-port-patch.py: exit status 1 (its last line: ${skip})`]);
+    const long = install();
+    tool(long.pa, { code: 1, out: said('omnigent-agy-rpc-port-patch', 'x'.repeat(300)) + '[omnigent-apply-patches] omnigent-agy-rpc-port-patch.py: exit status 1\n' });
+    assert.ok(has(doctor(long.pa), 'WARN', new RegExp(`exit status 1 \\(its last line: x{239}\u2026\\)$`)));
+    // stopped by a signal, and an output beyond what the doctor reads (1 MiB): said so, not taken for an answer
+    const killed = install();
+    tool(killed.pa, { code: 'KILL', out: '' });
+    assert.ok(has(doctor(killed.pa), 'WARN', /reported a problem: it was stopped \(SIGKILL\)$/));
+    const flood = install();
+    tool(flood.pa, { out: `${'y'.repeat(1023)}\n`.repeat(1100) });
+    const fl = doctor(flood.pa);
+    assert.ok(has(fl, 'NOTE', /^the Omnigent patches of this kit were not checked: the patch step could not be run \(ENOBUFS\)$/), fl.stdout);
+    assert.ok(!has(fl, 'PASS', /patches of this kit are in place/), fl.stdout);
     const noStep = install();
     tool(noStep.pa, { step: false });
     assert.ok(has(doctor(noStep.pa), 'NOTE', /^the Omnigent patches of this kit were not checked: the patch step of this kit is not installed \(/));
@@ -815,7 +840,7 @@ describe('the Omnigent patches of this kit: in place, and written before the hos
   });
   it('the host started before a patch last wrote a file of the tool: WARN, it runs the code it loaded; started after: PASS; a file without .orig beside it does not count', () => {
     const btime = Math.floor(Date.now() / 1000) - 10 * 60;                  // the host started ten minutes ago (0 ticks after boot)
-    const make = writtenAgoMs => {
+    const make = (writtenAgoMs, atMs = null) => {
       const { pa, data } = install();
       const t = tool(pa);
       const dir = path.join(t.site, 'omnigent', 'harnesses', 'antigravity_native');
@@ -823,7 +848,7 @@ describe('the Omnigent patches of this kit: in place, and written before the hos
       const patched = path.join(dir, 'bridge.py');
       fs.writeFileSync(patched, '# patched\n');
       fs.writeFileSync(`${patched}.orig`, '# as shipped\n');
-      const at = new Date(Math.floor((Date.now() - writtenAgoMs) / 1000) * 1000);   // whole seconds: a file time keeps them exactly
+      const at = new Date(atMs ?? Math.floor((Date.now() - writtenAgoMs) / 1000) * 1000);   // whole seconds: a file time keeps them exactly
       fs.utimesSync(patched, at, at);
       const other = path.join(dir, 'models.py');                               // newer, but no patch wrote it (no .orig)
       fs.writeFileSync(other, '# not patched\n');
@@ -841,5 +866,10 @@ describe('the Omnigent patches of this kit: in place, and written before the hos
     assert.ok(!has(f, 'WARN', /patches were last written/), f.stdout);
     const j = JSON.parse(doctor(fresh.pa, ['--json'], { [PROC_ROOT]: fresh.root }).stdout);
     assert.equal(j.patches.writtenAt, fresh.at.toISOString());
+    // the 5 s that a host may take to start after Pi Web wrote: written 4 s after the host started is still PASS, 6 s is WARN
+    const near = make(0, (btime + 4) * 1000);
+    assert.ok(has(doctor(near.pa, [], { [PROC_ROOT]: near.root }), 'PASS', /^the host started after the Omnigent patches were written$/));
+    const past = make(0, (btime + 6) * 1000);
+    assert.ok(has(doctor(past.pa, [], { [PROC_ROOT]: past.root }), 'WARN', /before the Omnigent patches were last written/));
   });
 });

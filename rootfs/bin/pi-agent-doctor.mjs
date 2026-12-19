@@ -16,8 +16,8 @@
 // This command checks that this is so, on the running host, and that a conversation opened since then has what it
 // needs. It is the check that docs/OPERATIONS-GOTCHAS.md section 28 asks for after the one restart of each host.
 //
-// WHAT IT READS. Read-only throughout; it stops and writes nothing. The one program it starts is the patch step of this
-// kit with --check, which writes nothing either (see "the patches of this kit" below), and `getconf CLK_TCK`.
+// WHAT IT READS. Read-only throughout; it stops and writes nothing. It starts two programs: the patch step of this kit
+// with --check, which writes nothing either (see "the patches of this kit" below), and `getconf CLK_TCK`.
 //   - whether the Omnigent patches of this kit are in place (asked of omnigent-apply-patches.py --check under the
 //     Omnigent tool's own interpreter), and the newest time at which one of them wrote a file of that Omnigent,
 //     against the start of the host: a patch that a running host loads is left by Pi Web for a start at which
@@ -190,10 +190,14 @@ function installedOmnigent(dataRoot) {
 // ---------------------------------------------------------------- the patches of this kit --------------------
 // Pi Web writes the patches of this kit (docs/OMNIGENT-PATCHES.md) at its start, before the host starts, and leaves a patch
 // that a running host loads for a start at which nothing runs from this Omnigent: a conversation of a native terminal that
-// is still open keeps a process of it running across a restart (its MCP relay), and the connection service can start the
-// host again before Pi Web comes to the step. Whether the patches are in place is asked of the step itself: --check writes
+// is still open keeps a process of it running across a restart (its MCP relay). (Kit 0.2.19 also let the Linux connection
+// service start the host before Pi Web came to the step; the unit now runs the step first, as its ExecStartPre=.)
+// Whether the patches are in place is asked of the step itself: --check writes
 // nothing and never waits for a host. It runs under the Omnigent tool's own interpreter, as at the start of Pi Web, with -I,
-// -B (no bytecode is written) and a bare environment; of its output only the lines of the form "[patch] ..." are read, and only patch names are kept.
+// -B (no bytecode is written; the step runs every patch with -I -B too) and a bare environment. Of its output only the lines
+// of the form "[patch] ..." are read: patch names, the problems that the step reports, and of each patch its last line of
+// its own, which is added to a problem that the step reports with that patch (a patch that does not apply says why in one
+// such line, the contract in the header of the step).
 const PATCH_CHECK_TIMEOUT_MS = 60_000;
 const PATCH_LINE = /^\[([a-z0-9-]+)\] (.*)$/;
 function omnigentPatches(piHome, toolDir) {
@@ -205,17 +209,27 @@ function omnigentPatches(piHome, toolDir) {
     encoding: 'utf8', timeout: PATCH_CHECK_TIMEOUT_MS, maxBuffer: 1 << 20,
     env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', PYTHONDONTWRITEBYTECODE: '1' } });   // -B: no __pycache__ either
   if (run.error) return { checked: false, why: `the patch step could not be run (${run.error.code || 'error'})` };
-  const inPlace = new Set(), missing = new Set(), problems = [];
+  const inPlace = new Set(), missing = new Set(), problems = [], lastWord = new Map();
   for (const line of `${run.stdout || ''}\n${run.stderr || ''}`.split('\n')) {
     const m = PATCH_LINE.exec(line.trim());
     if (!m) continue;
     const [, who, text] = m;
     if (/-- --check, nothing written$/.test(text)) missing.add(who);           // what every patch says when it would write
     else if (/already patched -- no change$/.test(text)) inPlace.add(who);
-    else if (who === 'omnigent-apply-patches' && !/^not everything was applied/.test(text) && !/ has no --check/.test(text)) problems.push(text);
+    else if (who === 'omnigent-apply-patches') {
+      if (!/^not everything was applied/.test(text) && !/ has no --check/.test(text)) problems.push(text);
+    } else lastWord.set(who, text);                                            // a patch's own line; the last one is kept
   }
-  if (run.status !== 0 && problems.length === 0) problems.push(run.signal ? `it was stopped (${run.signal})` : `it ended with exit status ${run.status}`);
-  return { checked: true, inPlace: [...inPlace].sort(), missing: [...missing].sort(), problems };
+  // "omnigent-agy-rpc-port-patch.py: exit status 1" says that the patch did not apply, not why: its own last line does
+  // (a version it was not written for, a file it refuses), and the step has passed it on just above. After a crash that
+  // line can be an earlier one ("found omnigent ..."), so it is given as its last line, not as the reason.
+  const told = problems.map(text => {
+    const named = /^([a-z0-9-]+)\.py: /.exec(text);
+    const last = named && lastWord.get(named[1]);
+    return last ? `${text} (its last line: ${last.length > 240 ? `${last.slice(0, 239)}\u2026` : last})` : text;
+  });
+  if (run.status !== 0 && told.length === 0) told.push(run.signal ? `it was stopped (${run.signal})` : `it ended with exit status ${run.status}`);
+  return { checked: true, inPlace: [...inPlace].sort(), missing: [...missing].sort(), problems: told };
 }
 
 // When a patch of this kit last wrote a file of the Omnigent tool: the newest time of the files beside which a patch keeps
@@ -343,7 +357,7 @@ export function diagnose({ piHome, dataRoot, opts, now = Date.now(), procRoot = 
       if (n) {
         add('warn', 'patches', `${n === 1 ? 'an Omnigent patch' : `${n} Omnigent patches`} of this kit ${n === 1 ? 'is' : 'are'} not in place yet (${patches.missing.join(', ')}): `
           + 'Pi Web writes them at a start at which nothing runs from this Omnigent. A conversation of a native terminal (Claude, Codex, Antigravity) that is '
-          + 'still open keeps a process of it running across a restart, and the host can be started again before Pi Web comes to them; Pi Web\'s log then says '
+          + 'still open keeps a process of it running across a restart; Pi Web\'s log then says '
           + `"NOT applied now". Close those conversations, then restart (${restart})`);
       } else if (!patches.problems.length) {
         add('pass', 'patches', `the Omnigent patches of this kit are in place (${patches.inPlace.length})`);
