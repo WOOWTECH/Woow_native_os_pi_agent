@@ -39,10 +39,10 @@
     },
     {
       "path": "install.sh",
-      "bytes": 71818,
+      "bytes": 73383,
       "mode": 493,
-      "sha256": "483026fbfe8f3d887d493b5663ad435f9d306c1bee2caea7ffa4bca2d4d723be",
-      "gitBlob": "5ffe65d826a4e545a627ecc688264e282c0ad4be"
+      "sha256": "2cd82fa413ac950e386a5242f722feac1e6e9ce2d8dad9a409768ff57ad22df3",
+      "gitBlob": "6a077d579756fa4526b1da0b294b9dcc5cf4b3b7"
     },
     {
       "path": "lib/artifact-manifest.mjs",
@@ -144,10 +144,10 @@
     },
     {
       "path": "rootfs/bin/omnigent-agy-model-switch-patch.py",
-      "bytes": 111663,
+      "bytes": 111669,
       "mode": 493,
-      "sha256": "8b29abac3966ace279c60f86a576eb1362c170e6e6d8ced4785d44b575932418",
-      "gitBlob": "8a76f543633722bd8b5e285d15a0c5b1382b3f1e"
+      "sha256": "f3b27e0b16567f15f72f853b1a885acdea0e03a52b3636b68fe533db93b9d387",
+      "gitBlob": "ccee271c34cf416d204ef0fe1b8f56d5f4b75750"
     },
     {
       "path": "rootfs/bin/omnigent-agy-onboarding-patch.py",
@@ -165,10 +165,10 @@
     },
     {
       "path": "rootfs/bin/omnigent-apply-patches.py",
-      "bytes": 22150,
+      "bytes": 22392,
       "mode": 493,
-      "sha256": "55ded6c991dfbc4c4bd567adc699c02d85d4fca4e477b746d44e480a5b4b8ff4",
-      "gitBlob": "2d9000a245bab29e8475b07d21e7a099c82d9f71"
+      "sha256": "4718c3446d658ed39953d3d8241a31b9cff4f3692461ddf5c0fade82a0692995",
+      "gitBlob": "ab02088ef0e1fc2b599a4f5db7a15ad0f5464245"
     },
     {
       "path": "rootfs/bin/omnigent-model-options-patch.py",
@@ -242,10 +242,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent-doctor.mjs",
-      "bytes": 35979,
+      "bytes": 37020,
       "mode": 493,
-      "sha256": "d28f3308c3ee6c4d088ca94e829708f4161dc48be633a48cab99a956b3fb28e2",
-      "gitBlob": "2e83ca3fd5dab7b08f3d14fe9a56d085d17210ee"
+      "sha256": "0bc2ccee0a30789d13c5a92dcac9af52029e7ab0332696d3c57bca7c77a56772",
+      "gitBlob": "c5e104cabb7322436594493035cf3017bfa179bc"
     },
     {
       "path": "rootfs/bin/pi-agent-env.sh",
@@ -270,10 +270,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent-litellm",
-      "bytes": 20185,
+      "bytes": 20195,
       "mode": 493,
-      "sha256": "86c9ba9877e769ed0fe2ce7d2df7dd7324e8d3b0ca0f1a973b6bc57e7f7d441b",
-      "gitBlob": "3225f3153e0580c87977fbcad2bdfa199d5b667e"
+      "sha256": "c87a5079a4e158554c339d84388c854d6a57735224242d8d15e0870fbafa42e3",
+      "gitBlob": "90612dd034b92dd6cc211db0cb7001f04a1e3637"
     },
     {
       "path": "rootfs/bin/pi-agent-resume.py",
@@ -340,10 +340,10 @@
     },
     {
       "path": "rootfs/bin/pi-web-start.sh",
-      "bytes": 11762,
+      "bytes": 13156,
       "mode": 493,
-      "sha256": "eb3963cb8c374bf19faed208b417bf21f0491e59eb924c1e99e4ae8c91c4dca0",
-      "gitBlob": "bb4257374ea3f4f8a195359ebad1cc97c9e7e32b"
+      "sha256": "67925b5e8f90a2a54c2f600364bdd62a3faf593100ae1f7b7dac65b1e9480a2e",
+      "gitBlob": "27968c0efd04491fa516c10387a33dbe7d8875c0"
     },
     {
       "path": "vendor/omnigent-requirements.lock",
