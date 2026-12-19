@@ -82,6 +82,17 @@ not write it there:
 * the patch is applied at the next Pi Web start after the host has been stopped. On Linux a Pi Web restart stops the
   host with it (the host runs inside Pi Web's cgroup). On macOS the host survives a Pi Web restart, so stop it first:
   `omnigent host stop` (section 5), then restart Pi Web. It stops every conversation that host is running.
+* two things can keep it out at that start too, and the step says "NOT applied now" again, with the pids. The MCP
+  bridge of a native terminal (Claude Code, for one) runs from this Omnigent in a `tmux-spawn-*.scope` of its own and
+  outlives the restart while its conversation is open: the same process that can keep the plugin's replacement of
+  Omnigent pending (`docs/OPERATIONS-GOTCHAS.md` section 28, "The one restart"). And on Linux the connection service
+  (`woow-native-connection.service`, ordered after `pi-web.service`, which systemd counts as started as soon as
+  `pi-web-start.sh` runs) can start the host again before `pi-web-start.sh` comes to this step; the step reads the
+  process list once, at the first patch that the host loads. The first is in the plugin's notes and one live host's
+  process layout; the second was read from the unit files and has not been seen on a host. `pi-agent doctor` says
+  which patches are not in place (it asks this step with `--check`) and whether the host started before they were last
+  written. The patch is then applied at a later start at which nothing runs from this Omnigent: close those
+  conversations, and restart again.
 
 `--running-host ignore` skips the look (the plugin hook uses it); `--check` and `--site-packages` never look.
 
@@ -229,7 +240,9 @@ deadline; the runner gives it one, and each wait is then also cut to the time th
    and nothing submitted. The id is what identifies a model, so a row is the requested one when its **last field is exactly the id**.
    Another id that starts with the requested one (`m-high-fast` for `m-high`) or ends with it (`x-m-high`) has another last field, and
    so has a row with something after the id; a line that holds nothing but the id is the end of a row that a narrow pane wrapped, not a
-   row; the box's own row (`> /model <id>`) is not a row of the list. **Whatever agy draws under the input box is its list**, whether or
+   row; the box's own row (`> /model <id>`) is not a row of the list. **What agy draws under the input box is its list**: the rows
+   between the box's lower rule and the first row of agy's own frame under it (a rule, the key hint or the footer), blank rows
+   right under the box skipped; a frame row as the first thing under the box means that nothing is drawn there. That holds whether or
    not the id is in it ("No matches" before the catalog is loaded, other models): a row elsewhere on the screen that ends with the id
    (a transcript row such as `> use <id>`) is not taken for it, and when nothing at all is drawn under the box agy's list is not open
    and no row is looked for elsewhere ("Only what is under the box" below). The name that the highlighted row carries is kept for step 5.
@@ -246,14 +259,18 @@ deadline; the runner gives it one, and each wait is then also cut to the time th
    other model could be picked that way). Without such a message, the key hint alone made it send the pair of keystrokes of an empty
    list (below) for a list that was not there, made the clean-up press Escape, and made the refusal say that the typed text could
    not be removed when the box was empty. Both are now read only under the box: the rows of agy's list are the rows between the
-   box's lower rule and the key hint or the footer, and the list is open only when its key hint is in that part of the screen. When
+   box's lower rule and the key hint or the footer (blank rows right under the box are skipped), and the list is open only when its
+   key hint is in that part of the screen. When
    nothing is drawn there, agy's list is not open: nothing is concluded, Enter is not pressed, no pair of keystrokes and no Escape
    is sent, the box is cleared, and the answer is 503 `antigravity_native_picker_not_shown`. A list drawn above the box is not taken
    for agy's list either. Every capture of a real agy shows its footer under the box while the box holds text and no list is open,
    so the layout that the fault needs (nothing under the box) has only been drawn by the fake terminal (`blank_under_box` in
    `tests/omnigent-agy-model-switch-patch.sh`): the fault was found by an AI review and shown with the fake terminal, not on a real
    agy. The scenarios that show it fail on the function of 0.2.19 (Enter pressed, or "could not be removed" for an empty box) and
-   pass on this one.
+   pass on this one. Added after the AI review of this release: agy's key hint in the transcript and not under the box neither holds
+   back an answer for another model nor sends an Escape; a box that vanishes after the command was typed answers
+   `antigravity_native_picker_not_shown` and sends neither Escape nor Enter; a quotation of the person between two rules in the
+   history is not taken for the box; two blank rows between the box and the list still pick the row (253 scenarios).
 
    **A list that is empty after a wake.** agy 1.5.25 loads its model catalog a while after it has drawn its prompt (in the
    second real run it had loaded it at the latest 1.0 s and 2.5 s after the empty list was drawn, in the two attempts in which a key
@@ -481,8 +498,9 @@ own nor this patch's result. One released text is the exception, and needs nothi
   in its place; the result is the bytes that a patch of the release's own file gives (the table below). The other files are
   already this patch's result and are left as they are, `models.py` is the same file, and no `.orig` is written: the `.orig`
   files that the first run of 0.2.19 kept are still the release's own files. Any other text of the function is refused as
-  before. Like every write of this patch, it happens at a start of Pi Web after the host has stopped, and the host runs the
-  new function from its next start on ("A running host"; the one restart of section 28 of `docs/OPERATIONS-GOTCHAS.md`).
+  before. Like every write of this patch, it happens at a start of Pi Web at which nothing runs from this Omnigent (an open
+  conversation of a native terminal keeps it for a later start, "A running host"; `pi-agent doctor` says whether it is in
+  place), and the host runs the new function from its next start on ("A running host"; the one restart of section 28 of `docs/OPERATIONS-GOTCHAS.md`).
   `tests/omnigent-agy-model-switch-patch.sh` builds that state from the function text that 0.2.19 inserted (a fixture of
   its own) and checks the bytes (alone, and on a host that the onboarding patch had patched first), that `--check` names
   `bridge.py` alone and writes nothing, that the `.orig` stays the release's own file, that the next run says "already

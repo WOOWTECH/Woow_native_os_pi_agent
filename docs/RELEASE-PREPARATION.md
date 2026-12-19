@@ -16,7 +16,12 @@ Changes from 0.2.19. AI agents wrote them and AI agents checked them; no person 
   clean-up of the box, and the answer is `antigravity_native_picker_not_shown`. A list above the box is not agy's list.
   `docs/OMNIGENT-PATCHES.md`, "Only what is under the box". The layout that the fault needs has only been drawn by the fake
   terminal (`blank_under_box`); every capture of a real agy shows its footer under the box. The scenarios of
-  `tests/omnigent-agy-model-switch-patch.sh` that show it fail on the function of 0.2.19 and pass on this one. The bytes
+  `tests/omnigent-agy-model-switch-patch.sh` that show it fail on the function of 0.2.19 and pass on this one. Added after the
+  AI review of this release (253 scenarios now): agy's key hint in the transcript and not under the box neither holds back an
+  answer for another model nor sends an Escape; a box that vanishes after the command was typed answers
+  `antigravity_native_picker_not_shown` and sends neither Escape nor Enter; a quotation of the person between two rules in the
+  history is not taken for the box; two blank rows between the box and the list still pick the row; and the suite's own
+  `wrap()` no longer loops forever on a word longer than the width. The bytes
   that the patch gives for `bridge.py` move: `de2708667659bcfc971531374a3791fa8abf4c309a9258d167db5d559b3d6e4c` alone,
   `fc1dc43ea76170a41fd0c9ee86cda61ac57e42c03407f0fce879a5c26ad0cc35` with the onboarding patch, and
   `b8bdda5d254176badd49644c3e50fa5f5e2fc7c8923e37b86f93251b6fb98bc9` after all five patches in any order (0.2.19:
@@ -29,6 +34,12 @@ Changes from 0.2.19. AI agents wrote them and AI agents checked them; no person 
   bytes are those of a fresh patch, no `.orig` is written (the ones that 0.2.19 kept are the release's own files). Any other
   text is still refused. The patch is host-loaded, so this happens at a start of Pi Web after the host has stopped: the one
   restart of each host (`docs/OPERATIONS-GOTCHAS.md` section 28), which the installer does not do for a Pi Web that runs.
+  Found by the AI review of this release: that restart is not always enough. The MCP bridge of a native terminal (Claude
+  Code, for one) outlives it while its conversation is open and runs from this Omnigent, so the patch waits for a later start
+  (the same process can keep the replacement of Omnigent pending, section 28); and on Linux the connection service can start
+  the host again before Pi Web comes to the patches (`woow-native-connection.service` is ordered after `pi-web.service`, which
+  systemd counts as started at once; read from the unit files, not seen on a host). Pi Web's log says "NOT applied now" with
+  the pids, and `pi-agent doctor` now says it too (next item). The order of the two units is not changed in this release.
 - **`pi-agent doctor` no longer reports failures that are not real** (`rootfs/bin/pi-agent-doctor.mjs`,
   `tests/pi-agent-doctor.test.mjs`). Only folders named the way Omnigent names a conversation folder (32 hexadecimal digits)
   are judged, so Omnigent's own entries (`.locks`; in `codex-native` also `process-owners` and `process-registry.json`) are
@@ -44,6 +55,15 @@ Changes from 0.2.19. AI agents wrote them and AI agents checked them; no person 
   and the time of `owner.pid`, which Omnigent 0.23.0 writes again in place at every turn without changing the folder's own
   time, counts as activity, so a conversation resumed since the host started is judged instead of being passed over as
   older than the host.
+- **`pi-agent doctor` says whether the Omnigent patches of the kit are in place** (found by the AI review of this release).
+  It asks the patch step itself, `omnigent-apply-patches.py --check --strict` under the Omnigent tool's own interpreter (`-I -B`,
+  a bare environment; `--check` writes nothing and never waits for a host), and reads only the lines of the form
+  `[patch] ...`: a patch that would be written is not in place (a WARN that names it, what keeps it out and the restart of
+  section 28), all in place is a PASS, a problem of the step is a WARN, and no step or no interpreter is a NOTE. When all are
+  in place it compares the newest time of a patched file (one with `NAME.orig` beside it) with the start of the host, and
+  warns when the host started before. `--json` has them under `patches`. Checked against the real Omnigent 0.23.0 package in
+  a scratch install: unpatched (all five named), patched by kit 0.2.19 (the model switch alone), patched (PASS); no
+  `__pycache__` was written.
 - **Internal details of the maintainers' own deployments are out of the public content** (findings M4-1, M4-2, R4K-5 and
   R4P-5 of the review of 0.2.19, which the repository owner left to this release on 2026-12-19). In this repository the
   identifiers of gateway models in tests and in `docs/TESTING.md` are generic now (`api-gateway/...`, `pool/...`,
@@ -624,11 +644,11 @@ separately.
 
 - Agent Connect `0.1.27-rc.4` tuple evidence: source commit
   `a895f725aad645e7594c8405aac17aca409b3558`; artifact
-  `phone-selected-release-rc4/artifacts/woowtech-pi-paseo-0.1.27-rc.4.tgz`,
+  `woowtech-pi-paseo-0.1.27-rc.4.tgz`,
   SHA-256 `3fe3f9e7bad463c6a007703a8db67c2de320b061e93ba7bc79339cae68fe937b`.
 - Omnigent `0.3.42-rc.4` paired tuple evidence: source commit
   `05d5d596f4759ac372a210d5eff8e0a11463a44d`; artifact
-  `phone-selected-release-rc4/artifacts/woowtech-pi-omnigent-plugin-0.3.42-rc.4.tgz`,
+  `woowtech-pi-omnigent-plugin-0.3.42-rc.4.tgz`,
   SHA-256 `fc0d51131e21efc1d9e94ef5f3b5b7bbf7c811691e46769763dcde667a74bcc8`.
 - Their combined Pi Web patch SHA-256 remains
   `13775483ce327a544b2604f4205db11ec0eec516e0765c44bebf72a133503dbb`.

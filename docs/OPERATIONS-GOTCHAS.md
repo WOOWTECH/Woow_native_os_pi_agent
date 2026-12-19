@@ -1346,6 +1346,15 @@ the server named `omnigent` and a count, not the error text). It reports PASS, W
   and that path is a real directory of this user, not a link; each of `codex-native`, `pi-native` and
   `antigravity-native` below it likewise;
 - the host started after the Omnigent that is installed now (the one restart, above);
+- the Omnigent patches of this kit (`docs/OMNIGENT-PATCHES.md`) are in place, asked of the patch step itself with
+  `--check`, which writes nothing (a WARN names each one that is not), and the host started after a patch last wrote a
+  file of that Omnigent. Pi Web writes a patch that the host loads only at a start at which nothing runs from that
+  Omnigent, so a restart does not always bring it: the MCP bridge of a native terminal (Claude Code, for one) outlives
+  the restart in a `tmux-spawn-*.scope` of its own while its conversation is open, the same process that can keep the
+  replacement of Omnigent pending ("The one restart", above), and on Linux the connection service can start the host
+  again before Pi Web comes to the patches (`docs/OMNIGENT-PATCHES.md`, "A running host"). Pi Web's log then says
+  "NOT applied now" with the pids; close those conversations and restart again. Kit 0.2.19 had no such check, and its
+  notes said that a fix of the patches reaches a host at its next restart;
 - for the newest open conversation of each engine, judged by the runner pid in its `owner.pid`: `tool_relay.json`
   is there as a regular owner-only file, and for Codex `mcp_startup.json` says that the MCP server `omnigent` is
   `ready`. A conversation that has ended has no `tool_relay.json`, because the runner removes it when a conversation
