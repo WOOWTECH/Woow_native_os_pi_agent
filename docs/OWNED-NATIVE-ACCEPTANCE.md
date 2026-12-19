@@ -338,10 +338,10 @@ task's nsproxy in `exit_task_namespaces()` and only later, in `exit_notify()`,
 makes the PIDfd readable; deferred final-`fput` work in `exit_task_work()` runs in
 between. While an owned process exits, `readlink('ns/net')` therefore returns
 ENOENT while the SAME held PIDfd is still not readable, and `/proc/<pid>/stat`
-shows that birth with PF_EXITING (0x4) in field 9. The root probe on 6.8.0-106
+shows that birth with PF_EXITING (0x4) in field 9. A probe on kernel 6.8.0-106
 measured the window from sub-millisecond (trivial processes) to ~3 ms (16 MB
 memfd), ~14 ms (64 MB), ~55 ms (256 MB) and ~200 ms (1 GB); see
-`live-acceptance/maintenance-resume-20261122T053735Z/root-v5-errno2-kernel-window-probe/`
+the probe's records, which are kept outside this repository
 (`probe_exit_window.py`, `RESULT-1.json`, `probe_window_duration.py`,
 `RESULT-2-duration.json`). That window explains the V5 fixed-campaign
 `CUSTODY_IO_ERROR` errno 2. For an already-held non-anchor capability, ENOENT at
