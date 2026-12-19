@@ -1,6 +1,6 @@
 # Testing / QA
 
-## Linux — validated 2026-11-01 (on an internal Ubuntu 24.04 host)
+## Linux — validated 2026-11-01 (on an Ubuntu 24.04 test host)
 
 A full QA pass on a clean machine. All green.
 
@@ -53,7 +53,7 @@ isolated seam, safety-fixture scope and still-pending Ubuntu/WSL2 execution.
 ## Pi → LiteLLM gateway — validated 2026-11-01
 
 Wired with `pi-agent-litellm set --base-url <gw>/v1 --key-stdin` against a
-LiteLLM gateway release (a Helm release reached over its public hostname).
+LiteLLM gateway.
 The key lands in `$PI_AGENT_HOME/litellm.env`
 (mode 600) and `models.json` references it as `${LITELLM_API_KEY}`, so no
 credential is stored in `models.json`.
@@ -69,12 +69,9 @@ Verified on the Linux host:
   Ids keep their slashes because that is what goes on the wire.
 
 ### Findings worth knowing
-1. **Most gateway models fail for upstream billing/quota reasons, not wiring.**
-   Probing all 81: **24 answer**. The rest fail upstream —
-   `team/claude-*` and `anthropic/*`: Anthropic credit exhausted;
-   `chatgpt/*`: `usage_limit_reached`; anything routed through OpenRouter
-   (`deepseek/*`, `z-ai/*`, `openai/*` per `/model/info`): HTTP 402
-   "upstream provider declined for a billing reason".
+1. **Most gateway models fail for upstream reasons, not wiring.**
+   Probing all 81: **24 answer**. The rest fail upstream: some upstream
+   providers refused the requests at the time.
    Reliable groups observed: `api-gateway/gpt-*`, `pool/gpt-*`,
    `qwen3-4b-*` (local GPU), several `:free` models.
 2. **A default in `settings.json` needs both keys** (pi 1.4.0;
@@ -82,7 +79,7 @@ Verified on the Linux host:
    Pi starts with the saved default only when `defaultProvider` *and*
    `defaultModel` are set (`core/model-resolver.js`, `findInitialModel`), which
    is what pi-web's "set as default" writes. Without them it takes the first
-   catalog entry — `anthropic/claude-fable-5.1` here, one of the no-credit ones.
+   catalog entry — `anthropic/claude-fable-5.1` here, one of the models that fail upstream.
    With both, a bare `pi -p` used `litellm/api-gateway/gpt-6-sol` (2026-11-09, on an
    H618 board). `pi-agent-litellm probe --apply` now writes them, and
    `pi-agent-litellm default MODEL` sets them; see the H618 section below.
@@ -135,16 +132,16 @@ Verified on the Linux host:
 4. **Prune dead models, or every unqualified Pi run fails.** Pi's automatic
    selection takes the **first** entry in the provider's model list, and the
    gateway's alphabetically first model (`anthropic/claude-fable-5.1`) is one
-   of the no-credit ones — so `pi -p`, and Omnigent's own verification, both
+   of the dead ones — so `pi -p`, and Omnigent's own verification, both
    died with `PROVIDER_PAYMENT_REQUIRED` while 23 working models sat further
    down the list. `pi-agent-litellm probe --apply` tests every model and keeps
    only the ones that answer (81 → 24 here), which makes the automatic default
    a working model and the Omnigent picker honest.
 
    Two gaps in that, found on the H618 boards (section below): the probe asked
-   for 96 output tokens, and OpenRouter decides from `max_tokens` whether the
-   credit left covers a request, so models passed it that refused every real
-   turn with 402; and a later `refresh` put the dead models back on top. Since
+   for 96 output tokens, and an upstream provider can decide from `max_tokens`
+   whether it accepts a request, so models passed it that refused every real
+   turn; and a later `refresh` put the dead models back on top. Since
    2026-11-10 the probe asks each model for the output Pi will ask it for, and
    `--apply` also writes Pi's default, which a refresh leaves alone.
 
@@ -259,7 +256,7 @@ Linux path; the Darwin block of `pi-web-start.sh` is a no-op on Linux even with 
 
 Not covered: the real `ai.omnigent.host` job's shutdown behaviour; the real plugin's `repair` (faked
 from its source); the server's real reaction to a reused host id; Omnigent.app at run time; macOS
-privacy prompts for the new host program; a real reboot mid-cutover; the maintainer's own MacBook.
+privacy prompts for the new host program; a real reboot mid-cutover; a real MacBook.
 
 ## The `pi` wrapper under session home — validated 2026-11-03
 
@@ -291,7 +288,7 @@ Measured on real Macs rather than in a sandbox (the commands are in OPERATIONS-G
   Downloads (and `AllFiles` denied), the other *not decided* -- the preflight agrees with the
   unified log wherever the log has an answer;
 - the v0.2.4 payload installed by `installer -pkg` over the cut-over MacBook: all nine stages, exit 0;
-  config, receipt, state file, journal, the parked plists and the owner's `~/.pi/agent` byte-for-byte the
+  config, receipt, state file, journal, the parked plists and the user's `~/.pi/agent` byte-for-byte the
   same; the host process kept running (same pid); the server still showed the same host row and all
   16 conversations bound; Claude and Pi verified afterwards; memory never below 33% free, the two
   Apple review demos running throughout.
@@ -311,7 +308,7 @@ review demo containers were read every 30 seconds.
 |---|---|---|---|
 | 11-03 17:42-17:50 | M1, 16 conversations | `uncutover`; then a `cutover` cut off after its repair step (the worker, its sleep and the adopted host `kill -9`, their launchd jobs booted out) and both plists bootstrapped in one call, a login with a leftover worker; then `cutover` again | `ROLLED BACK - uncutover requested` in 31 s. The cut-off run: `ROLLED BACK - an earlier run was interrupted`, 22 s after the "login", the old host back online. The last `cutover`: `OK` in 44 s, the host it started with umask 022. The server list (host row and 16 conversations) was identical to the one taken before, after every step; Claude and Pi answered. Memory never below 33% free, the demos running throughout |
 | 11-05 15:23-15:25 | M1 | the published v0.2.5 arm64 pkg, `sudo installer`, over the cut-over install | exit 0, "The upgrade was successful", about 2 min; nine stages OK, no error line in the install log; the host kept its pid; the server list identical before, after, and after the engine checks; umask 022; Claude and Pi answered. The plugin's `state.json` read phase `error` right after the install (the false HOST_PROCESS_MISSING that v0.2.6 removes) and `needs-verification` again once the engines had been checked |
-| 11-05 15:34 | M2, 37 conversations | `pi-agent-session-home restart`, started by a job that waited until no conversation was answering | `RESULT: OK`; the host's umask 077 to 022 (the directory it makes: mode 700 to 755), the v0.2.4 fix now measured on this Mac too; the 37 conversations still bound; Claude and Pi answered |
+| 11-05 15:34 | M2, 37 conversations | `pi-agent-session-home restart`, started by a job that waited until no conversation was answering | `RESULT: OK`; the host's umask 077 to 022 (the directory it makes: mode 700 to 755), the v0.2.4 fix now measured on the M2 too; the 37 conversations still bound; Claude and Pi answered |
 | 11-06 07:13-07:16 | M1 | the published v0.2.7 arm64 pkg (sha256 `c07f5ace39f6...ab6ac8`), `sudo installer`, over the cut-over install | exit 0 in 2 min 14 s, "The upgrade was successful", nine stages OK, 0 error lines in 272 log lines. The host kept its pid (up 2 days 13 hours); host row and 16 conversations identical before, after, and after the engine checks; umask 022; Claude and Pi answered, and the host offers Pi's models (61). Config, receipt, session-home state, journal, the service's plist and the parked plists byte for byte the same; only `state.json` (the plugin rewrites it at each start), the scripts the release changed and the payload version differ |
 | 11-06 07:27-07:30 | M2, 37 conversations, two of them in status `running` | the payload of that same pkg: `install.sh` run as the pkg's postinstall runs it (same environment variables, a login shell, the pinned pi-web URL and sha256) but as the user, without `sudo`: no pkg receipt, no `/usr/local/lib/woow-pi-agent` | exit 0 in 179 s, nine stages, 0 error lines. The 11 processes listed before (the host, tmux servers, claude) all still running, the host with the same pid; both `running` conversations still were afterwards, one of them the session that had scheduled the upgrade, which kept answering throughout; 37 conversations before and after, none missing (one idle conversation started a turn on its own, the only status change); umask 022; the installed scripts equal the payload's; the service's plist unchanged; Claude and Pi answered |
 
@@ -440,7 +437,7 @@ With the fixes:
 - The agent's own `git` in that Claude session, tools away: `command -v git` names the stand-in, `git --version` says `git: this Mac has no Command Line Tools. To install them: xcode-select --install`, exit 127. Tools back, the same session, not restarted: `git version 2.39.5 (Apple Git-154)`, exit 0, through the stand-in. A new session with the tools: `/usr/bin/git`, and the stand-in not on `PATH`.
 - Before the fixes, real sessions with all three engines each ran one command through their own tool and replied, in 14 to 28 s. The dialog did not hold anything up: the stub fails at once.
 - An exec trace (`fs_usage -w -f exec -e fs_usage`) shows the host's python running `bin/claude` twice about every 3 minutes (18:48:22, 18:51:22, and 19:27:22 in a later run; once also at 19:25:22, right after a session had ended), with the dialog up within a second of each before the fix. What it runs them for was not identified. It takes a running host: the from-zero install has none, and no dialog in its first boot.
-- `claude -p` on that Mac answers "Your organization has disabled Claude subscription access for Claude Code" with or without the tools, so it never did a turn. Its `git` calls come before that. The Claude sessions, which run the TUI, are not affected.
+- `claude -p` on that Mac was refused by the service with or without the tools, so it never did a turn. Its `git` calls come before that. The Claude sessions, which run the TUI, are not affected.
 - As shipped, libpython's install name is `@rpath/libpython3.12.dylib`. uv renames it to the full path; the stand-in leaves it. The interpreter links `@rpath/libpython3.12.dylib` and finds it through its own rpath, so it runs either way (`import ssl` on one never renamed).
 
 What misled these measurements, for the next person:
@@ -463,11 +460,11 @@ Found while testing v0.3.0-rc.3 (linux-arm64; pi 1.4.0, Claude Code 2.1.296, Cod
 
 | on the boards | change |
 |---|---|
-| `anthropic/claude-fable-5.1` and `claude-sonnet-5.5`, through OpenRouter, passed `probe --apply`, then answered every real Pi turn with LiteLLM HTTP 402 "The upstream provider declined the request for a billing reason". Asked directly (11-10), `anthropic/claude-haiku-5.5` took `max_tokens` 16 and refused 8000 | the probe asks each model for as much output as Pi will ask it for (its `maxTokens`, else Pi's 16384, cut to the window as Pi cuts it), in `max_completion_tokens` as Pi sends it, still with a one-line prompt |
+| `anthropic/claude-fable-5.1` and `claude-sonnet-5.5`, through OpenRouter, passed `probe --apply`, then answered every real Pi turn with a LiteLLM error: the upstream provider declined the request. Asked directly (11-10), `anthropic/claude-haiku-5.5` took `max_tokens` 16 and refused 8000 | the probe asks each model for as much output as Pi will ask it for (its `maxTokens`, else Pi's 16384, cut to the window as Pi cuts it), in `max_completion_tokens` as Pi sends it, still with a one-line prompt |
 | `models.json` had only `{id}`, so Pi assumed a 128000-token window and asked for 16384 output tokens: `litellm/qwen3-4b-local` (24,576 tokens) behind an MCP server's ~8.2k-token tool prompt failed every turn with `ContextWindowExceededError` | `set` and `refresh` take `contextWindow` and `maxTokens` from LiteLLM's `GET /v1/model/info` (`max_input_tokens`, `max_output_tokens`, the smallest across a model's deployments): `maxTokens` is the model's limit, at most half the window and at most 16384. No `/model/info`: entries as before, with a warning |
-| with no default Pi took the first model listed, the 402 one, so `pi -p`, Paseo's Pi and Omnigent's pi-native failed out of the box. With `defaultProvider` + `defaultModel` in `settings.json` a bare `pi -p` used `litellm/api-gateway/gpt-6-sol` | `pi-agent-litellm default MODEL`; `probe --apply` keeps a default that still answers, else makes the first model that answered the default and says so, and applies nothing when no model answered |
+| with no default Pi took the first model listed, one that the upstream provider declined, so `pi -p`, Paseo's Pi and Omnigent's pi-native failed out of the box. With `defaultProvider` + `defaultModel` in `settings.json` a bare `pi -p` used `litellm/api-gateway/gpt-6-sol` | `pi-agent-litellm default MODEL`; `probe --apply` keeps a default that still answers, else makes the first model that answered the default and says so, and applies nothing when no model answered |
 | the Paseo daemon runs `claude --version` and `codex --version` every 17.3 s, each also running the shared MCP/skills sync: about 6% of the 4-core board, about 60% of its idle CPU | the wrappers skip the sync when every argument is `--version`, `-v`, `-V`, `--help` or `-h` |
-| in long-lived Omnigent claude-native sessions Claude Code ran `npm install -g @anthropic-ai/claude-code` about every 30 minutes, ~330 MB written to eMMC each time; 2.1.319, then 2.1.321, landed in `node/lib/node_modules` next to the pinned 2.1.296, which the wrapper kept running | `DISABLE_AUTOUPDATER=1` in `pi-agent-env.sh`; a value the caller set wins |
+| in long-lived Omnigent claude-native sessions Claude Code ran `npm install -g @anthropic-ai/claude-code` about every 30 minutes; 2.1.319, then 2.1.321, landed in `node/lib/node_modules` next to the pinned 2.1.296, which the wrapper kept running | `DISABLE_AUTOUPDATER=1` in `pi-agent-env.sh`; a value the caller set wins |
 | 11-09: the Omnigent plugin's GitHub release asset answered HTTP 504 to all five curl tries and the install stopped | `fetch_verify` uses a copy from `PI_AGENT_ASSET_CACHE` when there is one (sha256 still checked); retries 10 s apart, up to 10 within 300 s |
 
 The suites, on Ubuntu 24.04 x86_64 in temp trees under `env -i` (the host's own install was not touched):
