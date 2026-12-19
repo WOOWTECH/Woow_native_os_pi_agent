@@ -37,8 +37,9 @@ Changes from 0.2.19. AI agents wrote them and AI agents checked them; no person 
   Found by the AI review of this release: that restart is not always enough. The MCP bridge of a native terminal (Claude
   Code, for one) outlives it while its conversation is open and runs from this Omnigent, so the patch waits for a later start
   (the same process can keep the replacement of Omnigent pending, section 28). Pi Web's log says "NOT applied now" with the
-  pids, and `pi-agent doctor` now says it too (next item). The same review found that on Linux the connection service could
-  start the host before Pi Web came to the patches; the unit is changed so that it cannot (the item after the next).
+  pids, and `pi-agent doctor` now says it too (the item on the doctor and the patches, below). The same review found that on
+  Linux the connection service could start the host before Pi Web came to the patches; the unit is changed so that it cannot
+  (the next item).
 - **On Linux the patch step runs before anything can start the host** (`install.sh`, stage `service`;
   `rootfs/bin/pi-web-start.sh`; `tests/omnigent-fresh-install.sh`, `tests/omnigent-apply-patches.sh`,
   `tests/test_local_resume.py`). The connection service
@@ -47,10 +48,16 @@ Changes from 0.2.19. AI agents wrote them and AI agents checked them; no person 
   host could load Omnigent while the step was still to come or writing; the step reads the process list once, at the first
   patch that the host loads (found by the AI review of this release, in the unit files). `pi-web.service` now runs
   `pi-web-start.sh --omnigent-patches`, the step and nothing else, as `ExecStartPre=-…`, and `pi-web-start.sh
-  --no-omnigent-patches`, the start without the step, as `ExecStart=`, with `TimeoutStartSec=180` (the step allows itself
-  90 s, and systemd's default of 90 s for the whole start would leave nothing for the rest). systemd does not count the unit
-  as started before `ExecStartPre=` has ended, so the connection service waits for the step, which runs once per start. The
-  "-" keeps a failure of the step from stopping Pi Web, as the step inside the start never did either. Without an argument
+  --no-omnigent-patches`, the start without the step, as `ExecStart=`, with `TimeoutStartSec=180` (systemd times each
+  command of a start on its own, and its default of 90 s is what the step gives all its patches, with no room left for the
+  interpreter and the step around them). systemd does not count the unit as started before `ExecStartPre=` has ended, so the
+  connection service waits for the step, which runs once per start. The "-" keeps a step that fails (an exit status, a
+  signal) from stopping Pi Web, as the step inside the start never did either. It does not cover a step that runs past those
+  180 s: systemd stops it, the start fails, and the unit is started again after `RestartSec=`; only an interpreter that hangs
+  outside the step's own budget (on a file system that does not answer, say) can come to that, and in 0.2.19 such a hang held
+  the start itself. Since the step is now part of the start, `systemctl --user start` and `restart` of `pi-web.service`, and
+  so `pi-agent start` and `pi-agent restart`, return when it has ended: in about a second when every patch is in place, in at
+  most about 90 s otherwise. Without an argument
   the start script runs the step itself, as before: launchd on a Mac (which runs only this script), `pi-agent start` where
   there is no systemd, and a unit that an older installer wrote. A unit written by this installer and a start script of an
   older kit do not go together (the older script ignores the argument and would run all of Pi Web as `ExecStartPre=`, which
@@ -153,7 +160,13 @@ Changes from 0.2.19. AI agents wrote them and AI agents checked them; no person 
   open: N5-1 (a pick right after an agent's MCP servers changed is answered with the release's own 204, counted as applied
   and not typed; read in the code), N5-2, N5-3, R4K-1, R4K-3, R4K-4, M4-3, R4K-7, R4P-1 to R4P-4, the open items of round 4
   that are not about the vendored packages, RT6-M1 and F3, and the name in `row_not_selected`. The page of 0.2.19 words them;
-  the review page of 0.2.20 has to carry them under "Known limits". The limits that 0.2.19 lists stand as they are.
+  the review page of 0.2.20 has to carry them under "Known limits". The limits that 0.2.19 lists stand as they are. A third
+  AI review of this release found two more, from before it, in `pa_unit_exec` (`lib/common.sh`), which writes the program of a
+  unit's command: for an install location with a blank it doubles a `$` in the program's own word too, which systemd 255 does
+  not undo there, so a location with both a blank and a `$` gives units whose commands name no file (the new `ExecStartPre=`
+  line too, whose "-" hides it); and a location without a blank is written as it is, so a `%` in it is read as a specifier.
+  A location with a blank is refused for the stage `omnigent` already. Left for a later version, and for the "Known limits"
+  of the review page of 0.2.20.
 - **The upgrade from 0.2.19.** Install over it as usual. The Omnigent that the plugin manages is already 0.23.0, so the
   plugin replaces nothing and no extra disk is needed for a copy of Omnigent. The model switch of 0.2.20 reaches a host at
   a restart at which nothing runs from its Omnigent (above: close the conversations of native terminals first), and
