@@ -22,6 +22,16 @@ acceptance require separate host evidence.
 | **macOS** (Intel x86_64, 13.7 + 15.4 verified) | ✅ installs end to end with no compiler, Omnigent dependencies complete · since v0.2.5 · see [`docs/MACOS.md`](docs/MACOS.md#intel-macs-x86_64) |
 | **Windows (WSL2)** | ⏳ reuses the Linux path |
 
+**0.2.20 fixes a fault of the Antigravity model switch and false failures of `pi-agent doctor`, and takes internal details of the maintainers' own machines out of the public content.** Nothing else changes: the same Omnigent 0.23.0, the same plugin and Agent Connect code. Upgrading from 0.2.18, read 0.2.19 below as well: all of it applies.
+
+- **The model switch reads agy's list only where agy draws it, under the input box.** In 0.2.19, when nothing at all was drawn under the box, a message of yours in the conversation that started with `>` and ended with the model's id could be taken for the highlighted row of a list, and the switch pressed Enter with no list open; it then answered that agy had not confirmed the switch (no other model could be picked that way). The key hint of a list (`enter Select`) anywhere on the screen also counted as an open list. Now, with nothing under the box, the switch answers that agy did not show the model, clears the box and sends no other key. Only a test's fake terminal has drawn that screen; no screen of a real agy has shown it. [docs/OMNIGENT-PATCHES.md](docs/OMNIGENT-PATCHES.md), "Only what is under the box".
+- **The fix reaches a host at its next restart, like every change to the Omnigent files.** The installer does not restart a Pi Web that is running. On Linux type `pi-agent restart` in a terminal on that machine, not in a conversation that runs on it (the restart ends the conversations of that host; one host at a time). On a Mac stop the host first, then restart Pi Web ([docs/OPERATIONS-GOTCHAS.md](docs/OPERATIONS-GOTCHAS.md), section 28, "The one restart"). Nothing is reinstalled: at that start the kit replaces the function that 0.2.19 inserted, in its place. Until then the host keeps the function of 0.2.19.
+- **`pi-agent doctor` no longer reports failures that are not real.** It looks only at folders named the way Omnigent names a conversation folder (0.2.19 judged Codex's `process-owners` as a conversation), and a folder without `owner.pid` is what is left of a conversation that ended, which gets a NOTE (0.2.19 took a recent one for an open conversation and reported its missing `tool_relay.json` as a failure). `--recent` is still accepted and does nothing. This fix works as soon as the installation is done.
+- **Internal details are out of the public content.** Documents, tests and the documents inside the bundled packages no longer name the maintainers' own machines, accounts, gateway models or services. The plugin and Agent Connect are the same code, rebuilt with those documents (`0.3.46-antigravity.0` and `0.1.30-antigravity.0`, from `0.3.45-antigravity.0` and `0.1.29-antigravity.0`), and the older packages are no longer kept in `candidate-packages/`. The published history and the earlier releases still carry what was removed.
+- **Still open from 0.2.19**, not changed by this release: the limits that 0.2.19 lists below, and the minor findings of its review that were left for later, among them a model switch right after an agent's MCP servers changed, which can be counted as applied without being typed (read in the code, not seen): [docs/OWNED-DRAFT-AUTHORITY-REVIEW.md](docs/OWNED-DRAFT-AUTHORITY-REVIEW.md), "Known limits".
+- It bundles Agent Connect `0.1.30-antigravity.0`, Omnigent plugin `0.3.46-antigravity.0` (built from the source commit that `candidate-packages/manifest.json` names, which has to be in the history of that repository's `main` before the kit is tagged) and shared runtime `0.1.7-antigravity.0`, which are not released separately.
+- **No person has read the source changes in this release.** AI agents wrote them and AI agents checked them. What was run, and what was not: [docs/TESTING.md](docs/TESTING.md). Changes and upgrade notes: [docs/RELEASE-PREPARATION.md](docs/RELEASE-PREPARATION.md#0220).
+
 **0.2.19 moves the Omnigent that Pi Agent runs from 0.16.0 to 0.23.0, the release that the kit's Antigravity model switching is written for, and checks the disk before it installs.** Changing the model of an Antigravity conversation from the page also needs a server that forwards the change to the host and offers an Antigravity model list, for example Omnigent 0.23.0 with a model-options route for Antigravity; the kit supplies the host side only.
 
 - **Each Omnigent host needs one restart, one host at a time.** A running host keeps the Omnigent it started with, so after the upgrade it is still on 0.16.0 until it is restarted, and the restart ends the conversations that are running on it. On Linux type `pi-agent restart` in a terminal on that machine, not in a conversation that runs on it: Pi Web takes the host down with it, and when they start again the plugin replaces its Omnigent with 0.23.0 (about 1.2 GB of new files, and it wants about 2.2 GiB free when it starts; it keeps the old Omnigent as the way back, about 565 MiB more on the disk, until a host that it started has connected from the new one, and for 7 days at most). On a Mac a host outlives a Pi Web restart, so a restart only leaves the upgrade pending, and the plugin will not stop the host that the plugin of 0.2.18 started there: a Mac has no `/proc`, so that host's receipt has no start time, and the plugin signals only a process that it can prove is its own host (`pi-omnigent repair --update` then answers `OMNIGENT_UPGRADE_PENDING` with the reason `quit-by-hand`, which says to quit the `omnigent host` process by hand once and run the same command again, and nothing is stopped or replaced). Stop that host by hand once (the commands are in section 28, "The one restart", under "Mac"), then run `pi-omnigent repair --update`; a host that the new plugin starts records its start time, so the replacement after this one does not need that. No Mac has run this upgrade, and the plugin's Mac code was run only against the `ps` of a Linux machine and test doubles. `pi-omnigent repair --update` and `pi-omnigent repair --rollback` refuse, before they stop anything, when something other than the plugin's own host and what runs below it would keep the old copy in use, and when they are typed inside a conversation that runs on that host (a command typed into the native terminal of such a conversation is not recognised: from there the host is stopped and the command ends with it). Then run `pi-agent doctor`: [docs/OPERATIONS-GOTCHAS.md](docs/OPERATIONS-GOTCHAS.md), section 28.
@@ -105,21 +115,21 @@ defers the replacement by itself when its own room is not there).
 Check out the source that matches the release:
 
 ```bash
-git clone --branch v0.2.19 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.20 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
 ```
 
 Then run the command for your Mac. **Apple silicon (arm64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.19/piweb-0.10.0-macos-arm64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.20/piweb-0.10.0-macos-arm64.tar.gz \
   ./install.sh
 ```
 
 **Intel (x64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.19/piweb-0.10.0-macos-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.20/piweb-0.10.0-macos-x64.tar.gz \
   ./install.sh
 ```
 
@@ -140,9 +150,9 @@ full toolchain. Releases ship that tree prebuilt per platform, so no compiler is
 needed and the build disappears entirely.
 
 ```bash
-git clone --branch v0.2.19 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.20 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.19/piweb-0.10.0-linux-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.20/piweb-0.10.0-linux-x64.tar.gz \
   ./install.sh
 ```
 

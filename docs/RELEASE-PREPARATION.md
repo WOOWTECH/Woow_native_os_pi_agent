@@ -1,5 +1,100 @@
 # Native release preparation
 
+## 0.2.20
+
+Changes from 0.2.19. AI agents wrote them and AI agents checked them; no person has read them.
+
+- **The model switch reads agy's list and its key hint only under the input box** (`rootfs/bin/omnigent-agy-model-switch-patch.py`,
+  `list_rows`, `list_open`). Finding R6-1 of the review of 0.2.19: when nothing at all was drawn under the box, the text of
+  0.2.19 looked for a row of the id elsewhere on the screen (for a list drawn above the box, which no real agy has shown), so
+  a message in the transcript that starts with `>` and ends with the id, on a screen that also showed a key hint, was taken
+  for the highlighted row of an open list, and Enter was pressed with no list open (503 `antigravity_native_model_unconfirmed`
+  instead of `antigravity_native_picker_not_shown`; no other model could be picked that way). Found while fixing it: the key
+  hint "enter Select" anywhere on the screen counted as an open list, which also sent the pair of keystrokes of an empty list
+  for a list that was not there, pressed Escape in the clean-up and said that the typed text could not be removed when the
+  box was empty. Both are now read only under the box; with nothing there, agy's list is not open, nothing is pressed but the
+  clean-up of the box, and the answer is `antigravity_native_picker_not_shown`. A list above the box is not agy's list.
+  `docs/OMNIGENT-PATCHES.md`, "Only what is under the box". The layout that the fault needs has only been drawn by the fake
+  terminal (`blank_under_box`); every capture of a real agy shows its footer under the box. The scenarios of
+  `tests/omnigent-agy-model-switch-patch.sh` that show it fail on the function of 0.2.19 and pass on this one. The bytes
+  that the patch gives for `bridge.py` move: `de2708667659bcfc971531374a3791fa8abf4c309a9258d167db5d559b3d6e4c` alone,
+  `fc1dc43ea76170a41fd0c9ee86cda61ac57e42c03407f0fce879a5c26ad0cc35` with the onboarding patch, and
+  `b8bdda5d254176badd49644c3e50fa5f5e2fc7c8923e37b86f93251b6fb98bc9` after all five patches in any order (0.2.19:
+  `cff87c74...`, `a5b60825...`, `fcaa6885...`). The pinned bytes of the other files do not move.
+- **A host that 0.2.19 patched gets the new function in place** (`EARLIER_BRIDGE_FUNCTIONS` in the same script, and the
+  fixture `tests/fixtures/omnigent-0.23.0-agy-model-switch.kit-0.2.19.inject_model_command.py.txt`, the function as 0.2.19
+  inserted it). The plugin does not install Omnigent again for a new kit, so such a host keeps that text in `bridge.py`;
+  without the table the patch would refuse the file at every start ("already has a different inject_model_command") and the
+  host would keep the function of 0.2.19. That exact text, by its SHA-256, is replaced in its place: one file is written, its
+  bytes are those of a fresh patch, no `.orig` is written (the ones that 0.2.19 kept are the release's own files). Any other
+  text is still refused. The patch is host-loaded, so this happens at a start of Pi Web after the host has stopped: the one
+  restart of each host (`docs/OPERATIONS-GOTCHAS.md` section 28), which the installer does not do for a Pi Web that runs.
+- **`pi-agent doctor` no longer reports failures that are not real** (`rootfs/bin/pi-agent-doctor.mjs`,
+  `tests/pi-agent-doctor.test.mjs`). Only folders named the way Omnigent names a conversation folder (32 hexadecimal digits)
+  are judged, so Omnigent's own entries (`.locks`; in `codex-native` also `process-owners` and `process-registry.json`) are
+  not; 0.2.19 judged `codex-native/process-owners` as a conversation. A folder without `owner.pid` is never taken for an open
+  conversation, because Omnigent writes that file in the step that makes the folder: it is what is left of one that ended
+  (agy can make part of its folder again after the runner removed it), and it gets a NOTE; 0.2.19 took one that had changed
+  in the last 15 minutes for an open conversation and reported its missing `tool_relay.json` as a failure. `--recent N`,
+  which set those 15 minutes, is accepted and ignored with a NOTE, so a command line written for 0.2.19 still runs.
+- **Internal details of the maintainers' own deployments are out of the public content** (findings M4-1, M4-2, R4K-5 and
+  R4P-5 of the review of 0.2.19, which the owner left to this release on 2026-12-19). In this repository the identifiers of
+  gateway models in tests and in `docs/TESTING.md` are generic now (`api-gateway/...`, `pool/...`, `team/claude-*`,
+  `qwen3-4b-local`; the order in which `tests/litellm.sh` sorts them is the same), and "the aicoder host" is "a test host".
+  The two components are built again with the same cleanup and the same code: Omnigent plugin `0.3.46-antigravity.0`
+  (source commit `75f30b1e20d347f5b6b21a46a9d99e6fbc463a8e`, sha256
+  `5e78e2000ef412f8c16f1c53ba568154e764a219134d41cdcbbfe30f51ffa523`; 33 files against the source of 0.3.45, among them the
+  13 records of old test runs in `docs/evidence/`, deleted; in `src/` one comment of `src/issues.mjs`) and Agent Connect
+  `0.1.30-antigravity.0` (source commit `f56248ce5637814e2fab9a7df3a916712fc65747`, sha256
+  `1e51eb68132b7cbf063b71e3ee8df5c5616f4584b3c9e33bdbca42c8ce6b5f4b`; 39 files, 18 of them deleted documents and records;
+  in `src/` one comment of `src/provider-launchers.mjs`; `host/adapter.patch`, `host/adapter-meta.json`, `runtime/` and the
+  runtime revision `0.18.1-r1-0eab31a359a7` are those of 0.1.29). The plugin's `integrations/pi-web/combined.adapter-meta.json`
+  names Agent Connect 0.1.30 (version, source commit and archive digest), and its installer refuses 0.1.29-antigravity.0 like
+  every other version; the Pi Web patches and their digests do not change (`PIN_OMNIGENT_UI_SHA256`). The plugin's package
+  is built with `npm pack --ignore-scripts --offline` from the tree of that commit, twice, byte for byte the same. The
+  published history of the three repositories and the earlier releases keep what was removed.
+- **The older component packages are out of `candidate-packages/`**: plugin `0.3.34`, `0.3.43`, `0.3.44-antigravity.0` and
+  `0.3.45-antigravity.0`, Agent Connect `0.1.28` and `0.1.29-antigravity.0`. The documents inside them carried the same
+  details, and an install uses the pinned packages alone. The two tests that run the kit's plugin patches on older plugins
+  read those plugins from the commit of 0.2.19 (`ac3c0345c992203a04c09c7ebc56b6d1d0b25a89`, tag `v0.2.19`) with `git show`
+  and check each by its sha256 (`HISTORY` in `tests/plugin-patch-coverage.mjs`; `LEGACY_*` in
+  `tests/native-maintenance-consumers.test.py`), so they need a clone with that history: the deployment job of CI checks
+  out the whole history, and every other caller runs `tests/plugin-patch-coverage.mjs --pinned-only`. The four plugin
+  patch scripts list `0.3.46-antigravity.0` in both of their lists; `tests/plugin-patch-coverage.mjs` runs each on it and on
+  the four older plugins.
+- **R6-2** (documents only): in the tables of the fifth real run of the model switch, in `docs/OMNIGENT-PATCHES.md` and
+  `docs/TESTING.md`, the row of the way back to the starting model is one of the 22 woken first actions, shown on its own;
+  the rows add up to 27 picks.
+- **What this release does not change.** The other minor findings of the review of 0.2.19 that were left for later stay
+  open: N5-1 (a pick right after an agent's MCP servers changed is answered with the release's own 204, counted as applied
+  and not typed; read in the code), N5-2, N5-3, R4K-1, R4K-3, R4K-4, M4-3, R4K-7, R4P-1 to R4P-4, the open items of round 4
+  that are not about the vendored packages, RT6-M1 and F3, and the name in `row_not_selected`. The page of 0.2.19 words them;
+  the review page of 0.2.20 has to carry them under "Known limits". The limits that 0.2.19 lists stand as they are.
+- **The upgrade from 0.2.19.** Install over it as usual. The Omnigent that the plugin manages is already 0.23.0, so the
+  plugin replaces nothing and no extra disk is needed for a copy of Omnigent. The model switch of 0.2.20 reaches a host at
+  its next restart (above); `pi-agent doctor` works at once. Upgrading from 0.2.18: everything of the 0.2.19 section below
+  applies as well.
+- **The pin chain** (`tests/owned-native-acceptance.lock.json`, the controller and driver constants) is recomputed with the
+  repository's own tools, in a commit of its own.
+- **Before the tag: both component commits have to be on their repositories' `main`.** The procedure of 0.2.19 ("Before the
+  tag", below) holds for the plugin and for Agent Connect, in this order. Agent Connect first, because the plugin's metadata
+  names its commit: when its pull request cannot be merged with a merge commit that keeps
+  `f56248ce5637814e2fab9a7df3a916712fc65747`, the plugin's metadata has to name the commit that `main` gets, which changes the
+  plugin's tree and package. Then the plugin, whose repository allows only a linear history: merge its pull request, build
+  the package again from the commit that `main` gets (`npm pack --ignore-scripts --offline` of that tree; when the tree is
+  the same, so is every byte: compare the sha256 with the one above), and put that commit into `PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT`,
+  the row of `candidate-packages/manifest.json` and the pin chain. Those files are outside the five that may differ between
+  the last reviewed commit and the tagged one, so that change is reviewed like any other.
+- **The review page, written last.** The rules of the 0.2.19 section below ("The review page, written last") hold for 0.2.20.
+  Of the page of 0.2.19, these statements are not true for 0.2.20: its title, its acceptance sentence, its review record and
+  its last reviewed commit; R6-1 and R6-2 under "Known limits" (fixed above); the deferral of the old internal details (the
+  tree no longer carries them; the history does); "0.3.45-antigravity.0 has been vendored for four builds" (0.2.20 bundles
+  0.3.46-antigravity.0); the table of the bundled components (the commits above); and "What changed since 0.2.18", which
+  becomes "since 0.2.19", from this section.
+- **Not covered.** No Mac, no Windows or WSL2 machine and no host that `install.sh` installed or restarted was tried with
+  these changes. The new text of the model switch was run against the fake terminal and the files of the 0.23.0 wheel, not
+  against a real agy. What was run, and what was not: `docs/TESTING.md`, "0.2.20".
+
 ## 0.2.19
 
 Changes from 0.2.18:
