@@ -1357,6 +1357,12 @@ the server named `omnigent` and a count, not the error text). It reports PASS, W
   taken to be open: Omnigent writes that file in the step that makes the folder, so such a folder is what is left of
   a conversation that ended (agy can make part of its folder again after the runner removed it), and it gets a
   NOTE. Kit 0.2.19 took both kinds for open conversations and reported failures that were not real; 0.2.20 fixes it.
+  Such a folder is looked at only when no folder of that engine since the host started has an `owner.pid`, so a
+  newer one does not hide the last real conversation (a NOTE counts the newer ones that were passed over); an
+  `owner.pid` that holds no pid, is empty or cannot be read is treated the same way and the NOTE says which (Omnigent
+  keeps such a folder and never removes it). Omnigent 0.23.0 writes `owner.pid` again at every turn, in place, which
+  does not change the time of the folder: its time counts as activity, so a conversation resumed since the host
+  started is judged and not passed over as older than the host.
 
 Exit status 0 is ok, with warnings or with nothing to judge yet, 1 is a failure, 2 a mistake in the command. `--json`
 gives the same as one document (`pi-agent-doctor/v1`), `--data-dir DIR` names the folder to look in, `--no-host` skips

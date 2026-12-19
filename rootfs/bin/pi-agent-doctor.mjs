@@ -32,7 +32,12 @@
 //     the folder (0.16.0 and 0.23.0 alike, for every engine), so a folder WITHOUT one is not an open conversation:
 //     it is what is left of one that ended (an engine can make part of its folder again after the runner removed
 //     it, e.g. agy's cache below agy-home) or, for a moment, one being made. Kit 0.2.19 took such a folder that had
-//     changed in the last 15 minutes to be open, and reported its missing tool_relay.json as a failure.
+//     changed in the last 15 minutes to be open, and reported its missing tool_relay.json as a failure. Such a folder
+//     is never judged, and it is the one looked at only when no folder of that engine since the host started has an
+//     owner.pid: a newer one does not hide an older conversation that has one. An owner.pid that holds no pid is
+//     treated the same way (whether that conversation is open cannot be told; Omnigent keeps such a folder and never
+//     removes it). Omnigent 0.23.0 writes owner.pid again, in place, every time it prepares the folder for a turn,
+//     which does not move the folder's own time: the time of owner.pid counts as activity of the conversation.
 //   - only folders named the way Omnigent names a conversation folder: the first 32 hex digits of a SHA-256. The
 //     other entries of an engine folder are Omnigent's own (.locks, and in codex-native process-owners and
 //     process-registry.json); kit 0.2.19 judged codex-native/process-owners as a conversation.
@@ -177,13 +182,20 @@ function installedOmnigent(dataRoot) {
   return null;
 }
 
-// The runner that owns a bridge folder, from its owner.pid (a number): { pid, alive, writtenMs } or null.
+// The runner that owns a bridge folder, from its owner.pid (a number): { pid, alive, writtenMs }; { unusable, writtenMs }
+// when there is an owner.pid that names no pid (unusable says why); null when there is no owner.pid.
 function ownerOf(dir) {
   const file = path.join(dir, 'owner.pid');
   const st = lstatOrNull(file);
-  if (!st || st.error || !st.isFile() || st.size > 32) return null;
-  const pid = Number(fs.readFileSync(file, 'utf8').trim());
-  if (!Number.isInteger(pid) || pid <= 0) return null;
+  if (st === null) return null;
+  if (st.error) return { unusable: `cannot be examined (${st.error})`, writtenMs: 0 };
+  if (!st.isFile()) return { unusable: `is a ${kindOf(st)}, not a file`, writtenMs: st.mtimeMs };
+  if (st.size > 32) return { unusable: `holds ${st.size} bytes, more than a pid`, writtenMs: st.mtimeMs };
+  let text;
+  try { text = fs.readFileSync(file, 'utf8').trim(); }
+  catch (error) { return { unusable: `cannot be read (${error.code || 'ERR'})`, writtenMs: st.mtimeMs }; }
+  const pid = Number(text);
+  if (text === '' || !Number.isInteger(pid) || pid <= 0) return { unusable: text === '' ? 'is empty' : 'holds no pid', writtenMs: st.mtimeMs };
   let alive;
   try { process.kill(pid, 0); alive = true; }
   catch (error) { alive = error.code === 'EPERM'; }   // EPERM: it exists, it is not ours; ESRCH (or a number no pid can be): it is gone
@@ -285,7 +297,10 @@ export function diagnose({ piHome, dataRoot, opts, now = Date.now(), procRoot = 
       if (!ds || ds.error || !ds.isDirectory()) continue;
       const relay = lstatOrNull(path.join(dir, 'tool_relay.json'));
       const relayMs = relay && !relay.error && relay.isFile() ? relay.mtimeMs : 0;
-      rows.push({ name, dir, dirStat: ds, relay, activityMs: Math.max(ds.mtimeMs, relayMs), owner: ownerOf(dir) });
+      const owner = ownerOf(dir);
+      // its last activity: the folder, its relay, and its owner.pid, which Omnigent writes again in place at every turn (the
+      // folder's own time does not move then): a conversation resumed since the host started is one of the current ones
+      rows.push({ name, dir, dirStat: ds, relay, owner, activityMs: Math.max(ds.mtimeMs, relayMs, owner?.writtenMs ?? 0) });
     }
     const current = rows.filter(r => hostStartMs === null || r.activityMs >= hostStartMs);
     const older = rows.length - current.length;
@@ -293,18 +308,26 @@ export function diagnose({ piHome, dataRoot, opts, now = Date.now(), procRoot = 
       add('note', `${engine.id}-none`, `${engine.label}: no conversation ${hostStartMs ? `since the host started${older ? ` (${older} older ${older === 1 ? 'one is' : 'ones are'} not judged)` : ''}` : 'yet'}. ${again}`);
       continue;
     }
-    // the one that is open and newest; failing that, the newest
-    current.sort((a, b) => (Number(b.owner?.alive === true) - Number(a.owner?.alive === true)) || (b.activityMs - a.activityMs));
+    // the one that is open and newest; failing that, the newest one whose owner.pid names a runner (it has ended); a folder
+    // without a usable owner.pid only when there is no other: it is never open, and it is not judged (see the header)
+    const known = r => Boolean(r.owner && !r.owner.unusable);
+    const rank = r => (r.owner?.alive === true ? 2 : known(r) ? 1 : 0);
+    current.sort((a, b) => (rank(b) - rank(a)) || (b.activityMs - a.activityMs));
     const row = current[0];
-    // open: the runner named in its owner.pid is alive. A folder without owner.pid is never open (see the header).
+    // open: the runner named in its owner.pid is alive
     const open = Boolean(row.owner?.alive);
     const idText = row.name.length > 8 ? `${row.name.slice(0, 8)}...` : row.name;
-    const where = `${engine.label} conversation ${idText} (${open ? 'open' : 'ended'}, active ${ago(row.activityMs, now)})`;
-    info.conversation = { id: row.name.slice(0, 8), lastActivity: new Date(row.activityMs).toISOString(), open, ownerKnown: Boolean(row.owner), considered: current.length };
-    if (!row.owner) {
-      add('note', `${engine.id}-owner`, `${where} has no owner.pid. Omnigent writes one when it makes a conversation folder, so this is what is left of a conversation that ended (an engine can make part of its folder again afterwards), or one being made at this moment; it is not judged. ${again}`);
+    const state = open ? 'open' : known(row) ? 'ended' : row.owner ? 'owner.pid unusable' : 'no owner.pid';
+    const where = `${engine.label} conversation ${idText} (${state}, active ${ago(row.activityMs, now)})`;
+    info.conversation = { id: row.name.slice(0, 8), lastActivity: new Date(row.activityMs).toISOString(), open, ownerKnown: known(row), considered: current.length };
+    if (!known(row)) {
+      add('note', `${engine.id}-owner`, row.owner
+        ? `${where}: its owner.pid ${row.owner.unusable}, so whether this conversation is open cannot be told; it is not judged (Omnigent keeps such a folder and never removes it). ${again}`
+        : `${where} has no owner.pid. Omnigent writes one when it makes a conversation folder, so this is what is left of a conversation that ended (an engine can make part of its folder again afterwards), or one being made at this moment; it is not judged. ${again}`);
       continue;
     }
+    const newer = current.filter(r => !known(r) && r.activityMs > row.activityMs).length;
+    if (newer) add('note', `${engine.id}-unowned`, `${engine.label}: ${newer} newer folder${newer === 1 ? '' : 's'} without a usable owner.pid ${newer === 1 ? 'is' : 'are'} not judged: what is left of a conversation that ended, or one being made at this moment`);
     const starting = open && now - row.owner.writtenMs < STARTUP_GRACE_MS;
 
     // tool_relay.json: look at it, never open it

@@ -37,6 +37,13 @@ Changes from 0.2.19. AI agents wrote them and AI agents checked them; no person 
   (agy can make part of its folder again after the runner removed it), and it gets a NOTE; 0.2.19 took one that had changed
   in the last 15 minutes for an open conversation and reported its missing `tool_relay.json` as a failure. `--recent N`,
   which set those 15 minutes, is accepted and ignored with a NOTE, so a command line written for 0.2.19 still runs.
+  Found by the AI review of this release and fixed with it: such a folder is looked at only when no folder of that engine
+  since the host started has an `owner.pid` (a newer one hid the last real conversation, and a NOTE now counts the newer ones
+  that were passed over); an `owner.pid` that holds no pid, is empty or cannot be read is treated the same way, with a NOTE
+  that says which (0.2.19 and the first candidate of 0.2.20 stopped with an uncaught error on one that could not be read);
+  and the time of `owner.pid`, which Omnigent 0.23.0 writes again in place at every turn without changing the folder's own
+  time, counts as activity, so a conversation resumed since the host started is judged instead of being passed over as
+  older than the host.
 - **Internal details of the maintainers' own deployments are out of the public content** (findings M4-1, M4-2, R4K-5 and
   R4P-5 of the review of 0.2.19, which the owner left to this release on 2026-12-19). In this repository the identifiers of
   gateway models in tests and in `docs/TESTING.md` are generic now (`api-gateway/...`, `pool/...`, `team/claude-*`,

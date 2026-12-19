@@ -234,7 +234,7 @@ describe('the conversations', () => {
     fs.utimesSync(left, new Date(Date.now() - 2 * 60_000), new Date(Date.now() - 2 * 60_000));
     const r = doctor(pa);
     assert.equal(r.status, 0, r.stdout);
-    assert.ok(has(r, 'NOTE', /^Antigravity conversation a9a9a9a9\.\.\. \(ended, active 2 min ago\) has no owner\.pid\. Omnigent writes one when it makes a conversation folder, .* it is not judged\. Open one in Antigravity/), r.stdout);
+    assert.ok(has(r, 'NOTE', /^Antigravity conversation a9a9a9a9\.\.\. \(no owner\.pid, active 2 min ago\) has no owner\.pid\. Omnigent writes one when it makes a conversation folder, .* it is not judged\. Open one in Antigravity/), r.stdout);
     assert.equal(levels(r).filter(l => l.level === 'FAIL').length, 0, r.stdout);
     assert.ok(!/Antigravity conversation .*tool_relay/.test(r.stdout), 'its relay is not judged');
     assert.match(r.stdout, /RESULT: nothing to judge yet/);
@@ -246,8 +246,8 @@ describe('the conversations', () => {
     conversation(data, 'codex', 'c0dec0de000000000000000000000001', { ageMs: 1000 });
     const young = doctor(pa);
     assert.equal(young.status, 0, young.stdout);
-    assert.ok(has(young, 'NOTE', /^Pi conversation f1f1f1f1\.\.\. \(ended, active \d+ s ago\) has no owner\.pid\./), young.stdout);
-    assert.ok(has(young, 'NOTE', /^Codex conversation c0dec0de\.\.\. \(ended, .* has no owner\.pid\./), young.stdout);
+    assert.ok(has(young, 'NOTE', /^Pi conversation f1f1f1f1\.\.\. \(no owner\.pid, active \d+ s ago\) has no owner\.pid\./), young.stdout);
+    assert.ok(has(young, 'NOTE', /^Codex conversation c0dec0de\.\.\. \(no owner\.pid, .* has no owner\.pid\./), young.stdout);
     assert.ok(!/mcp_startup/.test(young.stdout), young.stdout);
   });
   it('--recent (it set how recent a folder without owner.pid had to be, in kit 0.2.19) is accepted, ignored, and said to be', () => {
@@ -269,7 +269,56 @@ describe('the conversations', () => {
     const r = doctor(pa);
     assert.equal(r.status, 0, r.stdout);
     assert.ok(has(r, 'PASS', /^Antigravity conversation a9a9a9a9\.\.\. \(open, .* has tool_relay\.json/), r.stdout);
+    assert.ok(has(r, 'NOTE', /^Antigravity: 1 newer folder without a usable owner\.pid is not judged: what is left of a conversation that ended, or one being made at this moment$/), r.stdout);
     assert.ok(!r.stdout.includes('b0b0b0b0'), r.stdout);
+  });
+  it('a newer folder without owner.pid does not hide an older conversation that has one and has ended: that one is judged', () => {
+    const { pa, data } = install();
+    // what a review of 0.2.20 found: the newest folder alone was looked at, so a leftover hid the last real conversation
+    const gone = spawnSync(process.execPath, ['-e', ''], { encoding: 'utf8' });     // a pid that is certainly free now
+    conversation(data, 'codex', 'aaaaaaaa0000000000000000000000a1', { owner: gone.pid ?? 999999, ageMs: 30 * 60_000, mcp: { omnigent: { status: 'failed', error: MCP_SECRET } } });
+    conversation(data, 'codex', 'bbbbbbbb0000000000000000000000b1', { ageMs: 60_000 });
+    conversation(data, 'codex', 'cccccccc0000000000000000000000c1', { ageMs: 120_000 });
+    const r = doctor(pa);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(failText(r), /^Codex conversation aaaaaaaa\.\.\. \(ended, active 30 min ago\): the MCP server omnigent failed to start/);
+    assert.ok(has(r, 'NOTE', /^Codex conversation aaaaaaaa\.\.\. \(ended, .*has no tool_relay\.json; the runner removes it when a conversation ends/), r.stdout);
+    assert.ok(has(r, 'NOTE', /^Codex: 2 newer folders without a usable owner\.pid are not judged: /), r.stdout);
+    assert.ok(!r.stdout.includes('bbbbbbbb') && !r.stdout.includes('cccccccc'), r.stdout);
+    const json = JSON.parse(doctor(pa, ['--no-host', '--json']).stdout);
+    assert.deepEqual([json.engines.codex.conversation.id, json.engines.codex.conversation.open, json.engines.codex.conversation.ownerKnown, json.engines.codex.conversation.considered], ['aaaaaaaa', false, true, 3]);
+  });
+  it('an owner.pid that holds no pid, is empty or cannot be read: not judged, said why, never taken for one that names a runner, and the command goes on', () => {
+    const { pa, data } = install();
+    const cases = [['abc', /holds no pid/], ['', /is empty/]];
+    for (const [i, [content, reason]] of cases.entries()) {
+      const id = `d${i}d${i}d${i}d${i}0000000000000000000000d${i}`;
+      conversation(data, 'antigravity', id, { owner: content, ageMs: 2 * 60_000 });
+      const r = doctor(pa);
+      assert.equal(r.status, 0, r.stdout);
+      assert.ok(has(r, 'NOTE', new RegExp(`^Antigravity conversation ${id.slice(0, 8)}\\.\\.\\. \\(owner\\.pid unusable, active 2 min ago\\): its owner\\.pid ${reason.source}, so whether this conversation is open cannot be told; it is not judged \\(Omnigent keeps such a folder and never removes it\\)\\. Open one in Antigravity`)), r.stdout);
+      assert.ok(!/Antigravity conversation .*tool_relay/.test(r.stdout), r.stdout);
+      const json = JSON.parse(doctor(pa, ['--no-host', '--json']).stdout);
+      assert.deepEqual([json.engines.antigravity.conversation.open, json.engines.antigravity.conversation.ownerKnown], [false, false]);
+      fs.rmSync(path.join(data, 'antigravity-native', id), { recursive: true });
+    }
+    if (typeof process.getuid === 'function' && process.getuid() !== 0) {    // root reads a file of mode 000 all the same
+      const id = 'e0e0e0e0000000000000000000000ee1';
+      const dir = conversation(data, 'antigravity', id, { owner: process.pid, ageMs: 60_000 });
+      fs.chmodSync(path.join(dir, 'owner.pid'), 0o000);
+      const r = doctor(pa);
+      fs.chmodSync(path.join(dir, 'owner.pid'), 0o600);
+      assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+      assert.ok(has(r, 'NOTE', /^Antigravity conversation e0e0e0e0\.\.\. \(owner\.pid unusable, .*\): its owner\.pid cannot be read \(EACCES\), so whether this conversation is open cannot be told/), r.stdout);
+      fs.rmSync(dir, { recursive: true });
+    }
+    // a newer folder whose owner.pid holds no pid next to an older open conversation: the open one is judged
+    conversation(data, 'antigravity', 'a9a9a9a9000000000000000000000003', { owner: process.pid, ownerAgeMs: 600_000, ageMs: 500_000, relay: 'ok' });
+    conversation(data, 'antigravity', 'f0f0f0f0000000000000000000000ff1', { owner: 'not-a-pid', ageMs: 10_000 });
+    const both = doctor(pa);
+    assert.equal(both.status, 0, both.stdout);
+    assert.ok(has(both, 'PASS', /^Antigravity conversation a9a9a9a9\.\.\. \(open, /), both.stdout);
+    assert.ok(has(both, 'NOTE', /^Antigravity: 1 newer folder without a usable owner\.pid is not judged/), both.stdout);
   });
   it('only folders named the way Omnigent names them (32 hex digits) are conversations: process-owners, .locks and the rest are not', () => {
     const { pa, data } = install();
@@ -613,6 +662,22 @@ describe('the host process without /proc, and with a planted one (PI_AGENT_DOCTO
     const solo = JSON.parse(doctor(pa, ['--json'], { [PROC_ROOT]: fakeProc([older], { btime }) }).stdout);
     assert.equal(solo.host.pid, FAKE_PID);
     assert.equal(solo.host.startedAt, new Date(btime * 1000).toISOString());
+  });
+  it('a conversation resumed since the host started counts: Omnigent writes its owner.pid again at every turn, in place, and the folder\'s own time does not move', () => {
+    const btime = Math.floor(Date.now() / 1000) - 10 * 60;                  // the host started ten minutes ago (0 ticks after boot)
+    const planted = (pa, data) => fakeProc([{ pid: FAKE_PID, ticks: 0, env: { HOME: path.join(pa, 'home'), OMNIGENT_CONFIG_HOME: path.join(pa, 'home', '.omnigent'), OMNIGENT_DATA_DIR: data } }], { btime });
+    // made an hour ago, before the host started; its runner prepared it again two minutes ago and built no relay
+    const resumed = install();
+    conversation(resumed.data, 'antigravity', 'a1a1a1a1000000000000000000000001', { owner: process.pid, ownerAgeMs: 2 * 60_000, ageMs: 60 * 60_000 });
+    const r = doctor(resumed.pa, [], { [PROC_ROOT]: planted(resumed.pa, resumed.data) });
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(failText(r), /Antigravity conversation a1a1a1a1\.\.\. \(open, active 2 min ago\) has no tool_relay\.json: this conversation's engine has no Omnigent tools/);
+    // the control: its owner.pid was written before the host started too, so it is older than the host and not judged
+    const stale = install();
+    conversation(stale.data, 'antigravity', 'a1a1a1a1000000000000000000000001', { owner: process.pid, ownerAgeMs: 60 * 60_000, ageMs: 60 * 60_000 });
+    const old = doctor(stale.pa, [], { [PROC_ROOT]: planted(stale.pa, stale.data) });
+    assert.equal(old.status, 0, old.stdout);
+    assert.ok(has(old, 'NOTE', /^Antigravity: no conversation since the host started \(1 older one is not judged\)/), old.stdout);
   });
   it('a planted host with no OMNIGENT_DATA_DIR, on the owner\'s HOME where .omnigent is a link: FAIL, as on a real host; and nothing of its environment is printed', () => {
     const { pa, data } = install();
