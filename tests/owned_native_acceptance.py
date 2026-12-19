@@ -28,8 +28,8 @@ from owned_process_custody import Budget, CustodyError, EXIT_WAIT_LIMIT, OwnedDe
 
 BASE_COMMIT = '172522c8a4065f80e813d6d4710b26b13b6094c7'
 BASE_TREE = '4ebb37ac864d1a423eccfb6cdd838f1f94bbf21f'
-PLUGIN_SHA = '5e78e2000ef412f8c16f1c53ba568154e764a219134d41cdcbbfe30f51ffa523'
-SHARED_SHA = '7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e'
+PLUGIN_SHA = 'a31b10f0cea355ee4dc8bf93d6529b01c5e448d11f1e162e59bb5367aad2671f'
+SHARED_SHA = '103184cedd040cb7361300479ac623593fb1baa6789bbf45e43f3742ac4a6b61'
 MAX_FILE = 4 * 1024 * 1024
 MAX_PLUGIN_ENTRIES = 128
 MAX_PLUGIN_DEPTH = 32
@@ -932,7 +932,7 @@ def archive_bindings(run, source):
     """Bind every package member, including exact native source overlays."""
     lock = verify_source(source)
     for package, destination, expected in [
-            ('woowtech-pi-agent-shared-runtime-0.1.7-antigravity.0.tgz', 'install/shared-runtime', SHARED_SHA),
+            ('woowtech-pi-agent-shared-runtime-0.1.7-antigravity.1.tgz', 'install/shared-runtime', SHARED_SHA),
             ('woowtech-pi-omnigent-plugin-0.3.46-antigravity.0.tgz', 'install/plugins/pi-omnigent-plugin', PLUGIN_SHA)]:
         raw, _ = source_file(source, 'candidate-packages/' + package)
         require(digest(raw) == expected, 'ARCHIVE_DRIFT')

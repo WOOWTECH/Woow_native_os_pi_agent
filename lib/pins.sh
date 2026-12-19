@@ -16,22 +16,22 @@ PIN_PI_WEB_REF=6fcd7d44981ab51a21d6cd6eb06d361d0e3d3068
 PIN_PI_WEB_REPO=https://github.com/agegr/pi-web.git
 
 PIN_OMNIGENT_PLUGIN_VERSION=0.3.46-antigravity.0
-PIN_OMNIGENT_PLUGIN_SHA256=5e78e2000ef412f8c16f1c53ba568154e764a219134d41cdcbbfe30f51ffa523
+PIN_OMNIGENT_PLUGIN_SHA256=a31b10f0cea355ee4dc8bf93d6529b01c5e448d11f1e162e59bb5367aad2671f
 # The commit of the plugin's repository that the package above was built from. candidate-packages/manifest.json names the
 # same one, and tests/artifact-manifest.test.mjs fails when the two differ: a plugin build is vendored again by changing the
 # version, the sha256 and this commit here and the file, sha256 and sourceCommit of its row in that manifest, together.
-PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT=75f30b1e20d347f5b6b21a46a9d99e6fbc463a8e
-PIN_OMNIGENT_UI_SHA256=773df5e6b0a3f1a857a4e198bd548dfbfd9fee57bee0b1e216f956773404e963
+PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT=78a703396da4aef65052934337ba6ece3cb738ac
+PIN_OMNIGENT_UI_SHA256=89f588c5df87e570a9934815186be9cb78e748b679a6cbaec44f98d7cfa71c7a
 PIN_OMNIGENT_PLUGIN_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-omnigent-plugin-${PIN_OMNIGENT_PLUGIN_VERSION}.tgz"
 
 PIN_PASEO_PLUGIN_VERSION=0.1.30-antigravity.0
-PIN_PASEO_PLUGIN_SHA256=1e51eb68132b7cbf063b71e3ee8df5c5616f4584b3c9e33bdbca42c8ce6b5f4b
+PIN_PASEO_PLUGIN_SHA256=52e3c9199c811cb3abfe9d70abfba7f9816872918f676c2d91ee9966ec2effe1
 PIN_PASEO_PLUGIN_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-paseo-${PIN_PASEO_PLUGIN_VERSION}.tgz"
 PIN_GETPASEO_CLI_VERSION=0.18.1
 
 # Unpublished coordinated candidate, vendored with this source branch.
-PIN_SHARED_RUNTIME_VERSION=0.1.7-antigravity.0
-PIN_SHARED_RUNTIME_SHA256=7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e
+PIN_SHARED_RUNTIME_VERSION=0.1.7-antigravity.1
+PIN_SHARED_RUNTIME_SHA256=103184cedd040cb7361300479ac623593fb1baa6789bbf45e43f3742ac4a6b61
 PIN_SHARED_RUNTIME_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-agent-shared-runtime-${PIN_SHARED_RUNTIME_VERSION}.tgz"
 
 # Every one of these places must name this one release (the plugin installs its own copy of

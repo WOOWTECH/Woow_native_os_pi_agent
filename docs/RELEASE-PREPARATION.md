@@ -69,18 +69,32 @@ Changes from 0.2.19. AI agents wrote them and AI agents checked them; no person 
   identifiers of gateway models in tests and in `docs/TESTING.md` are generic now (`api-gateway/...`, `pool/...`,
   `team/claude-*`, `qwen3-4b-local`; the order in which `tests/litellm.sh` sorts them is the same), and a test narrative
   that named one of the maintainers' hosts says "a test host".
-  The two components are built again with the same cleanup and the same code: Omnigent plugin `0.3.46-antigravity.0`
-  (source commit `75f30b1e20d347f5b6b21a46a9d99e6fbc463a8e`, sha256
-  `5e78e2000ef412f8c16f1c53ba568154e764a219134d41cdcbbfe30f51ffa523`; 33 files against the source of 0.3.45, among them the
-  13 records of old test runs in `docs/evidence/`, deleted; in `src/` one comment of `src/issues.mjs`) and Agent Connect
-  `0.1.30-antigravity.0` (source commit `f56248ce5637814e2fab9a7df3a916712fc65747`, sha256
-  `1e51eb68132b7cbf063b71e3ee8df5c5616f4584b3c9e33bdbca42c8ce6b5f4b`; 39 files, 18 of them deleted documents and records;
-  in `src/` one comment of `src/provider-launchers.mjs`; `host/adapter.patch`, `host/adapter-meta.json`, `runtime/` and the
-  runtime revision `0.18.1-r1-0eab31a359a7` are those of 0.1.29). The plugin's `integrations/pi-web/combined.adapter-meta.json`
-  names Agent Connect 0.1.30 (version, source commit and archive digest), and its installer refuses 0.1.29-antigravity.0 like
-  every other version; the Pi Web patches and their digests do not change (`PIN_OMNIGENT_UI_SHA256`). The plugin's package
-  is built with `npm pack --ignore-scripts --offline` from the tree of that commit, twice, byte for byte the same. The
-  published history of the three repositories and the earlier releases keep what was removed.
+  The three components are built again with the same cleanup and the same code. Omnigent plugin `0.3.46-antigravity.0`
+  (source commit `78a703396da4aef65052934337ba6ece3cb738ac`, sha256
+  `a31b10f0cea355ee4dc8bf93d6529b01c5e448d11f1e162e59bb5367aad2671f`; 45 files against
+  `bf82010e2c0832db9faad671822de5cc097ea2d5`, the source of 0.3.45, among them the 13 records of old test runs in
+  `docs/evidence/`, deleted; in `src/` one comment of `src/issues.mjs`; in the Pi Web patches two test fixtures that named
+  gateway models, so the digests of `adapter.patch` and `combined.adapter.patch` change, `PIN_OMNIGENT_UI_SHA256` is
+  `89f588c5df87e570a9934815186be9cb78e748b679a6cbaec44f98d7cfa71c7a`, and the code of the patches is the same). Agent Connect
+  `0.1.30-antigravity.0` (source commit `3f10ad1a5d347d77d01d4897bcfde4c196dbf7a4`, sha256
+  `52e3c9199c811cb3abfe9d70abfba7f9816872918f676c2d91ee9966ec2effe1`; 40 files against
+  `cd886928263d9065f2d31de3f5a4c3789eb1b0fa`, the source of 0.1.29, 18 of them deleted documents and records; in `src/` one
+  comment of `src/provider-launchers.mjs`, and the version that `scripts/candidate.mjs` accepts; `host/adapter.patch`,
+  `host/adapter-meta.json`, `runtime/` and the runtime revision `0.18.1-r1-0eab31a359a7` are those of 0.1.29). The shared
+  runtime `0.1.7-antigravity.1` (source commit `1a1c1772c0b607856d6fb2d1576da01a3d2208ab`, sha256
+  `103184cedd040cb7361300479ac623593fb1baa6789bbf45e43f3742ac4a6b61`; 8 files against
+  `d82f9eccd531d2ca532d7dbfb4d2381c8e06ef06`, the source of `0.1.7-antigravity.0`): its packaged documents no longer name
+  the maintainers' machines, services or skills (`PI5-E2E.md` is `GUI-E2E.md`), the manual live probe calls
+  `pi_shared_status` and what `PI_SHARED_LIVE_PROBE_CALLS` names instead of three tools of the maintainers' deployment, and
+  the manual terminal probe is gone: it could not run, because it imports an export of `src/host.mjs` that an earlier
+  commit removed. No code changes; a new version because 0.2.19 pins the package of `0.1.7-antigravity.0` by its digest; 42
+  files in the package, each with the bytes of the source commit. The test fixtures of the plugin and the documents and
+  probes of the shared runtime were found by the AI review of this release. The plugin's
+  `integrations/pi-web/combined.adapter-meta.json` names Agent Connect 0.1.30 (version, source commit and archive digest),
+  and its installer refuses 0.1.29-antigravity.0 like every other version. Each package is built with
+  `npm pack --ignore-scripts --offline` from `git archive` of its commit under `umask 022`, twice, byte for byte the same;
+  the same steps rebuild the three packages of 0.2.19 byte for byte. The published history of the four repositories and
+  the earlier releases keep what was removed.
 - **The older component packages are out of `candidate-packages/`**: plugin `0.3.34`, `0.3.43`, `0.3.44-antigravity.0` and
   `0.3.45-antigravity.0`, Agent Connect `0.1.28` and `0.1.29-antigravity.0`. The documents inside them carried the same
   details, and an install uses the pinned packages alone. The two tests that run the kit's plugin patches on older plugins
@@ -100,14 +114,17 @@ Changes from 0.2.19. AI agents wrote them and AI agents checked them; no person 
   the review page of 0.2.20 has to carry them under "Known limits". The limits that 0.2.19 lists stand as they are.
 - **The upgrade from 0.2.19.** Install over it as usual. The Omnigent that the plugin manages is already 0.23.0, so the
   plugin replaces nothing and no extra disk is needed for a copy of Omnigent. The model switch of 0.2.20 reaches a host at
-  its next restart (above); `pi-agent doctor` works at once. Upgrading from 0.2.18: everything of the 0.2.19 section below
+  a restart at which nothing runs from its Omnigent (above: close the conversations of native terminals first), and
+  `pi-agent doctor` says whether it did; the doctor itself works at once. Upgrading from 0.2.18: everything of the 0.2.19 section below
   applies as well.
 - **The pin chain** (`tests/owned-native-acceptance.lock.json`, the controller and driver constants) is recomputed with the
   repository's own tools, in a commit of its own.
-- **Before the tag: both component commits have to be on their repositories' `main`.** The procedure of 0.2.19 ("Before the
-  tag", below) holds for the plugin and for Agent Connect, in this order. Agent Connect first, because the plugin's metadata
-  names its commit: when its pull request cannot be merged with a merge commit that keeps
-  `f56248ce5637814e2fab9a7df3a916712fc65747`, the plugin's metadata has to name the commit that `main` gets, which changes the
+- **Before the tag: the three component commits have to be on their repositories' `main`.** The procedure of 0.2.19 ("Before
+  the tag", below) holds for each of them, in this order. The shared runtime and Agent Connect first: `candidate-packages/manifest.json`
+  names their commits, and the plugin's metadata names the commit of Agent Connect. When a pull request cannot be merged with
+  a merge commit that keeps `1a1c1772c0b607856d6fb2d1576da01a3d2208ab` (shared runtime) or
+  `3f10ad1a5d347d77d01d4897bcfde4c196dbf7a4` (Agent Connect), the manifest has to name the commit that `main` gets (a package
+  built from the same tree is the same, byte for byte), and for Agent Connect so has the plugin's metadata, which changes the
   plugin's tree and package. Then the plugin, whose repository allows only a linear history: merge its pull request, build
   the package again from the commit that `main` gets (`npm pack --ignore-scripts --offline` of that tree; when the tree is
   the same, so is every byte: compare the sha256 with the one above), and put that commit into `PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT`,

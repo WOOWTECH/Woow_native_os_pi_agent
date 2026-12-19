@@ -636,7 +636,7 @@ For this change the owned Ubuntu acceptance had not run since 2026-12-05, becaus
 
 ```sh
 PI_TEST_OMNIGENT_PYTHON=$PA/data/omnigent-plugin/uv/tools/omnigent/bin/python \
-PI_TEST_SHARED_ARCHIVE=$PWD/candidate-packages/woowtech-pi-agent-shared-runtime-0.1.7-antigravity.0.tgz \
+PI_TEST_SHARED_ARCHIVE=$PWD/candidate-packages/woowtech-pi-agent-shared-runtime-0.1.7-antigravity.1.tgz \
 PI_TEST_SDK_ROOT=$PA/piweb/lib/node_modules/@agegr/pi-web PI_TEST_NODE_MODULES=$PA/shared-runtime/node_modules \
   node --test tests/antigravity-session.test.mjs
 ```

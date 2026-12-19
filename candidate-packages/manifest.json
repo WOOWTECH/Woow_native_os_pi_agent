@@ -2,24 +2,24 @@
   "schema": 1,
   "artifacts": [
     {
-      "file": "woowtech-pi-agent-shared-runtime-0.1.7-antigravity.0.tgz",
-      "sha256": "7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e",
-      "status": "bundled with this native release; merged on the component repository's main, not released separately",
-      "sourceCommit": "d82f9eccd531d2ca532d7dbfb4d2381c8e06ef06"
+      "file": "woowtech-pi-agent-shared-runtime-0.1.7-antigravity.1.tgz",
+      "sha256": "103184cedd040cb7361300479ac623593fb1baa6789bbf45e43f3742ac4a6b61",
+      "status": "bundled with this native release; built from the source commit named in sourceCommit of the component repository, which has to be in the history of that repository's main before the kit is tagged (docs/RELEASE-PREPARATION.md, Before the tag) (the code of 0.1.7-antigravity.0 unchanged: its packaged documents no longer name the maintainers' machines, services or skills, and its manual probes no longer call their services), AI-written and not reviewed by a person; not released separately",
+      "sourceCommit": "1a1c1772c0b607856d6fb2d1576da01a3d2208ab"
     },
     {
       "file": "woowtech-pi-paseo-0.1.30-antigravity.0.tgz",
-      "sha256": "1e51eb68132b7cbf063b71e3ee8df5c5616f4584b3c9e33bdbca42c8ce6b5f4b",
-      "status": "bundled with this native release; merged on the component repository's main, not released separately",
-      "sourceCommit": "f56248ce5637814e2fab9a7df3a916712fc65747",
+      "sha256": "52e3c9199c811cb3abfe9d70abfba7f9816872918f676c2d91ee9966ec2effe1",
+      "status": "bundled with this native release; built from the source commit named in sourceCommit of the component repository, which has to be in the history of that repository's main before the kit is tagged (docs/RELEASE-PREPARATION.md, Before the tag) (the code of 0.1.29-antigravity.0 unchanged: its documents and test data no longer carry details of the maintainers' own deployments and test hosts), AI-written and not reviewed by a person; not released separately",
+      "sourceCommit": "3f10ad1a5d347d77d01d4897bcfde4c196dbf7a4",
       "runtimeRevision": "0.18.1-r1-0eab31a359a7",
       "runtimeLockSha256": "0eab31a359a7707f1162d2a328371876ba89346b39c1cc20c25e0c898d529c6a"
     },
     {
       "file": "woowtech-pi-omnigent-plugin-0.3.46-antigravity.0.tgz",
-      "sha256": "5e78e2000ef412f8c16f1c53ba568154e764a219134d41cdcbbfe30f51ffa523",
+      "sha256": "a31b10f0cea355ee4dc8bf93d6529b01c5e448d11f1e162e59bb5367aad2671f",
       "status": "bundled with this native release; built from the source commit named in sourceCommit of the component repository, which has to be in the history of that repository's main before the kit is tagged (docs/RELEASE-PREPARATION.md, Before the tag) (the code of 0.3.45-antigravity.0 unchanged: its documents and test data no longer carry details of the maintainers' own deployments and test hosts, and it pairs with Agent Connect 0.1.30-antigravity.0, the same code with the same cleanup), AI-written and not reviewed by a person; not released separately",
-      "sourceCommit": "75f30b1e20d347f5b6b21a46a9d99e6fbc463a8e"
+      "sourceCommit": "78a703396da4aef65052934337ba6ece3cb738ac"
     }
   ]
 }
