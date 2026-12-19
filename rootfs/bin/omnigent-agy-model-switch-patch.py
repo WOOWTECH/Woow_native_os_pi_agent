@@ -200,7 +200,10 @@ Guards:
     and the result must have the recorded SHA-256. `bridge.py`, which the onboarding patch
     (omnigent-agy-onboarding-patch.py) changes too, gets the new function at one exact anchor instead,
     every name the function uses must exist in that file, and the result must parse; the two patches
-    give the same bytes in either order. `runner/app.py`, which omnigent-agy-instructions-patch.py changes
+    give the same bytes in either order. The function as an earlier kit inserted it (EARLIER_BRIDGE_FUNCTIONS,
+    by SHA-256) is replaced in its place, so that a host an earlier kit patched gets this one instead of a
+    refusal at every start (a new kit does not install Omnigent again); any other text of the function is
+    refused. `runner/app.py`, which omnigent-agy-instructions-patch.py changes
     too, is also accepted in the state that patch leaves it in (and then gets this patch's change, with the
     result that either order gives), and the file with both changes counts as already patched (ALSO_GATED);
   * all or nothing: every file is checked before the first one is written, and a file that is neither
@@ -248,6 +251,16 @@ MODELS_PATH = os.path.join(ANTIGRAVITY, "models.py")
 BRIDGE_PATH = os.path.join(ANTIGRAVITY, "bridge.py")
 BRIDGE_ANCHOR = "\n\n\ndef send_interaction_keys_via_tui("
 BRIDGE_FUNCTION = "inject_model_command"
+# The function as earlier kits inserted it, by the SHA-256 of its text. Omnigent is not installed again when only the
+# kit changes (the plugin replaces its Omnigent for another version or a damaged copy, not for a new kit), so a host that
+# an earlier kit patched still has that text in bridge.py; without this table the patch would refuse such a file ("already
+# has a different inject_model_command") at every start, and the host would keep the earlier function. With it, exactly
+# that text is replaced by BRIDGE_FUNCTION_SOURCE in its place, which gives the bytes a fresh patch gives; any other text
+# is still refused. A kit that changes BRIDGE_FUNCTION_SOURCE adds the text it replaces here, and its test fixture
+# (tests/fixtures/omnigent-0.23.0-agy-model-switch.kit-<kit>.inject_model_command.py.txt).
+EARLIER_BRIDGE_FUNCTIONS = {
+    "2e1bdd848bd758ccd04e1f58e73abba18cf8e3657d5e2432410275f468c65e98": "kit 0.2.19",
+}
 
 # Roots to search when --tool-dir is not given: the uv tool install and the native installer's bundled copy.
 DEFAULT_ROOTS = (
@@ -692,39 +705,45 @@ BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
         return rules[-1]
 
     def list_rows(pane_text):
-        # The rows of agy's list, and how far they can be taken for ALL of its rows:
-        #   "whole"  agy draws its list under the input box, so the rows are every row between the
-        #            box's lower rule and the key hint (or the footer), and nothing else counts;
-        #   "split"  the same, but a blank row sits between two of the rows: a layout that nobody
-        #            has seen, so nothing is concluded from the rows (not "only", not "highlighted");
-        #   "near"   nothing is drawn under the box, and the requested row is somewhere else (a list
-        #            above the box is assumed to be possible): the rows next to it, up to a blank row,
-        #            a rule, the key hint or the footer. That cannot be the whole list, so only a
-        #            highlight can pick it.
+        # The rows of agy's list: agy draws it under the input box, so they are every row between the
+        # box's lower rule and the key hint (or the footer), and nothing else counts. How far they can be
+        # taken for ALL of its rows:
+        #   "whole"  one block of rows;
+        #   "split"  a blank row sits between two of the rows: a layout that nobody has seen, so nothing
+        #            is concluded from the rows (not "only", not "highlighted");
+        #   "none"   nothing is drawn under the box, or there is no box: agy's list is not open, whatever
+        #            else the screen shows.
         # Whatever agy draws under the box IS its list, whether or not the requested id is in it ("No
-        # matches" before the catalog is loaded, other models): a row of the id elsewhere on the screen,
-        # a transcript row that ends with the id, say, is then not taken for it.
+        # matches" before the catalog is loaded, other models), and a row of the id anywhere else on the
+        # screen is never taken for a row of it. Kit 0.2.19 looked for the requested row elsewhere too when
+        # nothing was under the box, for a list drawn above the box (a layout no real agy has shown); a
+        # message of the person in the transcript that starts with ">" and ends with the id was then taken
+        # for the highlighted row, and Enter was pressed with no list open (finding R6-1 of its review).
+        # The key hint is read the same way: list_open below.
         lines = [line.strip() for line in pane_text.splitlines()]
         bottom = box_bottom(lines)
-        if bottom is not None:
-            area = []
-            for text in lines[bottom + 1 :]:
-                if text and chrome(text):
-                    break
-                area.append(text)
-            filled = [index for index, text in enumerate(area) if text]
-            if filled:
-                whole = all(area[index] for index in range(filled[0], filled[-1] + 1))
-                return [area[index] for index in filled], "whole" if whole else "split"
-        for index in range(len(lines) - 1, -1, -1):
-            if not chrome(lines[index]) and is_requested_row(lines[index]):
-                first = last = index
-                while first > 0 and not chrome(lines[first - 1]):
-                    first -= 1
-                while last + 1 < len(lines) and not chrome(lines[last + 1]):
-                    last += 1
-                return lines[first : last + 1], "near"
-        return [], "near"
+        if bottom is None:
+            return [], "none"
+        area = []
+        for text in lines[bottom + 1 :]:
+            if text and chrome(text):
+                break
+            area.append(text)
+        filled = [index for index, text in enumerate(area) if text]
+        if not filled:
+            return [], "none"
+        whole = all(area[index] for index in range(filled[0], filled[-1] + 1))
+        return [area[index] for index in filled], "whole" if whole else "split"
+
+    def list_open(pane_text):
+        # agy's list is open: its key hint ("enter Select") is under the input box, where agy draws the
+        # list. The same words anywhere else on the screen are not an open list: in kit 0.2.19 a key hint
+        # in the transcript counted as one, and with nothing under the box it let Enter be pressed (R6-1),
+        # sent pairs of keystrokes for a list that was not there, and made the cleanup press Escape and
+        # say that the box could not be cleared when it was empty.
+        lines = [line.strip() for line in pane_text.splitlines()]
+        bottom = box_bottom(lines)
+        return bottom is not None and "enter Select" in "\n".join(lines[bottom + 1 :])
 
     def picker(pane_text):
         # (the command is in the box, agy lists a row of the requested id, that row is the highlighted
@@ -732,11 +751,11 @@ BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
         rows, shape = list_rows(pane_text)
         mine = [text for text in rows if is_requested_row(text)]
         marked = [text for text in rows if text.startswith(">")]
-        selected = len(mine) == 1 and shape != "split" and (
-            (len(marked) == 1 and marked[0] == mine[0]) or (shape == "whole" and len(rows) == 1)
+        selected = len(mine) == 1 and shape == "whole" and (
+            (len(marked) == 1 and marked[0] == mine[0]) or len(rows) == 1
         )
         return (
-            box(pane_text) == wanted, bool(mine), selected, "enter Select" in pane_text,
+            box(pane_text) == wanted, bool(mine), selected, list_open(pane_text),
             row_name(mine[0]) if selected else "",
         )
 
@@ -769,7 +788,7 @@ BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
         return name or "another model"
 
     def settled(pane_text):
-        return _AGY_IDLE_MARKER in pane_text and box_is_empty(pane_text) and "enter Select" not in pane_text
+        return _AGY_IDLE_MARKER in pane_text and box_is_empty(pane_text) and not list_open(pane_text)
 
     def nap(wait_end):
         time.sleep(min(_TMUX_POLL_INTERVAL_S, max(0.0, wait_end - time.monotonic())))
@@ -841,12 +860,12 @@ BRIDGE_FUNCTION_SOURCE = r'''def inject_model_command(
                 limit = min(time.monotonic() + (1.5 if attempt == 0 else 1.0), end)
                 while True:
                     now = capture(end)
-                    if now.strip() and box_is_empty(now) and "enter Select" not in now:
+                    if now.strip() and box_is_empty(now) and not list_open(now):
                         return True
                     if time.monotonic() >= limit:
                         break
                     nap(limit)
-                if attempt == 0 and "enter Select" in now:
+                if attempt == 0 and list_open(now):
                     # Escape closes the list; it is not sent otherwise, because it cancels a running turn.
                     run_tmux("send-keys", "-t", target, "Escape", until=end)
         except (RuntimeError, Late):
@@ -1918,16 +1937,26 @@ def plan(site_packages: str) -> list[tuple[str, bytes | None, bytes, int]]:
 
     text = raw.decode("utf-8")
     present = function_source(text, BRIDGE_FUNCTION)
-    if present is None:
-        if text.count(BRIDGE_ANCHOR) != 1:
+    earlier = None
+    if present is not None and present != BRIDGE_FUNCTION_SOURCE:
+        earlier = EARLIER_BRIDGE_FUNCTIONS.get(sha256(present.encode("utf-8")))
+    if present is None or earlier:
+        if present is None and text.count(BRIDGE_ANCHOR) != 1:
             raise Refused(f"{BRIDGE_PATH}: the anchor is not there exactly once")
+        if earlier and text.count(present) != 1:
+            raise Refused(f"{BRIDGE_PATH}: the {BRIDGE_FUNCTION} of {earlier} is not there exactly once")
         missing = sorted(global_names_used(BRIDGE_FUNCTION_SOURCE) - module_names(ast.parse(text)) - set(dir(builtins)) - {BRIDGE_FUNCTION})
         if missing:
             raise Refused(f"{BRIDGE_PATH}: {BRIDGE_FUNCTION} needs {', '.join(missing)}, which this file does not define")
-        patched = text.replace(BRIDGE_ANCHOR, "\n\n\n" + BRIDGE_FUNCTION_SOURCE + BRIDGE_ANCHOR[1:], 1)
+        if present is None:
+            patched = text.replace(BRIDGE_ANCHOR, "\n\n\n" + BRIDGE_FUNCTION_SOURCE + BRIDGE_ANCHOR[1:], 1)
+        else:
+            patched = text.replace(present, BRIDGE_FUNCTION_SOURCE, 1)   # in its place: the bytes a fresh patch gives
         if function_source(patched, BRIDGE_FUNCTION) != BRIDGE_FUNCTION_SOURCE:
             raise Refused(f"{BRIDGE_PATH}: the inserted function does not read back")
-        writes.append((bridge, raw, patched.encode("utf-8"), stat.S_IMODE(info.st_mode)))
+        # .orig keeps the file as it was before this patch first wrote it; the file an earlier kit left is not that
+        # file, so it is not kept (the earlier kit's first run kept the right one)
+        writes.append((bridge, raw if present is None else None, patched.encode("utf-8"), stat.S_IMODE(info.st_mode)))
     elif present != BRIDGE_FUNCTION_SOURCE:
         raise Refused(f"{BRIDGE_PATH} already has a different {BRIDGE_FUNCTION}")
 

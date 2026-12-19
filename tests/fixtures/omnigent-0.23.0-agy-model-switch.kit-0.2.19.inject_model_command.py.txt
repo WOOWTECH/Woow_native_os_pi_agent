@@ -1,0 +1,601 @@
+def inject_model_command(
+    bridge_dir: Path,
+    *,
+    model: str,
+    display_name: str,
+    timeout_s: float = 5.0,
+    confirm_timeout_s: float = 5.0,
+    ready_timeout_s: float = 10.0,
+    deadline: float | None = None,
+    idle_check: "Callable[[], str | None] | None" = None,
+) -> None:
+    """Select an authenticated catalog model and require agy's confirmation.
+
+    The command is typed only into an idle agy whose input box is empty (nothing in it,
+    or only one of agy's own mode hints, wrapped over several rows or not), and Enter is
+    pressed only when agy's list shows the requested model as the highlighted row or as
+    the only row of the whole list, so a startup notice cannot consume the slash and
+    another row cannot be picked. A row is the requested model's row by its ID: its last
+    field is exactly the requested id (another id that starts or ends with it is another
+    last field). The name in front of the id is not compared: agy's list and `agy models`
+    do not always spell one model's name alike, and the id is the stable key. Success needs
+    agy's own answer, "Model set to <name>" or "Model already set to <name>", to name the
+    requested model: by the catalog's display name or by the name that agy's list printed
+    on the highlighted row (agy answers in the spelling of its own list). The answer counts
+    as soon as it is on the screen and new since Enter: one that was on the screen before
+    Enter (the answer of an earlier switch) never counts, and one that names another
+    model is waited out (agy idle, or the end of the wait) before it is reported.
+
+    The input box is looked for between the two lowest rule rows of the screen, where its
+    row starts with ">" (the rows that _agy_input_region reads). Rule-like rows elsewhere,
+    such as the border of a table or of a code block in the transcript that agy replays
+    while it starts, are not the box.
+
+    A terminal that has just started (a conversation that was asleep) shows no input box
+    for a moment, and then a box without agy's idle footer. That is "still starting", not
+    "busy": it is waited for, and when it does not come in time the call refuses with its
+    own reason ("starting") and nothing typed. Busy is only what agy's working marker
+    ("esc to cancel") says, and text in the input box is refused at once.
+
+    Such a terminal has a second problem. agy 1.5.25 loads its model catalog a while after
+    it has drawn its prompt, and a list that it draws for "/model <id>" before that reads
+    "No matches" and stays so: agy reads its list again only when a key arrives, and
+    waiting longer does not change it (real agy, 2026-12-18: one more pair of keystrokes
+    made the same pick succeed). So while the list is open and offers no row for the model,
+    about every 0.8 seconds (the last one at least 0.3 seconds before the wait ends) a pair of
+    keystrokes is sent, Backspace and then the last character of the id: the text of the box
+    is the same afterwards, and agy reads its list again. After each pair the box has to read
+    exactly the command again (agy has 0.6 seconds to draw it); anything else is taken out of
+    the box and refused ("input_changed"), unless the runner says that a message is being
+    delivered, which is then the reason. Enter is pressed under the same rule as before: for
+    the highlighted row, or the only row.
+
+    The waits are separate: up to timeout_s to find the terminal, up to ready_timeout_s
+    for agy's prompt, up to timeout_s from the typing for the list (the refreshes are
+    inside it), up to confirm_timeout_s from Enter for the answer, and about two and a
+    half seconds to take the typed text out again.
+
+    deadline is the time.monotonic() instant by which the whole call, the taking out
+    included, has to be over (None: no limit besides the waits above). Every wait and
+    every tmux call then gets the smaller of its own limit and the time that is left
+    (the tmux calls run here with that limit and not through the helpers of this module,
+    which each allow ten seconds). The wait for the prompt ends while the list, agy's
+    answer and the taking out still fit: typing is not started unless they do, Enter is
+    not pressed unless the answer and the taking out still fit, and when the time is
+    spent the call stops with a refusal that says how far the command got.
+
+    idle_check is the runner's own look at its conversation: a function without arguments
+    that returns None while the terminal is free to type into, "message" while a message
+    is being delivered to the terminal or waits for the running turn to end, and any other
+    true value (the runner gives "turn") while a turn is active. It is called right before
+    the command is typed, at every look at the list while the command is in the box, right
+    before each pair of keystrokes and right before Enter. When it says the terminal is not
+    free nothing more is typed: before the command, the call refuses with 409 and the
+    terminal is left alone; after it, Enter is not pressed and the command is taken out of
+    the box, unless the box does not read the command any more (the delivery of the message
+    has taken the box over), which is then left alone, because it is not ours. An exception
+    of the function is not swallowed. A message that takes its place in the milliseconds
+    between a call and the keystroke it guards is not seen.
+
+    Failures that tell the person something are RuntimeErrors whose agy_model_switch
+    attribute holds the reason, the HTTP status and the error code the runner answers
+    with; whatever was typed is taken out of the input box on every failure before Enter,
+    and after Enter when the command is still in the box.
+    """
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]*", model):
+        raise ValueError("Antigravity requires a model id from its catalog.")
+    if not display_name or any(ord(char) < 32 or ord(char) == 127 for char in display_name):
+        raise ValueError("Antigravity requires a valid model display name.")
+
+    end = float("inf") if deadline is None else deadline
+    # What the deadline keeps back for what has to follow: taking typed text out again, the
+    # shortest wait for agy's answer that pressing Enter is worth, the shortest wait for the
+    # list that typing is worth.
+    cleanup_s, answer_floor_s, list_floor_s = 2.5, 2.0, 1.0
+    work_end = end - cleanup_s  # the calls before the taking out stop here
+    # While the list is open and has no row of the model: how often agy is made to read it again
+    # (the first time that long after the typing), how long before the end of the wait for the list
+    # the last time can be (agy draws the list again in a few milliseconds), and how long agy has to
+    # draw the box as the command again after a pair of keystrokes before that is taken for a
+    # changed box.
+    refresh_s, refresh_floor_s, settle_s = 0.8, 0.3, 0.6
+
+    class Late(Exception):
+        """No time is left for a tmux call, or it did not answer in the time it had."""
+
+    def failure(reason, status, code, message, person=False):
+        error = RuntimeError(message)
+        error.agy_model_switch = {"reason": reason, "status": status, "code": code, "person": person}
+        return error
+
+    def seconds(value):
+        return f"{round(max(0.0, value), 1):g}"
+
+    def too_little():
+        return failure(
+            "timeout", 503, "antigravity_native_model_timeout",
+            f"Only {seconds(end - time.monotonic())} s were left for the model change, too little to "
+            "do it safely, so nothing was typed into the terminal. Try again.",
+        )
+
+    def exited():
+        return failure(
+            "terminal_exited", 503, "antigravity_native_terminal_exited",
+            "The Antigravity terminal exited; restart the session.",
+        )
+
+    def squash(text):
+        return "".join(text.split())
+
+    # What agy 1.5.25 draws in an empty input box, one line for each of its modes (strings of
+    # the agy binary; Default mode draws nothing), and the shape they all have, for a mode a
+    # later agy adds. A narrow pane wraps them, so they are compared without whitespace.
+    hints = {
+        squash(text)
+        for text in (
+            "Plan mode: research & plan only (shift+tab to cycle)",
+            "Accept-edits mode: file edits auto-approved (shift+tab to cycle)",
+            "Auto mode: edits & safe commands auto-approved (shift+tab to cycle)",
+            "Best-of-N mode: parallel arms, /model to pick models (shift+tab to cycle)",
+        )
+    }
+    hint_head = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,30} mode:")
+    hint_shape = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,30}mode:[^()]{1,120}\(shift\+tabtocycle\)")
+    command = f"/model {model}"
+    wanted = squash(command)
+
+    def box(pane_text):
+        # What the input box holds, without whitespace, so a command that agy wrapped over
+        # rows reads like the one-row command.
+        return squash("".join(_agy_draft_candidate_lines(_agy_input_region(pane_text))))
+
+    def box_is_empty(pane_text):
+        rows = _agy_draft_candidate_lines(_agy_input_region(pane_text))
+        text = squash("".join(rows))
+        # A hint of a mode that agy adds later has the shape of the known ones, and its first
+        # row starts with the one-word mode name ("please Plan mode: ..." is somebody's text).
+        return not text or text in hints or (
+            hint_head.match(rows[0]) is not None and hint_shape.fullmatch(text) is not None
+        )
+
+    def chrome(text):
+        return (
+            not text
+            or _agy_separator_line(text)
+            or "enter Select" in text
+            or _AGY_IDLE_MARKER in text
+            or _AGY_ACTIVE_MARKER in text
+        )
+
+    def is_requested_row(text):
+        # A row of agy's list reads "<name>  <id>" (the highlighted one starts with "> "). It is the
+        # requested row when its LAST FIELD is exactly the requested id: the id is the stable key. The name
+        # in front of it is not compared, because agy's list and `agy models` do not always spell one model's
+        # name alike ("Gemini 4 Hydrogen (High)" in the list, "Gemini Hydrogen (High)" from `agy models`; a
+        # real agy 1.5.25, 2026-12-19), and a row that was rejected for its name, highlighted and correct,
+        # ended the pick as "not shown". Bounded by the field: another id that starts with the requested one
+        # ("m-high-fast" for "m-high"), or ends with it ("x-m-high"), is another last field. Something has to
+        # stand in front of the id (the name): a line that holds only the id is the end of a row that a narrow
+        # pane wrapped, not a row. The box row ("> /model <id>") is not a row of the list.
+        body = text.lstrip(">").strip()
+        fields = body.split()
+        return not body.startswith("/") and len(fields) > 1 and fields[-1] == model
+
+    def row_name(text):
+        # What the row calls the model: the row without its last field, the id (the name agy's own list prints).
+        return " ".join(text.lstrip(">").split()[:-1])
+
+    def mounted(pane_text):
+        # agy has drawn its input box: between the two lowest rule rows of the screen there is its
+        # input row (it starts with ">", or it is a paste placeholder), the row that _agy_input_region
+        # reads. Right after a start the screen is empty, or has the header, or replays a transcript
+        # whose tables and code blocks have rule-like borders; what _agy_input_region reads then
+        # (the last two rules, the last eight rows) is not the box, so the box is not judged before
+        # it is there (or before the idle footer, which is drawn last). Known limit: a replayed block
+        # whose own lowest two rules enclose a row that starts with ">" is taken for the box.
+        lines = pane_text.splitlines()
+        rules = [index for index, line in enumerate(lines) if _agy_separator_line(line)]
+        return len(rules) >= 2 and any(
+            line.strip().startswith(">") or _AGY_PASTE_PLACEHOLDER_RE.search(line)
+            for line in lines[rules[-2] + 1 : rules[-1]]
+        )
+
+    def box_bottom(lines):
+        # The index of the rule under the input box: the section that _agy_input_region reads (the
+        # lowest one that holds the prompt). None while agy has not drawn the box.
+        rules = [index for index, line in enumerate(lines) if _agy_separator_line(line)]
+        if len(rules) < 2:
+            return None
+        for index in range(len(rules) - 2, -1, -1):
+            if any(
+                line.strip().startswith(">") or _AGY_PASTE_PLACEHOLDER_RE.search(line)
+                for line in lines[rules[index] + 1 : rules[index + 1]]
+            ):
+                return rules[index + 1]
+        return rules[-1]
+
+    def list_rows(pane_text):
+        # The rows of agy's list, and how far they can be taken for ALL of its rows:
+        #   "whole"  agy draws its list under the input box, so the rows are every row between the
+        #            box's lower rule and the key hint (or the footer), and nothing else counts;
+        #   "split"  the same, but a blank row sits between two of the rows: a layout that nobody
+        #            has seen, so nothing is concluded from the rows (not "only", not "highlighted");
+        #   "near"   nothing is drawn under the box, and the requested row is somewhere else (a list
+        #            above the box is assumed to be possible): the rows next to it, up to a blank row,
+        #            a rule, the key hint or the footer. That cannot be the whole list, so only a
+        #            highlight can pick it.
+        # Whatever agy draws under the box IS its list, whether or not the requested id is in it ("No
+        # matches" before the catalog is loaded, other models): a row of the id elsewhere on the screen,
+        # a transcript row that ends with the id, say, is then not taken for it.
+        lines = [line.strip() for line in pane_text.splitlines()]
+        bottom = box_bottom(lines)
+        if bottom is not None:
+            area = []
+            for text in lines[bottom + 1 :]:
+                if text and chrome(text):
+                    break
+                area.append(text)
+            filled = [index for index, text in enumerate(area) if text]
+            if filled:
+                whole = all(area[index] for index in range(filled[0], filled[-1] + 1))
+                return [area[index] for index in filled], "whole" if whole else "split"
+        for index in range(len(lines) - 1, -1, -1):
+            if not chrome(lines[index]) and is_requested_row(lines[index]):
+                first = last = index
+                while first > 0 and not chrome(lines[first - 1]):
+                    first -= 1
+                while last + 1 < len(lines) and not chrome(lines[last + 1]):
+                    last += 1
+                return lines[first : last + 1], "near"
+        return [], "near"
+
+    def picker(pane_text):
+        # (the command is in the box, agy lists a row of the requested id, that row is the highlighted
+        # one or the only one of the whole list, agy offers Enter, and the name that row carries)
+        rows, shape = list_rows(pane_text)
+        mine = [text for text in rows if is_requested_row(text)]
+        marked = [text for text in rows if text.startswith(">")]
+        selected = len(mine) == 1 and shape != "split" and (
+            (len(marked) == 1 and marked[0] == mine[0]) or (shape == "whole" and len(rows) == 1)
+        )
+        return (
+            box(pane_text) == wanted, bool(mine), selected, "enter Select" in pane_text,
+            row_name(mine[0]) if selected else "",
+        )
+
+    def answers(pane_text):
+        # Every "Model set to <name>" / "Model already set to <name>" row of the screen, with
+        # the row after it (a long name wraps in a narrow pane).
+        lines = pane_text.splitlines()
+        found = []
+        for index, line in enumerate(lines):
+            match = re.match(r"^\s*(?:⎿\s*)?Model (?:already )?set to (.+?)\s*$", line)
+            if match:
+                found.append((match.group(1), lines[index + 1].strip() if index + 1 < len(lines) else ""))
+        return found
+
+    # The names that agy's answer ("Model set to <name>") may carry for the requested model: the catalog's
+    # (`agy models`) and, once the highlighted row is seen, the one agy's list prints for it. Both come
+    # from agy and may be spelled differently ("Gemini 4 Hydrogen (High)", "Gemini Hydrogen (High)"); a
+    # real agy answered in the spelling of its own list.
+    answer_names = {squash(display_name)}
+
+    def names_requested(answer):
+        return any(
+            text == want or text.startswith(want + ":")
+            for want in answer_names
+            for text in (squash(answer[0]), squash(answer[0] + answer[1]))
+        )
+
+    def sanitized(name):
+        name = " ".join(re.sub(r"[^\w .()+&,:/-]", "", name).split())[:80]
+        return name or "another model"
+
+    def settled(pane_text):
+        return _AGY_IDLE_MARKER in pane_text and box_is_empty(pane_text) and "enter Select" not in pane_text
+
+    def nap(wait_end):
+        time.sleep(min(_TMUX_POLL_INTERVAL_S, max(0.0, wait_end - time.monotonic())))
+
+    try:
+        info = _wait_for_tmux_info(bridge_dir, timeout_s=max(0.0, min(timeout_s, end - time.monotonic())))
+    except RuntimeError as exc:
+        raise failure("terminal_unavailable", 503, "antigravity_native_terminal_unavailable", str(exc)) from exc
+    socket_path, target = info["socket_path"], info["tmux_target"]
+
+    def tmux(args, until):
+        # One tmux call, with the limit every call of this module has (_TMUX_SEND_TIMEOUT_S) or
+        # the time up to `until` when that is shorter. Late when there is no time for it or it
+        # does not answer in time.
+        limit = min(_TMUX_SEND_TIMEOUT_S, until - time.monotonic())
+        if limit <= 0:
+            raise Late()
+        try:
+            return subprocess.run(
+                ["tmux", "-S", socket_path, *args],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=limit,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise Late() from exc
+
+    def run_tmux(*args, until):
+        # Like the module's _run_tmux: a RuntimeError when tmux cannot be run or fails.
+        try:
+            proc = tmux(args, until)
+        except OSError as exc:
+            raise RuntimeError(f"tmux could not be executed: {exc}") from exc
+        if proc.returncode != 0:
+            detail = proc.stderr.strip() or proc.stdout.strip() or "<no output>"
+            raise RuntimeError(f"tmux command failed (rc={proc.returncode}): {detail}")
+
+    def capture(until, strict=False):
+        # Like the module's _capture_pane: the pane text, "" on any failure, and "" when there
+        # is no time left (strict: Late then).
+        try:
+            proc = tmux(("capture-pane", "-p", "-t", target), until)
+        except Late:
+            if strict:
+                raise
+            return ""
+        except OSError:
+            return ""
+        return proc.stdout if proc.returncode == 0 else ""
+
+    def alive(until):
+        # Like the module's _session_alive, except that a call that does not answer in time is
+        # Late and not "gone".
+        try:
+            return tmux(("has-session", "-t", target), until).returncode == 0
+        except OSError:
+            return False
+
+    def remove_typed():
+        # Home and kill-to-end, the keys Omnigent's own delivery clears a leftover draft with;
+        # then look. A list that is still open gets one Escape, and there is a second go. True
+        # when the input box is back to empty (nothing, or agy's own hint) and no list is open.
+        # It never runs past the deadline: False then.
+        try:
+            for attempt in (0, 1):
+                for key in ("C-a", "C-k"):
+                    run_tmux("send-keys", "-t", target, key, until=end)
+                limit = min(time.monotonic() + (1.5 if attempt == 0 else 1.0), end)
+                while True:
+                    now = capture(end)
+                    if now.strip() and box_is_empty(now) and "enter Select" not in now:
+                        return True
+                    if time.monotonic() >= limit:
+                        break
+                    nap(limit)
+                if attempt == 0 and "enter Select" in now:
+                    # Escape closes the list; it is not sent otherwise, because it cancels a running turn.
+                    run_tmux("send-keys", "-t", target, "Escape", until=end)
+        except (RuntimeError, Late):
+            pass
+        return False
+
+    def give_up(reason, status, code, message, *, clear=True):
+        if clear and not remove_typed():
+            message += (
+                " The text that was typed could not be removed from the input box; clear it in the terminal."
+            )
+        return failure(reason, status, code, message)
+
+    def not_free(kind, typed, left_alone=False):
+        # The refusal for what idle_check said: (reason, status, code, message).
+        if kind == "message":
+            reason, code = "message_pending", "antigravity_native_message_pending"
+            text = (
+                "A message for this conversation is being delivered to Antigravity or is waiting for it "
+                "to turn idle. Change the model once it has been delivered"
+            )
+        else:
+            reason, code = "busy", "session_busy"
+            text = "Wait until Antigravity is idle before changing its model"
+        if not typed:
+            text += "; nothing was typed into the terminal." if kind == "message" else "."
+        else:
+            text += ": Enter was not pressed and no command was submitted."
+            if left_alone:
+                text += " The input box no longer held the command, so it was left alone."
+        return reason, 409, code, text
+
+    def check_free(*, typed):
+        # Ask the runner (idle_check) whether the terminal is still free, and refuse when it is not.
+        # With the command in the box it is taken out first, unless the box does not read the command
+        # any more: a message that is being delivered has taken the box over, and what is in it is not ours.
+        kind = None if idle_check is None else idle_check()
+        if not kind:
+            return
+        if not typed:
+            raise failure(*not_free(kind, False))
+        look = capture(end)
+        if look.strip() and box(look) != wanted:
+            raise failure(*not_free(kind, True, left_alone=True))
+        raise give_up(*not_free(kind, True))
+
+    # How far the command got: "start" nothing typed, "typed" the command is in the input box,
+    # "entering" Enter is being sent (it may or may not have arrived), "entered" Enter was sent.
+    stage = "start"
+    try:
+        if not alive(end):
+            raise exited()
+        pane = capture(end, strict=True)
+        # Idle is agy's idle footer with an empty input box above it. Right after a start agy has
+        # drawn neither (then the box, but not yet the footer): that is not busy. It is waited
+        # for, in steps, with the time that the list, agy's answer and the taking out leave
+        # (ready_timeout_s at most); only agy's working marker means busy.
+        waited_from = time.monotonic()
+        ready_end = min(waited_from + ready_timeout_s, end - (list_floor_s + answer_floor_s + cleanup_s))
+        while True:
+            if _AGY_ACTIVE_MARKER in pane:
+                raise failure("busy", 409, "session_busy", "Wait until Antigravity is idle before changing its model.")
+            if mounted(pane) or _AGY_IDLE_MARKER in pane:
+                # agy hides its idle footer while the input box holds text, so look at the box
+                # before judging idleness: otherwise a draft is reported as "busy".
+                if not box_is_empty(pane):
+                    raise failure(
+                        "input_not_empty", 409, "antigravity_native_input_not_empty",
+                        "Clear the text in the Antigravity terminal's input box before changing its model.",
+                        person=True,
+                    )
+                if _AGY_IDLE_MARKER in pane:
+                    break
+            if time.monotonic() >= ready_end:
+                if ready_end <= waited_from:
+                    raise too_little()  # no time to wait at all
+                raise failure(
+                    "starting", 503, "antigravity_native_not_ready",
+                    f"Antigravity is still starting: its prompt was not ready after {seconds(time.monotonic() - waited_from)} s, "
+                    "so nothing was typed into the terminal. Try again in a moment.",
+                )
+            nap(ready_end)
+            if not alive(end):
+                raise exited()
+            pane = capture(end, strict=True)
+        if end - time.monotonic() < list_floor_s + answer_floor_s + cleanup_s:
+            raise too_little()
+        check_free(typed=False)
+
+        stage = "typed"
+        run_tmux("send-keys", "-t", target, "-l", command, until=work_end)
+        started = time.monotonic()
+        wait_end = min(started + timeout_s, work_end - answer_floor_s)
+        tried = started  # when agy was last made to read its list again (before that: when the command was typed)
+        while True:
+            check_free(typed=True)
+            pane = capture(work_end)
+            in_box, listed, selected, offered, listed_name = picker(pane)
+            if in_box and listed and selected and offered:
+                # The row of the id is the highlighted (or the only) one: whatever name agy's list gives it,
+                # agy's answer may use that spelling as well as the catalog's.
+                if listed_name:
+                    answer_names.add(squash(listed_name))
+                break
+            now = time.monotonic()
+            if in_box and offered and not listed and now - tried >= refresh_s and wait_end - now >= refresh_floor_s:
+                # agy's list is open and has no row of this model: its catalog may not be loaded yet,
+                # and agy reads its list again only when a key arrives. Backspace and the last character
+                # of the id leave the box as it is. The box has to read the command again, or it is not
+                # ours any more.
+                check_free(typed=True)
+                run_tmux("send-keys", "-t", target, "BSpace", until=work_end)
+                run_tmux("send-keys", "-t", target, "-l", model[-1], until=work_end)
+                tried = time.monotonic()
+                settle_end = min(tried + settle_s, work_end)
+                while True:
+                    pane = capture(work_end)
+                    if box(pane) == wanted:
+                        break
+                    if time.monotonic() >= settle_end:
+                        # A delivery that has taken the box over is not a box that went wrong.
+                        check_free(typed=True)
+                        raise give_up(
+                            "input_changed", 503, "antigravity_native_input_changed",
+                            "The input box of Antigravity did not read the command after agy was made to read its "
+                            "list again, so Enter was not pressed and no command was submitted. Try again.",
+                        )
+                    nap(settle_end)
+                continue
+            if time.monotonic() >= wait_end:
+                if listed:
+                    # A row of exactly this id is on the screen, so it is not "not shown": say what kept
+                    # Enter from being pressed.
+                    if not in_box:
+                        raise give_up(
+                            "input_changed", 503, "antigravity_native_input_changed",
+                            f"Antigravity's list shows a row for {model}, but the input box did not read the command, "
+                            "so Enter was not pressed and no command was submitted. Try again.",
+                        )
+                    if not offered:
+                        raise give_up(
+                            "list_not_open", 503, "antigravity_native_list_not_open",
+                            f"Antigravity shows a row for {model}, but not the key hint 'enter Select' of an open list, "
+                            "so Enter was not pressed and no command was submitted.",
+                        )
+                    raise give_up(
+                        "row_not_selected", 503, "antigravity_native_model_not_selected",
+                        f"Antigravity's list did not highlight {display_name} within {seconds(wait_end - started)} s, "
+                        "so Enter was not pressed and no command was submitted.",
+                    )
+                raise give_up(
+                    "picker_not_shown", 503, "antigravity_native_picker_not_shown",
+                    f"Antigravity did not show the requested model choice within {seconds(wait_end - started)} s; "
+                    "no command was submitted.",
+                )
+            nap(wait_end)
+        before = [name for name, _ in answers(pane)]
+        if end - time.monotonic() < answer_floor_s + cleanup_s:
+            raise give_up(
+                "timeout", 503, "antigravity_native_model_timeout",
+                "Not enough time was left to wait for Antigravity's answer, so Enter was not pressed "
+                "and no command was submitted.",
+            )
+        check_free(typed=True)
+        stage = "entering"
+        run_tmux("send-keys", "-t", target, "Enter", until=work_end)
+        stage = "entered"
+        started = time.monotonic()
+        wait_end = min(started + confirm_timeout_s, work_end)
+        while True:
+            pane = capture(work_end)
+            now = answers(pane)
+            # agy's older rows scroll off the top: what is new is what follows the longest tail of
+            # the rows seen before Enter that is also the head of the rows now.
+            names = [name for name, _ in now]
+            keep = next(
+                n for n in range(min(len(before), len(now)), -1, -1) if before[len(before) - n :] == names[:n]
+            )
+            fresh = now[keep:]
+            if fresh and names_requested(fresh[-1]):
+                # The last new answer names the requested model: agy's own word, new since Enter, so it
+                # does not wait for agy to turn idle (a message that was sent right after the pick keeps
+                # agy busy for as long as its turn runs).
+                return
+            if fresh and (settled(pane) or time.monotonic() >= wait_end):
+                # The last new answer decides, and it names another model.
+                active = sanitized(fresh[-1][0])
+                raise failure(
+                    "wrong_model", 503, "antigravity_native_wrong_model",
+                    f"Antigravity applied {active} instead of {display_name}; the terminal is now "
+                    f"using {active}, not the model it had before.",
+                )
+            if time.monotonic() >= wait_end:
+                break
+            nap(wait_end)
+        if box(pane) == wanted:
+            raise give_up(
+                "enter_lost", 503, "antigravity_native_model_unconfirmed",
+                "Antigravity did not take the command; it was removed from the input box. Try again.",
+            )
+        raise failure(
+            "not_confirmed", 503, "antigravity_native_model_unconfirmed",
+            f"Antigravity did not confirm the switch to {display_name} within {seconds(wait_end - started)} s. "
+            "The command was submitted, so it may still apply; check the model shown in the terminal "
+            "before trying again.",
+        )
+    except Late:
+        # The time ran out inside a tmux call. Say how far the command got.
+        if stage == "start":
+            raise failure(
+                "timeout", 503, "antigravity_native_model_timeout",
+                "The Antigravity terminal did not answer in time, so nothing was typed into it. Try again.",
+            ) from None
+        if stage == "typed":
+            raise give_up(
+                "timeout", 503, "antigravity_native_model_timeout",
+                "The Antigravity terminal did not answer in time; Enter was not pressed and no command "
+                "was submitted.",
+            ) from None
+        # Enter was being sent: it may or may not have arrived, so the command may still apply.
+        raise give_up(
+            "timeout", 503, "antigravity_native_model_timeout",
+            "The Antigravity terminal did not answer in time after Enter. The command may have been "
+            "submitted, so it may still apply; check the model shown in the terminal before trying again.",
+        ) from None
+    except Exception as exc:
+        if getattr(exc, "agy_model_switch", None) is None and stage in ("typed", "entering"):
+            remove_typed()
+        raise

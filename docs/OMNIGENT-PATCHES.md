@@ -206,7 +206,7 @@ deadline; the runner gives it one, and each wait is then also cut to the time th
 4. **The list.** It types the command and waits up to `timeout_s` (5 s, counted from the typing) until the box holds
    exactly the command, agy's list shows a row of the requested model (**the id is the key**: the last field of the row is
    the requested id, whole, with something in front of it; the name in front of it is not compared, see "The name is not part
-   of the key" below), "enter Select" is on the screen, **and that row is the highlighted one** (the only
+   of the key" below), agy's key hint "enter Select" is under the box, **and that row is the highlighted one** (the only
    row of the list marked with `>`) **or the only row of the whole list**. The list is read as **every row under the
    input box**, from the box's lower rule down to the key hint (or the footer): each row that is not blank counts, so
    a heading or a second row next to the requested one means that it is not "the only row", and a **blank row between
@@ -215,7 +215,8 @@ deadline; the runner gives it one, and each wait is then also cut to the time th
    requested one, up to a blank row. A review probe with the four rows of the catalog, a blank row after each, the
    highlight on High and a request for Low made it take Low for "the only row" and press Enter; agy applied High. That
    was shown with the fake terminal, not with a real agy.) A list that is not under the box (the fake terminal can
-   draw one above it) is accepted through the `>` marker only, never as "the only row". A row that is merely visible
+   draw one above it) is not agy's list, and nothing is picked from it ("Only what is under the box" below; kit 0.2.19
+   accepted one through its `>` marker). A row that is merely visible
    is not enough: with two rows and no marker, or another row marked, Enter is not pressed ("Antigravity's list did
    not highlight <name>, so Enter was not pressed and no command was submitted."). It never moves the highlight with
    the arrow keys. A model whose id is the start of another model's id can therefore not be switched when agy
@@ -230,11 +231,29 @@ deadline; the runner gives it one, and each wait is then also cut to the time th
    so has a row with something after the id; a line that holds nothing but the id is the end of a row that a narrow pane wrapped, not a
    row; the box's own row (`> /model <id>`) is not a row of the list. **Whatever agy draws under the input box is its list**, whether or
    not the id is in it ("No matches" before the catalog is loaded, other models): a row elsewhere on the screen that ends with the id
-   (a transcript row such as `> use <id>`) is not taken for it. Only when nothing at all is drawn under the box is a row looked for
-   elsewhere (a list above the box, which only the highlight can pick). The name that the highlighted row carries is kept for step 5.
-   When the wait ends while a row of exactly this id is on the screen, the refusal says what kept Enter from being pressed and not
+   (a transcript row such as `> use <id>`) is not taken for it, and when nothing at all is drawn under the box agy's list is not open
+   and no row is looked for elsewhere ("Only what is under the box" below). The name that the highlighted row carries is kept for step 5.
+   When the wait ends while a row of exactly this id is under the box, the refusal says what kept Enter from being pressed and not
    that the list "did not show": the box did not read the command (`antigravity_native_input_changed`), the key hint of an open list
-   is missing (`antigravity_native_list_not_open`), or another row is highlighted (`antigravity_native_model_not_selected`).
+   is not under the box (`antigravity_native_list_not_open`), or another row is highlighted (`antigravity_native_model_not_selected`).
+
+   **Only what is under the box (0.2.20).** Kit 0.2.19 read two things from the whole screen. When nothing at all was drawn under
+   the input box, it looked for a row of the id elsewhere, for a list drawn above the box (a layout that no real agy has shown), and
+   picked it there through its `>` marker; and it took the key hint "enter Select" anywhere on the screen for an open list. A message
+   of the person in the transcript that starts with `>` and ends with the id (`> please use <id>`), on a screen that still showed a
+   key hint, was then taken for the highlighted row of an open list, and Enter was pressed with no list open: the pick ended 503
+   `antigravity_native_model_unconfirmed` instead of `antigravity_native_picker_not_shown` (finding R6-1 of the review of 0.2.19; no
+   other model could be picked that way). Without such a message, the key hint alone made it send the pair of keystrokes of an empty
+   list (below) for a list that was not there, made the clean-up press Escape, and made the refusal say that the typed text could
+   not be removed when the box was empty. Both are now read only under the box: the rows of agy's list are the rows between the
+   box's lower rule and the key hint or the footer, and the list is open only when its key hint is in that part of the screen. When
+   nothing is drawn there, agy's list is not open: nothing is concluded, Enter is not pressed, no pair of keystrokes and no Escape
+   is sent, the box is cleared, and the answer is 503 `antigravity_native_picker_not_shown`. A list drawn above the box is not taken
+   for agy's list either. Every capture of a real agy shows its footer under the box while the box holds text and no list is open,
+   so the layout that the fault needs (nothing under the box) has only been drawn by the fake terminal (`blank_under_box` in
+   `tests/omnigent-agy-model-switch-patch.sh`): the fault was found by an AI review and shown with the fake terminal, not on a real
+   agy. The scenarios that show it fail on the function of 0.2.19 (Enter pressed, or "could not be removed" for an empty box) and
+   pass on this one.
 
    **A list that is empty after a wake.** agy 1.5.25 loads its model catalog a while after it has drawn its prompt (in the
    second real run it had loaded it at the latest 1.0 s and 2.5 s after the empty list was drawn, in the two attempts in which a key
@@ -242,7 +261,7 @@ deadline; the runner gives it one, and each wait is then also cut to the time th
    before that reads "No matches" (then a blank row, the key hint and the footer) and **stays so, however long it is
    waited for**: agy reads its list again only when a key arrives (a wait of 9 s instead of 5 failed three wakes out of
    three; one extra pair of keystrokes made the same pick succeed). So while the box reads exactly the command, agy's
-   list is open ("enter Select" is on the screen) and no row of the id is in it, about every 0.8 s (the first 0.8 s
+   list is open (its key hint "enter Select" is under the box) and no row of the id is in it, about every 0.8 s (the first 0.8 s
    after the typing, the last at least 0.3 s before the wait ends) it sends a pair of keystrokes, `BSpace` and then the
    last character of the id (two `send-keys`, the second with `-l`). The text of the box is the same afterwards, and
    agy reads its list again. After each pair it looks until the box reads exactly the command (agy has 0.6 s to draw
@@ -310,7 +329,8 @@ hint and a footer that holds only the model (no "? for shortcuts" and no "esc to
 what steps 3 and 4 read, the fake terminal draws it, and a scenario compares the fake's four screens with the capture.
 **Still not seen**: a blank row between two rows, or a row under the box that is neither a row, the key hint nor the footer
 (a heading, say): agy drew neither, so the branches that refuse them (every pick refused with "did not highlight") have only
-met the fake terminal; a list above the box (accepted through its `>` marker only); **agy while it starts**: no capture of a
+met the fake terminal; a list above the box (not taken for agy's list since 0.2.20; kit 0.2.19 accepted it through its `>`
+marker), and nothing at all under the box while it holds text and no list is open (R6-1, above); **agy while it starts**: no capture of a
 booting pane exists. The fake shows a blank pane, only the header, the header and one rule, a box without its footer, and the
 rule-like borders of a table or a code block above a box that is not drawn yet (what agy replays while it starts is itself an
 assumption); the real runs recorded only that a pane existed with neither marker on it and that the idle footer was on the
@@ -338,10 +358,10 @@ on the runner":
 | the tmux target is not advertised | 503 | `antigravity_native_terminal_unavailable` | antigravity-native tmux target was not advertised within 5s (is the agy terminal running on this host?) | no |
 | the terminal exited | 503 | `antigravity_native_terminal_exited` | The Antigravity terminal exited; restart the session. | no |
 | agy is still starting (no idle footer, no working marker, within the time the deadline leaves) | 503 | `antigravity_native_not_ready` | Antigravity is still starting: its prompt was not ready after <N> s, so nothing was typed into the terminal. Try again in a moment. | no |
-| the list did not show the model (no row whose last field is the id) | 503 | `antigravity_native_picker_not_shown` | Antigravity did not show the requested model choice within <N> s; no command was submitted. | no |
+| the list did not show the model (no row under the box whose last field is the id; also when nothing is drawn under the box) | 503 | `antigravity_native_picker_not_shown` | Antigravity did not show the requested model choice within <N> s; no command was submitted. | no |
 | the box did not read the command after agy was made to read its list again (the pair of keystrokes of step 4) | 503 | `antigravity_native_input_changed` | The input box of Antigravity did not read the command after agy was made to read its list again, so Enter was not pressed and no command was submitted. Try again. | no |
-| the wait ended with a row of the id on the screen and the box not reading the command | 503 | `antigravity_native_input_changed` | Antigravity's list shows a row for <id>, but the input box did not read the command, so Enter was not pressed and no command was submitted. Try again. | no |
-| the wait ended with a row of the id on the screen and no key hint of an open list ("enter Select") | 503 | `antigravity_native_list_not_open` | Antigravity shows a row for <id>, but not the key hint 'enter Select' of an open list, so Enter was not pressed and no command was submitted. | no |
+| the wait ended with a row of the id under the box and the box not reading the command | 503 | `antigravity_native_input_changed` | Antigravity's list shows a row for <id>, but the input box did not read the command, so Enter was not pressed and no command was submitted. Try again. | no |
+| the wait ended with a row of the id under the box and no key hint of an open list ("enter Select") under the box | 503 | `antigravity_native_list_not_open` | Antigravity shows a row for <id>, but not the key hint 'enter Select' of an open list, so Enter was not pressed and no command was submitted. | no |
 | the row of the id is not the highlighted one | 503 | `antigravity_native_model_not_selected` | Antigravity's list did not highlight <name> within <N> s, so Enter was not pressed and no command was submitted. | no |
 | Enter was lost | 503 | `antigravity_native_model_unconfirmed` | Antigravity did not take the command; it was removed from the input box. Try again. | no |
 | no answer | 503 | `antigravity_native_model_unconfirmed` | Antigravity did not confirm the switch to <name> within <N> s. The command was submitted, so it may still apply; check the model shown in the terminal before trying again. | no |
@@ -453,8 +473,22 @@ again. The host's own answer (the frame that `connect.py` handles) is another pr
 **Upgrading a host that has the earlier text.** A `bridge.py` that already holds a different `inject_model_command`
 is refused ("already has a different inject_model_command"), as before, and so is a `models.py` that is not this
 patch's ("models.py exists and is not this patch's file") and any of the other four files that is neither the release's
-own nor this patch's result. No release of the kit has carried an earlier text (0.2.19 is the first release with this
-patch). A host that a pre-release build or the test bed patched with one is brought up to date in
+own nor this patch's result. One released text is the exception, and needs nothing done by hand:
+
+- **Patched by kit 0.2.19** (the first release with this patch). The plugin does not install Omnigent again when only the
+  kit changes, so such a host keeps the function as 0.2.19 inserted it. The patch knows that exact text by its SHA-256
+  (`EARLIER_BRIDGE_FUNCTIONS`: `2e1bdd848bd758ccd04e1f58e73abba18cf8e3657d5e2432410275f468c65e98`, kit 0.2.19) and replaces it
+  in its place; the result is the bytes that a patch of the release's own file gives (the table below). The other files are
+  already this patch's result and are left as they are, `models.py` is the same file, and no `.orig` is written: the `.orig`
+  files that the first run of 0.2.19 kept are still the release's own files. Any other text of the function is refused as
+  before. Like every write of this patch, it happens at a start of Pi Web after the host has stopped, and the host runs the
+  new function from its next start on ("A running host"; the one restart of section 28 of `docs/OPERATIONS-GOTCHAS.md`).
+  `tests/omnigent-agy-model-switch-patch.sh` builds that state from the function text that 0.2.19 inserted (a fixture of
+  its own) and checks the bytes (alone, and on a host that the onboarding patch had patched first), that `--check` names
+  `bridge.py` alone and writes nothing, that the `.orig` stays the release's own file, that the next run says "already
+  patched", and that a text with one character changed is refused.
+
+A host that a pre-release build or the test bed patched with another text is brought up to date in
 one of two ways, depending on how its files got into that state. Do it before the host starts (see "A running host").
 
 - **Patched by a pre-release build of this patch** (a step that wrote the files and kept the `.orig` files itself): every
@@ -489,7 +523,7 @@ native_controls.py, model_option_routes.py, connect.py, app.py.
 | `host/connect.py` | `ddb95f53389f934a0da8864e726336fe4dbf305c32c16cc6f15e548b7b64e6e5` | `cb6a36cca9f8e65aa25486cfb15945c43dde4c3608b7d1eb02555ec1bb1b6e2c` |
 | `runner/app.py` | `17ee2990872e90ddcab355899018aacc20a0a23b7cf85d6382638ac9d9148871` | `4691e67fc7f54be559b5bb5bc5c6fb731034010fd8fe9b53bb237ef33fb6ac49` |
 | `harnesses/antigravity_native/models.py` | (new file) | `50b86826bcee1db7ee4e3636f5a10f03287d840d94bbe600adb73ceb02aa1082` |
-| `harnesses/antigravity_native/bridge.py` | `44995e47f0e39b4a83249cf9ab3c99c553d1eaea9add67e381c4aa162c41bd54` | `cff87c745a54eeb24b099958ae235e1ec119d101c72331e3676f181655d50579` (this patch alone), `a5b60825ddd17c9372743a5139cca6edefa246582301d4b2a52e066c016fe685` (with the onboarding patch, in either order) |
+| `harnesses/antigravity_native/bridge.py` | `44995e47f0e39b4a83249cf9ab3c99c553d1eaea9add67e381c4aa162c41bd54` | `de2708667659bcfc971531374a3791fa8abf4c309a9258d167db5d559b3d6e4c` (this patch alone), `fc1dc43ea76170a41fd0c9ee86cda61ac57e42c03407f0fce879a5c26ad0cc35` (with the onboarding patch, in either order); the result of kit 0.2.19's patch (`cff87c74...` alone, `a5b60825...` with the onboarding patch) is brought to these bytes in place |
 
 `runner/app.py` is also accepted in a second state, the one the instructions patch leaves (`c0cce42f...`, which becomes `c1ae1039...`
 with this patch's change as well), and `c1ae1039...` counts as already patched ("Patches that change the same file" below).
@@ -753,7 +787,7 @@ with the time), and agy's screen was sampled every 150 ms for the first 12 picks
 | the same, with `agy models` made to say `Model Hydrogen - tier X` / `Model Helium - tier X` | 4 of 4 switched in 4.7 to 5.2 s (2 Hydrogen, 2 Helium; 2 needed the pair) | not run |
 | a pick on an idle agy, one tier at a time (Hydrogen high, xhigh, medium, low), agy's names as they are | 4 of 4 switched: 2.2 s (the catalog cold) and 0.6 s three times | not run |
 | the model that is already set (catalog spelled differently) | 200 in 0.6 s, agy's answer named the model in the spelling of its list | not run |
-| the way back to the starting model (Helium high), after a restart of the host and a `stop_session` | 200 in 4.3 s; footer `Gemini Helium · high`, the server's selection `gemini-helium-high` | not run |
+| the way back to the starting model (Helium high), after a restart of the host and a `stop_session`: one of the 22 first actions on a woken conversation counted above, shown on its own (not a pick of its own: the rows above add up to the 27) | 200 in 4.3 s; footer `Gemini Helium · high`, the server's selection `gemini-helium-high` | not run |
 
 Counting the wakes together: **22 of 22 first actions on a woken conversation switched on the first try** (16 on Hydrogen models, 6 on Helium ones; 7 of them needed the one pair of keystrokes,
 which is the empty list of step 4 and not a failure). **Which spelling agy showed.** `agy models` printed `Gemini Hydrogen (High|XHigh|Medium|Low)` and `Gemini Helium (...)` for all eight models in the
@@ -855,13 +889,13 @@ every 0.05 s for at most 3 s, **inside the handler's 13 s**, and goes on with th
 waited); if the harness is still unknown after 3 s the answer is 503 `session_not_ready` with a plain detail, which the server takes as
 "not applied" like the 503 of any refusal (it puts the old model back and shows the notice). With nothing in flight the answer is the
 release's own (no harness, nothing to ask: 204). That closes the window that **a message** makes, which is in flight for its whole length, and
-only that one. **A known limit of 0.2.19** is the other window in which the runner cannot name the harness with nothing in flight: after an MCP server
+only that one. **A known limit of 0.2.19, still open in 0.2.20,** is the other window in which the runner cannot name the harness with nothing in flight: after an MCP server
 was added to, replaced in or deleted from a session's agent, the server asks the runner to reset that session's agent cache
 (`POST /v1/sessions/{id}/agent-cache/reset`), the runner drops its cache of the session's spec (and the harness override), and `_session_harness_name`
 returns `None` until the spec is read again (by the next turn, or by any call that resolves it). A pick that comes in after such a reset, with no message
 or turn in flight, keeps the release's own answer: a bodyless 204, which the server takes as "applied", nothing typed, the selection changed on the server and
 not in the terminal. It was read in the code of the 0.23.0 package (the route in `runner/app.py`, the server's call in `server/routes/session_mcp_servers.py`)
-and not tried on a real agy or a real server; it is deferred to 0.2.20. The function does not ask which harness it is: whatever appears is returned and the dispatch goes
+and not tried on a real agy or a real server; 0.2.20 does not change it (it was left to a later release). The function does not ask which harness it is: whatever appears is returned and the dispatch goes
 on to that harness's own handler, so a native session of another harness that is in the same window gets the same wait, or the same 503, in place of the bodyless 204. On a real agy the runner waited for the harness 5 times out of 9 picks 50
 to 150 ms after the first message (0.05 to 0.06 s each time) and went on with it every time; the 3 s limit was never reached there, so
 `session_not_ready` is shown with fakes only.
@@ -964,7 +998,7 @@ does, give an agent instructions that contain a random word, start a conversatio
 
 | file | changed by | states it can be in |
 |---|---|---|
-| `harnesses/antigravity_native/bridge.py` | onboarding, model-switch, instructions | the release's own; any subset of the three. The function the model-switch patch adds and the one the instructions patch adds go in at different anchors, the onboarding patch changes a helper and a condition: any order ends in `fcaa6885...` |
+| `harnesses/antigravity_native/bridge.py` | onboarding, model-switch, instructions | the release's own; any subset of the three. The function the model-switch patch adds and the one the instructions patch adds go in at different anchors, the onboarding patch changes a helper and a condition: any order ends in `b8bdda5d...` |
 | `runner/app.py` | model-switch, instructions | stock `17ee2990...`; model-switch only `4691e67f...`; instructions only `c0cce42f...`; both `c1ae1039...` |
 
 Both patches that gate `app.py` by its SHA-256 know all four states: the instructions patch maps `17ee2990 -> c0cce42f` and
