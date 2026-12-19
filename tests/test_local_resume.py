@@ -468,8 +468,13 @@ class BootTimeoutTests(unittest.TestCase):
     def test_the_longest_boot_fits_in_the_services_start_timeout(self):
         # woow-native-connection.service: TimeoutStartSec=900 (install.sh). A boot allowed longer than the loop's own
         # budget would be cut by systemd in the middle of the install, which is the case this limit is here to avoid.
+        # The value is read from that unit's own text: pi-web.service, which install.sh writes first, has a
+        # TimeoutStartSec= of its own (0.2.20), and the first one in the file is no longer this unit's.
         text = (self.HERE / 'install.sh').read_text()
-        started = int(re.search(r'^TimeoutStartSec=(\d+)', text, re.MULTILINE).group(1))
+        unit = re.search(r'^ *cat > "\$unitdir/woow-native-connection\.service" <<EOF\n(.*?)^EOF$', text, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(unit, 'install.sh writes woow-native-connection.service from a here-document')
+        self.assertIn('pi-agent-resume.py', unit.group(1))
+        started = int(re.search(r'^TimeoutStartSec=(\d+)$', unit.group(1), re.MULTILINE).group(1))
         budget = module.resume.__kwdefaults__['budget']
         self.assertLessEqual(module.BOOT_TIMEOUT_REPLACING, budget)
         self.assertLess(budget, started)
