@@ -703,7 +703,7 @@ class D_PatchedPicker(Case):
             'only a login and its catalog': dict(auth={'anthropic': {}}, store={'anthropic': {'models': [
                 {'id': 'claude-x', 'name': 'Claude X'}]}}),
             'a LiteLLM block, as pi-agent-litellm writes it': dict(models={'providers': {'litellm': provider(
-                [{'id': 'apporo/gpt-6-sol', 'name': 'GPT six'}, 'qwen3-4b'], api_key='${LITELLM_API_KEY}')}}),
+                [{'id': 'api-gateway/gpt-6-sol', 'name': 'GPT six'}, 'qwen3-4b'], api_key='${LITELLM_API_KEY}')}}),
             'the documented dummy key for Ollama': dict(models={'providers': {'ollama': provider(
                 ['llama3.2'], api_key='ollama')}}),
             'a !command key': dict(models={'providers': {'vault': provider(['m'], api_key='!cat /secret')}}),
@@ -1031,7 +1031,7 @@ class RealPackage(Case):
     def configs(self):
         return {
             'keyed': write_agent(self.tmp, 'cfg-keyed', models={'providers': {'litellm': provider(
-                [{'id': 'apporo/gpt-6-sol', 'name': 'GPT six'}, 'qwen3-4b'], api_key='${LITELLM_API_KEY}')}}),
+                [{'id': 'api-gateway/gpt-6-sol', 'name': 'GPT six'}, 'qwen3-4b'], api_key='${LITELLM_API_KEY}')}}),
             'keyless': write_agent(self.tmp, 'cfg-keyless', models={'providers': {'ollama': provider(['llama3.2'])}}),
             'override': write_agent(self.tmp, 'cfg-override', models={'providers': {
                 'openai': provider([{'id': 'my-local-model', 'name': 'My Local'}]), 'keyless': provider(['m-keyless'])}}),

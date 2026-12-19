@@ -5,7 +5,7 @@ same label". The server finds a connecting host by host_id and, failing that, by
 (account, name). A daemon that arrives under a taken name makes it delete that
 host's registration, create a new one and repoint the conversations bound to it,
 and two live daemons with one name do that to each other on every reconnect. A
-scoped install and the owner's own Omnigent, both defaulting to the machine's
+scoped install and an existing Omnigent installation, both defaulting to the machine's
 hostname, did exactly this on the Mac used for testing. docs/MACOS.md had called
 it cosmetic ("nothing functional depends on it"); it was not, and that text is
 corrected.

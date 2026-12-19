@@ -1,6 +1,6 @@
 # Testing / QA
 
-## Linux — validated 2026-11-01 (on an internal Ubuntu 24.04 host)
+## Linux — validated 2026-11-01 (on an Ubuntu 24.04 test host)
 
 A full QA pass on a clean machine. All green.
 
@@ -53,7 +53,7 @@ isolated seam, safety-fixture scope and still-pending Ubuntu/WSL2 execution.
 ## Pi → LiteLLM gateway — validated 2026-11-01
 
 Wired with `pi-agent-litellm set --base-url <gw>/v1 --key-stdin` against a
-LiteLLM gateway release (a Helm release reached over its public hostname).
+LiteLLM gateway.
 The key lands in `$PI_AGENT_HOME/litellm.env`
 (mode 600) and `models.json` references it as `${LITELLM_API_KEY}`, so no
 credential is stored in `models.json`.
@@ -63,27 +63,24 @@ Verified on the Linux host:
 - `pi --list-models` lists all **81** gateway models
 - **Conversation + model switching**: four different models each returned their
   own distinct expected string —
-  `apporo/gpt-6-astra`, `apporo/gpt-6-sol`, `chatgpt-pool/gpt-6-sol`,
-  `qwen3-4b-cluster1` (a model served from a local GPU endpoint behind the gateway).
-- Select with the provider prefix: `pi --model litellm/apporo/gpt-6-astra`.
+  `api-gateway/gpt-6-astra`, `api-gateway/gpt-6-sol`, `pool/gpt-6-sol`,
+  `qwen3-4b-local` (a model served from a local GPU endpoint behind the gateway).
+- Select with the provider prefix: `pi --model litellm/api-gateway/gpt-6-astra`.
   Ids keep their slashes because that is what goes on the wire.
 
 ### Findings worth knowing
-1. **Most gateway models fail for upstream billing/quota reasons, not wiring.**
-   Probing all 81: **24 answer**. The rest fail upstream —
-   `woowtech/claude-*` and `anthropic/*`: Anthropic credit exhausted;
-   `chatgpt/*`: `usage_limit_reached`; anything routed through OpenRouter
-   (`deepseek/*`, `z-ai/*`, `openai/*` per `/model/info`): HTTP 402
-   "upstream provider declined for a billing reason".
-   Reliable groups observed: `apporo/gpt-*`, `chatgpt-pool/gpt-*`,
+1. **Most gateway models fail for upstream reasons, not wiring.**
+   Probing all 81: **24 answer**. The rest fail upstream: some upstream
+   providers refused the requests at the time.
+   Reliable groups observed: `api-gateway/gpt-*`, `pool/gpt-*`,
    `qwen3-4b-*` (local GPU), several `:free` models.
 2. **A default in `settings.json` needs both keys** (pi 1.4.0;
    corrected 2026-11-10 — this note used to say `pi -p` ignores `defaultModel`).
    Pi starts with the saved default only when `defaultProvider` *and*
    `defaultModel` are set (`core/model-resolver.js`, `findInitialModel`), which
    is what pi-web's "set as default" writes. Without them it takes the first
-   catalog entry — `anthropic/claude-fable-5.1` here, one of the no-credit ones.
-   With both, a bare `pi -p` used `litellm/apporo/gpt-6-sol` (2026-11-09, on an
+   catalog entry — `anthropic/claude-fable-5.1` here, one of the models that fail upstream.
+   With both, a bare `pi -p` used `litellm/api-gateway/gpt-6-sol` (2026-11-09, on an
    H618 board). `pi-agent-litellm probe --apply` now writes them, and
    `pi-agent-litellm default MODEL` sets them; see the H618 section below.
 3. **Using Pi *through Omnigent* needs two files that `models.json` does not
@@ -135,16 +132,16 @@ Verified on the Linux host:
 4. **Prune dead models, or every unqualified Pi run fails.** Pi's automatic
    selection takes the **first** entry in the provider's model list, and the
    gateway's alphabetically first model (`anthropic/claude-fable-5.1`) is one
-   of the no-credit ones — so `pi -p`, and Omnigent's own verification, both
+   of the dead ones — so `pi -p`, and Omnigent's own verification, both
    died with `PROVIDER_PAYMENT_REQUIRED` while 23 working models sat further
    down the list. `pi-agent-litellm probe --apply` tests every model and keeps
    only the ones that answer (81 → 24 here), which makes the automatic default
    a working model and the Omnigent picker honest.
 
    Two gaps in that, found on the H618 boards (section below): the probe asked
-   for 96 output tokens, and OpenRouter decides from `max_tokens` whether the
-   credit left covers a request, so models passed it that refused every real
-   turn with 402; and a later `refresh` put the dead models back on top. Since
+   for 96 output tokens, and an upstream provider can decide from `max_tokens`
+   whether it accepts a request, so models passed it that refused every real
+   turn; and a later `refresh` put the dead models back on top. Since
    2026-11-10 the probe asks each model for the output Pi will ask it for, and
    `--apply` also writes Pi's default, which a refresh leaves alone.
 
@@ -259,7 +256,7 @@ Linux path; the Darwin block of `pi-web-start.sh` is a no-op on Linux even with 
 
 Not covered: the real `ai.omnigent.host` job's shutdown behaviour; the real plugin's `repair` (faked
 from its source); the server's real reaction to a reused host id; Omnigent.app at run time; macOS
-privacy prompts for the new host program; a real reboot mid-cutover; the maintainer's own MacBook.
+privacy prompts for the new host program; a real reboot mid-cutover; a real MacBook.
 
 ## The `pi` wrapper under session home — validated 2026-11-03
 
@@ -291,7 +288,7 @@ Measured on real Macs rather than in a sandbox (the commands are in OPERATIONS-G
   Downloads (and `AllFiles` denied), the other *not decided* -- the preflight agrees with the
   unified log wherever the log has an answer;
 - the v0.2.4 payload installed by `installer -pkg` over the cut-over MacBook: all nine stages, exit 0;
-  config, receipt, state file, journal, the parked plists and the owner's `~/.pi/agent` byte-for-byte the
+  config, receipt, state file, journal, the parked plists and the user's `~/.pi/agent` byte-for-byte the
   same; the host process kept running (same pid); the server still showed the same host row and all
   16 conversations bound; Claude and Pi verified afterwards; memory never below 33% free, the two
   Apple review demos running throughout.
@@ -311,7 +308,7 @@ review demo containers were read every 30 seconds.
 |---|---|---|---|
 | 11-03 17:42-17:50 | M1, 16 conversations | `uncutover`; then a `cutover` cut off after its repair step (the worker, its sleep and the adopted host `kill -9`, their launchd jobs booted out) and both plists bootstrapped in one call, a login with a leftover worker; then `cutover` again | `ROLLED BACK - uncutover requested` in 31 s. The cut-off run: `ROLLED BACK - an earlier run was interrupted`, 22 s after the "login", the old host back online. The last `cutover`: `OK` in 44 s, the host it started with umask 022. The server list (host row and 16 conversations) was identical to the one taken before, after every step; Claude and Pi answered. Memory never below 33% free, the demos running throughout |
 | 11-05 15:23-15:25 | M1 | the published v0.2.5 arm64 pkg, `sudo installer`, over the cut-over install | exit 0, "The upgrade was successful", about 2 min; nine stages OK, no error line in the install log; the host kept its pid; the server list identical before, after, and after the engine checks; umask 022; Claude and Pi answered. The plugin's `state.json` read phase `error` right after the install (the false HOST_PROCESS_MISSING that v0.2.6 removes) and `needs-verification` again once the engines had been checked |
-| 11-05 15:34 | M2, 37 conversations | `pi-agent-session-home restart`, started by a job that waited until no conversation was answering | `RESULT: OK`; the host's umask 077 to 022 (the directory it makes: mode 700 to 755), the v0.2.4 fix now measured on this Mac too; the 37 conversations still bound; Claude and Pi answered |
+| 11-05 15:34 | M2, 37 conversations | `pi-agent-session-home restart`, started by a job that waited until no conversation was answering | `RESULT: OK`; the host's umask 077 to 022 (the directory it makes: mode 700 to 755), the v0.2.4 fix now measured on the M2 too; the 37 conversations still bound; Claude and Pi answered |
 | 11-06 07:13-07:16 | M1 | the published v0.2.7 arm64 pkg (sha256 `c07f5ace39f6...ab6ac8`), `sudo installer`, over the cut-over install | exit 0 in 2 min 14 s, "The upgrade was successful", nine stages OK, 0 error lines in 272 log lines. The host kept its pid (up 2 days 13 hours); host row and 16 conversations identical before, after, and after the engine checks; umask 022; Claude and Pi answered, and the host offers Pi's models (61). Config, receipt, session-home state, journal, the service's plist and the parked plists byte for byte the same; only `state.json` (the plugin rewrites it at each start), the scripts the release changed and the payload version differ |
 | 11-06 07:27-07:30 | M2, 37 conversations, two of them in status `running` | the payload of that same pkg: `install.sh` run as the pkg's postinstall runs it (same environment variables, a login shell, the pinned pi-web URL and sha256) but as the user, without `sudo`: no pkg receipt, no `/usr/local/lib/woow-pi-agent` | exit 0 in 179 s, nine stages, 0 error lines. The 11 processes listed before (the host, tmux servers, claude) all still running, the host with the same pid; both `running` conversations still were afterwards, one of them the session that had scheduled the upgrade, which kept answering throughout; 37 conversations before and after, none missing (one idle conversation started a turn on its own, the only status change); umask 022; the installed scripts equal the payload's; the service's plist unchanged; Claude and Pi answered |
 
@@ -440,7 +437,7 @@ With the fixes:
 - The agent's own `git` in that Claude session, tools away: `command -v git` names the stand-in, `git --version` says `git: this Mac has no Command Line Tools. To install them: xcode-select --install`, exit 127. Tools back, the same session, not restarted: `git version 2.39.5 (Apple Git-154)`, exit 0, through the stand-in. A new session with the tools: `/usr/bin/git`, and the stand-in not on `PATH`.
 - Before the fixes, real sessions with all three engines each ran one command through their own tool and replied, in 14 to 28 s. The dialog did not hold anything up: the stub fails at once.
 - An exec trace (`fs_usage -w -f exec -e fs_usage`) shows the host's python running `bin/claude` twice about every 3 minutes (18:48:22, 18:51:22, and 19:27:22 in a later run; once also at 19:25:22, right after a session had ended), with the dialog up within a second of each before the fix. What it runs them for was not identified. It takes a running host: the from-zero install has none, and no dialog in its first boot.
-- `claude -p` on that Mac answers "Your organization has disabled Claude subscription access for Claude Code" with or without the tools, so it never did a turn. Its `git` calls come before that. The Claude sessions, which run the TUI, are not affected.
+- `claude -p` on that Mac was refused by the service with or without the tools, so it never did a turn. Its `git` calls come before that. The Claude sessions, which run the TUI, are not affected.
 - As shipped, libpython's install name is `@rpath/libpython3.12.dylib`. uv renames it to the full path; the stand-in leaves it. The interpreter links `@rpath/libpython3.12.dylib` and finds it through its own rpath, so it runs either way (`import ssl` on one never renamed).
 
 What misled these measurements, for the next person:
@@ -463,11 +460,11 @@ Found while testing v0.3.0-rc.3 (linux-arm64; pi 1.4.0, Claude Code 2.1.296, Cod
 
 | on the boards | change |
 |---|---|
-| `anthropic/claude-fable-5.1` and `claude-sonnet-5.5`, through OpenRouter, passed `probe --apply`, then answered every real Pi turn with LiteLLM HTTP 402 "The upstream provider declined the request for a billing reason". Asked directly (11-10), `anthropic/claude-haiku-5.5` took `max_tokens` 16 and refused 8000 | the probe asks each model for as much output as Pi will ask it for (its `maxTokens`, else Pi's 16384, cut to the window as Pi cuts it), in `max_completion_tokens` as Pi sends it, still with a one-line prompt |
-| `models.json` had only `{id}`, so Pi assumed a 128000-token window and asked for 16384 output tokens: `litellm/qwen3-4b-cluster1` (24,576 tokens) behind an MCP server's ~8.2k-token tool prompt failed every turn with `ContextWindowExceededError` | `set` and `refresh` take `contextWindow` and `maxTokens` from LiteLLM's `GET /v1/model/info` (`max_input_tokens`, `max_output_tokens`, the smallest across a model's deployments): `maxTokens` is the model's limit, at most half the window and at most 16384. No `/model/info`: entries as before, with a warning |
-| with no default Pi took the first model listed, the 402 one, so `pi -p`, Paseo's Pi and Omnigent's pi-native failed out of the box. With `defaultProvider` + `defaultModel` in `settings.json` a bare `pi -p` used `litellm/apporo/gpt-6-sol` | `pi-agent-litellm default MODEL`; `probe --apply` keeps a default that still answers, else makes the first model that answered the default and says so, and applies nothing when no model answered |
+| `anthropic/claude-fable-5.1` and `claude-sonnet-5.5`, through OpenRouter, passed `probe --apply`, then answered every real Pi turn with a LiteLLM error: the upstream provider declined the request. Asked directly (11-10), `anthropic/claude-haiku-5.5` took `max_tokens` 16 and refused 8000 | the probe asks each model for as much output as Pi will ask it for (its `maxTokens`, else Pi's 16384, cut to the window as Pi cuts it), in `max_completion_tokens` as Pi sends it, still with a one-line prompt |
+| `models.json` had only `{id}`, so Pi assumed a 128000-token window and asked for 16384 output tokens: `litellm/qwen3-4b-local` (24,576 tokens) behind an MCP server's ~8.2k-token tool prompt failed every turn with `ContextWindowExceededError` | `set` and `refresh` take `contextWindow` and `maxTokens` from LiteLLM's `GET /v1/model/info` (`max_input_tokens`, `max_output_tokens`, the smallest across a model's deployments): `maxTokens` is the model's limit, at most half the window and at most 16384. No `/model/info`: entries as before, with a warning |
+| with no default Pi took the first model listed, one that the upstream provider declined, so `pi -p`, Paseo's Pi and Omnigent's pi-native failed out of the box. With `defaultProvider` + `defaultModel` in `settings.json` a bare `pi -p` used `litellm/api-gateway/gpt-6-sol` | `pi-agent-litellm default MODEL`; `probe --apply` keeps a default that still answers, else makes the first model that answered the default and says so, and applies nothing when no model answered |
 | the Paseo daemon runs `claude --version` and `codex --version` every 17.3 s, each also running the shared MCP/skills sync: about 6% of the 4-core board, about 60% of its idle CPU | the wrappers skip the sync when every argument is `--version`, `-v`, `-V`, `--help` or `-h` |
-| in long-lived Omnigent claude-native sessions Claude Code ran `npm install -g @anthropic-ai/claude-code` about every 30 minutes, ~330 MB written to eMMC each time; 2.1.319, then 2.1.321, landed in `node/lib/node_modules` next to the pinned 2.1.296, which the wrapper kept running | `DISABLE_AUTOUPDATER=1` in `pi-agent-env.sh`; a value the caller set wins |
+| in long-lived Omnigent claude-native sessions Claude Code ran `npm install -g @anthropic-ai/claude-code` about every 30 minutes; 2.1.319, then 2.1.321, landed in `node/lib/node_modules` next to the pinned 2.1.296, which the wrapper kept running | `DISABLE_AUTOUPDATER=1` in `pi-agent-env.sh`; a value the caller set wins |
 | 11-09: the Omnigent plugin's GitHub release asset answered HTTP 504 to all five curl tries and the install stopped | `fetch_verify` uses a copy from `PI_AGENT_ASSET_CACHE` when there is one (sha256 still checked); retries 10 s apart, up to 10 within 300 s |
 
 The suites, on Ubuntu 24.04 x86_64 in temp trees under `env -i` (the host's own install was not touched):
@@ -480,9 +477,9 @@ The suites, on Ubuntu 24.04 x86_64 in temp trees under `env -i` (the host's own 
 
 What the real Pi did in R (the stub gateway counts a token as 4 characters, Pi estimates 3.5):
 
-- `pi --list-models`: `qwen3-4b-cluster1` 24.6K / 12.3K; a model with no limits 128K / 16.4K.
+- `pi --list-models`: `qwen3-4b-local` 24.6K / 12.3K; a model with no limits 128K / 16.4K.
 - a bare `pi -p`: the model in `settings.json`, asked for 16384.
-- `qwen3-4b-cluster1` with a one-line prompt: asked for 12288, what the probe asks for. With ~8.2k tokens of tool prompt:
+- `qwen3-4b-local` with a one-line prompt: asked for 12288, what the probe asks for. With ~8.2k tokens of tool prompt:
   asked for 9338, 20,218 tokens in all, and answered. The same turn with the entry as main writes it (`{id}`): asked
   for 16384, 27,264 tokens in all, over the 24,576 — the boards' `ContextWindowExceededError`.
 
@@ -639,7 +636,7 @@ For this change the owned Ubuntu acceptance had not run since 2026-12-05, becaus
 
 ```sh
 PI_TEST_OMNIGENT_PYTHON=$PA/data/omnigent-plugin/uv/tools/omnigent/bin/python \
-PI_TEST_SHARED_ARCHIVE=$PWD/candidate-packages/woowtech-pi-agent-shared-runtime-0.1.7-antigravity.0.tgz \
+PI_TEST_SHARED_ARCHIVE=$PWD/candidate-packages/woowtech-pi-agent-shared-runtime-0.1.7-antigravity.1.tgz \
 PI_TEST_SDK_ROOT=$PA/piweb/lib/node_modules/@agegr/pi-web PI_TEST_NODE_MODULES=$PA/shared-runtime/node_modules \
   node --test tests/antigravity-session.test.mjs
 ```
@@ -1502,7 +1499,7 @@ Written and run by an AI agent (a fixer of the workflow); no person has read the
 
 **Mutations.** 19 deliberate changes, each made in a scratch copy of the patched files and run against the checks cut out of the suite: reading the status table again; ignoring the turn slot, the queued messages or the ingest line (each alone); no wait for the harness, a wait of 30 s, a function that never reads the harness again, that waits when nothing is in flight, or that does not count the ingest line as "in flight"; an unknown harness answered with the release's `(None, None)`, with a 200, or with another error code; a handler that ignores `started` or trusts one from the future; `app.py` without the call, without its unpacking, without `started`, or with the refusal dropped; the function left out of the controls. **All 19 were caught**: 15 by the handler's run alone, one by it and two name checks of section G (`app.py` without `started`), one by it, the name check of `app.py` and the count of wiring points (`app.py` without the call), one by the name check of `app.py` and the count (`app.py` without the unpacking), and one by the count alone (the function left out of the controls); the unchanged files pass the same checks. The mutants are scratch scripts and are not in the repository.
 
-**The fourth real agy run** (the arrangement and the numbers are in `docs/OMNIGENT-PATCHES.md`, "A fourth real run"; real agy 1.5.25 in real tmux, a host started the way the plugin starts it with the kit's five patches applied to an environment built from the hash lock, a loopback copy of a 0.23.0 server's code, the page's calls replayed over HTTP; no real browser, no Mac, no real server; **the account's quota was used up, so no turn ran on a model**):
+**The fourth real agy run** (the arrangement and the numbers are in `docs/OMNIGENT-PATCHES.md`, "A fourth real run"; real agy 1.5.25 in real tmux, a host started the way the plugin starts it with the kit's five patches applied to an environment built from the hash lock, a loopback copy of a 0.23.0 server's code, the page's calls replayed over HTTP; no real browser, no Mac, no real server; **the provider refused every turn, so no turn ran on a model**):
 
 | case | the text before 2026-12-19, put back as the control | this text |
 |---|---|---|
@@ -1544,7 +1541,7 @@ the same text, byte for byte, as in the earlier rounds: the review record is wri
 
 **Not run.**
 - **A real browser, a Mac**, and a real Omnigent server: the page's calls were replayed over HTTP against a loopback copy of a server's code.
-- **A turn that really runs on a model** (the account's quota was used up), **the replay of a long history that overlaps the typing** (not reproduced in the 10 wake picks of the fourth run, 5 on the text before and 5 on this one), **a wake that resumes without the test bed's help**, **`session_not_ready` on a real agy** (shown with fakes), **an agy approval prompt**, **the race of a pick and a message at almost the same time since agy's answer is taken as soon as it is seen**, other agy versions, and a host that `install.sh` installed.
+- **A turn that really runs on a model** (the provider refused every turn), **the replay of a long history that overlaps the typing** (not reproduced in the 10 wake picks of the fourth run, 5 on the text before and 5 on this one), **a wake that resumes without the test bed's help**, **`session_not_ready` on a real agy** (shown with fakes), **an agy approval prompt**, **the race of a pick and a message at almost the same time since agy's answer is taken as soon as it is seen**, other agy versions, and a host that `install.sh` installed.
 - **The upgrade rehearsal** (A, B, G1 to G4, K, R1 to R3) was **not run again**: it replaces Omnigent with the real uv and the plugin's archive, and neither the plugin nor its archive nor any pin of the installer changed in this round (the plugin's 46 members are the same). The one place where it touches this round's files is the `--check` of the kit's patches after scenario A's replacement; the same patches were applied with `--strict` to an environment built from the hash lock for the real agy run, and ran in the suites above against the real 0.23.0 package.
 - The plugin's own suites (the plugin was not changed), the genuine Ubuntu acceptance, and the other items of "Not run" of the integration of round 4 stand as they are.
 
@@ -1573,7 +1570,7 @@ Written and run by an AI agent (a fixer of the workflow); no person has read the
 
 **Mutations.** 20 deliberate changes, each made in a scratch copy of the patched file and run against the checks cut out of the suite (the run of the patched function): the name required again; the id only at the end of the row, or only at the start of the last field; a line that holds only the id taken for a row; the list's name not taken for agy's answer; any answer taken for the model's, or one that only has to start with the name; the old guard for the rows under the box; the wait ending as "not shown" whatever is on the screen; no `input_changed` and no `list_not_open` for a row on the screen; Enter without the key hint, for a row that is not highlighted, or with a box that does not read the command; a stale answer counted; the box's own row taken for a row of the list; the whole row (the id too) taken for the name; the name of any listed row taken for agy's answer; the box check dropped from the end of the wait; `row_not_selected` lost. **All 20 were caught**, each by 1 to 21 lines of the run's output (the first attempts at two of them survived, an Enter-without-the-box-check mutant because the scenario was highlighting the wrong row, and a name slice that was garbage; the scenarios and the code were corrected and the 20 were run again against the final text of the function). The mutants are scratch scripts and are not in the repository.
 
-**The fifth real agy run** (the arrangement and the numbers are in `docs/OMNIGENT-PATCHES.md`, "A fifth real run"; real agy 1.5.25 in real tmux, a host started the way the plugin starts it with the kit's five patches applied to an environment built from the hash lock, a loopback copy of a 0.23.0 server's code, the page's calls replayed over HTTP; no real browser, no Mac, no real server; **the account's quota was still used up, so no turn ran on a model**; one wrapper of the test bed that changed the output of `agy models` only, and only when told to):
+**The fifth real agy run** (the arrangement and the numbers are in `docs/OMNIGENT-PATCHES.md`, "A fifth real run"; real agy 1.5.25 in real tmux, a host started the way the plugin starts it with the kit's five patches applied to an environment built from the hash lock, a loopback copy of a 0.23.0 server's code, the page's calls replayed over HTTP; no real browser, no Mac, no real server; **the provider still refused every turn, so no turn ran on a model**; one wrapper of the test bed that changed the output of `agy models` only, and only when told to):
 
 | case | the text of round 5, put back as the control | this text |
 |---|---|---|
@@ -1581,7 +1578,7 @@ Written and run by an AI agent (a fixer of the workflow); no person has read the
 | the same, `agy models` made to say `Gemini 4 Hydrogen (X)` while agy's list said `Gemini Hydrogen (X)` | **0 of 3**: 503 after 8.6 to 12.6 s, five pairs of keystrokes, nothing submitted | 5 of 5 switched in 4.0 to 4.7 s |
 | the same, `agy models` made to say `Model Hydrogen - tier X` | not run | 4 of 4 switched in 4.7 to 5.2 s |
 | a pick on an idle agy, one tier at a time (Hydrogen high, xhigh, medium, low), and the model that is already set | not run | 4 of 4 switched (2.2 s with a cold catalog, then 0.6 s), "already set" answered 200 in 0.6 s |
-| the way back to the starting model | not run | 200 in 4.3 s after a restart of the host and a `stop_session`; footer and the server's selection agree |
+| the way back to the starting model: one of the 22 first actions on a woken conversation above, shown on its own (the rows above add up to the 27) | not run | 200 in 4.3 s after a restart of the host and a `stop_session`; footer and the server's selection agree |
 
 27 picks of this text, 27 answered 200, with the command typed once and Enter pressed once (7 needed the one pair of keystrokes of the empty list); after each pick the footer of agy's pane and the server's selection were on the requested model. 22 of the 27 were the first action on a woken conversation (16 Hydrogen, 6 Helium; the runner's log says `resume=True` for each wake, and the 19 list screens that were kept all show the conversation's earlier message above the box). agy's answer used the spelling of its own list in all 27, also in the 10 picks in which `agy models` had been made to spell the names otherwise, which is what the second name of step 5 is for. In the picks without the wrapper agy's list and `agy models` agreed on the spelling by themselves: the case of the other test (a list and a catalog that disagree) was **made on purpose**, not seen again.
 
@@ -1605,7 +1602,7 @@ the same text, byte for byte, as in the earlier rounds: the review record is wri
 
 **Not run.**
 - **A real browser, a Mac**, and a real Omnigent server: the page's calls were replayed over HTTP against a loopback copy of a server's code.
-- **A turn that really runs on a model** (the account's quota was used up), **the replay of a long history that overlaps the typing**, **`session_not_ready` on a real agy** (shown with fakes), **an agy approval prompt**, **the window after an agent reset** (N5-1: read in the code, not tried), **an agy turn of its own that starts between the read of its footer and Enter** (N5-3: a known limit, not tried), other agy versions, and a host that `install.sh` installed.
+- **A turn that really runs on a model** (the provider refused every turn), **the replay of a long history that overlaps the typing**, **`session_not_ready` on a real agy** (shown with fakes), **an agy approval prompt**, **the window after an agent reset** (N5-1: read in the code, not tried), **an agy turn of its own that starts between the read of its footer and Enter** (N5-3: a known limit, not tried), other agy versions, and a host that `install.sh` installed.
 - **The upgrade rehearsal** (A, B, G1 to G4, K, R1 to R3) was **not run again**: neither the plugin nor its archive nor any pin of the installer changed in this round (the plugin's installed members are the same), and the one place where the rehearsal touches the kit's patches is the `--check` after scenario A's replacement, which the suites above run against the real 0.23.0 package.
 - The plugin's own suites (the plugin was not changed), the genuine Ubuntu acceptance, and the other items of "Not run" of the earlier rounds stand as they are.
 
@@ -1614,3 +1611,66 @@ the same text, byte for byte, as in the earlier rounds: the review record is wri
 2. The window after an agent reset (N5-1) and an agy turn of its own between the read of the footer and Enter (N5-3) are known limits of 0.2.19, deferred to 0.2.20, as are the minor findings of the earlier review rounds that were not fixed (see the open items of the integration of round 4); this round did not touch them.
 3. The list and the catalog of a real agy agreed in every pick that was made without the wrapper; a list that spells a name otherwise on its own was met by another test and not seen again here, so what is shown is the fix for it, not how often it happens.
 4. Every line of this section, like the code it tests and the documents it describes, was written and run by AI agents; no person has reviewed any of it.
+
+## 0.2.20 prepared: the model switch reads only what is under agy's input box, `pi-agent doctor` on conversations and on the kit's Omnigent patches, on Linux the patch step before the host, the public content cleaned, the three components built again — 2026-12-19 (Linux x86_64, bash 5.2.21, Python 3.12.3 and 3.12.12, Node 22.23.4, uv 0.12.10, tmux 3.4, systemd 255; a machine shared with other work)
+
+Written and run by AI agents; no person has read the code, the documents or these results. The suites ran under `env -i`, with `HOME` and `TMPDIR` in a scratch directory, no `PI_AGENT_*` variable and a `PATH` without the live installation, `umask 022`, one at a time, in a clean clone made under `umask 022`, in the real environment that CI builds (`bash tests/ci-real-environment.sh`, and `--pi-sdk` over a scratch copy of a Pi Web tree), with `PA_TEST_REQUIRE_REAL=1` and `PA_TEST_OFFLINE=1`; the CI step of the shared runtime, `tests/intel-mac.sh` and the upgrade rehearsal ran with the network, as CI runs them. The Node 22.23.4 (and its npm 10.9.9) that ran is the live installation's own binary, run in place and not changed (a check of the installation's files after the runs found none changed); the Pi Web tree and the Omnigent environment were copies made for the run; the live Pi Agent installation, its host and every server were neither started, stopped, written to nor tested against. The check of the unit order (below) started four transient units in the user's own systemd manager, with names of their own; they ended by themselves and systemd removed them (`--collect`). No real agy and no real host ran in this round. Everything else that was started was stopped by its process id.
+
+**What changed, and where it is checked** (`docs/RELEASE-PREPARATION.md`, "0.2.20", has each change in full).
+
+| change | where it is checked |
+|---|---|
+| the model switch reads agy's list and its key hint only under the input box (R6-1 of the review of 0.2.19), and a host that 0.2.19 patched gets the new function in place | `tests/omnigent-agy-model-switch-patch.sh` (93 checks; 254 scenarios of the function, also on the real 0.23.0 module), `tests/omnigent-patch-composition.sh`, `tests/omnigent-apply-patches.sh` |
+| the AI review of that change: R1 (the new scenarios did not pin every place it changed), R2 (the restart that brings a host-loaded patch is not always enough), R3 (the documents said more than the code about what agy's list is), R4 (the suite's own `wrap()` looped forever on a word longer than the width) | R1: the scenarios added after the review and the mutations below; R2: `pi-agent doctor`'s patch check (next row), the unit order (the row after it) and the documents (`README.md`, `docs/OMNIGENT-PATCHES.md`, `docs/OPERATIONS-GOTCHAS.md` section 28); R3: `docs/OMNIGENT-PATCHES.md`, "Only what is under the box", and a scenario of a box that vanishes; R4: `wrap()` ends |
+| `pi-agent doctor`: only conversation folders are judged; a folder without `owner.pid`, or with one that names no pid, is what is left of a conversation; a conversation resumed since the host started is judged; whether the kit's Omnigent patches are in place and written before the host started, and a problem of the patch step with the patch's own last line | `tests/pi-agent-doctor.test.mjs` (42 tests), and the real Omnigent 0.23.0 package in a scratch install (below) |
+| on Linux `pi-web.service` runs the patch step as its `ExecStartPre=` and the rest of the start as `ExecStart=` (`pi-web-start.sh --omnigent-patches`, `--no-omnigent-patches`), so that the connection service, ordered after it, cannot start the host before the step has ended; the stage `service` refuses a start script of an older kit | `tests/omnigent-fresh-install.sh` (30 checks: the lines of the unit over a root with a blank and over one without, their order, `TimeoutStartSec=180`, `systemd-analyze verify`, the refusal and its control), `tests/omnigent-apply-patches.sh` (115 checks: the three ways of starting the script, each against a whole start as its control), `tests/test_local_resume.py` (the connection service's own `TimeoutStartSec=`, read from its unit), and the real systemd user manager (below) |
+| the public content: M4-1, M4-2, R4K-5, R4P-5 and R4K-6 of the review of 0.2.19, the findings of the AI review of this release's public content, and those of a second AI review (F2, F3: more wording about the maintainers' own accounts in comments and tests, and a real machine in a test) | `tests/host-name.sh` (a made-up host id; 195 checks), `tests/litellm.sh` (generic gateway identifiers, in the same order; 62 with the real Pi modules checks), the owned suites and the pin chain (the documents bound to it) |
+| the second AI review's findings on the code and the tests: F4 (the doctor's header), F5 (every patch runs under `-I -B`), F6 (the patch's own last line), F7 (the doctor's branches that no test reached), F8 (a sentence of `docs/OMNIGENT-PATCHES.md` that no scenario pinned); F9 is left for the next shared runtime | F5: `tests/omnigent-apply-patches.sh` (the flags of every patch's interpreter); F6, F7: `tests/pi-agent-doctor.test.mjs` (the patch's last line and its cut at 240 characters, `--total-timeout 45`, a step stopped by a signal, an output beyond 1 MiB, written 4 s and 6 s after the host started); F8: a scenario with a rule as the first row under the box; the controls below |
+| the three components built again (Omnigent plugin `0.3.46-antigravity.0`, Agent Connect `0.1.30-antigravity.0`, shared runtime `0.1.7-antigravity.1`) | below; `tests/artifact-manifest.test.mjs`, `tests/plugin-patch-coverage.mjs` (with the four older plugins read from the commit of 0.2.19), the CI step of the shared runtime |
+
+**The unit order on a real systemd.** The user manager of this machine (systemd 255) ran two transient units twice, with names of their own and `--collect`. The first ran this kit's `pi-web-start.sh` from a root with a blank in its path, with a stand-in for the patch step that sleeps 4 s and writes the times, and no Pi Web (so the start ends with exit status 127, which the unit counted as success); the second, a one-shot unit ordered after the first (`After=`), queued 1 s after the first, wrote the time it started. With the lines that `install.sh` now writes (`ExecStartPre=-"<root>/bin/pi-web-start.sh" --omnigent-patches`, `ExecStart="<root>/bin/pi-web-start.sh" --no-omnigent-patches`, `TimeoutStartSec=180`), the second unit started 0.03 s after the step ended, the step ran once, and the journal of the first shows the step's line before systemd's "Started" and the start's own word that the step had run as `ExecStartPre=` after it. With the line of 0.2.19 (`ExecStart="<root>/bin/pi-web-start.sh"`), the control, the second unit started 3.02 s before the step ended. Not seen with the installed units on a host, nor with a real Omnigent.
+
+**Mutations and controls.** The first AI review's six deliberate changes of the patched function (the answer and the clean-up of the box reading agy's key hint anywhere on the screen; the bottom of the box found by a forward scan; blank rows before the first row ending the list; with no box, rows taken from anywhere; with no box, the key hint anywhere taken for an open list), each made once in a scratch copy of the patched `bridge.py` and run against the checks of the function: all six fail the suite, each with the scenario that names it, and the unchanged copy passes. The last of them was caught only after one more scenario was added (a terminal that ignores Home and kill-to-end while no box is drawn). The second review ran the 17 changes of the first review's scripts again on the 253 scenarios ("M1" to "M11" and "M13" to "M18", the six above among them): 13 fail the suite and four pass it. "M11" (the rows under the box ending only at the key hint, not at the first frame row) now fails the scenario added for F8, with Enter pressed and `not_confirmed` (its only failing scenario), and the unchanged suite passes 254 scenarios. "M9" (agy's key hint looked for from the top rule of the box, its own row included) the reviewer judged most likely to change nothing on any screen. "M14" and "M15" (`box_bottom` without its fallback to the last rule, and without the paste placeholder) need screens that the suite's fake terminal cannot draw, and the first review had left them aside for that reason. Controls of the new checks, each in a scratch copy: the patch step without `-B` fails the check of the flags (114 passed, 1 failed); the doctor of `a3201b7` fails two subtests of the new suite, the warning's text and the patch's own last line (40 passed, 2 failed); six deliberate changes of the doctor, made one at a time (the total timeout 90 instead of 45, a signal reported as an exit status, an output limit of 4 MiB instead of 1 MiB, the 5 s of the patches-age check as 7 s and as 3 s, the cut at 300 characters instead of 240), each fail exactly one subtest, the one that names that branch, and the unchanged doctor passes 42; without the argument the start script runs the step and goes on with the start (the control in `tests/omnigent-apply-patches.sh`); the unit of 0.2.19 lets the second unit start first (above).
+
+**A third AI review**, of `2cf1bdc` and `5aa627a` (and Agent Connect's `7952404`), found no blocker. Its one major finding is the failure of `tests/test_local_resume.py` above (fixed in `053f8c5`, which it checked). Two statements of `docs/RELEASE-PREPARATION.md` were wrong, two cross references and the reason given for `TimeoutStartSec=180` (systemd times each command of a start on its own), and are corrected. Of its nits, two are written into `docs/RELEASE-PREPARATION.md` now (the "-" of `ExecStartPre=` does not cover a step that systemd stops at `TimeoutStartSec=`; a start now waits for the step), one is from before this release and left for a later version ("Open" below), and three are left as they are (the start's word that the step ran as `ExecStartPre=` is written also when that step failed; `tests/omnigent-fresh-install.sh` pins the order of the two lines, which systemd does not need; the doctor prints a patch's last line without taking out control characters). It reproduced the order on the real systemd user manager (the second unit 0.02 s after the step ended; about 3.6 s before it ended with the lines of 0.2.19), checked with transient units that the "-" covers an exit status, a signal and a missing program but not a timeout, and that systemd times each command on its own (both seen again with transient units when this was written), made 15 deliberate changes (four in the start script and the patch step, four in `install.sh`, six in the doctor, one in the model switch), each of which failed the suite, and found the pin chain of `5aa627a`, `053f8c5` and `ec00bb8` equal to the one it rebuilt. Its run of the native acceptance suite on `5aa627a` had one `TEARDOWN_UNCERTAIN`, in `test_command_failure_output_and_time_bounds`, which passed twice alone.
+
+**`pi-agent doctor` against the real package**, with the doctor, the patch step and the patches of `a3201b7`, in a scratch install with a copy of the real Omnigent 0.23.0 environment (Python 3.12.12): unpatched, `WARN 5 Omnigent patches of this kit are not in place yet` naming all five; after the step (exit status 0, ten `.orig` files), `PASS the Omnigent patches of this kit are in place (5)`, and `--json` has the five under `patches.inPlace` with `writtenAt`; patched by the scripts of 0.2.19 (`ac3c034`) and then given this kit, the WARN names the model switch alone, which the step then writes (one file), after which the doctor passes. No `__pycache__` was written. The changes after `a3201b7` to the doctor are its warning's sentence on the unit order and the patch's own last line beside a problem (checked by the suite above), and to the patch step the `-B` of every patch.
+
+**The three components**, each built with `npm pack --ignore-scripts --offline` from `git archive` of its commit under `umask 022` and `env -i`, with the Node 22.23.4 and npm 10.9.9 above, twice, byte for byte the same. The same steps rebuild, byte for byte, the three packages that 0.2.19 carries (plugin `0.3.45-antigravity.0` from `bf82010`, Agent Connect `0.1.29-antigravity.0` from `cd88692`, shared runtime `0.1.7-antigravity.0` from `d82f9ec`) and the two that the first candidate of 0.2.20 carried (`75f30b1`, `f56248c`):
+
+| package | source commit | sha256 | bytes |
+|---|---|---|---|
+| `woowtech-pi-omnigent-plugin-0.3.46-antigravity.0.tgz` | `78a703396da4aef65052934337ba6ece3cb738ac` | `a31b10f0cea355ee4dc8bf93d6529b01c5e448d11f1e162e59bb5367aad2671f` | 389234 |
+| `woowtech-pi-paseo-0.1.30-antigravity.0.tgz` | `3f10ad1a5d347d77d01d4897bcfde4c196dbf7a4` | `52e3c9199c811cb3abfe9d70abfba7f9816872918f676c2d91ee9966ec2effe1` | 1588278 |
+| `woowtech-pi-agent-shared-runtime-0.1.7-antigravity.1.tgz` | `1a1c1772c0b607856d6fb2d1576da01a3d2208ab` | `103184cedd040cb7361300479ac623593fb1baa6789bbf45e43f3742ac4a6b61` | 74211 |
+
+The 42 files of the shared runtime's package are each the bytes of its source commit. On `78a7033` the plugin's patches verify against Agent Connect `3f10ad1` (`verify-combined`), its tests of the metadata, the combined patch and the runtime pass (34 of 34), and its Python tests pass under the real Omnigent 0.23.0 interpreter (196, OK). The whole suite of the plugin ran on `f464bf5`, the commit before it (whose successor changes only the metadata of the pairing, the default Agent Connect commit of the plugin's CI and two documents): 598 tests, 570 passed, 18 skipped, and the 10 of `tests/ui-installer.test.mjs` failed, which need a private PID namespace that this machine does not give and fail the same way on the plugin's earlier commit `61ee102`. Agent Connect: `npm test` 401 passed, 4 skipped, 0 failed, and its smart-parity, daemon-identity, install-host and bootstrap suites and its type check pass; its commit `7952404`, on top of `3f10ad1`, changes one line of a plan that is not in the package. The shared runtime: its tests pass with the Pi SDK of the pinned Pi Web and the combined patch (70 of 71, one skipped), and the CI step below.
+
+**The kit's matrix** (every suite that `deployment-ci.yml` runs on Linux and the sections above list), on a clean clone of `053f8c5`, made under `umask 022`: 42 runs, one at a time, the clone clean (`git status`) after every run; 40 ended with exit status 0, and the two that hold by design are below (the authority suite and the release check). The 38 suites that print a count checked 2,108 things, among them `tests/omnigent-agy-instructions-patch.sh` 254, `tests/host-name.sh` 195, `tests/disk-preflight.sh` 141, `tests/omnigent-agy-rpc-port-patch.sh` 129, `tests/omnigent-apply-patches.sh` 115, `tests/pi-web-start-rotation.sh` 99, `tests/omnigent-agy-model-switch-patch.sh` 93, `tests/plugin-patch-coverage.mjs` 71 (with the four older plugins read from the commit of 0.2.19), `tests/model-options-hook.sh` 66, `tests/pi-agent-doctor.test.mjs` 42, `tests/test_local_resume.py` 38, `tests/omnigent-fresh-install.sh` 30 and `tests/artifact-manifest.test.mjs` 26. Then, with the network and the real dependencies, on the same clone: the CI step of the shared runtime as `deployment-ci.yml` has it (`bash -eo pipefail`: the sha256 of its archive, `npm ci` from the registry, its distribution test 5 of 5, `tests/antigravity-installer.sh`, the pinned Pi Web from GitHub with the combined patch of the plugin's archive checked against `PIN_OMNIGENT_UI_SHA256`, the shared runtime's tests with that SDK 21 of 21, the kit's tests of the shared distribution, session and sync 18 of 18, and its Antigravity test 9 of 10, the one that needs an installed Omnigent 0.16 skipped as in CI); `tests/antigravity-session.test.mjs` against that shared runtime, 2 of 2; `tests/litellm.sh` with the real Pi modules, 62 of 62 (offline in the matrix, 53 and the one that needs them skipped); `tests/intel-mac.sh` with the network, 33 of 33 (offline in the matrix, 27); and the upgrade rehearsal (`tests/upgrade-rehearsal.sh`, in a short path), scenario A 34 of 34 and scenario B 21 of 21. The CI step of the shared runtime and the session test ran twice: the first time the step found in its scratch directory the Pi Web tree that it had patched in the round before, and `git apply --check` refused the patch there; in a new directory both pass. A first run, on `5aa627a`, was stopped after 27 suites: `tests/test_local_resume.py` failed, because it took the first `TimeoutStartSec=` of `install.sh`, now pi-web.service's 180, for the connection service's 900 (fixed in `053f8c5`, which changes that test alone; in a scratch copy it passes on `install.sh` of `053f8c5` and of `a3201b7` and fails with the connection service's value lowered to 700), and the files that the update of the clone had written were group-writable, so the owned suites held with `SOURCE_INPUT_DRIFT`. The clone was set right and the whole matrix ran again.
+
+**The owned suites**, `/usr/bin/python3` 3.12.3 with `-B`, one at a time: `tests/test_owned_native_acceptance.py` 46 tests OK; `tests/test_owned_process_custody.py` 45, `tests/test_owned_custody_*.py` 66, `tests/test_owned_proc_lifecycle.py` 21 and `tests/test_owned_suite_reaper.py` 23, all OK; `tests/test_owned_ci_authority.py` 78 tests, of which exactly one fails, by design (`test_the_review_page_is_about_the_release_that_version_names`: the review page is still that of 0.2.19). In the matrix above. On `ec00bb8`, the first of the two commits after the matrix's head (below): the authority suite as above, and the native acceptance suite four times, of which two were OK and in two `test_version_probe_has_time_and_output_bounds` failed with `TEARDOWN_UNCERTAIN` (load average 12 to 23, the table of TCP sockets 0.17 to 0.19 MB). The code under that test is that of 0.2.19; the section "0.2.19 integrated" above has the time budgets of these tests and the re-run policy, by which on GitHub a second failure of the same test on the same commit holds the release.
+
+**The owned-acceptance pin chain.** Refreshed with the tools of the integrator and never by hand, three times: for the components built again (`a3201b7`: the row of the shared runtime's `0.1.7-antigravity.0` archive dropped and that of `0.1.7-antigravity.1` added with `regen.py installer --add`, `pluginSha256` and `sharedSha256`, `members.py` (46 members of the installed plugin, 6 of them changed: the changelog, a document, and the two Pi Web patches with their metadata), the constants `INSTALLER` and `SOURCE_LOCK_SHA`, `regen.py chain --write`, then check mode); for the installer inputs that the unit order and the second review changed (`5aa627a`: six rows, no package; `members.py` found no member changed); and after the last change to this file.
+
+**The controller's `release COMMIT`** at `053f8c5` and at `ec00bb8`, in a clean clone made under `umask 022` under `env -i`: the identity checks pass and then it holds, exit status 1, with exactly
+
+```
+HOLD: release: REVIEW_PAGE_NOT_FOR_THIS_VERSION: docs/OWNED-DRAFT-AUTHORITY-REVIEW.md is not about 0.2.20, the release that VERSION names: its title "Source authority of 0.2.19: who reviewed it, and what that does not cover" does not name 0.2.20; its "Accepted by the repository owner on 2026-12-17" sentence does not name 0.2.20. It was written for another release. Rewrite its title and its "Accepted by the repository owner" sentence for 0.2.20, freeze again, and only then build the tag.
+```
+
+**The heads these runs were made at.** The matrix ran on `053f8c5`; the two commits after it change only this file, `docs/RELEASE-PREPARATION.md` (not bound by the pin chain) and the files that the pin chain recomputes. The owned suites and the release check ran again on the first of them, `ec00bb8` (above); a commit cannot hold the runs made on it, so those on the head that ends the series are given with the pull request. The doctor's run against the real package was made with the files of `a3201b7` (the later changes to the doctor and the step are above); the mutations ran on the text of the suite and of the patched function that the commits of the code carry.
+
+**Not run.**
+- **A real agy, a real host and its restart, a real browser, a Mac, Windows**, and a real Omnigent server.
+- **The new unit order with the installed units on a host**: checked with transient units of the real systemd user manager that stand in for the two services (above).
+- **The macOS package build**, the genuine Ubuntu acceptance, and the plugin's `tests/ui-installer.test.mjs` (above); Agent Connect's `verify-smart-tasks`, which needs the registry.
+- Whether systemd passes a restart of `pi-web.service` by `Restart=on-failure` on to the connection service (`PartOf=`): the order was checked at a start only.
+- An interpreter that ships no `.pyc` of its standard library: the `-B` of every patch is checked by the flags its interpreter reports, not by a run on such an interpreter.
+- The other items of "Not run" of the earlier rounds stand as they are.
+
+**Open.**
+1. `docs/OWNED-DRAFT-AUTHORITY-REVIEW.md` is still the review page of 0.2.19 and has to be written for 0.2.20 at release time (`docs/RELEASE-PREPARATION.md` has the checklist); until then the one test of the authority suite fails on purpose and the release check holds with the text above.
+2. The minor findings of the earlier reviews that `docs/RELEASE-PREPARATION.md` lists under "What this release does not change" stay open, and F9 of the second review of this release (the manual live probe of the shared runtime) is left for its next version.
+3. Item 3 of the open items of "Review round 4 of 0.2.19" and item 8 of those of "Integration of review round 4 of 0.2.19" say that test fixtures and one pinned comment still carry names of the maintainers' own services. This release changed them (`tests/litellm.sh`, `tests/test_omnigent_model_options_patch.py`, `rootfs/bin/pi-agent-litellm`, the records in this file and the first comment line of `vendor/omnigent-requirements.lock`); those sections are the records of their round and stay as they were written.
+4. `pa_unit_exec` (`lib/common.sh`), from before this release: an install location with both a blank and a `$` gives units whose commands name no file, and a `%` in a location without a blank is read as a specifier (`docs/RELEASE-PREPARATION.md`, "What this release does not change").
+5. Every line of this section, like the code it tests and the documents it describes, was written and run by AI agents; no person has reviewed any of it.

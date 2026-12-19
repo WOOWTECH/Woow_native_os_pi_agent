@@ -13,7 +13,58 @@ export PI_AGENT_HOME
 DATA_DIR="${PI_AGENT_DATA_DIR}"
 log() { printf '[pi-web] %s\n' "$*"; }
 
+# `pi-web-start.sh --omnigent-patches` runs only the step that patches Omnigent (the block below) and exits 0;
+# `pi-web-start.sh --no-omnigent-patches` runs the start without it. The Linux unit (install.sh, stage service) runs the
+# first as its ExecStartPre= and the second as its ExecStart=: systemd counts the Type=simple pi-web.service as started
+# as soon as ExecStart= is forked, and starts woow-native-connection.service, which starts the host, at that moment --
+# never before ExecStartPre= has ended. So on Linux the step runs once at every start of the unit, and before anything
+# can start the host from the files it writes. Without an argument (launchd on a Mac, `pi-agent start` where there is
+# no systemd, a unit that an older installer wrote) the start runs the step itself, as every release before did. Any
+# other argument is ignored, as before.
+PA_OMNIGENT_PATCHES=run
+case "${1:-}" in
+  --omnigent-patches) PA_OMNIGENT_PATCHES=only ;;
+  --no-omnigent-patches) PA_OMNIGENT_PATCHES=skip ;;
+esac
+
 mkdir -p "${DATA_DIR}/sessions" "${DATA_DIR}/skills" "${HOME}" "${PI_AGENT_HOME}/logs"
+
+# Patch the omnigent the plugin installed (docs/OMNIGENT-PATCHES.md). The kit's Omnigent patches --
+#   omnigent-model-options-patch.py     Pi's picker asks `pi --list-models`, so models a gateway declares in
+#                                       models.json appear (docs/OPERATIONS-GOTCHAS.md section 21)
+#   omnigent-agy-onboarding-patch.py    an unfinished agy first run no longer stops every Antigravity conversation
+#                                       at agy's wizard (section 24)
+#   omnigent-agy-model-switch-patch.py  the host lists agy's models and switches an Antigravity conversation's model
+#   omnigent-agy-rpc-port-patch.py      a conversation finds its own agy port (no early or wrong scan of the host)
+#   omnigent-agy-instructions-patch.py  an agent's instructions reach agy as an always-on rule
+# -- are applied by ONE step, omnigent-apply-patches.py. It holds the list and the order; its header has the contract
+# of a patch and how to add one, so adding a patch does not touch this script.
+# They have to be on disk BEFORE the host starts: a host and its runners load the modules once and keep them for their
+# whole life, and changing files under a running host makes its runner zygote refuse to fork. So the step leaves a
+# patch that a running host cannot use yet for the next start (macOS: the host survives a restart of Pi Web; on Linux
+# it died with the service). Idempotent, version-gated, and it never fails the start. The Linux unit runs this block
+# as its ExecStartPre= and the rest as its ExecStart= (`--omnigent-patches`, `--no-omnigent-patches`, above), so that
+# it has ended before the host can start.
+#
+# It runs under the omnigent tool's OWN interpreter -- the one that imports the patched modules -- not `python3`. On
+# a Mac without the Command Line Tools, /usr/bin/python3 is an installer stub that pops a dialog and fails, and this
+# runs on every service start. Until the plugin has installed omnigent there is nothing to patch, so no tool
+# interpreter simply means skip.
+if [ "$PA_OMNIGENT_PATCHES" = skip ]; then
+  log "the Omnigent patch step ran before this start, as the unit's ExecStartPre="
+else
+# omnigent-patches: begin
+if [ -f "${PI_AGENT_HOME}/bin/omnigent-apply-patches.py" ]; then
+  PY="${PI_AGENT_HOME}/data/omnigent-plugin/uv/tools/omnigent/bin/python"
+  if [ -x "$PY" ]; then
+    "$PY" "${PI_AGENT_HOME}/bin/omnigent-apply-patches.py" \
+      --tool-dir "${PI_AGENT_HOME}/data/omnigent-plugin/uv/tools/omnigent" 2>&1 \
+      | while IFS= read -r line; do log "$line"; done || true
+  fi
+fi
+# omnigent-patches: end
+fi
+if [ "$PA_OMNIGENT_PATCHES" = only ]; then exit 0; fi
 
 # Credential file modes (defence in depth; the plaintext key problem is upstream).
 for f in models.json models-store.json auth.json; do
@@ -47,36 +98,6 @@ export PI_WEB_HOSTNAME="${PI_WEB_HOSTNAME:-127.0.0.1}"
 export PI_WEB_NO_OPEN=1
 export PORT="${PI_WEB_PORT:-30141}"
 export LOG_LEVEL="${LOG_LEVEL:-info}"
-
-# Patch the omnigent the plugin installed (docs/OMNIGENT-PATCHES.md). The kit's Omnigent patches --
-#   omnigent-model-options-patch.py     Pi's picker asks `pi --list-models`, so models a gateway declares in
-#                                       models.json appear (docs/OPERATIONS-GOTCHAS.md section 21)
-#   omnigent-agy-onboarding-patch.py    an unfinished agy first run no longer stops every Antigravity conversation
-#                                       at agy's wizard (section 24)
-#   omnigent-agy-model-switch-patch.py  the host lists agy's models and switches an Antigravity conversation's model
-#   omnigent-agy-rpc-port-patch.py      a conversation finds its own agy port (no early or wrong scan of the host)
-#   omnigent-agy-instructions-patch.py  an agent's instructions reach agy as an always-on rule
-# -- are applied by ONE step, omnigent-apply-patches.py. It holds the list and the order; its header has the contract
-# of a patch and how to add one, so adding a patch does not touch this script.
-# They have to be on disk BEFORE the host starts: a host and its runners load the modules once and keep them for their
-# whole life, and changing files under a running host makes its runner zygote refuse to fork. So the step leaves a
-# patch that a running host cannot use yet for the next start (macOS: the host survives a restart of Pi Web; on Linux
-# it died with the service). Idempotent, version-gated, and it never fails the start.
-#
-# It runs under the omnigent tool's OWN interpreter -- the one that imports the patched modules -- not `python3`. On
-# a Mac without the Command Line Tools, /usr/bin/python3 is an installer stub that pops a dialog and fails, and this
-# runs on every service start. Until the plugin has installed omnigent there is nothing to patch, so no tool
-# interpreter simply means skip.
-# omnigent-patches: begin
-if [ -f "${PI_AGENT_HOME}/bin/omnigent-apply-patches.py" ]; then
-  PY="${PI_AGENT_HOME}/data/omnigent-plugin/uv/tools/omnigent/bin/python"
-  if [ -x "$PY" ]; then
-    "$PY" "${PI_AGENT_HOME}/bin/omnigent-apply-patches.py" \
-      --tool-dir "${PI_AGENT_HOME}/data/omnigent-plugin/uv/tools/omnigent" 2>&1 \
-      | while IFS= read -r line; do log "$line"; done || true
-  fi
-fi
-# omnigent-patches: end
 
 # Session home on macOS (docs/SESSION-HOME.md, docs/MACOS-CUTOVER.md). Linux gets
 # PI_AGENT_SESSION_HOME from a systemd drop-in; launchd has no such thing, so the

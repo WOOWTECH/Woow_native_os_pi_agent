@@ -5,6 +5,7 @@ a plugin bump that leaves one of the four patch scripts behind fails here instea
 """
 import ast
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -28,6 +29,13 @@ PLUGIN_VERSION = pin("PIN_OMNIGENT_PLUGIN_VERSION")
 ARCHIVE = ROOT / ("candidate-packages/woowtech-pi-omnigent-plugin-" + PLUGIN_VERSION + ".tgz")
 ARCHIVE_SHA = pin("PIN_OMNIGENT_PLUGIN_SHA256")
 NODE = shutil.which("node")
+# Plugin 0.3.34, the oldest one the patches still list (test_legacy_warmup_remains), is no longer vendored: kit 0.2.20 took the
+# older archives out of candidate-packages (their documents carried details of the maintainers' own machines). It is read from
+# the commit of kit 0.2.19 (tag v0.2.19), as tests/plugin-patch-coverage.mjs reads the older plugins, and checked by its sha256;
+# this suite already needs the kit's history (test_legacy_warmup_remains reads older scripts with git show).
+LEGACY_COMMIT = "ac3c0345c992203a04c09c7ebc56b6d1d0b25a89"
+LEGACY_MEMBER = "candidate-packages/woowtech-pi-omnigent-plugin-0.3.34.tgz"
+LEGACY_SHA = "e9e80783881f8a036cbf922d2f50fad860dac3bd23e170dda768ab3c56107945"
 PATCHES = ("darwin", "session-home", "host-name-guard", "model-options-hook")
 
 class Consumers(unittest.TestCase):
@@ -38,11 +46,13 @@ class Consumers(unittest.TestCase):
 
     def fixture(self, name="plugin", version=PLUGIN_VERSION):
         p = self.base / name
-        archive = ARCHIVE if version != "0.3.34" else ROOT / "candidate-packages/woowtech-pi-omnigent-plugin-0.3.34.tgz"
-        expected = ARCHIVE_SHA if version != "0.3.34" else "e9e80783881f8a036cbf922d2f50fad860dac3bd23e170dda768ab3c56107945"
-        self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), expected)
+        if version != "0.3.34":
+            raw, expected = ARCHIVE.read_bytes(), ARCHIVE_SHA
+        else:
+            raw, expected = subprocess.check_output(["git", "show", f"{LEGACY_COMMIT}:{LEGACY_MEMBER}"], cwd=ROOT), LEGACY_SHA
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), expected)
         p.mkdir()
-        with tarfile.open(archive, "r:gz") as archive:
+        with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as archive:
             for member in archive.getmembers():
                 self.assertTrue(member.isfile() and member.name.startswith("package/"))
                 rel = Path(member.name.removeprefix("package/"))

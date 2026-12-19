@@ -39,7 +39,9 @@
 #      with its own code and nothing typed; the borders of a table or a code block that agy replays above a box that is not
 #      drawn yet are not the box), the list (never shown, another row highlighted, only the requested row, ids that
 #      are the end or start of other ids, and every row under the box: blank rows between the rows, headings, the same row
-#      twice, a list above the box -- the highlight marker alone can pick there, never "the only row"; and a list that reads
+#      twice; a list drawn above the box, a layout no real agy has shown, is not taken for agy's list at all: kit 0.2.19 let
+#      its highlight marker pick there, and so took a message of the transcript that ends with the id for the highlighted
+#      row and pressed Enter with no list open, R6-1 of its review; and a list that reads
 #      "No matches" because agy's catalog is not loaded after a wake, which agy reads again only at a key: about every 0.8 s a
 #      pair of keystrokes, Backspace and the id's last character, leaves the box as it was and makes agy read it; a catalog
 #      that loads at some moment succeeds, one that never loads gives up cleanly with nothing left in the box, a pair that
@@ -162,14 +164,14 @@ SIX="$ANT/models.py $ANT/bridge.py runner/native_controls.py runner/model_option
 FIVE="$ANT/bridge.py runner/native_controls.py runner/model_option_routes.py host/connect.py runner/app.py"
 golden() { case "$1" in
   "$ANT/models.py")                  echo 50b86826bcee1db7ee4e3636f5a10f03287d840d94bbe600adb73ceb02aa1082;;
-  "$ANT/bridge.py")                  echo cff87c745a54eeb24b099958ae235e1ec119d101c72331e3676f181655d50579;;
+  "$ANT/bridge.py")                  echo de2708667659bcfc971531374a3791fa8abf4c309a9258d167db5d559b3d6e4c;;
   runner/native_controls.py)         echo 474d7c26c048efa5d1bc4633f4ceff2e4d6241d5a9c075e0a5e897c766c71f16;;
   runner/model_option_routes.py)     echo 64ae1d5dc49a8c6e18596227ad46a6082d43aea7ed412719338210aab6a9a972;;
   host/connect.py)                   echo cb6a36cca9f8e65aa25486cfb15945c43dde4c3608b7d1eb02555ec1bb1b6e2c;;
   runner/app.py)                     echo 4691e67fc7f54be559b5bb5bc5c6fb731034010fd8fe9b53bb237ef33fb6ac49;;
 esac; }
 # bridge.py after BOTH patches (either order), and after the onboarding patch alone
-BRIDGE_BOTH=a5b60825ddd17c9372743a5139cca6edefa246582301d4b2a52e066c016fe685
+BRIDGE_BOTH=fc1dc43ea76170a41fd0c9ee86cda61ac57e42c03407f0fce879a5c26ad0cc35
 BRIDGE_ONBOARDING_ONLY=66ab6d9a1b316828dc0ebc8afa14b341a803d11f69882b123ea6bf17ae1690e0
 
 # mktree <dir> [omnigent version] -> prints the site-packages path of a throwaway copy of the stock 0.23.0 files
@@ -341,6 +343,56 @@ if [ "$rc" = 0 ] && is_golden "$sp"; then ok "... and the documented recipe (del
 else no "the documented recovery does not work on the test bed's state" "exit $rc: $out"; fi
 bad=""; for f in $FIVE; do [ "$(sha256_file "$sp/omnigent/$f.orig")" = "$(sha256_file "$FIX/omnigent/$f")" ] || bad="$bad $f"; done
 [ -z "$bad" ] && ok "... and every .orig is the release's own file again" || no "a .orig is not the release's own" "$bad"
+# A host that kit 0.2.19 patched. A new kit does not install Omnigent again (the plugin replaces its Omnigent for another version or a
+# damaged copy only), so such a host still has the function as 0.2.19 inserted it (the fixture below is that very text) and the other
+# five files as this patch leaves them, with the .orig files that 0.2.19's first run kept. That exact text (EARLIER_BRIDGE_FUNCTIONS, by
+# SHA-256) is replaced in its place: one file is written, its bytes are a fresh patch's (alone and with the onboarding patch), the .orig
+# stays, and --check says the patch is needed. Text that is neither this patch's nor an earlier kit's is still refused, also when it is
+# the 0.2.19 text with one character changed. Before this, the patch refused the 0.2.19 function at every start and kept it.
+OLDFN0219="$HERE/tests/fixtures/omnigent-0.23.0-agy-model-switch.kit-0.2.19.inject_model_command.py.txt"
+[ -f "$OLDFN0219" ] || die "missing $OLDFN0219 (the function as kit 0.2.19 inserted it)"
+if pyt "$PATCH" "$OLDFN0219" <<'PYEOF'
+import hashlib, importlib.util, sys
+spec = importlib.util.spec_from_file_location("patch", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+old = open(sys.argv[2], encoding="utf-8").read()
+assert m.EARLIER_BRIDGE_FUNCTIONS.get(hashlib.sha256(old.encode("utf-8")).hexdigest()) == "kit 0.2.19", "the fixture is not the text the table names"
+assert old.startswith("def inject_model_command(") and old != m.BRIDGE_FUNCTION_SOURCE, "the fixture is this patch's own text"
+assert len(m.EARLIER_BRIDGE_FUNCTIONS) == len(set(m.EARLIER_BRIDGE_FUNCTIONS)) and hashlib.sha256(m.BRIDGE_FUNCTION_SOURCE.encode("utf-8")).hexdigest() not in m.EARLIER_BRIDGE_FUNCTIONS
+PYEOF
+then ok "EARLIER_BRIDGE_FUNCTIONS names the 0.2.19 fixture (kit 0.2.19), and not this patch's own text"; else no "EARLIER_BRIDGE_FUNCTIONS and the 0.2.19 fixture" "$(pyt_err)"; fi
+# to_kit <site-packages> <text file>: bridge.py with this patch's function replaced by the text of the file (a host an earlier kit patched)
+to_kit() { pyt "$PATCH" "$1/omnigent/$ANT/bridge.py" "$2" <<'PYEOF'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("patch", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+text = open(sys.argv[2], encoding="utf-8").read()
+assert text.count(m.BRIDGE_FUNCTION_SOURCE) == 1
+open(sys.argv[2], "w", encoding="utf-8").write(text.replace(m.BRIDGE_FUNCTION_SOURCE, open(sys.argv[3], encoding="utf-8").read(), 1))
+PYEOF
+}
+sp="$(mktree "$WORK/d-kit0219")"; run --site-packages "$sp" >/dev/null; to_kit "$sp" "$OLDFN0219" || no "could not build the 0.2.19 state" "$(pyt_err)"
+[ "$(sha256_file "$sp/omnigent/$ANT/bridge.py")" = cff87c745a54eeb24b099958ae235e1ec119d101c72331e3676f181655d50579 ] \
+  && ok "the 0.2.19 state is the bridge.py that kit 0.2.19's patch gave (its pinned bytes, cff87c74...)" || no "the 0.2.19 state is not 0.2.19's bridge.py" "$(sha256_file "$sp/omnigent/$ANT/bridge.py")"
+before="$(snap "$sp")"; out="$(run --site-packages "$sp" --check)"
+case "$out" in *"needs the patch (1 files: omnigent/$ANT/bridge.py)"*) [ "$(snap "$sp")" = "$before" ] && ok "0.2.19's function: --check says the patch is needed for bridge.py alone, and writes nothing" || no "--check on the 0.2.19 state wrote" "$out";; *) no "--check on the 0.2.19 state" "$out";; esac
+out="$(run --site-packages "$sp" --strict)"; rc=$?
+others_same() { diff <(printf '%s\n' "$1" | grep -v " ./omnigent/$ANT/bridge.py\$") <(snap "$2" | grep -v " ./omnigent/$ANT/bridge.py\$") >/dev/null; }
+if [ "$rc" = 0 ] && case "$out" in *"patched omnigent 0.23.0 (1 files)"*) true;; *) false;; esac && is_golden "$sp" && others_same "$before" "$sp"; then
+  ok "... replaced in its place: one file written, all six are the tested bytes (a fresh patch's), nothing else changed"
+else no "the 0.2.19 state is not brought to this patch's bytes" "exit $rc: $out"; fi
+[ "$(sha256_file "$sp/omnigent/$ANT/bridge.py.orig")" = "$(sha256_file "$FIX/omnigent/$ANT/bridge.py")" ] && ok "... and bridge.py.orig is still the release's own file" || no "bridge.py.orig changed"
+case "$(run --site-packages "$sp")" in *"already patched"*) ok "... and the next run says already patched";; *) no "after the replacement, the next run" "$(run --site-packages "$sp")";; esac
+sp="$(mktree "$WORK/d-kit0219-onb")"; "$PY" -I -B "$ONBOARDING" --site-packages "$sp" >/dev/null 2>&1; run --site-packages "$sp" >/dev/null; to_kit "$sp" "$OLDFN0219"
+[ "$(sha256_file "$sp/omnigent/$ANT/bridge.py")" = a5b60825ddd17c9372743a5139cca6edefa246582301d4b2a52e066c016fe685 ] || no "the 0.2.19 state with the onboarding patch is not 0.2.19's bridge.py of both" "$(sha256_file "$sp/omnigent/$ANT/bridge.py")"
+run --site-packages "$sp" >/dev/null
+[ "$(sha256_file "$sp/omnigent/$ANT/bridge.py")" = "$BRIDGE_BOTH" ] && ok "with the onboarding patch as well (0.2.19's bridge.py of both, a5b60825...): the bytes both patches give now" || no "the 0.2.19 state with the onboarding patch" "$(sha256_file "$sp/omnigent/$ANT/bridge.py")"
+sp="$(mktree "$WORK/d-kit0219-noorig")"; run --site-packages "$sp" >/dev/null; to_kit "$sp" "$OLDFN0219"; rm -f "$sp/omnigent/$ANT/bridge.py.orig"; run --site-packages "$sp" >/dev/null
+[ ! -e "$sp/omnigent/$ANT/bridge.py.orig" ] && is_golden "$sp" && ok "... and with its .orig gone, the 0.2.19 file is not kept as one (it is not the release's own)" || no "a missing bridge.py.orig on the 0.2.19 state"
+"$PY" -I -B -c 'import sys; t = open(sys.argv[1], encoding="utf-8").read(); open(sys.argv[2], "w", encoding="utf-8").write(t.replace("raise give_up(", "raise  give_up(", 1))' "$OLDFN0219" "$WORK/oldfn-changed.txt"
+if cmp -s "$OLDFN0219" "$WORK/oldfn-changed.txt"; then no "could not change the 0.2.19 text"; else
+  sp="$(mktree "$WORK/d-kit0219-changed")"; run --site-packages "$sp" >/dev/null; to_kit "$sp" "$WORK/oldfn-changed.txt"
+  before="$(snap "$sp")"; out="$(run --site-packages "$sp")"
+  case "$out" in *"already has a different inject_model_command"*) [ "$(snap "$sp")" = "$before" ] && ok "the 0.2.19 text with one character changed: refused, nothing written" || no "a changed 0.2.19 text: written" "$out";; *) no "a changed 0.2.19 text" "$out";; esac
+fi
 # the guards leave every byte alone, and a package that was not touched has no .orig either
 sp="$WORK/d-omnigent-0-16-0/lib/python3.12/site-packages"
 [ -z "$(find "$sp" -name '*.orig' | head -1)" ] && ok "a refusal leaves no .orig behind" || no "a refusal left an .orig"
@@ -714,7 +766,7 @@ def wrap(text, width, style="word", indent=2):
     while len(rest) > width:
         if style == "word":
             cut = rest.rfind(" ", 1, width + 1)
-            if cut <= 0:
+            if cut <= len(rest) - len(rest.lstrip(" ")):     # no space after the leading blanks: cut the word (it looped forever)
                 cut = width
             rows.append(rest[:cut].rstrip())
             rest = " " * indent + rest[cut:].lstrip()
@@ -797,15 +849,20 @@ class FakeAgy:
     agy's catalog is there from that many seconds after the start, and the list is read again, with what agy knows then, only when a key
     arrives -- before that it reads "No matches"). What goes wrong with a keystroke pair (Backspace, then one character): refresh_garble
     ("drop": the character is lost, "wrong": another one arrives, "double": Backspace deletes two characters), refresh_lag (the character
-    arrives that many seconds late). busy_after_enter: agy is busy from Enter on (a message was sent right after the pick). hooks: functions
-    (terminal, tmux arguments) called after every tmux call; a scenario uses them to make something happen at a moment."""
+    arrives that many seconds late). busy_after_enter: agy is busy from Enter on (a message was sent right after the pick). blank_under_box:
+    nothing is drawn under the box while it holds text and no list is open (no footer either; a layout that no capture of a real agy has
+    shown, the one of R6-1 of the 0.2.19 review). gap_above_list: that many blank rows between the box and the rows of an open list.
+    box_vanishes: while the box holds text, the pane shows only the header and the transcript (no rule, no box, no footer; no capture
+    shows it). under_box: rows drawn under the box while it holds text and no list is open (a layout no capture shows; a scenario
+    draws a frame row there with rows under it that look like a list, and the key hint). hooks: functions (terminal, tmux arguments) called after every tmux call; a
+    scenario uses them to make something happen at a moment."""
     def __init__(self, clock, *, width=80, wrap_style="word", hint=None, hint_after_clear=False, box="", busy=False, history=(), history_rows=40,
                  menu_delay=0.0, answer_delay=0.0, marker=True, selected=0, menu_models=None, filter_menu=True, ctrl_keys=True,
                  escape_closes_menu=True, sticky_menu=False, enter_lost=False, applies=None, answer_style="set", answer_text=None, alive=True,
                  info_wait=0.0, info_error=None, footer_hidden=False, current=HIGH[1], show_hint_line=True, fail_on=None, box_after_enter="", answers_before=(), menu_above=False,
                  tmux_time=0.0, boot_delay=0.0, boot_screen="blank", footer_delay=0.0, active_at=None, exit_at=None, list_gaps=False, list_heading=None,
                  heading_gap=False, catalog_delay=None, list_footer="cancel", align=None, refresh_garble=None, refresh_lag=0.0, busy_after_enter=False,
-                 hooks=()):
+                 blank_under_box=False, gap_above_list=0, box_vanishes=False, under_box=(), hooks=()):
         self.__dict__.update(locals())
         del self.__dict__["self"], self.__dict__["clock"]
         self.clock, self.born = clock, clock.now
@@ -866,11 +923,14 @@ class FakeAgy:
         out = ["", "  Antigravity CLI 1.5.25", f"  {self.current}", "  /work/session", ""]
         for line in self.history[-self.history_rows:]:
             out.extend(wrap(line, self.width, "word", 5))
+        if self.box_vanishes and self.box:
+            return "\n".join(out) + "\n"                         # only the header and the transcript (box_vanishes)
         out += [" ┃ Upgrade to Antigravity CLI 9.9.9", " ┃ esc to dismiss"]
         rule = "─" * self.width
         rows = self.menu()
         listing = []
         if rows:
+            listing += [""] * self.gap_above_list
             if self.list_heading:
                 listing += wrap(self.list_heading, self.width, self.wrap_style)
                 if self.heading_gap:
@@ -888,7 +948,7 @@ class FakeAgy:
             if self.show_hint_line:
                 listing += wrap(KEYHINT, self.width, self.wrap_style)
         if self.menu_above:
-            out += listing                                       # an assumption: the list drawn above the box instead of under it
+            out += listing                                       # a layout no real agy has shown: the list above the box, not under it
         out.append(rule)
         if self.box:
             out += wrap("> " + self.box, self.width, self.wrap_style)
@@ -899,6 +959,8 @@ class FakeAgy:
         out.append(rule)
         if not self.menu_above:
             out += listing
+        if rows is None and self.under_box and self.box:
+            out += list(self.under_box)                          # under_box: drawn under the box while it holds text, no list open
         tail = ("auto · " if self.hint and "Auto" in self.hint else "") + "Gemini 4 Hydrogen · high"
         if (self.active_at is not None and age >= self.active_at) or self.busy or self.pending or (rows is not None and self.list_footer == "cancel"):
             out.append("esc to cancel" + " " * 40 + tail)        # a list is open (list_footer "cancel"), or agy is working
@@ -906,6 +968,8 @@ class FakeAgy:
             out.append(" " * (self.width - len(tail)) + tail)    # a list is open: the footer holds only the model (the captures)
         elif age < self.footer_delay:
             out.append("")                                       # agy has drawn the box and not yet its footer
+        elif self.blank_under_box and self.box:
+            out.append("")                                       # nothing under the box while it holds text (R6-1; no capture shows it)
         elif self.footer_hidden or self.box:
             out.append("enter to send" + " " * 40 + tail)         # agy hides its idle footer while the box holds text
         else:
@@ -1131,7 +1195,7 @@ def refresh_problems(keys, times, lo, hi, tail, typed=TYPED, pair=PAIR):
 
 
 def check(ns, label, tag, kw=None, call_kw=None, *, ok=False, reason=None, status=None, code=None, person=None, words=(), notwords=(),
-          keys=None, max_took=None, min_took=None, box=None, refresh=None, applied=None):
+          keys=None, forbid_keys=(), max_took=None, min_took=None, box=None, refresh=None, applied=None):
     clock = Clock(); agy = FakeAgy(clock, **(kw or {}))
     got = call(ns, agy, clock, **(call_kw or {}))
     behaviour, attributes = [], []
@@ -1152,6 +1216,7 @@ def check(ns, label, tag, kw=None, call_kw=None, *, ok=False, reason=None, statu
             attributes.append(f"wanted the generic error, got {got.info}")
     if keys is not None and got.keys != keys:
         behaviour.append(f"keys {got.keys} != {keys}")
+    behaviour += [f"{key} was sent: {got.keys}" for key in forbid_keys if key in got.keys]
     if refresh is not None:
         behaviour += refresh_problems(got.keys, agy.key_times, **refresh)
     if applied is not None and agy.applied != applied:
@@ -1262,8 +1327,8 @@ def cases(ns):
       reason="row_not_selected", status=503, code="antigravity_native_model_not_selected", words=[DISPLAY, "no command was submitted"], keys=[TYPED, *CLEAR], box="", max_took=5.0 + 2.8)
     c("the requested row is the highlighted one of two", "kept", {"menu_models": [HIGH, LOW], "filter_menu": False, "selected": 1}, ok=True, keys=[TYPED, ENTER])
     c("the requested row is the highlighted one of three", "kept", {"menu_models": [HIGH, HELIUM, LOW], "filter_menu": False, "selected": 2}, ok=True, keys=[TYPED, ENTER])
-    c("the list drawn ABOVE the input box (assumed layout) works too", "kept", {"menu_above": True, "menu_models": [HIGH, LOW], "filter_menu": False, "selected": 1}, ok=True, keys=[TYPED, ENTER])
-    c("... and another row highlighted above the box is refused", "wrong-row", {"menu_above": True, "menu_models": [HIGH, LOW], "filter_menu": False, "selected": 0}, reason="row_not_selected", keys=[TYPED, *CLEAR], box="")
+    c("a list drawn ABOVE the input box (a layout no real agy has shown) is not agy's open list: with the requested row highlighted, Enter is not pressed (kit 0.2.19 pressed it), and no pair of keystrokes is sent for it", "list-area", {"menu_above": True, "menu_models": [HIGH, LOW], "filter_menu": False, "selected": 1}, reason="picker_not_shown", keys=[TYPED, *CLEAR], box="", applied=[])
+    c("... and with another row highlighted above the box: the same", "wrong-row", {"menu_above": True, "menu_models": [HIGH, LOW], "filter_menu": False, "selected": 0}, reason="picker_not_shown", keys=[TYPED, *CLEAR], box="", applied=[])
     c("filtering leaves only the requested row (no marker needed)", "kept", {"marker": False}, ok=True, keys=[TYPED, ENTER])
     c("two rows and nothing that marks one: refused", "wrong-row", {"menu_models": [HIGH, LOW], "filter_menu": False, "marker": False}, reason="row_not_selected", keys=[TYPED, *CLEAR], box="")
     c("the id is the end of another row's id: that row is not the requested one (marked row is another model)", "wrong-row",
@@ -1292,8 +1357,8 @@ def cases(ns):
     c("... with the requested row highlighted a heading does not matter", "list-area", {"list_heading": "Select a model"}, ok=True, keys=[TYPED, ENTER])
     c("... a heading, a blank row and then the row: not trusted either", "list-area", {"list_heading": "Select a model", "heading_gap": True}, reason="row_not_selected", keys=[TYPED, *CLEAR], box="")
     c("the same row twice: not one row that is the requested one", "list-area", {"menu_models": [LOW, LOW], "filter_menu": False, "selected": 0}, reason="row_not_selected", keys=[TYPED, *CLEAR], box="")
-    c("a list above the box with one row and no marker: nothing says that this is the whole list, so it is refused", "list-area", {"menu_above": True, "marker": False}, reason="row_not_selected", keys=[TYPED, *CLEAR], box="")
-    c("... and with the row marked it is picked", "list-area", {"menu_above": True}, ok=True, keys=[TYPED, ENTER])
+    c("a list above the box with one row and no marker: not agy's list, so Enter is not pressed", "list-area", {"menu_above": True, "marker": False}, reason="picker_not_shown", keys=[TYPED, *CLEAR], box="", applied=[])
+    c("... and with the row marked: the same (kit 0.2.19 picked it through its marker)", "list-area", {"menu_above": True}, reason="picker_not_shown", keys=[TYPED, *CLEAR], box="", applied=[])
 
     # ---- after Enter: agy's own answer, naming the requested model, with its own time
     c("the answer comes 4.6 s after Enter although the list took 4.4 s: the answer has its own deadline", "deadline", {"menu_delay": 4.4, "answer_delay": 4.6}, ok=True, keys=[TYPED, ENTER])
@@ -1302,6 +1367,8 @@ def cases(ns):
     c("the answer needs the whole of its own time even after a list that was slow", "deadline", {"menu_delay": 4.9, "answer_delay": 99.0}, reason="not_confirmed", keys=[TYPED, ENTER], min_took=4.9 + 5.0, max_took=4.9 + 5.0 + 0.5)
     c("Enter was lost (the command is still in the box): taken out, and said so", "clear", {"enter_lost": True}, reason="enter_lost", status=503, code="antigravity_native_model_unconfirmed",
       words=["did not take the command", "removed from the input box"], keys=[TYPED, ENTER, *CLEAR], box="", max_took=5.0 + 2.8)
+    c("another model was applied and the transcript holds agy's key hint: the answer is not held back for it (only what is under the box is read)", "wrong-model",
+      {"history": [KEYHINT], "applies": HELIUM[1]}, reason="wrong_model", max_took=1.0)
     c("another model was applied: not a success, and the message says which one is active", "wrong-model", {"applies": HELIUM[1]}, reason="wrong_model", status=503, code="antigravity_native_wrong_model",
       words=[HELIUM[1], DISPLAY, "now using " + HELIUM[1], "not the model it had before"], keys=[TYPED, ENTER])
     c("'already set' naming another model is the same", "wrong-model", {"applies": HELIUM[1], "answer_style": "already", "current": HELIUM[1]}, reason="wrong_model", words=[HELIUM[1]], keys=[TYPED, ENTER])
@@ -1336,6 +1403,8 @@ def cases(ns):
     c("a terminal that ignores Home and kill-to-end: the message says the text is still there", "clear", {"menu_delay": 99.0, "ctrl_keys": False}, reason="picker_not_shown",
       words=["could not be removed from the input box; clear it in the terminal"], keys=[TYPED, *CLEAR, *CLEAR], max_took=5.0 + 2.8)
     c("... no Escape is sent when no list is open (it would cancel a running turn)", "clear", {"menu_delay": 99.0, "ctrl_keys": False}, reason="picker_not_shown", keys=[TYPED, *CLEAR, *CLEAR])
+    c("... and with agy's key hint in the transcript, not under the box: still no Escape", "clear", {"menu_delay": 99.0, "ctrl_keys": False, "history": [KEYHINT]},
+      reason="picker_not_shown", keys=[TYPED, *CLEAR, *CLEAR])
     c("a terminal that ignores everything: still bounded, still says so", "clear", {"info_wait": 4.9, "menu_delay": 99.0, "ctrl_keys": False, "escape_closes_menu": False}, reason="picker_not_shown",
       words=["could not be removed"], max_took=4.9 + 5.0 + 2.8)
     c("tmux fails at Enter: the generic error goes on, and the command is taken out", "generic", {"fail_on": lambda args: args[-1:] == ("Enter",)}, keys=[TYPED, *CLEAR], box="", words=["can't find pane"])
@@ -1489,6 +1558,29 @@ def cases(ns):
       refresh=dict(lo=4, hi=6, tail=CLEAR, typed=RTYPED, pair=RPAIR), box="", applied=[])
     c("... the same row of the transcript, the list drawn: the list is what counts", "row-id", {**REAL, "history": ["> please use " + RMODEL]}, {**RCALL, "display": RPLAIN},
       ok=True, keys=[RTYPED, ENTER], applied=[RDISPLAY])
+    # R6-1 of the 0.2.19 review: no list is open and nothing is drawn under the box, while the transcript holds agy's key hint and a
+    # message of the person that starts with ">" and ends with the id. Kit 0.2.19 took the key hint anywhere on the screen for an open
+    # list and looked for the row elsewhere when nothing was under the box: it took that message for the highlighted row and pressed
+    # Enter with no list open (the pick ended not_confirmed). Without such a message it sent pairs of keystrokes for a list that was not
+    # there, and its cleanup pressed Escape and said that the box could not be cleared. Only what is under the box counts, the key hint too
+    c("R6-1: no list open, nothing under the box, the key hint and a message that ends with the id in the transcript: no list of agy, so Enter is not pressed", "row-id",
+      {"menu_delay": 99.0, "blank_under_box": True, "history": ["> please use " + MODEL, KEYHINT]}, reason="picker_not_shown", status=503,
+      code="antigravity_native_picker_not_shown", notwords=["could not be removed"], keys=[TYPED, *CLEAR], box="", applied=[])
+    c("... and without that message: the key hint in the transcript is no open list, so no pair of keystrokes and no Escape; the box is cleared", "clear",
+      {"menu_delay": 99.0, "blank_under_box": True, "history": [KEYHINT]}, reason="picker_not_shown", status=503,
+      code="antigravity_native_picker_not_shown", notwords=["could not be removed"], keys=[TYPED, *CLEAR], box="", applied=[])
+    c("a rule as the first row under the box, and under it rows that look like agy's list -- the row of the id highlighted -- and its key hint (no capture shows it): a frame row first means that nothing is drawn under the box, so no Enter, no Escape, the box is cleared and the answer is that the list was not shown", "row-id",
+      {"menu_delay": 99.0, "under_box": [RULE, "> " + DISPLAY + "   " + MODEL, "  " + HIGH[1] + "   " + HIGH[0], "", KEYHINT]}, reason="picker_not_shown",
+      status=503, code="antigravity_native_picker_not_shown", notwords=["could not be removed"], forbid_keys=[ENTER, ("key", "Escape")], box="", applied=[])
+    c("no box is drawn once the command is typed (no capture shows it), and the transcript holds a message that ends with the id and agy's key hint: no list of agy, so no Enter, no Escape, and the answer is that the list was not shown", "row-id",
+      {"box_vanishes": True, "history": ["> please use " + MODEL, "  ok", KEYHINT]}, reason="picker_not_shown", status=503, code="antigravity_native_picker_not_shown",
+      notwords=["did not read the command"], forbid_keys=[("key", "Escape"), ENTER], applied=[])
+    c("... and a terminal that ignores Home and kill-to-end, so the text stays and no box is drawn: the clear is tried twice and never with Escape (agy's key hint is in the transcript only)", "clear",
+      {"box_vanishes": True, "ctrl_keys": False, "history": ["> please use " + MODEL, "  ok", KEYHINT]}, reason="picker_not_shown", forbid_keys=[("key", "Escape"), ENTER],
+      keys=[TYPED, *CLEAR, *CLEAR], applied=[])
+    c("a quotation in the transcript between two rules, above the box: the list is read under the lowest box, and the pick goes through", "mounted",
+      {"history": ["hello", RULE, "> a quotation of the person", RULE, "done"]}, ok=True, keys=[TYPED, ENTER])
+    c("blank rows between the box and the rows of the list are skipped: the pick goes through", "row-id", {"gap_above_list": 2}, ok=True, keys=[TYPED, ENTER])
     # what is said when the wait ends and a row of exactly this id is on the screen: not "not shown"
     c("the row of the id is on the screen, highlighted, but the box does not read the command (somebody's keystrokes came right after it): Enter is not pressed, and the answer says the box did not read the command", "row-id",
       {"menu_models": [LOW], "filter_menu": False, "hooks": [when_keys(1, lambda agy: agy.insert("zz"))]}, reason="input_changed", status=503, code="antigravity_native_input_changed",

@@ -286,8 +286,8 @@ you have signed in it asks much less often.
 
 ## Versions and references
 
-The installer vendors the coordinated shared runtime `0.1.7-antigravity.0` (source
-`d82f9ec`, SHA-256 `7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e`).
+The installer vendors the coordinated shared runtime `0.1.7-antigravity.1` (source
+`1a1c177`, SHA-256 `103184cedd040cb7361300479ac623593fb1baa6789bbf45e43f3742ac4a6b61`).
 Its resource-sharing configuration respects the existing Pi package choice.
 
 Official references: [download and platforms](https://antigravity.google/download),

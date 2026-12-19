@@ -6,7 +6,7 @@ A 4th deployment target for the WOOWTECH "Pi Agent" stack: install it **natively
 a developer/user machine** (macOS / Linux / Windows), alongside the existing
 PaaS (k8s), HA add-on, and k3s root image.
 
-## 1. Locked decisions (from brainstorming with the owner, 2026-11-01)
+## 1. Locked decisions (from brainstorming with the repository owner, 2026-11-01)
 
 | # | Decision | Choice |
 |---|---|---|
@@ -107,15 +107,15 @@ replace `/proc` identity with `ps`/`sysctl` + a boot-session id). Bounded, upstr
 - **M3** Ship macOS without the Omnigent/Paseo Linux-bound features for v1 (agent + skill/MCP sharing work; tabs degraded) until M1 lands.
 
 ## 7. Phasing
-- **Phase 1 (now)**: Linux installer (engineer bootstrap), **real-tested on an internal LAN Ubuntu host**. Full functional alignment on Linux.
+- **Phase 1 (now)**: Linux installer (engineer bootstrap), **real-tested on an Ubuntu test host**. Full functional alignment on Linux.
 - **Phase 2**: Windows via WSL2 (reuses Linux path); macOS per the §6 decision.
 - **Phase 3 (customer track)**: prebuilt patched pi-web artifact in CI; signed native installers (.pkg/.dmg notarized, .deb, .msi); plaintext-API-key hardening; auth defaults.
 
 ## 8. Success criteria (functional alignment bar, mirrors the reference)
 After install on a target OS: (a) `claude` + `codex` run and **share skills + MCP** with pi (pi-web); (b) pi-web settings page opens in a browser with working **Omnigent + Paseo** tabs; (c) a real-browser smoke test passes (desktop; later mobile/after-restart).
 
-## 9. Open items / need from owner
-- GitHub: new repo under WOOWTECH + push access (gh not logged in on the build Mac).
-- Omnigent **server URL + account/password** for the live "login & connect" test.
+## 9. Open items
+- GitHub: a new repo under WOOWTECH, and push access.
+- An Omnigent **server URL and an account** for the live "login & connect" test.
 - macOS strategy decision (§6).
 - Repo name (proposal: `Woow_native_pi_agent` or `Woow_pi_agent_native_installer`).

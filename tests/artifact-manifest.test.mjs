@@ -126,9 +126,9 @@ for (const [label, mutate] of [
 
 test('paired archives bind exact source and runtime provenance', () => {
   const rows = JSON.parse(fs.readFileSync(path.join(repo, 'candidate-packages/manifest.json'))).artifacts;
-  const paseo = rows.find(x => x.file === 'woowtech-pi-paseo-0.1.29-antigravity.0.tgz');
+  const paseo = rows.find(x => x.file === 'woowtech-pi-paseo-0.1.30-antigravity.0.tgz');
   const omni = rows.find(x => x.file === pluginFile);
-  assert.equal(paseo.sourceCommit, 'cd886928263d9065f2d31de3f5a4c3789eb1b0fa');
+  assert.equal(paseo.sourceCommit, '3f10ad1a5d347d77d01d4897bcfde4c196dbf7a4');
   assert.equal(paseo.runtimeRevision, '0.18.1-r1-0eab31a359a7');
   assert.equal(paseo.runtimeLockSha256, '0eab31a359a7707f1162d2a328371876ba89346b39c1cc20c25e0c898d529c6a');
   assert.equal(omni.sourceCommit, pins.pluginCommit);
@@ -162,7 +162,7 @@ test('native Pi policy blocks missing fallback and preserves existing launchers 
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ac = path.join(dir, 'ac'), install = path.join(dir, 'install'), bin = path.join(install, 'bin');
   fs.mkdirSync(ac); fs.mkdirSync(bin, { recursive: true });
-  execFileSync('tar', ['-xzf', path.join(repo, 'candidate-packages/woowtech-pi-paseo-0.1.29-antigravity.0.tgz'), '--strip-components=1', '-C', ac]);
+  execFileSync('tar', ['-xzf', path.join(repo, 'candidate-packages/woowtech-pi-paseo-0.1.30-antigravity.0.tgz'), '--strip-components=1', '-C', ac]);
   const { resolveProviderLaunchers } = await import(pathToFileURL(path.join(ac, 'src/provider-launchers.mjs')).href);
   const node = path.join(install, 'node/bin/node');
   fs.mkdirSync(path.dirname(node), { recursive: true }); fs.symlinkSync(process.execPath, node);

@@ -119,8 +119,8 @@ artifact platform/source/adapter/package-manifest checks remain authoritative.
   Descriptor-relative no-follow traversal rejects outside paths, links and
   collisions. Files read as state must be regular, singly linked, size bounded
   and stable across the read. Source/package inputs are locked by content: all
-  51 installer inputs in `tests/owned-native-acceptance.lock.json` and plugin
-  archive `9dedec54…`. The lock was first frozen from commit
+  50 installer inputs in `tests/owned-native-acceptance.lock.json` and plugin
+  archive `a31b10f0…`. The lock was first frozen from commit
   `172522c8a4065f80e813d6d4710b26b13b6094c7` and its tree, which stay its base
   reference. Inputs changed since then (the hard-link repair in `install.sh` and
   its helper; the Pi Web preview-mode rotation helper and the start-script step
@@ -128,7 +128,7 @@ artifact platform/source/adapter/package-manifest checks remain authoritative.
   wrapper; the step that applies the Omnigent patches and the three Antigravity
   patches it runs for 0.23.0, model switch, RPC port and instructions) are
   pinned at their current bytes. The
-  lock also binds all 45 expected
+  lock also binds all 46 expected
   Linux plugin member bytes/modes after native overlays. Source provenance
   refers to that base; it does not claim this new driver was committed there.
   The copied inputs include `VERSION`, which the actual artifact manifest
@@ -338,10 +338,10 @@ task's nsproxy in `exit_task_namespaces()` and only later, in `exit_notify()`,
 makes the PIDfd readable; deferred final-`fput` work in `exit_task_work()` runs in
 between. While an owned process exits, `readlink('ns/net')` therefore returns
 ENOENT while the SAME held PIDfd is still not readable, and `/proc/<pid>/stat`
-shows that birth with PF_EXITING (0x4) in field 9. The root probe on 6.8.0-106
+shows that birth with PF_EXITING (0x4) in field 9. A probe on kernel 6.8.0-106
 measured the window from sub-millisecond (trivial processes) to ~3 ms (16 MB
 memfd), ~14 ms (64 MB), ~55 ms (256 MB) and ~200 ms (1 GB); see
-`live-acceptance/maintenance-resume-20261122T053735Z/root-v5-errno2-kernel-window-probe/`
+the probe's records, which are kept outside this repository
 (`probe_exit_window.py`, `RESULT-1.json`, `probe_window_duration.py`,
 `RESULT-2-duration.json`). That window explains the V5 fixed-campaign
 `CUSTODY_IO_ERROR` errno 2. For an already-held non-anchor capability, ENOENT at

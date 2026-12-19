@@ -73,7 +73,7 @@ source manifests so stale URL/file selectors cannot win.
 This makes **pi-web** self-contained, not the entire installer: Node, plugins,
 CLIs and Python dependencies still need internet. The archive contains native
 modules. Apple's real notarization of the unsigned embedded arm64 tree failed:
-submission `c19875c2-1737-493b-b096-ec805e5e7cf9`, status **Invalid**, reported
+submission `<submission id>`, status **Invalid**, reported
 libvips/sharp/next-swc missing Developer ID signatures and secure timestamps.
 The package's own signature and signed tmux do not fix unsigned nested binaries.
 **Use the signing step below before an embedded formal build.** The release
@@ -129,8 +129,8 @@ options follow [Apple’s distribution-signing guidance](https://developer.apple
 If `--keychain` is supplied, commands run under the account's real HOME and the
 existing keychain is temporarily added to the user search list; the exact list
 (including paths with spaces) is restored in `finally` on success or command
-failure. The build lane should still treat forced process termination as an
-interruption requiring a check of its keychain search list.
+failure. A forced process termination should still be treated as an
+interruption requiring a check of the keychain search list.
 
 Outputs are a **new** architecture-named tarball, `.sha256`, and `.signing.json`
 with input/output hashes, public signing identity and the complete native file
@@ -191,10 +191,10 @@ requires HTTPS, the correct architecture suffix, and no query/authentication.
 Unsigned output is for engineering inspection only; it cannot establish ordinary
 Gatekeeper acceptance. Do not strip quarantine or disable Gatekeeper to pass.
 
-## Formal build gate (authorized signing lane only)
+## Formal build gate (authorized signing only)
 
-No signing material was accessed by the Linux implementation task. The signing
-lane supplies existing identities and notary parameters using its established
+No signing material was accessed by the Linux implementation task. Whoever signs
+supplies existing identities and notary parameters using their established
 credential handling. These are parameters, not credentials to paste into a report:
 
 ```bash
@@ -301,10 +301,10 @@ collision/relabel rejection, keychain restoration and Python 3.9 grammar.
 failure cases. `bash -n` on the changed shell scripts and `git diff --check`.
 `bash tests/build-macos-pkg.sh` explicitly skips on Linux; it is not a native
 build pass. Native Apple verification, Finder behavior, CLT-free fresh installs,
-architecture/OS acceptance and real engine sessions remain Mac-lane dependencies.
+architecture/OS acceptance and real engine sessions remain dependencies of the Mac acceptance.
 
 
-## Mac lane evidence for the notarization fix
+## Mac evidence for the notarization fix
 
 1. Start from the explicit input SHA and record Python version (`/usr/bin/python3
    --version`). Run the helper with existing signing material, retaining its log,
@@ -322,5 +322,5 @@ architecture/OS acceptance and real engine sessions remain Mac-lane dependencies
    result. Check native sharp/image processing, Next/SWC, node-pty and any bundled
    executable at runtime; a signing pass alone does not prove they execute.
 
-The remote Mac lane is coordinated by the user/coordinator; no signing or Apple
+The remote Mac run is coordinated by the user/coordinator; no signing or Apple
 submission was performed by the Linux implementation agent.

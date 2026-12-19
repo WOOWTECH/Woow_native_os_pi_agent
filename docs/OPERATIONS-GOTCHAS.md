@@ -1,6 +1,6 @@
-# Operational gotchas on this Mac
+# Operational gotchas on a Mac
 
-Written 2026-11-02 by the lane that built the installer, for whoever works on
+Written 2026-11-02 while the installer was being built, for whoever works on
 the signing/notarization track next. These are measurement and process traps,
 not code bugs — every one of them cost real time here. `docs/MACOS.md` covers
 the code-level findings (keychain path, flock); this file covers the rest.
@@ -15,8 +15,8 @@ security find-identity -v    →  (prints nothing, or misses identities)
 claude auth status           →  loggedIn: false   ← even when it IS logged in
 ```
 
-This produced a wrong conclusion here twice. The owner's own `claude`, with the
-owner's own HOME, reports `loggedIn: false` over SSH while their Omnigent is
+This produced a wrong conclusion here twice. A user's own `claude`, with that
+user's own HOME, reports `loggedIn: false` over SSH while their Omnigent is
 demonstrably working.
 
 **Always measure in the GUI session:**
@@ -56,12 +56,12 @@ The redirect applies to the whole pipeline and replaces the piped password:
 `pi-agent-env.sh` sets `HOME=$PI_AGENT_HOME/home`. Any later `~/...` in that
 same shell resolves there, not to `/Users/<user>`.
 
-This went wrong when the owner was asked to run two commands: the first sourced
+This went wrong when someone was asked to run two commands: the first sourced
 the env, the second used `~`, and the symlink landed at
 `…/pi-agent/home/.local/share/pi-agent/home/Library/Keychains` — a nested path
 that does nothing.
 
-**Use absolute paths in anything handed to the owner to run**, and note that
+**Use absolute paths in anything handed to someone else to run**, and note that
 `$SCOPED/home/.local/bin/` holds the real `pi-web` / `pi-omnigent-web` Omnigent
 launcher shims — do not `rm -rf` that `.local` while cleaning up a mistake.
 
@@ -113,13 +113,12 @@ curl -s localhost:30141/api/home | python3 -c 'import sys,json;print(json.load(s
 
 It must print this machine's scoped home.
 
-## 8. Do not restart or stop the owner's Omnigent daemon
+## 8. Do not restart or stop an existing Omnigent installation's daemon
 
-The daemon that runs from `~/.omnigent` (the `ai.omnigent.host` job on a Mac) is the
-owner's own live integration, with running sessions and a state folder of more than a
-gigabyte where this was seen. It is separate from this install's host. Stopping the
-scoped host (§5) does not touch it — note its pid first, and check that it survived
-afterwards:
+The daemon that runs from `~/.omnigent` (the `ai.omnigent.host` job on a Mac) belongs to
+an Omnigent installation that was already on the machine, with running sessions of its
+own. It is separate from this install's host. Stopping the scoped host (§5) does not
+touch it — note its pid first, and check that it survived afterwards:
 
 ```bash
 ps -p <pid of that daemon> -o pid=
@@ -135,22 +134,22 @@ like a credentials problem. Extract with `sed -n 's/^KEY=//p' | head -1`.
 
 Reading a k8s secret, creating a link inside `~/Library/Keychains`, and even
 printing the *lengths* of lines in a credential file were all refused here. If
-you hit this, hand the exact command to the owner rather than working around it.
+you hit this, hand the exact command to a person to run rather than working around it.
 
 ## 11. A signing identity can exist only as a `.p12` — not in any keychain
 
-Even measured correctly in the GUI session, `security find-identity -v` lists
-only `Apple Development` and `Apple Distribution` on this Mac. That does **not**
+Even measured correctly in the GUI session, `security find-identity -v` can list
+only `Apple Development` and `Apple Distribution` identities. That does **not**
 mean the team has no Developer ID. A signing identity (the *Developer ID
 Application* certificate, for one) may exist only as a `.p12` outside every
-keychain, which the maintainer keeps together with the build tooling that uses
-it: electron-builder imports it into a throwaway keychain via `CSC_LINK` at
-build time, and it is deliberately kept out of the login keychain.
+keychain: electron-builder, for example, imports a `.p12` named by `CSC_LINK` into
+a throwaway keychain at build time, so the identity never has to be in the login
+keychain.
 
 Reading `find-identity` as "no certificate" led to a wrong correction here and a
-false request for the owner to go create one. Ask the maintainer where the
-team's signing material is kept, and read the notes that record it, before
-concluding that a certificate is missing.
+false request that someone go and create one. The signing material is kept outside
+this repository, so do not conclude from the keychains alone that a certificate is
+missing.
 
 Also from that track: `codesign` does not find an identity that lives only in a
 temporary keychain unless that keychain is on the user search list
@@ -166,7 +165,7 @@ list from the real one (here: only `login.keychain-db`, without the
 `electron-builder-root-certs.keychain` the real list has). And `codesign` run
 under that HOME does not find the signing keychain's identity **whichever list
 was edited** — while `find-identity` on that keychain lists it as valid.
-Measured on this Mac:
+Measured on a test Mac:
 
 | search list edited in | `codesign` ran with | result |
 |---|---|---|
@@ -198,8 +197,8 @@ verification passed.
 
 ## 13. Two Omnigent hosts with one name take each other's registration away
 
-Sections 13–16 were added with v0.2.2, after the host-name incident on this Mac
-(2026-11-02/03): this install's scoped host and the owner's own Omnigent host were
+Sections 13–16 were added with v0.2.2, after the host-name incident on a test Mac
+(2026-11-02/03): this install's scoped host and the Mac's existing Omnigent host were
 both named `Example-MacBook-Air.local`, under one account. `docs/MACOS.md` used to
 call that cosmetic ("a second host with the same display name … nothing
 functional depends on it"). **That was wrong.**
@@ -291,7 +290,7 @@ a coding agent's shell — the rest (`OMNIGENT_RUNNER_*` and friends) come along
 into a daemon that is supposed to be this install's own. `env -i` clears them; the
 wrapper re-establishes `PATH`, `HOME` and the install's variables itself, which is
 why the command uses the absolute path. To take over a host on purpose, add the
-variable after `-i`: `env -i PI_AGENT_TAKEOVER_HOST_ID=7c3e91fa …/pi-omnigent
+variable after `-i`: `env -i PI_AGENT_TAKEOVER_HOST_ID=0a1b2c3d …/pi-omnigent
 repair …`.
 
 ## 15. A conversation follows its host binding — and the daemon behind it may have another HOME
@@ -300,10 +299,10 @@ A conversation is bound to a `host_id`; whichever daemon currently holds that
 registration serves it. After a rotation (§13) or a takeover, that can be a daemon
 with a different `HOME`, working directory, MCP servers and plugins than the one
 the conversation started on — here, the scoped install (`HOME=$PI_AGENT_HOME/home`)
-versus the owner's own host (their real home).
+versus a host that runs with the user's real home.
 
-Measured on this Mac: the work on this track ran in a conversation served by the
-owner's live daemon — the real `HOME` — while its working directory was the scoped
+Measured on a test Mac: the work on this track ran in a conversation served by the
+Mac's existing live daemon — the real `HOME` — while its working directory was the scoped
 home. `~` is the real home there, until a script sources `pi-agent-env.sh`, after
 which it is the scoped one (§4); a relative path means the scoped home either way.
 Use **absolute paths** in anything run from such a conversation, and check which
@@ -313,7 +312,7 @@ config it will resolve.
 
 ## 16. Read the RESULT line of a script's result file, not whether the script finished
 
-The host-rename script on this Mac ran to the end and exited 0 — and its result
+The host-rename script on a test Mac ran to the end and exited 0 — and its result
 file ended `RESULT: UNVERIFIED`. The rename had gone through but the check that
 proves it could not run, because of §14. "Finished" told nothing; the last line
 did, and reading only the first would have reported success.
@@ -1185,7 +1184,8 @@ Omnigent at all). For the four limits above:
 
 **The one restart.** A running host keeps the code it started with, so after the upgrade it still runs 0.16.0 until
 it is restarted, and the restart ends the conversations that are running on it: do one host at a time. The plugin
-(0.3.45-antigravity.0, the build whose source commit `candidate-packages/manifest.json` names) replaces its own Omnigent only when no
+(0.3.46-antigravity.0 in 0.2.20, which is the code of the 0.3.45-antigravity.0 that 0.2.19 bundled with its documents cleaned;
+`candidate-packages/manifest.json` names its source commit) replaces its own Omnigent only when no
 process runs from it and the disk has the room: the old copy, a new copy (at least 600 MiB), the copy that an earlier
 replacement still keeps (see "The way back to 0.2.18") and 1 GiB beside them, which is 2189 MiB free for the 565 MiB
 environment of 0.16.0, of which no plugin has kept a copy (`replacementDisk` in its `src/upgrade.mjs`; the first
@@ -1281,7 +1281,7 @@ held the lock until the parent did, and the next command answered `OPERATION_BUS
   1. `pi-agent stop`: Pi Web stops, and the host stays (section 21).
   2. `HOME="$A/home" OMNIGENT_CONFIG_HOME="$A/home/.omnigent" "$A/data/omnigent-plugin/uv/tools/omnigent/bin/omnigent" host stop`
      (section 5; with `PI_AGENT_DATA_DIR` set, its folder is the one that holds `omnigent-plugin`). That is the host of
-     this install. The owner's own daemon of section 8 is another one, and is not stopped.
+     this install. The daemon of an existing installation (section 8) is another one, and is not stopped.
   3. Wait a few seconds, then look for what still runs from the old Omnigent: `ps -axww -o pid=,command= | grep -F
      "$A/data/omnigent-plugin/uv/tools/omnigent/" | grep -v grep` must print nothing. A `_zygote` child of the host that
      is still there is stopped the way section 21 says; files must not be replaced under it.
@@ -1346,16 +1346,37 @@ the server named `omnigent` and a count, not the error text). It reports PASS, W
   and that path is a real directory of this user, not a link; each of `codex-native`, `pi-native` and
   `antigravity-native` below it likewise;
 - the host started after the Omnigent that is installed now (the one restart, above);
+- the Omnigent patches of this kit (`docs/OMNIGENT-PATCHES.md`) are in place, asked of the patch step itself with
+  `--check`, which writes nothing (a WARN names each one that is not), and the host started after a patch last wrote a
+  file of that Omnigent. Pi Web writes a patch that the host loads only at a start at which nothing runs from that
+  Omnigent, so a restart does not always bring it: the MCP bridge of a native terminal (Claude Code, for one) outlives
+  the restart in a `tmux-spawn-*.scope` of its own while its conversation is open, the same process that can keep the
+  replacement of Omnigent pending ("The one restart", above). Pi Web's log then says "NOT applied now" with the pids;
+  close those conversations and restart again. (With kit 0.2.19 on Linux, the connection service could also start the
+  host before Pi Web came to the patches; from 0.2.20 on, `pi-web.service` runs the patch step as its `ExecStartPre=`,
+  and the connection service waits for it: `docs/OMNIGENT-PATCHES.md`, "A running host".) Kit 0.2.19 had no such check, and its
+  notes said that a fix of the patches reaches a host at its next restart;
 - for the newest open conversation of each engine, judged by the runner pid in its `owner.pid`: `tool_relay.json`
   is there as a regular owner-only file, and for Codex `mcp_startup.json` says that the MCP server `omnigent` is
   `ready`. A conversation that has ended has no `tool_relay.json`, because the runner removes it when a conversation
   ends (a NOTE); an open one older than a minute without it is the failure of the second limit above. With no
-  conversation yet it says so: open one in each engine and run it again while it is open.
+  conversation yet it says so: open one in each engine and run it again while it is open. Only folders named the
+  way Omnigent names a conversation folder (32 hex digits) are looked at, so its own entries (`.locks`, and in
+  `codex-native` also `process-owners` and `process-registry.json`) are not. A folder without `owner.pid` is never
+  taken to be open: Omnigent writes that file in the step that makes the folder, so such a folder is what is left of
+  a conversation that ended (agy can make part of its folder again after the runner removed it), and it gets a
+  NOTE. Kit 0.2.19 took both kinds for open conversations and reported failures that were not real; 0.2.20 fixes it.
+  Such a folder is looked at only when no folder of that engine since the host started has an `owner.pid`, so a
+  newer one does not hide the last real conversation (a NOTE counts the newer ones that were passed over); an
+  `owner.pid` that holds no pid, is empty or cannot be read is treated the same way and the NOTE says which (Omnigent
+  keeps such a folder and never removes it). Omnigent 0.23.0 writes `owner.pid` again at every turn, in place, which
+  does not change the time of the folder: its time counts as activity, so a conversation resumed since the host
+  started is judged and not passed over as older than the host.
 
 Exit status 0 is ok, with warnings or with nothing to judge yet, 1 is a failure, 2 a mistake in the command. `--json`
-gives the same as one document (`pi-agent-doctor/v1`), `--recent MINUTES` (default 15) sets how recent a
-conversation without `owner.pid` must be, `--data-dir DIR` names the folder to look in, `--no-host` skips the
-process lookup. `tests/pi-agent-doctor.test.mjs` plants a token, an error text, an environment variable and a
+gives the same as one document (`pi-agent-doctor/v1`), `--data-dir DIR` names the folder to look in, `--no-host` skips
+the process lookup. `--recent MINUTES` of kit 0.2.19 is still accepted, so that a command line written for it runs,
+and is ignored, with a NOTE. `tests/pi-agent-doctor.test.mjs` plants a token, an error text, an environment variable and a
 command-line argument and fails when any of them reaches the output. `PI_AGENT_DOCTOR_PROC_ROOT=DIR` is for those
 tests only: the host is then looked for below `DIR` instead of `/proc` (a `DIR` that does not exist is a Mac), which
 is how the Mac branch is tested on Linux, and the output says in a NOTE that the setting is on. Nothing sets it in an
@@ -1633,7 +1654,7 @@ back; a copy kept for more than 7 days is let go at the next start (the record w
 plugin of source commit d23a1eb, showed that any later accepted replacement lets the kept copy go, and that included
 `pi-omnigent repair --update` (or `install-dependencies --update`) on an install that is already on 0.23.0: it reinstalled
 0.23.0 (a whole replacement, `"changed": true`, no `upgrade` in the answer), kept *that* copy, and the way back to 0.16.0 was
-gone. The plugin that this release bundles (source commit bf82010) does not: the same command reinstalls 0.23.0, deletes the
+gone. The plugin that 0.2.19 bundled (source commit bf82010) does not, and neither does 0.3.46-antigravity.0 of 0.2.20, the same code: the same command reinstalls 0.23.0, deletes the
 copy that it replaced and leaves the kept 0.16.0 copy, its record and its window as they were (scenario R3 of
 `tests/upgrade-rehearsal.sh`, "Integration of review round 4 of 0.2.19" in `docs/TESTING.md`, where `--rollback` killed at each of
 its changes and a copy that cannot be kept were run as well, scenarios R1 and R2). The release of the kept copy by the connect of a

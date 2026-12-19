@@ -2,24 +2,24 @@
   "schema": 1,
   "artifacts": [
     {
-      "file": "woowtech-pi-agent-shared-runtime-0.1.7-antigravity.0.tgz",
-      "sha256": "7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e",
-      "status": "bundled with this native release; merged on the component repository's main, not released separately",
-      "sourceCommit": "d82f9eccd531d2ca532d7dbfb4d2381c8e06ef06"
+      "file": "woowtech-pi-agent-shared-runtime-0.1.7-antigravity.1.tgz",
+      "sha256": "103184cedd040cb7361300479ac623593fb1baa6789bbf45e43f3742ac4a6b61",
+      "status": "bundled with this native release; built from the source commit named in sourceCommit of the component repository, which has to be in the history of that repository's main before the kit is tagged (docs/RELEASE-PREPARATION.md, Before the tag) (the code of 0.1.7-antigravity.0 unchanged: its packaged documents no longer name the maintainers' machines, services or skills, and its manual probes no longer call their services), AI-written and not reviewed by a person; not released separately",
+      "sourceCommit": "1a1c1772c0b607856d6fb2d1576da01a3d2208ab"
     },
     {
-      "file": "woowtech-pi-paseo-0.1.29-antigravity.0.tgz",
-      "sha256": "db8fb473cd7fa2496f6900102d7e8ff116afc5ded92253db50a4f6aa0747c0f9",
-      "status": "bundled with this native release; merged on the component repository's main, not released separately",
-      "sourceCommit": "cd886928263d9065f2d31de3f5a4c3789eb1b0fa",
+      "file": "woowtech-pi-paseo-0.1.30-antigravity.0.tgz",
+      "sha256": "52e3c9199c811cb3abfe9d70abfba7f9816872918f676c2d91ee9966ec2effe1",
+      "status": "bundled with this native release; built from the source commit named in sourceCommit of the component repository, which has to be in the history of that repository's main before the kit is tagged (docs/RELEASE-PREPARATION.md, Before the tag) (the code of 0.1.29-antigravity.0 unchanged: its documents and test data no longer carry details of the maintainers' own deployments and test hosts), AI-written and not reviewed by a person; not released separately",
+      "sourceCommit": "3f10ad1a5d347d77d01d4897bcfde4c196dbf7a4",
       "runtimeRevision": "0.18.1-r1-0eab31a359a7",
       "runtimeLockSha256": "0eab31a359a7707f1162d2a328371876ba89346b39c1cc20c25e0c898d529c6a"
     },
     {
-      "file": "woowtech-pi-omnigent-plugin-0.3.45-antigravity.0.tgz",
-      "sha256": "9dedec54d9709ee0426a4cb30c66afdaecd0d3e29040cada19e2de4ca82334d2",
-      "status": "bundled with this native release; built from the source commit named in sourceCommit of the component repository, which has to be in the history of that repository's main before the kit is tagged (docs/RELEASE-PREPARATION.md, Before the tag) (pins Omnigent 0.23.0, replaces a drifted managed Omnigent by fetching first and installing offline without removing the old one before the new one has passed its guard and its import check, keeps the old copy as the way back (pi-omnigent repair --rollback, which records its request before any copy moves) until a host has connected from the new one or seven days have passed, leaves that copy as it was when an explicit update only reinstalls the release that is installed, says when an old copy could not be kept, stops its own host only after it has looked at what would still run from the old copy, and treats the operation lock of a killed command as free even while its parent has not collected it), AI-written and not reviewed by a person; not released separately",
-      "sourceCommit": "bf82010e2c0832db9faad671822de5cc097ea2d5"
+      "file": "woowtech-pi-omnigent-plugin-0.3.46-antigravity.0.tgz",
+      "sha256": "a31b10f0cea355ee4dc8bf93d6529b01c5e448d11f1e162e59bb5367aad2671f",
+      "status": "bundled with this native release; built from the source commit named in sourceCommit of the component repository, which has to be in the history of that repository's main before the kit is tagged (docs/RELEASE-PREPARATION.md, Before the tag) (the code of 0.3.45-antigravity.0 unchanged: its documents and test data no longer carry details of the maintainers' own deployments and test hosts, and it pairs with Agent Connect 0.1.30-antigravity.0, the same code with the same cleanup), AI-written and not reviewed by a person; not released separately",
+      "sourceCommit": "78a703396da4aef65052934337ba6ece3cb738ac"
     }
   ]
 }

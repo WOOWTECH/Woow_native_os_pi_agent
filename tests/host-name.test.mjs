@@ -256,7 +256,7 @@ await t('A17 without PI_AGENT_HOME the tool refuses to guess a file; usage error
 });
 
 await t('A18 check shows the plugin\'s last HOST_NAME_* refusal as written (real newlines, exact commands) -- and ignores anything else', () => {
-  const message = '這台 host 的名稱「X」已被 server 上另一台 host 使用：host_id 7c3e91fa（目前離線）。\n  PI_AGENT_TAKEOVER_HOST_ID=7c3e91fa /p/bin/pi-omnigent repair --server https://s.example.test';
+  const message = '這台 host 的名稱「X」已被 server 上另一台 host 使用：host_id 0a1b2c3d（目前離線）。\n  PI_AGENT_TAKEOVER_HOST_ID=0a1b2c3d /p/bin/pi-omnigent repair --server https://s.example.test';
   const withState = (home, state, rel = ['data', 'omnigent-plugin', 'state.json']) => {
     const f = path.join(home, ...rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof state === 'string' ? state : JSON.stringify(state));
   };
@@ -588,9 +588,9 @@ else {
     const { runJSON } = await import(pathToFileURL(path.join(PRISTINE, 'src', 'common.mjs')).href);
     const dir = tmp('pa-hn-env-'); const script = path.join(dir, 'adapter.py');
     fs.writeFileSync(script, 'import json, os, sys\njson.dump({"ok": True, "data": {"t": os.environ.get("PI_AGENT_TAKEOVER_HOST_ID"), "h": os.environ.get("PI_AGENT_HOME")}}, sys.stdout)\n');
-    const env = { ...process.env, PI_AGENT_TAKEOVER_HOST_ID: '7c3e91fa', PI_AGENT_HOME: '/some where/pa' };
+    const env = { ...process.env, PI_AGENT_TAKEOVER_HOST_ID: '0a1b2c3d', PI_AGENT_HOME: '/some where/pa' };
     const out = await runJSON(PY, ['-I', '-B', script], {}, { env: runtimeEnv({}, env), timeout: 20_000 });
-    assert.deepEqual(out, { ok: true, data: { t: '7c3e91fa', h: '/some where/pa' } });
+    assert.deepEqual(out, { ok: true, data: { t: '0a1b2c3d', h: '/some where/pa' } });
   });
 }
 
@@ -613,7 +613,7 @@ else {
       const loc = { root: plugin, home: path.join(home, 'home'), agentDir, stateDir: path.join(agentDir, 'omnigent-plugin'),
         omniDir: path.join(home, 'home', '.omnigent'), omniDataDir: path.join(home, 'home', '.omnigent') };
       fs.mkdirSync(loc.stateDir, { recursive: true });
-      const message = 'collision text\n  PI_AGENT_TAKEOVER_HOST_ID=7c3e91fa /p/bin/pi-omnigent repair --server https://s.example.test';
+      const message = 'collision text\n  PI_AGENT_TAKEOVER_HOST_ID=0a1b2c3d /p/bin/pi-omnigent repair --server https://s.example.test';
       const options = { loc, lifecycle: { active: true, registered: true },
         dependencies: { ok: true, omnigent: { available: true, python: '/nonexistent', path: '/nonexistent' } },
         callAdapter: async (input) => {

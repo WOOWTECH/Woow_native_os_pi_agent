@@ -41,9 +41,9 @@ BASE_ENV = {k: v for k, v in os.environ.items()
 BASE_ENV["NO_PROXY"] = BASE_ENV["no_proxy"] = "127.0.0.1,localhost"
 
 # ids: OLD is the host being collided with (or replaced); MINE this install's own
-OLD = "7c3e91fa000000000000000000000000"
+OLD = "0a1b2c3d000000000000000000000000"
 OLD2 = "9f3c7d21aabbccddeeff001122334455"
-SIBLING = "7c3e91fa111111111111111111111111"      # shares OLD's first 8 characters
+SIBLING = "0a1b2c3d111111111111111111111111"      # shares OLD's first 8 characters
 MINE = "0123456789abcdef0123456789abcdef"
 NAME = "Example-MacBook-Air.local"
 
@@ -234,22 +234,22 @@ started("E3c ...and when this install has no host_id yet but the name is unused"
 out = scenario([host(OLD)], my_id=MINE, username="woow", agent_home="/tmp/x y/pa")
 refused("E4 another host holds the name (online) -> HOST_NAME_COLLISION, nothing started", out, "HOST_NAME_COLLISION")
 m = out.message
-check("E4b the message is in zh-TW and names the other host: name, id8, online", "已被" in m and NAME in m and "host_id 7c3e91fa（目前在線）" in m, m)
+check("E4b the message is in zh-TW and names the other host: name, id8, online", "已被" in m and NAME in m and "host_id 0a1b2c3d（目前在線）" in m, m)
 bindir = shlex.quote("/tmp/x y/pa/bin/pi-omnigent")
 check("E4c ...and carries the exact takeover line, id filled in, quoted for the path with a space",
-      f"  PI_AGENT_TAKEOVER_HOST_ID=7c3e91fa {bindir} connect --server {URL} --username woow --password-stdin" in m, m)
+      f"  PI_AGENT_TAKEOVER_HOST_ID=0a1b2c3d {bindir} connect --server {URL} --username woow --password-stdin" in m, m)
 check("E4d ...and the exact rename line (suggested unique name, quoted)",
       f"  {shlex.quote('/tmp/x y/pa/bin/pi-agent-host-name')} set {shlex.quote(NAME + ' (pi-agent)')}" in m, m)
 check("E4e ...and the guard made no write request", read_only(out), str(out.log))
 
 out = scenario([host(OLD)], my_id=MINE)
 check("E4f without a username the retry is `repair`, and with no PI_AGENT_HOME the tools are bare names",
-      f"  PI_AGENT_TAKEOVER_HOST_ID=7c3e91fa pi-omnigent repair --server {URL}" in out.message
+      f"  PI_AGENT_TAKEOVER_HOST_ID=0a1b2c3d pi-omnigent repair --server {URL}" in out.message
       and f"  pi-agent-host-name set {shlex.quote(NAME + ' (pi-agent)')}" in out.message, out.message)
 
 out = scenario([host(OLD, status="offline")], my_id=MINE)
 refused("E5 an OFFLINE duplicate counts too (the server would still move its bound conversations)", out, "HOST_NAME_COLLISION")
-check("E5b ...and the message says it is offline", "host_id 7c3e91fa（目前離線）" in out.message, out.message)
+check("E5b ...and the message says it is offline", "host_id 0a1b2c3d（目前離線）" in out.message, out.message)
 
 out = scenario([host(OLD, name="example-macbook-air.LOCAL")], my_id=MINE)
 refused("E6 names are compared ignoring case and surrounding spaces", out, "HOST_NAME_COLLISION")
@@ -302,46 +302,46 @@ out = scenario([], my_id=MINE, url=dead_url)
 refused("F9 the server is unreachable -> HOST_NAME_UNVERIFIABLE", out, "HOST_NAME_UNVERIFIABLE")
 check("F9b ...with SERVER_UNREACHABLE as the reason", "SERVER_UNREACHABLE" in out.message, out.message)
 
-out = scenario([host(OLD)], my_id=MINE, hosts_reply=(500, {}), takeover="7c3e91fa")
+out = scenario([host(OLD)], my_id=MINE, hosts_reply=(500, {}), takeover="0a1b2c3d")
 refused("F10 a takeover id does not bypass an unanswerable question", out, "HOST_NAME_UNVERIFIABLE")
 
 # ---- the override ----------------------------------------------------------
 print("== G. PI_AGENT_TAKEOVER_HOST_ID ==")
-for value in ["7c3e91fa", "7C3E91FA", "7c3e91fa0000", OLD, "7c3e91fa-0000-0000-0000-000000000000", " 7c3e91fa "]:
+for value in ["0a1b2c3d", "0A1B2C3D", "0a1b2c3d0000", OLD, "0a1b2c3d-0000-0000-0000-000000000000", " 0a1b2c3d "]:
     out = scenario([host(OLD, status="offline")], my_id=MINE, takeover=value)
     started(f"G1 a prefix of the old host's id ({value!r}), old host offline -> started", out)
     check(f"G1b ...the variable was spent: the started host does not inherit it ({value!r})",
           out.marker is not None and "takeover=unset" in out.marker and out.env_takeover_after is None, str(out.marker))
 
-for value in ["1", "true", "yes", "TRUE", "", "   ", "all", "*", "7c3e91f", "zzzzzzzz", "7c3e91fb", "7c3e91fa" + "0" * 25]:
+for value in ["1", "true", "yes", "TRUE", "", "   ", "all", "*", "0a1b2c3", "zzzzzzzz", "0a1b2c3e", "0a1b2c3d" + "0" * 25]:
     out = scenario([host(OLD, status="offline")], my_id=MINE, takeover=value)
     refused(f"G2 {value!r} does NOT take over (generic flag, typo, too short, not hex, too long)", out, "HOST_NAME_COLLISION")
     if value.strip():
         check(f"G2b ...and the refusal explains the variable ({value!r})", "沒有涵蓋" in out.message and "不接受 1 或 true" in out.message, out.message)
 
-out = scenario([host(OLD, status="offline"), host(OLD2, status="offline")], my_id=MINE, takeover="7c3e91fa")
+out = scenario([host(OLD, status="offline"), host(OLD2, status="offline")], my_id=MINE, takeover="0a1b2c3d")
 refused("G3 two same-named hosts: a prefix naming only one of them is refused", out, "HOST_NAME_COLLISION")
 check("G3b ...and the message says takeover can only name one host (and offers no takeover line)",
       "不只一台" in out.message and "  PI_AGENT_TAKEOVER_HOST_ID=" not in out.message, out.message)
 
 started("G4 two same-named hosts that BOTH start with the prefix are covered by it",
-        scenario([host(OLD, status="offline"), host(SIBLING, status="offline")], my_id=MINE, takeover="7c3e91fa"))
+        scenario([host(OLD, status="offline"), host(SIBLING, status="offline")], my_id=MINE, takeover="0a1b2c3d"))
 refused("G4b ...but a longer prefix that fits only one of them is not enough",
-        scenario([host(OLD, status="offline"), host(SIBLING, status="offline")], my_id=MINE, takeover="7c3e91fa0000"), "HOST_NAME_COLLISION")
+        scenario([host(OLD, status="offline"), host(SIBLING, status="offline")], my_id=MINE, takeover="0a1b2c3d0000"), "HOST_NAME_COLLISION")
 
-out = scenario([host(OLD, status="online")], my_id=MINE, takeover="7c3e91fa")
+out = scenario([host(OLD, status="online")], my_id=MINE, takeover="0a1b2c3d")
 refused("G5 taking over a host that is still ONLINE is refused (two live daemons are the problem)", out, "HOST_NAME_TAKEOVER_ONLINE")
 check("G5b ...and says to stop it first", "仍然在線" in out.message and "請先停止" in out.message, out.message)
-check("G5c ...naming the host plainly (no nested parentheses)", "要取代的 host（host_id 7c3e91fa）在 server 上仍然在線" in out.message, out.message)
+check("G5c ...naming the host plainly (no nested parentheses)", "要取代的 host（host_id 0a1b2c3d）在 server 上仍然在線" in out.message, out.message)
 
 started("G6 the server may spell the old id dashed, upper-case or legacy-prefixed",
-        scenario([host("7C3E91FA-0000-0000-0000-000000000000", status="offline")], my_id=MINE, takeover="7c3e91fa"))
-started("G6b ...legacy-prefixed", scenario([host("ag_" + OLD, status="offline")], my_id=MINE, takeover="7c3e91fa"))
+        scenario([host("0A1B2C3D-0000-0000-0000-000000000000", status="offline")], my_id=MINE, takeover="0a1b2c3d"))
+started("G6b ...legacy-prefixed", scenario([host("ag_" + OLD, status="offline")], my_id=MINE, takeover="0a1b2c3d"))
 
 started("G7 a takeover id set when nothing collides is simply not needed",
         scenario([host(OLD, "unrelated")], my_id=MINE, takeover="1"))
 refused("G8 a row with no usable host_id can never be taken over",
-        scenario([{"name": NAME, "status": "offline", "owner": "u_me"}], my_id=MINE, takeover="7c3e91fa"), "HOST_NAME_COLLISION")
+        scenario([{"name": NAME, "status": "offline", "owner": "u_me"}], my_id=MINE, takeover="0a1b2c3d"), "HOST_NAME_COLLISION")
 
 # ---- ordering --------------------------------------------------------------
 print("== H. the guard sits at the spawn, nowhere else ==")

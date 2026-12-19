@@ -6,10 +6,11 @@ the sessions — and only them — to the user's real home.
 
 ## When you need it
 
-Scoping is right for a **test** install that must not touch the machine owner's
-setup (the macOS case in `MACOS.md`: the owner had their own live Omnigent).
+Scoping is right for a **test** install that must not touch an existing Omnigent
+setup on the machine (the macOS case in `MACOS.md`: the test Mac already had a live
+Omnigent installation).
 
-It is wrong once the install **replaces** the owner's previous pi-agent. Their
+It is wrong once the install **replaces** the user's previous pi-agent. Their
 conversations then resume with nothing from their real home. Measured on a
 workstation cut over from an older native install whose Omnigent host ran with
 `HOME=/home/<user>`:

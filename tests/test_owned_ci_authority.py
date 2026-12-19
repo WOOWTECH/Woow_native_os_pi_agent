@@ -677,7 +677,7 @@ class AuthorityTests(unittest.TestCase):
         name = 'tests/owned-native-acceptance.lock.json'
         listed = (fixture.root / name).read_bytes()
         inputs = [item['path'] for item in json.loads(listed)['files']]
-        self.assertEqual(len(inputs), 51)
+        self.assertEqual(len(inputs), 50)
         for path in ['scripts/build-piweb-artifact.sh', *inputs]:
             with self.subTest(path=path):
                 original, mode = (fixture.root / path).read_bytes(), (ROOT / path).stat().st_mode & 0o777

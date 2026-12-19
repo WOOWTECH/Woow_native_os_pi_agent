@@ -31,7 +31,7 @@ There are two ways to replace a host:
 | server effect | `_rotate_host_id`: bound conversations set to none, old row deleted, new row inserted, conversations repointed | a plain update of the existing row |
 | conversations | follow the rotation, if it goes right | never move |
 | the plugin's resume check | `GET /v1/hosts/<id>` is **404** until the host has connected, and the plugin only starts the host *after* that check passes: a deadlock, seen here | the row exists, so the check passes |
-| the same-name guard of the other lane | refuses unless told to take over | sees one host id for the name: nothing to refuse |
+| the same-name guard (v0.2.2) | refuses unless told to take over | sees one host id for the name: nothing to refuse |
 | evidence you can read afterwards | none that nothing was lost | host id, name and every binding, compared before and after |
 
 So `cutover` writes the old `host_id` and `name` into this install's Omnigent
@@ -153,7 +153,7 @@ Run from inside an Omnigent conversation served by the host being replaced, the 
 conversation is that very one: give its id to `--allow-running`, and expect to reopen it
 afterwards (it is bound to the same host, so it comes back).
 
-### What the owner will notice
+### What you will notice
 
 - Every session the old host served ends; they resume on reopening. Their transcripts
   are untouched (Claude's under `~/.claude/projects`, Codex's under `codex-native`).

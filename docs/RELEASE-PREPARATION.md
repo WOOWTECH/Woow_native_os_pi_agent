@@ -1,5 +1,200 @@
 # Native release preparation
 
+## 0.2.20
+
+Changes from 0.2.19. AI agents wrote them and AI agents checked them; no person has read them.
+
+- **The model switch reads agy's list and its key hint only under the input box** (`rootfs/bin/omnigent-agy-model-switch-patch.py`,
+  `list_rows`, `list_open`). Finding R6-1 of the review of 0.2.19: when nothing at all was drawn under the box, the text of
+  0.2.19 looked for a row of the id elsewhere on the screen (for a list drawn above the box, which no real agy has shown), so
+  a message in the transcript that starts with `>` and ends with the id, on a screen that also showed a key hint, was taken
+  for the highlighted row of an open list, and Enter was pressed with no list open (503 `antigravity_native_model_unconfirmed`
+  instead of `antigravity_native_picker_not_shown`; no other model could be picked that way). Found while fixing it: the key
+  hint "enter Select" anywhere on the screen counted as an open list, which also sent the pair of keystrokes of an empty list
+  for a list that was not there, pressed Escape in the clean-up and said that the typed text could not be removed when the
+  box was empty. Both are now read only under the box; with nothing there, agy's list is not open, nothing is pressed but the
+  clean-up of the box, and the answer is `antigravity_native_picker_not_shown`. A list above the box is not agy's list.
+  `docs/OMNIGENT-PATCHES.md`, "Only what is under the box". The layout that the fault needs has only been drawn by the fake
+  terminal (`blank_under_box`); every capture of a real agy shows its footer under the box. The scenarios of
+  `tests/omnigent-agy-model-switch-patch.sh` that show it fail on the function of 0.2.19 and pass on this one. Added after the
+  AI review of this release (253 scenarios now): agy's key hint in the transcript and not under the box neither holds back an
+  answer for another model nor sends an Escape; a box that vanishes after the command was typed answers
+  `antigravity_native_picker_not_shown` and sends neither Escape nor Enter; a quotation of the person between two rules in the
+  history is not taken for the box; two blank rows between the box and the list still pick the row; and the suite's own
+  `wrap()` no longer loops forever on a word longer than the width. The bytes
+  that the patch gives for `bridge.py` move: `de2708667659bcfc971531374a3791fa8abf4c309a9258d167db5d559b3d6e4c` alone,
+  `fc1dc43ea76170a41fd0c9ee86cda61ac57e42c03407f0fce879a5c26ad0cc35` with the onboarding patch, and
+  `b8bdda5d254176badd49644c3e50fa5f5e2fc7c8923e37b86f93251b6fb98bc9` after all five patches in any order (0.2.19:
+  `cff87c74...`, `a5b60825...`, `fcaa6885...`). The pinned bytes of the other files do not move.
+- **A host that 0.2.19 patched gets the new function in place** (`EARLIER_BRIDGE_FUNCTIONS` in the same script, and the
+  fixture `tests/fixtures/omnigent-0.23.0-agy-model-switch.kit-0.2.19.inject_model_command.py.txt`, the function as 0.2.19
+  inserted it). The plugin does not install Omnigent again for a new kit, so such a host keeps that text in `bridge.py`;
+  without the table the patch would refuse the file at every start ("already has a different inject_model_command") and the
+  host would keep the function of 0.2.19. That exact text, by its SHA-256, is replaced in its place: one file is written, its
+  bytes are those of a fresh patch, no `.orig` is written (the ones that 0.2.19 kept are the release's own files). Any other
+  text is still refused. The patch is host-loaded, so this happens at a start of Pi Web after the host has stopped: the one
+  restart of each host (`docs/OPERATIONS-GOTCHAS.md` section 28), which the installer does not do for a Pi Web that runs.
+  Found by the AI review of this release: that restart is not always enough. The MCP bridge of a native terminal (Claude
+  Code, for one) outlives it while its conversation is open and runs from this Omnigent, so the patch waits for a later start
+  (the same process can keep the replacement of Omnigent pending, section 28). Pi Web's log says "NOT applied now" with the
+  pids, and `pi-agent doctor` now says it too (the item on the doctor and the patches, below). The same review found that on
+  Linux the connection service could start the host before Pi Web came to the patches; the unit is changed so that it cannot
+  (the next item).
+- **On Linux the patch step runs before anything can start the host** (`install.sh`, stage `service`;
+  `rootfs/bin/pi-web-start.sh`; `tests/omnigent-fresh-install.sh`, `tests/omnigent-apply-patches.sh`,
+  `tests/test_local_resume.py`). The connection service
+  (`woow-native-connection.service`), which starts the host, is ordered after `pi-web.service`, and systemd counts a
+  `Type=simple` service as started as soon as its `ExecStart=` is forked. In 0.2.19 the step ran inside `ExecStart=`, so the
+  host could load Omnigent while the step was still to come or writing; the step reads the process list once, at the first
+  patch that the host loads (found by the AI review of this release, in the unit files). `pi-web.service` now runs
+  `pi-web-start.sh --omnigent-patches`, the step and nothing else, as `ExecStartPre=-…`, and `pi-web-start.sh
+  --no-omnigent-patches`, the start without the step, as `ExecStart=`, with `TimeoutStartSec=180` (systemd times each
+  command of a start on its own, and its default of 90 s is what the step gives all its patches, with no room left for the
+  interpreter and the step around them). systemd does not count the unit as started before `ExecStartPre=` has ended, so the
+  connection service waits for the step, which runs once per start. The "-" keeps a step that fails (an exit status, a
+  signal) from stopping Pi Web, as the step inside the start never did either. It does not cover a step that runs past those
+  180 s: systemd stops it, the start fails, and the unit is started again after `RestartSec=`; only an interpreter that hangs
+  outside the step's own budget (on a file system that does not answer, say) can come to that, and in 0.2.19 such a hang held
+  the start itself. Since the step is now part of the start, `systemctl --user start` and `restart` of `pi-web.service`, and
+  so `pi-agent start` and `pi-agent restart`, return when it has ended: in about a second when every patch is in place, in at
+  most about 90 s otherwise. Without an argument
+  the start script runs the step itself, as before: launchd on a Mac (which runs only this script), `pi-agent start` where
+  there is no systemd, and a unit that an older installer wrote. A unit written by this installer and a start script of an
+  older kit do not go together (the older script ignores the argument and would run all of Pi Web as `ExecStartPre=`, which
+  systemd stops after `TimeoutStartSec=` and starts again, without end): the installer puts both in place in one run, and
+  `./install.sh service` on its own over the start script of an older kit refuses, before it writes anything, and names
+  `./install.sh wire service`. `tests/test_local_resume.py` took the first `TimeoutStartSec=` of `install.sh` for that of the
+  connection service (900 s, against the 780 s of its loop); it now reads that unit's own text. Checked with the real
+  systemd user manager of an Ubuntu machine (systemd 255):
+  two transient units, the second ordered after the first, the first running this start script from a root with a blank
+  and a stand-in patch step that sleeps 4 s. With the new lines the second unit started 0.03 s after the step ended, and the
+  step ran once; with the lines of 0.2.19 it started 3.02 s before the step ended. Not seen on a host with a real Omnigent.
+  The installer writes the new unit and reloads systemd; a Pi Web that is running keeps its old start until the one restart
+  of section 28.
+- **`pi-agent doctor` no longer reports failures that are not real** (`rootfs/bin/pi-agent-doctor.mjs`,
+  `tests/pi-agent-doctor.test.mjs`). Only folders named the way Omnigent names a conversation folder (32 hexadecimal digits)
+  are judged, so Omnigent's own entries (`.locks`; in `codex-native` also `process-owners` and `process-registry.json`) are
+  not; 0.2.19 judged `codex-native/process-owners` as a conversation. A folder without `owner.pid` is never taken for an open
+  conversation, because Omnigent writes that file in the step that makes the folder: it is what is left of one that ended
+  (agy can make part of its folder again after the runner removed it), and it gets a NOTE; 0.2.19 took one that had changed
+  in the last 15 minutes for an open conversation and reported its missing `tool_relay.json` as a failure. `--recent N`,
+  which set those 15 minutes, is accepted and ignored with a NOTE, so a command line written for 0.2.19 still runs.
+  Found by the AI review of this release and fixed with it: such a folder is looked at only when no folder of that engine
+  since the host started has an `owner.pid` (a newer one hid the last real conversation, and a NOTE now counts the newer ones
+  that were passed over); an `owner.pid` that holds no pid, is empty or cannot be read is treated the same way, with a NOTE
+  that says which (0.2.19 and the first candidate of 0.2.20 stopped with an uncaught error on one that could not be read);
+  and the time of `owner.pid`, which Omnigent 0.23.0 writes again in place at every turn without changing the folder's own
+  time, counts as activity, so a conversation resumed since the host started is judged instead of being passed over as
+  older than the host.
+- **`pi-agent doctor` says whether the Omnigent patches of the kit are in place** (found by the AI review of this release).
+  It asks the patch step itself, `omnigent-apply-patches.py --check --strict` under the Omnigent tool's own interpreter (`-I -B`,
+  a bare environment; `--check` writes nothing and never waits for a host), and reads only the lines of the form
+  `[patch] ...`: a patch that would be written is not in place (a WARN that names it, what keeps it out and the restart of
+  section 28), all in place is a PASS, a problem of the step is a WARN, and no step or no interpreter is a NOTE. A problem
+  that names a patch ("omnigent-agy-rpc-port-patch.py: exit status 1") carries that patch's own last line, cut at 240
+  characters: the step's line says that the patch failed, the patch's last line why (found by a second AI review of this
+  release). The step itself now runs every patch as `python -I -B` (0.2.19: `-I`), so a patch writes no bytecode for what
+  it imports, as the doctor's run of the step writes none (the same review). When all are
+  in place it compares the newest time of a patched file (one with `NAME.orig` beside it) with the start of the host, and
+  warns when the host started before. `--json` has them under `patches`. Checked against the real Omnigent 0.23.0 package in
+  a scratch install: unpatched (all five named), patched by kit 0.2.19 (the model switch alone), patched (PASS); no
+  `__pycache__` was written.
+- **Internal details of the maintainers' own deployments are out of the public content** (findings M4-1, M4-2, R4K-5 and
+  R4P-5 of the review of 0.2.19, which the repository owner left to this release on 2026-12-19). In this repository the
+  identifiers of gateway models in tests and in `docs/TESTING.md` are generic now (`api-gateway/...`, `pool/...`,
+  `team/claude-*`, `qwen3-4b-local`; the order in which `tests/litellm.sh` sorts them is the same), and a test narrative
+  that named one of the maintainers' hosts says "a test host".
+  The three components are built again with the same cleanup and the same code. Omnigent plugin `0.3.46-antigravity.0`
+  (source commit `78a703396da4aef65052934337ba6ece3cb738ac`, sha256
+  `a31b10f0cea355ee4dc8bf93d6529b01c5e448d11f1e162e59bb5367aad2671f`; 45 files against
+  `bf82010e2c0832db9faad671822de5cc097ea2d5`, the source of 0.3.45, among them the 13 records of old test runs in
+  `docs/evidence/`, deleted; in `src/` one comment of `src/issues.mjs`; in the Pi Web patches two test fixtures that named
+  gateway models, so the digests of `adapter.patch` and `combined.adapter.patch` change, `PIN_OMNIGENT_UI_SHA256` is
+  `89f588c5df87e570a9934815186be9cb78e748b679a6cbaec44f98d7cfa71c7a`, and the code of the patches is the same). Agent Connect
+  `0.1.30-antigravity.0` (source commit `3f10ad1a5d347d77d01d4897bcfde4c196dbf7a4`, sha256
+  `52e3c9199c811cb3abfe9d70abfba7f9816872918f676c2d91ee9966ec2effe1`; 40 files against
+  `cd886928263d9065f2d31de3f5a4c3789eb1b0fa`, the source of 0.1.29, 18 of them deleted documents and records; in `src/` one
+  comment of `src/provider-launchers.mjs`, and the version that `scripts/candidate.mjs` accepts; `host/adapter.patch`,
+  `host/adapter-meta.json`, `runtime/` and the runtime revision `0.18.1-r1-0eab31a359a7` are those of 0.1.29). The shared
+  runtime `0.1.7-antigravity.1` (source commit `1a1c1772c0b607856d6fb2d1576da01a3d2208ab`, sha256
+  `103184cedd040cb7361300479ac623593fb1baa6789bbf45e43f3742ac4a6b61`; 8 files against
+  `d82f9eccd531d2ca532d7dbfb4d2381c8e06ef06`, the source of `0.1.7-antigravity.0`): its packaged documents no longer name
+  the maintainers' machines, services or skills, the manual live probe calls
+  `pi_shared_status` and what `PI_SHARED_LIVE_PROBE_CALLS` names instead of three tools of the maintainers' deployment, and
+  the manual terminal probe is gone: it could not run, because it imports an export of `src/host.mjs` that an earlier
+  commit removed. No code changes; a new version because 0.2.19 pins the package of `0.1.7-antigravity.0` by its digest; 42
+  files in the package, each with the bytes of the source commit. The test fixtures of the plugin and the documents and
+  probes of the shared runtime were found by the AI review of this release. The plugin's
+  `integrations/pi-web/combined.adapter-meta.json` names Agent Connect 0.1.30 (version, source commit and archive digest),
+  and its installer refuses 0.1.29-antigravity.0 like every other version. Each package is built with
+  `npm pack --ignore-scripts --offline` from `git archive` of its commit under `umask 022`, twice, byte for byte the same;
+  the same steps rebuild the three packages of 0.2.19 byte for byte. The published history of the four repositories and
+  the earlier releases keep what was removed.
+- **The older component packages are out of `candidate-packages/`**: plugin `0.3.34`, `0.3.43`, `0.3.44-antigravity.0` and
+  `0.3.45-antigravity.0`, Agent Connect `0.1.28` and `0.1.29-antigravity.0`. The documents inside them carried the same
+  details, and an install uses the pinned packages alone. The two tests that run the kit's plugin patches on older plugins
+  read those plugins from the commit of 0.2.19 (`ac3c0345c992203a04c09c7ebc56b6d1d0b25a89`, tag `v0.2.19`) with `git show`
+  and check each by its sha256 (`HISTORY` in `tests/plugin-patch-coverage.mjs`; `LEGACY_*` in
+  `tests/native-maintenance-consumers.test.py`), so they need a clone with that history: the deployment job of CI checks
+  out the whole history, and every other caller runs `tests/plugin-patch-coverage.mjs --pinned-only`. The four plugin
+  patch scripts list `0.3.46-antigravity.0` in both of their lists; `tests/plugin-patch-coverage.mjs` runs each on it and on
+  the four older plugins.
+- **R6-2** (documents only): in the tables of the fifth real run of the model switch, in `docs/OMNIGENT-PATCHES.md` and
+  `docs/TESTING.md`, the row of the way back to the starting model is one of the 22 woken first actions, shown on its own;
+  the rows add up to 27 picks.
+- **What the cleanup keeps on purpose, and what a second AI review found.** The hardware that tests ran on (a board or Mac
+  model and its year, the CPU, the memory) stays in the records of the tests (`docs/TESTING.md`, `docs/MACOS.md`), in
+  `docs/n100-deployment.md` and in comments that quote a measurement, because the measurements depend on it; it names a kind
+  of machine, not whose. The notes of earlier releases and the review page of 0.2.19 keep their text. A second AI review of
+  this release found more wording about the maintainers' own accounts in test scripts and comments
+  (`rootfs/bin/pi-agent-litellm`, `tests/litellm.sh`, and `rootfs/bin/omnigent-agy-model-switch-patch.py` in its own
+  documentation, not in the code it inserts), "the real MacBook" (`tests/session-home-macos.sh`) and, in a plan of Agent
+  Connect that is not in its package, where the source of another repository is kept
+  (`docs/plans/2026-11-21-agent-connect.md`, a commit on top of the package's source commit,
+  which builds the same package); all are worded generally now. It also found that the manual live probe of the shared
+  runtime (`tests/live-probe.mjs`, not run by `npm test`) reads `PI_SHARED_LIVE_PROBE_CALLS` only after it has started the
+  bridge: a value that is not valid JSON still overwrites `live-probe.json` with what the probe has, and the JSON error is
+  not worded. Left for the next version of the shared runtime: it is in the package, and changing it would mean another
+  package for a probe that only a person runs.
+- **What this release does not change.** The other minor findings of the review of 0.2.19 that were left for later stay
+  open: N5-1 (a pick right after an agent's MCP servers changed is answered with the release's own 204, counted as applied
+  and not typed; read in the code), N5-2, N5-3, R4K-1, R4K-3, R4K-4, M4-3, R4K-7, R4P-1 to R4P-4, the open items of round 4
+  that are not about the vendored packages, RT6-M1 and F3, and the name in `row_not_selected`. The page of 0.2.19 words them;
+  the review page of 0.2.20 has to carry them under "Known limits". The limits that 0.2.19 lists stand as they are. A third
+  AI review of this release found two more, from before it, in `pa_unit_exec` (`lib/common.sh`), which writes the program of a
+  unit's command: for an install location with a blank it doubles a `$` in the program's own word too, which systemd 255 does
+  not undo there, so a location with both a blank and a `$` gives units whose commands name no file (the new `ExecStartPre=`
+  line too, whose "-" hides it); and a location without a blank is written as it is, so a `%` in it is read as a specifier.
+  A location with a blank is refused for the stage `omnigent` already. Left for a later version, and for the "Known limits"
+  of the review page of 0.2.20.
+- **The upgrade from 0.2.19.** Install over it as usual. The Omnigent that the plugin manages is already 0.23.0, so the
+  plugin replaces nothing and no extra disk is needed for a copy of Omnigent. The model switch of 0.2.20 reaches a host at
+  a restart at which nothing runs from its Omnigent (above: close the conversations of native terminals first), and
+  `pi-agent doctor` says whether it did; the doctor itself works at once. Upgrading from 0.2.18: everything of the 0.2.19 section below
+  applies as well.
+- **The pin chain** (`tests/owned-native-acceptance.lock.json`, the controller and driver constants) is recomputed with the
+  repository's own tools, in a commit of its own.
+- **Before the tag: the three component commits have to be on their repositories' `main`.** The procedure of 0.2.19 ("Before
+  the tag", below) holds for each of them, in this order. The shared runtime and Agent Connect first: `candidate-packages/manifest.json`
+  names their commits, and the plugin's metadata names the commit of Agent Connect. When a pull request cannot be merged with
+  a merge commit that keeps `1a1c1772c0b607856d6fb2d1576da01a3d2208ab` (shared runtime) or
+  `3f10ad1a5d347d77d01d4897bcfde4c196dbf7a4` (Agent Connect), the manifest has to name the commit that `main` gets (a package
+  built from the same tree is the same, byte for byte), and for Agent Connect so has the plugin's metadata, which changes the
+  plugin's tree and package. Then the plugin, whose repository allows only a linear history: merge its pull request, build
+  the package again from the commit that `main` gets (`npm pack --ignore-scripts --offline` of that tree; when the tree is
+  the same, so is every byte: compare the sha256 with the one above), and put that commit into `PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT`,
+  the row of `candidate-packages/manifest.json` and the pin chain. Those files are outside the five that may differ between
+  the last reviewed commit and the tagged one, so that change is reviewed like any other.
+- **The review page, written last.** The rules of the 0.2.19 section below ("The review page, written last") hold for 0.2.20.
+  Of the page of 0.2.19, these statements are not true for 0.2.20: its title, its acceptance sentence, its review record and
+  its last reviewed commit; R6-1 and R6-2 under "Known limits" (fixed above); the deferral of the old internal details (the
+  tree no longer carries them; the history does); "0.3.45-antigravity.0 has been vendored for four builds" (0.2.20 bundles
+  0.3.46-antigravity.0); the table of the bundled components (the commits above); and "What changed since 0.2.18", which
+  becomes "since 0.2.19", from this section.
+- **Not covered.** No Mac, no Windows or WSL2 machine and no host that `install.sh` installed or restarted was tried with
+  these changes. The new text of the model switch was run against the fake terminal and the files of the 0.23.0 wheel, not
+  against a real agy. What was run, and what was not: `docs/TESTING.md`, "0.2.20".
+
 ## 0.2.19
 
 Changes from 0.2.18:
@@ -473,7 +668,7 @@ separately.
 
 ## 0.2.16 — stable
 
-**0.2.16 stable.** Pairs Agent Connect `0.1.27` (source `053a39a7b72e83787a419b97206adc34f45e35bb`, archive SHA-256 `aecf3bdff1505d3745ddc694f1e50fead50a0fc19b3fa2c82205174917143b6f`, adapter SHA-256 `22d3a604d0c3ddc9305afe07f9f68524bec906fddb16636c08ac2783b4442a6c`) with Omnigent `0.3.42` (source `7b56ad586711e6a707c6c3f36ff5dc5fef2790a4`, archive SHA-256 `7ffa8983e3bb2d9790f3122fd53db3e7adca4e24aed33f37aa4cc86bbeea5bb5`, combined patch SHA-256 `8d55d6824307023eed5ead7fa89080650d3981fae1746378db9a400fab8a9632`); both are GitHub release assets. The code is the accepted 0.2.16-rc.6: the JSON helper returns uncompressed content so Next 16.4.6 does its own output compression and `fetch().json()` can parse `/api/sessions` (RC5 failed that real check and was rolled back). Paseo runtime r4 `0.17.5-r4-8664f2c3f8f5` and the exact a7 five-file Better Paseo payload are unchanged. rc.6 passed host installation, lifecycle, phone Tasks and task-title acceptance on the aicoder host on 2026-11-27; the stable installation is recorded separately.
+**0.2.16 stable.** Pairs Agent Connect `0.1.27` (source `053a39a7b72e83787a419b97206adc34f45e35bb`, archive SHA-256 `aecf3bdff1505d3745ddc694f1e50fead50a0fc19b3fa2c82205174917143b6f`, adapter SHA-256 `22d3a604d0c3ddc9305afe07f9f68524bec906fddb16636c08ac2783b4442a6c`) with Omnigent `0.3.42` (source `7b56ad586711e6a707c6c3f36ff5dc5fef2790a4`, archive SHA-256 `7ffa8983e3bb2d9790f3122fd53db3e7adca4e24aed33f37aa4cc86bbeea5bb5`, combined patch SHA-256 `8d55d6824307023eed5ead7fa89080650d3981fae1746378db9a400fab8a9632`); both are GitHub release assets. The code is the accepted 0.2.16-rc.6: the JSON helper returns uncompressed content so Next 16.4.6 does its own output compression and `fetch().json()` can parse `/api/sessions` (RC5 failed that real check and was rolled back). Paseo runtime r4 `0.17.5-r4-8664f2c3f8f5` and the exact a7 five-file Better Paseo payload are unchanged. rc.6 passed host installation, lifecycle, phone Tasks and task-title acceptance on a test host on 2026-11-27; the stable installation is recorded separately.
 
 ## 0.2.16-rc.6 — HTTP JSON compatibility
 
@@ -521,11 +716,11 @@ separately.
 
 - Agent Connect `0.1.27-rc.4` tuple evidence: source commit
   `a895f725aad645e7594c8405aac17aca409b3558`; artifact
-  `phone-selected-release-rc4/artifacts/woowtech-pi-paseo-0.1.27-rc.4.tgz`,
+  `woowtech-pi-paseo-0.1.27-rc.4.tgz`,
   SHA-256 `3fe3f9e7bad463c6a007703a8db67c2de320b061e93ba7bc79339cae68fe937b`.
 - Omnigent `0.3.42-rc.4` paired tuple evidence: source commit
   `05d5d596f4759ac372a210d5eff8e0a11463a44d`; artifact
-  `phone-selected-release-rc4/artifacts/woowtech-pi-omnigent-plugin-0.3.42-rc.4.tgz`,
+  `woowtech-pi-omnigent-plugin-0.3.42-rc.4.tgz`,
   SHA-256 `fc0d51131e21efc1d9e94ef5f3b5b7bbf7c811691e46769763dcde667a74bcc8`.
 - Their combined Pi Web patch SHA-256 remains
   `13775483ce327a544b2604f4205db11ec0eec516e0765c44bebf72a133503dbb`.

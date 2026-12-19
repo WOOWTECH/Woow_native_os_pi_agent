@@ -60,7 +60,7 @@ FILES="$ANT/bridge.py $ANT/models.py $ANT/rpc.py omnigent/harness_plugins.py omn
 omnigent/runner/model_option_routes.py omnigent/runner/native_controls.py omnigent/runner/native/orchestration.py
 omnigent/runner/resource_routes.py omnigent/harnesses/pi_native/credentials.py"
 golden() { case "$1" in
-  "$ANT/bridge.py")                       echo fcaa6885ed9ddf13a6107cc19541e16493a0ded52603c948400401aa4263269a;;
+  "$ANT/bridge.py")                       echo b8bdda5d254176badd49644c3e50fa5f5e2fc7c8923e37b86f93251b6fb98bc9;;
   "$ANT/models.py")                       echo 50b86826bcee1db7ee4e3636f5a10f03287d840d94bbe600adb73ceb02aa1082;;
   "$ANT/rpc.py")                          echo d709fa95cb01ad1574c6012c7f390d3294fe4e91022cb0e38fe1161317d50797;;
   omnigent/harness_plugins.py)            echo 162208ab1802c363f94c0e7adbe411536d3589e0f7d32ef1ef215aaf3d239f7b;;

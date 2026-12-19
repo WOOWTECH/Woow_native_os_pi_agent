@@ -257,7 +257,7 @@ All four were invisible on Linux and only appeared by running on the Mac:
 
 The Next.js build is the only memory-hungry step, and its defaults are tuned for
 CI machines: one worker per core, heap sized from total RAM. On an 8 GB laptop
-with the owner's own work open that swaps the machine to a standstill. The
+with other work open that swaps the machine to a standstill. The
 installer now derives both from the host (`lib/common.sh`):
 
 | RAM | Workers (`CIRCLE_NODE_TOTAL`) | Heap cap |
@@ -356,12 +356,12 @@ on darwin) is the extra evidence that narrows it.
 
 ## Testing on a workstation that already uses Omnigent
 
-A laptop is not a container: the Mac used for this already had **its own live
-Omnigent integration** — `Omnigent.app` running, a registered host
-(`Example-MacBook-Air.local`, its own `host_id`), 1.6 GB of session state under
-`~/.omnigent` (`codex-native` 1.0 GB, `pi-native` 512 MB, `attachments` 14 MB),
-and Claude Code sessions driven through it. None of that may be disturbed by
-installing or testing this.
+A laptop is not a container: the test Mac already had **an existing, live
+Omnigent installation** — `Omnigent.app` running, a registered host
+(`Example-MacBook-Air.local`, with its own `host_id`), session state under
+`~/.omnigent` (`codex-native`, `pi-native`, `attachments`), and Claude Code
+sessions driven through it. None of that may be disturbed by installing or
+testing this.
 
 ### The install is isolated, and that is verifiable
 
@@ -378,8 +378,8 @@ $ pi-omnigent status        # with the install's env, which is how pi-web runs i
   host.id=null  server=null  phase=new
 ```
 
-Measured against the owner's live integration: their `host_id`, server and
-credentials are **not** visible to it, and a full checksum comparison of
+Measured against the existing installation: its `host_id`, server and
+credentials are **not** visible to this install, and a full checksum comparison of
 `config.yaml`, `auth_tokens.json`, `install_ledger.backfill.json`,
 `telemetry.json` and `.update_check.json` before and after the whole install and
 test run came back identical, 6/6.
@@ -393,9 +393,9 @@ about the host registration, which the server keys by name — see
 `pi-omnigent` and `pi-paseo` used to be **symlinks** straight to the plugins'
 `cli.mjs`. A symlink runs with the *caller's* `HOME`, so the same command typed
 in an ordinary shell resolves `~/.omnigent` to the real account — which is
-exactly how the owner's `host_id` first showed up in a `status` probe during
-this work. `status` only reads, but `connect` or `initialize` would have written
-the owner's live host.
+exactly how the existing installation's `host_id` first showed up in a `status`
+probe during this work. `status` only reads, but `connect` or `initialize` would
+have written to that live host.
 
 They are now wrapper scripts that source `pi-agent-env.sh` before exec'ing the
 CLI, so the plugin can only reach this install's state no matter which shell it
@@ -415,11 +415,11 @@ An older install's symlinks are removed by the `wire` stage.
 | | |
 |---|---|
 | `critical/` + `critical.sha256` | identity and credentials, copied and checksum-verified — this is what a restore actually turns back on |
-| `omnigent-full.tar.gz` | the whole `~/.omnigent` tree (688 MB compressed from 1.6 GB, 16,635 entries), minus lock files |
+| `omnigent-full.tar.gz` | the whole `~/.omnigent` tree, minus lock files |
 | `RESTORE.md` | the host id, and the exact commands for restoring either just the identity or everything |
 
-The owner's Omnigent daemon is **not** stopped for the snapshot — that would
-interrupt their running sessions — so the large session trees are a live
+The existing installation's Omnigent daemon is **not** stopped for the snapshot —
+that would interrupt its running sessions — so the large session trees are a live
 best-effort copy while the small identity files are verified byte-for-byte
 (`tar` reported zero warnings on this run, and the critical files were checked
 again *inside* the archive).
@@ -427,7 +427,7 @@ again *inside* the archive).
 ### One real near-miss, and the guard added because of it
 
 Running the model-options patch **without `--tool-dir`** during this work applied
-it to `~/.local/share/uv/tools/omnigent` — the machine owner's **own live
+it to `~/.local/share/uv/tools/omnigent` — the test Mac's **own live
 Omnigent install** (python3.13), not the scoped one (python3.12). `DEFAULT_ROOTS`
 contains that path because inside the container it *is* the right target (HOME is
 the data volume there); on a workstation it is somebody's running Omnigent.
@@ -506,10 +506,10 @@ $ pi-omnigent connect --server <server> --username … --password-stdin
   "host": { "id": "<host id>", "name": "Example-MacBook-Air.local", "connected": true } }
 ```
 
-The machine owner's five **local** identity/credential files still match the
-pre-connect snapshot byte-for-byte. That is all this measurement covered. An
+The existing installation's five **local** identity/credential files still match
+the pre-connect snapshot byte-for-byte. That is all this measurement covered. An
 earlier version of this section went on to call the new host "separate" and the
-owner's registration (`7c3e91fa…`) "untouched" — the *server's* side was never
+existing installation's registration "untouched" — the *server's* side was never
 looked at, and it turned out not to be separate: both hosts carried the same name.
 See [Host names must differ](#host-names-must-differ) below. (The name in the
 output above is the machine's own hostname, which is what a v0.2.1 install
@@ -533,8 +533,8 @@ depends on it". **That is wrong.** The server identifies a host by its `host_id`
 *and*, per account, by its name. A daemon that connects under a name another host
 of the account already holds makes the server delete that host's registration,
 create a new one and repoint the conversations bound to it; the other daemon does
-the same to it when it reconnects. On this Mac a scoped install and the owner's own
-Omnigent, both named `Example-MacBook-Air.local`, took each other's registrations —
+the same to it when it reconnects. On the test Mac a scoped install and the existing
+Omnigent installation, both named `Example-MacBook-Air.local`, took each other's registrations —
 and the conversations bound to them — away over and over. The mechanism, the
 symptoms and the recovery are in
 [`OPERATIONS-GOTCHAS.md`](OPERATIONS-GOTCHAS.md) §13–§15.
@@ -548,7 +548,7 @@ the one place the name can be set; `connect` takes no name.
 Since v0.2.2 a machine can run a second host in two deliberately different ways.
 
 **A. Side by side — the default.** The new install next to a host that keeps
-running: the owner's Omnigent app, an older pi-agent. `wire` gives the install its
+running: an Omnigent app, an older pi-agent. `wire` gives the install its
 own name, `<hostname> (pi-agent)`, so the server sees two hosts and neither touches
 the other's registration or conversations. There is nothing to do.
 
@@ -569,7 +569,7 @@ old host's registration so that its conversations follow. In this order:
 2. **Give this install the old host's exact name:** `pi-agent-host-name set
    "<the name as the host picker shows it>"`.
 3. **Connect, naming the host being replaced** by the first 8 (or more) hex
-   characters of its id: `PI_AGENT_TAKEOVER_HOST_ID=7c3e91fa pi-omnigent repair
+   characters of its id: `PI_AGENT_TAKEOVER_HOST_ID=0a1b2c3d pi-omnigent repair
    --server <url>` (or `connect … --password-stdin` for a first connect). Without
    it the plugin refuses with `HOST_NAME_COLLISION`. **Where to read the refusal:**
    `pi-agent-host-name check` prints it in full — the other host, and this exact
@@ -613,7 +613,7 @@ is in `OPERATIONS-GOTCHAS.md` §13.
 ## Adopting the user's existing engine logins
 
 A workstation usually already has these engines logged in — and the scoped HOME
-that keeps this install out of the owner's files is exactly what hides those
+that keeps this install out of the user's own files is exactly what hides those
 logins from it. `pi-agent-adopt-logins` closes the gap where it safely can.
 
 **First, a measurement trap.** Over SSH every engine looks logged out:
@@ -694,7 +694,7 @@ that: `claude ready=True` with `opus, fable, sonnet, haiku`, and
 `verify --engine claude` → `ok=True` on `claude-opus-5-5`.
 
 `pi-agent-adopt-logins --undo` reverses everything it did, and it never writes
-to the real home — verified: the owner's Omnigent files stayed 6/6 after the run.
+to the real home — verified: the existing Omnigent installation's files stayed 6/6 after the run.
 
 ## Double-click PKG entry and candidate acceptance (2026-11-14)
 

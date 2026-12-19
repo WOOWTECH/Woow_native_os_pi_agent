@@ -8,7 +8,7 @@
 #   pi-agent-litellm set --base-url https://gw.example.com/v1 [--key-stdin|--key-env]
 #   pi-agent-litellm refresh          # re-read the gateway model list
 #   pi-agent-litellm probe [--apply]  # find models that actually answer; --apply keeps only those
-#   pi-agent-litellm default [MODEL]  # show, or set, the model Pi starts with (e.g. apporo/gpt-6-sol)
+#   pi-agent-litellm default [MODEL]  # show, or set, the model Pi starts with (e.g. api-gateway/gpt-6-sol)
 #   pi-agent-litellm status
 #
 # Each model's context window and output limit come from the gateway's
@@ -123,7 +123,7 @@ write_models(){
     cfg.providers=cfg.providers||{};
     // "id" is what goes on the wire, so it stays exactly as the gateway spells
     // it, slashes included. Select with the provider prefix --
-    // pi --model litellm/apporo/gpt-6-astra -- which resolves even when the id
+    // pi --model litellm/api-gateway/gpt-6-astra -- which resolves even when the id
     // itself contains a slash. Without a default in settings.json Pi takes the
     // FIRST entry, so a dead model sorting first makes every unqualified run
     // fail: see the probe and default subcommands.
@@ -205,8 +205,8 @@ settings_default(){
     const name=s=>s.defaultProvider&&s.defaultModel?s.defaultProvider+"/"+s.defaultModel:"not set";
     if(mode==="get"){ console.log(name(read())); }
     else if(mode==="set"){
-      // Accept the id as listed (apporo/gpt-6-sol) or with the provider prefix
-      // Pi itself prints (litellm/apporo/gpt-6-sol).
+      // Accept the id as listed (api-gateway/gpt-6-sol) or with the provider prefix
+      // Pi itself prints (litellm/api-gateway/gpt-6-sol).
       let id=arg;
       if(!ids.includes(id)&&id.startsWith(P+"/")&&ids.includes(id.slice(P.length+1))) id=id.slice(P.length+1);
       if(!ids.includes(id)){ console.error("pi-agent-litellm: "+arg+" is not one of the "+ids.length+" "+P+" models in models.json (pi --list-models "+P+")"); process.exit(2); }
@@ -286,8 +286,8 @@ case "$cmd" in
       // (pi-ai api/simple-options.js). The prompt stays tiny, so a probe costs
       // little; the ceiling has to be the real one, because upstreams decide from
       // it whether to serve the request at all. Probed at 96 tokens, models passed
-      // that then answered every real Pi turn with HTTP 402 (OpenRouter: "declined
-      // the request for a billing reason").
+      // that then answered every real Pi turn with HTTP 402 (a billing refusal,
+      // which such an upstream decides from max_tokens).
       const promptTokens=Math.ceil(PROMPT.length/3.5);
       for(const m of ((c.providers.litellm||{}).models||[])){
         if(!m||typeof m.id!=="string"||!m.id||/[\t\r\n]/.test(m.id)) continue;

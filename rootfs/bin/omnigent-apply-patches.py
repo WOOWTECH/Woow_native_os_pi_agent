@@ -34,7 +34,7 @@ exit non-zero when they do not apply). A line of the patches' output is passed o
 THE CONTRACT OF A PATCH
 
 A patch is one standalone file in rootfs/bin/ (installed as $PI_AGENT_HOME/bin/<name>), written with the
-Python standard library only, and run by this step as `python -I <file> <arguments>`. It must:
+Python standard library only, and run by this step as `python -I -B <file> <arguments>`. It must:
 
   1. Take these arguments (the step passes only those it was given):
        --tool-dir DIR        the omnigent uv-tool venv; repeatable. The patch's own DEFAULT_ROOTS are tried
@@ -166,7 +166,9 @@ def relay(text: str) -> None:
 
 def run_patch(path: str, arguments: list[str], timeout: float) -> tuple[int | None, str]:
     """Run one patch; return (exit status or None, its output). None means it could not run or was stopped."""
-    command = [sys.executable or "python3", "-I", path, *arguments]
+    # -B: no bytecode is written, of the standard library either (an interpreter that ships no .pyc would get them
+    # written beside its modules), so that --check, which pi-agent doctor runs beside a running host, writes nothing.
+    command = [sys.executable or "python3", "-I", "-B", path, *arguments]
     try:
         done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               timeout=timeout)
