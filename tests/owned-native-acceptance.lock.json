@@ -6,15 +6,15 @@
       "path": "VERSION",
       "bytes": 7,
       "mode": 420,
-      "sha256": "d8f3e6b0f7817c4ad634608dc673833c04c255c7ad2ef87ece9a443579553d25",
-      "gitBlob": "6bf5ecb6051f1c7d5b0a6183c8d767fe11cac629"
+      "sha256": "f2b441d0c9b7b81e8d9385e7e89ede33d7521583579dcb7b42fa366fd49758ab",
+      "gitBlob": "3bfb9a48bffeaec630de8828211b19a1397d6a2d"
     },
     {
       "path": "candidate-packages/manifest.json",
-      "bytes": 2148,
+      "bytes": 1682,
       "mode": 420,
-      "sha256": "d376a732e25a1aba291f888742ce482b3929129ae56b8f9c662540972906813d",
-      "gitBlob": "1faf0357c178db65913514e6ab29fa57340b6705"
+      "sha256": "3bcd53a8dcd8f798882f1a65b3a6b93fec6044d47da513f0694323a21ae26b91",
+      "gitBlob": "75061114e5211037152547c9a23984be1ccccc98"
     },
     {
       "path": "candidate-packages/woowtech-pi-agent-shared-runtime-0.1.7-antigravity.0.tgz",
@@ -24,25 +24,18 @@
       "gitBlob": "fa8d615e886848c6b66ccfc019d70e2036cac878"
     },
     {
-      "path": "candidate-packages/woowtech-pi-omnigent-plugin-0.3.34.tgz",
-      "bytes": 266618,
+      "path": "candidate-packages/woowtech-pi-omnigent-plugin-0.3.46-antigravity.0.tgz",
+      "bytes": 389255,
       "mode": 420,
-      "sha256": "e9e80783881f8a036cbf922d2f50fad860dac3bd23e170dda768ab3c56107945",
-      "gitBlob": "37043c98bfda8d83aa24329f1a6895cc5f026b6c"
+      "sha256": "5e78e2000ef412f8c16f1c53ba568154e764a219134d41cdcbbfe30f51ffa523",
+      "gitBlob": "1e3ae688fc59fc3fb72a08efeb9d68d8b710e247"
     },
     {
-      "path": "candidate-packages/woowtech-pi-omnigent-plugin-0.3.45-antigravity.0.tgz",
-      "bytes": 389029,
+      "path": "candidate-packages/woowtech-pi-paseo-0.1.30-antigravity.0.tgz",
+      "bytes": 1588365,
       "mode": 420,
-      "sha256": "9dedec54d9709ee0426a4cb30c66afdaecd0d3e29040cada19e2de4ca82334d2",
-      "gitBlob": "95406ddae06153f0223aa00a368a3e7c3382169b"
-    },
-    {
-      "path": "candidate-packages/woowtech-pi-paseo-0.1.29-antigravity.0.tgz",
-      "bytes": 1588726,
-      "mode": 420,
-      "sha256": "db8fb473cd7fa2496f6900102d7e8ff116afc5ded92253db50a4f6aa0747c0f9",
-      "gitBlob": "97b1e328007d2d2838cb37fd4dc0db889288a51a"
+      "sha256": "1e51eb68132b7cbf063b71e3ee8df5c5616f4584b3c9e33bdbca42c8ce6b5f4b",
+      "gitBlob": "38d2ec85dd7abc7ea709f9fcc3441d8b1bdd9e09"
     },
     {
       "path": "install.sh",
@@ -76,8 +69,8 @@
       "path": "lib/pins.sh",
       "bytes": 7557,
       "mode": 420,
-      "sha256": "57cc31b014c34952016a7f4e642176f8ab380b73e1a4a6ba1f8e41e16f862c18",
-      "gitBlob": "d605dfc4cc94a48e87ec031dc8cd6ca8a56dbab5"
+      "sha256": "5439275137f37e23b9cdd4fd3b2b131e9ced738293f71ce5b0ab5900b414c8f8",
+      "gitBlob": "4291f7e774432a923a0541b88981e18760ff9fde"
     },
     {
       "path": "rootfs/bin/_ref-pi",
@@ -151,10 +144,10 @@
     },
     {
       "path": "rootfs/bin/omnigent-agy-model-switch-patch.py",
-      "bytes": 109274,
+      "bytes": 111663,
       "mode": 493,
-      "sha256": "daf1fa8312be91b68a0b8fc47dbfdb9eab72aeff69e2c8d3e4dfd91d2e607343",
-      "gitBlob": "e7cbcc5cd77b785ab643630dc1b41abbb827793b"
+      "sha256": "8b29abac3966ace279c60f86a576eb1362c170e6e6d8ced4785d44b575932418",
+      "gitBlob": "8a76f543633722bd8b5e285d15a0c5b1382b3f1e"
     },
     {
       "path": "rootfs/bin/omnigent-agy-onboarding-patch.py",
@@ -186,31 +179,31 @@
     },
     {
       "path": "rootfs/bin/omnigent-plugin-darwin-patch.mjs",
-      "bytes": 16409,
+      "bytes": 16880,
       "mode": 420,
-      "sha256": "0630b4c35df5654747cebc9820f3435a083e45f42ca3171e724bcf45960522c7",
-      "gitBlob": "75a5fcd3ea77a502c6990b34c112ebf6622387c7"
+      "sha256": "3b19e37948603a1d026ed5e9d8158785637b6cd7c4e25e8a4835a46298db74fe",
+      "gitBlob": "7a9a6830cadb1aa3bf96214c303835773575abe0"
     },
     {
       "path": "rootfs/bin/omnigent-plugin-host-name-guard-patch.mjs",
-      "bytes": 19459,
+      "bytes": 19930,
       "mode": 493,
-      "sha256": "e0c929d4113649dfd8188ab49a26f11b789f221348a8443838e4576c67991bdc",
-      "gitBlob": "88b99bd3f1a6f319bb23289e3d881b310d6f3bcc"
+      "sha256": "4ac6b09039715624cac6436f1a0571d508b9a87a17f8169e61c337dfb163eaba",
+      "gitBlob": "9389700e1f99318deeb9054e905bec2f8ad7c0ca"
     },
     {
       "path": "rootfs/bin/omnigent-plugin-model-options-hook-patch.mjs",
-      "bytes": 17478,
+      "bytes": 17949,
       "mode": 493,
-      "sha256": "46aeaab934cddc97868415099c9b9d07ff70f9dfd13fbb5256d36091e876730a",
-      "gitBlob": "439687c0b37227908294c77a4c145be7a0fff2d9"
+      "sha256": "fcaa6fa12e43421542a5389d2d7f2e36d96715edaf0a07b757803bc6b36e5c39",
+      "gitBlob": "9a0d16fda3a3bf97286c0b69565489b156e97d1b"
     },
     {
       "path": "rootfs/bin/omnigent-plugin-session-home-patch.mjs",
-      "bytes": 6384,
+      "bytes": 6855,
       "mode": 493,
-      "sha256": "fc71714e9460e774c48a08cf7e7d47ece1a748d0cceb984114556f93a2f902c1",
-      "gitBlob": "057733608e05b88693fc71df9853b166acaac196"
+      "sha256": "61922b97b2fb054966c4757b0bdceef46154fa3893f4dec12e7e95ae1d177a32",
+      "gitBlob": "b7b25dba77e3fd785495cf78f52eaf976de7c6c6"
     },
     {
       "path": "rootfs/bin/pi",
@@ -249,10 +242,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent-doctor.mjs",
-      "bytes": 25917,
+      "bytes": 27353,
       "mode": 493,
-      "sha256": "b3ab4a9d7f47e101950a57dddc0ed0bb2aa6c88d4611a0598b834c4ce02aa0a8",
-      "gitBlob": "34dd30efe4dc42292a2481dd1991cec8742c5531"
+      "sha256": "71db919bbe38a88d22754e83c51ac651bdd83ba68e6d5484e7dd3548bb313102",
+      "gitBlob": "d6d1776d87a3ed3c9af4801e43da5823648b7247"
     },
     {
       "path": "rootfs/bin/pi-agent-env.sh",
@@ -277,10 +270,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent-litellm",
-      "bytes": 20165,
+      "bytes": 20185,
       "mode": 493,
-      "sha256": "ad45fe583f675c080a08dc511ee1f6d4b359821e41ba46ad87705a0bdea218f8",
-      "gitBlob": "dbc6c72caa3938b253593767e0db321a0692f76b"
+      "sha256": "86c9ba9877e769ed0fe2ce7d2df7dd7324e8d3b0ca0f1a973b6bc57e7f7d441b",
+      "gitBlob": "3225f3153e0580c87977fbcad2bdfa199d5b667e"
     },
     {
       "path": "rootfs/bin/pi-agent-resume.py",
@@ -362,8 +355,8 @@
   ],
   "installedLinuxPluginMembers": {
     "CHANGELOG.md": {
-      "sha256": "93ab44ee3dd06b264605704da69966e2fd9e505d9a997de8c908ddea8aa2b1d5",
-      "bytes": 41948,
+      "sha256": "511b6459eb3c211d7ecdfe6e0ab3f2f05d407470647a24a0d2c3f01f34861c75",
+      "bytes": 43825,
       "mode": 420
     },
     "LICENSE": {
@@ -372,8 +365,8 @@
       "mode": 420
     },
     "README.md": {
-      "sha256": "dfb2d452d2df7971bf58e6696c7dfe5add8b7bc2f778493a32bb1007a70d53b9",
-      "bytes": 39229,
+      "sha256": "f04efd1d1dad49e87fadff2eeb20ffa3bddfc4c96496fe5ec5c3e858572d15c0",
+      "bytes": 39108,
       "mode": 420
     },
     "bin/check.mjs": {
@@ -392,8 +385,8 @@
       "mode": 420
     },
     "docs/commercial-readiness.md": {
-      "sha256": "ee8f330b3584ec8c8d744c8e5ad6ea6989cf00c990acad87c97258f8027bd97c",
-      "bytes": 40732,
+      "sha256": "4df39933cafcde8d3982f848fc0fa3214cf9ce8a029998ec2c3ead840305c9bd",
+      "bytes": 39617,
       "mode": 420
     },
     "docs/maintenance-preservation.md": {
@@ -422,8 +415,8 @@
       "mode": 420
     },
     "integrations/pi-web/README.md": {
-      "sha256": "26d949a9e99347e5e521a04eabe4eb999eed5ccb65b17e93d672759877fe4cfc",
-      "bytes": 7772,
+      "sha256": "3f808f24df0ac0c1d8b7508d0a93e668e91211853a34c5526f7ea4b2197b8a7c",
+      "bytes": 7410,
       "mode": 420
     },
     "integrations/pi-web/adapter-meta.json": {
@@ -437,7 +430,7 @@
       "mode": 420
     },
     "integrations/pi-web/combined.adapter-meta.json": {
-      "sha256": "7f1264245fc197805c0e68c309308a9e317210461dff2c231f8a43c8b103839d",
+      "sha256": "41e1c225c5acef163ee47506335802daf1b9b32b3fd3cbab8f11f9379cd76c96",
       "bytes": 1247,
       "mode": 420
     },
@@ -447,7 +440,7 @@
       "mode": 420
     },
     "package.json": {
-      "sha256": "d1b2f7e5e5b1a43b116a8d8a091b61756e94e8c98576aa66e36121e3c9dcd8cd",
+      "sha256": "976c7dd1104efe3d1d279ed6c2188bf9dad58ac09eb2d2a3b587117bcffca63e",
       "bytes": 2014,
       "mode": 420
     },
@@ -482,13 +475,13 @@
       "mode": 420
     },
     "src/issues.mjs": {
-      "sha256": "f93f8a216f197b6a0bdc11c81de798c0d525341d7f63aae2c38a5d2245ff0c3d",
-      "bytes": 39737,
+      "sha256": "15cdeb7c02eeee6aafe24c1e8a8101134427d8d5e813b5bf0a5f3a35c50dc1b6",
+      "bytes": 39755,
       "mode": 420
     },
     "src/issues.mjs.orig": {
-      "sha256": "3cb6edcb698ee8a9dc007ec2fee729b9ec6e8c6f459da75f44bf66b1f1049ff2",
-      "bytes": 37354,
+      "sha256": "99fdc24a8c3c6c4620ab465677a1e0a991f3e5a31fec65bfccead0ddeace6881",
+      "bytes": 37372,
       "mode": 420
     },
     "src/locate.mjs": {
@@ -592,7 +585,7 @@
       "mode": 420
     }
   },
-  "pluginSha256": "9dedec54d9709ee0426a4cb30c66afdaecd0d3e29040cada19e2de4ca82334d2",
+  "pluginSha256": "5e78e2000ef412f8c16f1c53ba568154e764a219134d41cdcbbfe30f51ffa523",
   "schema": 1,
   "sharedSha256": "7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e"
 }
