@@ -50,36 +50,36 @@
       "sha256": "356199f4d6c4e780b6f2eab2f34c3e8e39cc2c4ee11b8bd797016391ac408881"
     },
     {
-      "bytes": 36638,
-      "gitBlob": "cfed9ca9eae6a0621055d0671340079e35203ac3",
+      "bytes": 36608,
+      "gitBlob": "b7ae933c220fd77616c0a4f1610b258d00daaebd",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/OWNED-NATIVE-ACCEPTANCE.md",
-      "sha256": "15b096bb78196737bdca6404b2fddecbcb4e38fd6d74e2684028f2cef56d6e42"
+      "sha256": "7278b5d1de4a173dc675ee3a7eb4d535490d0144395f306a64039e0410003408"
     },
     {
-      "bytes": 12137,
-      "gitBlob": "b237ff87b1c56027e6e9fc53ffe9c39380e180ce",
+      "bytes": 12143,
+      "gitBlob": "bf2ff79444d8274c585bd90aa98edd0f99b1542d",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/OWNED-UBUNTU-GENUINE-CI.md",
-      "sha256": "b486e0feb7fe5b10eeb0fbf94bdff6a38b2dc108c963a7e105c82ace1f0fbcbe"
+      "sha256": "69fdfd431701a565b95637573a272f45dbc5c23a4b0916d5533e50c6d0839374"
     },
     {
-      "bytes": 361353,
-      "gitBlob": "a45588b4d639ebe46cbd111cb210dd41e1000330",
+      "bytes": 360967,
+      "gitBlob": "596e5aff1efdd4d0f5336a37e931323ffa147929",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/TESTING.md",
-      "sha256": "41adc85e9809db1007f26a01a7ed05cb0783f793e20e3abb534a46d998efb8db"
+      "sha256": "b5ceab3cf097d881d3ed620d01cc3b7813f177691ca5bd681993edb3927bbd12"
     },
     {
-      "bytes": 3477,
-      "gitBlob": "a45097a7a265ff38c0f94d0066180d73fcc99ca3",
+      "bytes": 3491,
+      "gitBlob": "b0307864e382d76178d3cd22e36c6bc1a15d6f2c",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/plans/2026-11-22-owned-native-acceptance.md",
-      "sha256": "a933b487707809b13f894cb1ad650d2ef42476db0abbb02a51e4cb1439779415"
+      "sha256": "7a4ea136088d09d2269982eadafa4b9b7067a359093e22a1123d25944726200f"
     },
     {
       "bytes": 1589,
@@ -99,11 +99,11 @@
     },
     {
       "bytes": 44630,
-      "gitBlob": "f75f8b1a92ad4668c35820d6c41c7e357731b5da",
+      "gitBlob": "49a54c339f08a21ca95094a7701418e336d35ccb",
       "gitMode": "100644",
       "mode": 420,
       "path": "scripts/owned-ubuntu-acceptance-ci.py",
-      "sha256": "5908ef7c6e528b81a0a71fede209bc8f611179e02307f06dca4524befd577a88"
+      "sha256": "2fa01355659afc5ee259bf0d5e0a71e983212579f0519c52cd1748be512f6a5b"
     },
     {
       "bytes": 18566,
@@ -123,11 +123,11 @@
     },
     {
       "bytes": 15589,
-      "gitBlob": "085b302fcf1be0a78bd7e54b76a10b5ea62d95eb",
+      "gitBlob": "797dcd929813885bb21e56b64f3128af4689b716",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/artifact-manifest.test.mjs",
-      "sha256": "67783d4be21796ca0f72501cdbc3ab422396f7140f16facf5ca78f9e9b1f7481"
+      "sha256": "9b75cf6311bbe2eb2a7573cf9c9444559169515e2b21993551447a7e3629cd36"
     },
     {
       "bytes": 8279,
@@ -203,11 +203,11 @@
     },
     {
       "bytes": 67428,
-      "gitBlob": "51d65a1bb50cba5b5149ea11e8e621dc59827ae3",
+      "gitBlob": "9a30ec09a0c6c3dda76bf392a17af3e5702a6d55",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/owned_native_acceptance.py",
-      "sha256": "6e715a4cea78abacf2ba154d430c85a9dc6eea69544ef5119578e690d5cb1314"
+      "sha256": "a31db0c62b71e26722b91012ed26a7ad8fe5043455c4f51500dbf25b93ad5f7e"
     },
     {
       "bytes": 47284,
@@ -267,11 +267,11 @@
     },
     {
       "bytes": 65566,
-      "gitBlob": "f7ec3f05ad3918b1172bc9dd17b104e14ad20c73",
+      "gitBlob": "3db80ad512d25bd60ee776f87c8baae94561fa0b",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/test_owned_native_acceptance.py",
-      "sha256": "5ac5e4b06267d120f475080e877a3593ca7488b141af6456038faeee3add60e1"
+      "sha256": "6ccc1097751efb4ee220f52e932c972865682cba5a023c264631e85b4802035f"
     },
     {
       "bytes": 19689,
@@ -352,5 +352,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "716339b61c0f4e86b0c959ecd269d28d922987356495d379fea26019e3ca5ee2"
+  "sourceRowsSha256": "bdad46f79c000d35f77dab344bb7f191792e7fa3620f94bd06f94df9cef06ab7"
 }
