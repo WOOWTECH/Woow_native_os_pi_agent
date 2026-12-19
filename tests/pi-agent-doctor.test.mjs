@@ -180,7 +180,7 @@ describe('the data directory', () => {
     const { pa } = install();
     const other = path.join(TMP, `other-data-${counter}`);
     fs.mkdirSync(other, { mode: 0o700 });
-    conversation(other, 'pi', 'aaaaaaaa-1111', { owner: process.pid, relay: 'ok' });
+    conversation(other, 'pi', 'aaaaaaaa000000000000000000001111', { owner: process.pid, relay: 'ok' });
     const r = doctor(pa, ['--data-dir', other]);
     assert.equal(r.status, 0, r.stdout);
     assert.match(r.stdout, new RegExp(`data directory: ${other.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(--data-dir\\)`));
@@ -191,9 +191,9 @@ describe('the data directory', () => {
 describe('the conversations', () => {
   it('open, with its relay and Codex with omnigent ready: PASS in all three engines', () => {
     const { pa, data } = install();
-    conversation(data, 'codex', 'c0dec0de-0001', { owner: process.pid, relay: 'ok', mcp: MCP_READY });
-    conversation(data, 'pi', 'p1p1p1p1-0002', { owner: process.pid, relay: 'ok' });
-    conversation(data, 'antigravity', 'a9a9a9a9-0003', { owner: process.pid, relay: 'ok' });
+    conversation(data, 'codex', 'c0dec0de000000000000000000000001', { owner: process.pid, relay: 'ok', mcp: MCP_READY });
+    conversation(data, 'pi', 'f1f1f1f1000000000000000000000002', { owner: process.pid, relay: 'ok' });
+    conversation(data, 'antigravity', 'a9a9a9a9000000000000000000000003', { owner: process.pid, relay: 'ok' });
     const r = doctor(pa);
     assert.equal(r.status, 0, r.stdout);
     for (const label of ['Codex', 'Pi', 'Antigravity']) assert.ok(has(r, 'PASS', new RegExp(`${label} conversation .*has tool_relay\\.json \\(mode 0600, \\d+ B`)), `${label}\n${r.stdout}`);
@@ -203,9 +203,9 @@ describe('the conversations', () => {
   });
   it('open for minutes, no relay: FAIL in each engine; a conversation that only just started: NOTE', () => {
     const { pa, data } = install();
-    conversation(data, 'codex', 'c0dec0de-0001', { owner: process.pid, ownerAgeMs: 300_000, ageMs: 200_000, mcp: MCP_READY });
-    conversation(data, 'pi', 'p1p1p1p1-0002', { owner: process.pid, ownerAgeMs: 300_000, ageMs: 200_000 });
-    conversation(data, 'antigravity', 'a9a9a9a9-0003', { owner: process.pid, ownerAgeMs: 5_000, ageMs: 4_000 });
+    conversation(data, 'codex', 'c0dec0de000000000000000000000001', { owner: process.pid, ownerAgeMs: 300_000, ageMs: 200_000, mcp: MCP_READY });
+    conversation(data, 'pi', 'f1f1f1f1000000000000000000000002', { owner: process.pid, ownerAgeMs: 300_000, ageMs: 200_000 });
+    conversation(data, 'antigravity', 'a9a9a9a9000000000000000000000003', { owner: process.pid, ownerAgeMs: 5_000, ageMs: 4_000 });
     const r = doctor(pa);
     assert.equal(r.status, 1);
     assert.ok(has(r, 'FAIL', /Codex conversation .* has no tool_relay\.json/), r.stdout);
@@ -216,38 +216,94 @@ describe('the conversations', () => {
   it('ended (its runner is gone): no relay is expected, so NOTE; the relay of the runner that is alive is judged', () => {
     const { pa, data } = install();
     const gone = spawnSync(process.execPath, ['-e', ''], { encoding: 'utf8' });     // a pid that is certainly free now
-    conversation(data, 'codex', 'eeeeeeee-ended', { owner: gone.pid ?? 999999, ageMs: 60_000, mcp: MCP_READY });
+    conversation(data, 'codex', 'eeeeeeee0000000000000000000000e0', { owner: gone.pid ?? 999999, ageMs: 60_000, mcp: MCP_READY });
     const r = doctor(pa);
     assert.equal(r.status, 0, r.stdout);
     assert.ok(has(r, 'NOTE', /Codex conversation eeeeeeee\.\.\. \(ended, active .*has no tool_relay\.json; the runner removes it when a conversation ends/), r.stdout);
-    conversation(data, 'codex', 'bbbbbbbb-open0', { owner: process.pid, ageMs: 90_000, ownerAgeMs: 400_000, relay: 'ok', mcp: MCP_READY });
+    conversation(data, 'codex', 'bbbbbbbb0000000000000000000000b0', { owner: process.pid, ageMs: 90_000, ownerAgeMs: 400_000, relay: 'ok', mcp: MCP_READY });
     const both = doctor(pa);
     assert.equal(both.status, 0, both.stdout);
     assert.ok(has(both, 'PASS', /Codex conversation bbbbbbbb\.\.\. \(open/), both.stdout);
     assert.ok(!both.stdout.includes('eeeeeeee'), 'the ended one is not the one judged while another is open');
   });
-  it('without owner.pid (an older Omnigent made the folder): recent activity counts as open, --recent moves the line', () => {
+  it('without owner.pid: never open, however recent (Omnigent writes owner.pid in the step that makes the folder), so a NOTE and not judged', () => {
     const { pa, data } = install();
-    conversation(data, 'pi', 'p1p1p1p1-0002', { ageMs: 20 * 60_000 });
-    assert.equal(doctor(pa).status, 0);
-    assert.equal(doctor(pa, ['--no-host', '--recent', '30']).status, 1);
-    const recent = conversation(data, 'antigravity', 'a9a9a9a9-0003', { ageMs: 2 * 60_000 });
-    assert.ok(fs.existsSync(recent));
+    // what kit 0.2.19 failed on: the folder of an Antigravity conversation that ended, made again by agy (its cache below agy-home)
+    const left = conversation(data, 'antigravity', 'a9a9a9a9000000000000000000000003', { ageMs: 2 * 60_000 });
+    fs.mkdirSync(path.join(left, 'agy-home', '.gemini', 'antigravity-cli', 'cache'), { recursive: true });
+    fs.utimesSync(left, new Date(Date.now() - 2 * 60_000), new Date(Date.now() - 2 * 60_000));
     const r = doctor(pa);
-    assert.equal(r.status, 1);
-    assert.ok(has(r, 'FAIL', /Antigravity conversation .* has no tool_relay\.json/), r.stdout);
+    assert.equal(r.status, 0, r.stdout);
+    assert.ok(has(r, 'NOTE', /^Antigravity conversation a9a9a9a9\.\.\. \(ended, active 2 min ago\) has no owner\.pid\. Omnigent writes one when it makes a conversation folder, .* it is not judged\. Open one in Antigravity/), r.stdout);
+    assert.equal(levels(r).filter(l => l.level === 'FAIL').length, 0, r.stdout);
+    assert.ok(!/Antigravity conversation .*tool_relay/.test(r.stdout), 'its relay is not judged');
+    assert.match(r.stdout, /RESULT: nothing to judge yet/);
+    const json = JSON.parse(doctor(pa, ['--no-host', '--json']).stdout);
+    assert.deepEqual([json.engines.antigravity.conversation.open, json.engines.antigravity.conversation.ownerKnown], [false, false]);
+    assert.equal(json.engines.antigravity.relay, undefined);
+    // a moment old, and Codex: the same, and no word about mcp_startup.json either
+    conversation(data, 'pi', 'f1f1f1f1000000000000000000000002', { ageMs: 1000 });
+    conversation(data, 'codex', 'c0dec0de000000000000000000000001', { ageMs: 1000 });
+    const young = doctor(pa);
+    assert.equal(young.status, 0, young.stdout);
+    assert.ok(has(young, 'NOTE', /^Pi conversation f1f1f1f1\.\.\. \(ended, active \d+ s ago\) has no owner\.pid\./), young.stdout);
+    assert.ok(has(young, 'NOTE', /^Codex conversation c0dec0de\.\.\. \(ended, .* has no owner\.pid\./), young.stdout);
+    assert.ok(!/mcp_startup/.test(young.stdout), young.stdout);
+  });
+  it('--recent (it set how recent a folder without owner.pid had to be, in kit 0.2.19) is accepted, ignored, and said to be', () => {
+    const { pa, data } = install();
+    conversation(data, 'antigravity', 'a9a9a9a9000000000000000000000003', { ageMs: 2 * 60_000 });
+    for (const n of ['0', '30']) {
+      const r = doctor(pa, ['--no-host', '--recent', n]);
+      assert.equal(r.status, 0, `${n}\n${r.stdout}`);
+      assert.ok(has(r, 'NOTE', /^--recent is ignored: whether a conversation is open is read from the runner named in its owner\.pid/), r.stdout);
+      assert.ok(has(r, 'NOTE', /Antigravity conversation a9a9a9a9\.\.\. .* has no owner\.pid/), r.stdout);
+    }
+    assert.ok(!has(doctor(pa), 'NOTE', /--recent/), 'no word about --recent when it is not given');
+    assert.doesNotMatch(run(['--help'], {}).stdout, /--recent/, 'not in the usage');
+  });
+  it('a newer folder without owner.pid next to an open conversation: the open one is judged', () => {
+    const { pa, data } = install();
+    conversation(data, 'antigravity', 'a9a9a9a9000000000000000000000003', { owner: process.pid, ownerAgeMs: 600_000, ageMs: 500_000, relay: 'ok' });
+    conversation(data, 'antigravity', 'b0b0b0b0000000000000000000000004', { ageMs: 30_000 });
+    const r = doctor(pa);
+    assert.equal(r.status, 0, r.stdout);
+    assert.ok(has(r, 'PASS', /^Antigravity conversation a9a9a9a9\.\.\. \(open, .* has tool_relay\.json/), r.stdout);
+    assert.ok(!r.stdout.includes('b0b0b0b0'), r.stdout);
+  });
+  it('only folders named the way Omnigent names them (32 hex digits) are conversations: process-owners, .locks and the rest are not', () => {
+    const { pa, data } = install();
+    const root = path.join(data, 'codex-native');
+    fs.mkdirSync(path.join(root, 'process-owners'), { recursive: true, mode: 0o700 });     // kit 0.2.19 judged it a Codex conversation: two FAILs
+    fs.mkdirSync(path.join(root, '.locks'), { mode: 0o700 });
+    fs.writeFileSync(path.join(root, 'process-registry.json'), '{}');
+    fs.mkdirSync(path.join(root, 'C0DEC0DE000000000000000000000001'), { mode: 0o700 });    // capitals: Omnigent writes lower case
+    fs.mkdirSync(path.join(root, 'c0dec0de00000000000000000000001'), { mode: 0o700 });     // 31 digits
+    fs.mkdirSync(path.join(root, 'c0dec0de0000000000000000000000001'), { mode: 0o700 });   // 33 digits
+    const none = doctor(pa);
+    assert.equal(none.status, 0, none.stdout);
+    assert.ok(has(none, 'NOTE', /^Codex: no conversation yet\. Open one in Codex and run this again while it is open\.$/), none.stdout);
+    assert.equal(levels(none).filter(l => l.level === 'FAIL').length, 0, none.stdout);
+    conversation(data, 'codex', 'c0dec0de000000000000000000000001', { owner: process.pid, ownerAgeMs: 400_000, ageMs: 300_000, relay: 'ok', mcp: MCP_READY });
+    const now = new Date();
+    fs.utimesSync(path.join(root, 'process-owners'), now, now);                                 // the newest entry
+    const r = doctor(pa);
+    assert.equal(r.status, 0, r.stdout);
+    assert.ok(has(r, 'PASS', /^Codex conversation c0dec0de\.\.\. \(open, /), r.stdout);
+    assert.ok(!/process-|C0DEC0DE/.test(r.stdout), r.stdout);
+    assert.equal(JSON.parse(doctor(pa, ['--no-host', '--json']).stdout).engines.codex.conversation.considered, 1);
   });
   it('a relay that is not what the runner writes: link, named pipe, directory, empty file; a wide mode is a WARN', () => {
     const cases = { link: /is a link, not a file/, fifo: /is a named pipe, not a file/, dir: /is a directory, not a file/, empty: /is empty/ };
     for (const [kind, expected] of Object.entries(cases)) {
       const { pa, data } = install();
-      conversation(data, 'pi', 'p1p1p1p1-0002', { owner: process.pid, relay: kind });
+      conversation(data, 'pi', 'f1f1f1f1000000000000000000000002', { owner: process.pid, relay: kind });
       const r = doctor(pa);      // a named pipe would hang the command if it were opened: run() ends it with a failure after 30 s
       assert.equal(r.status, 1, `${kind}\n${r.stdout}`);
       assert.match(failText(r), expected, kind);
     }
     const { pa, data } = install();
-    conversation(data, 'pi', 'p1p1p1p1-0002', { owner: process.pid, relay: 'wide' });
+    conversation(data, 'pi', 'f1f1f1f1000000000000000000000002', { owner: process.pid, relay: 'wide' });
     const wide = doctor(pa);
     assert.equal(wide.status, 0);
     assert.ok(has(wide, 'PASS', /has tool_relay\.json \(mode 0644/));
@@ -266,21 +322,21 @@ describe('the conversations', () => {
     ];
     for (const [name, mcp, status, re] of cases) {
       const { pa, data } = install();
-      conversation(data, 'codex', 'c0dec0de-0001', { owner: process.pid, ownerAgeMs: 400_000, ageMs: 300_000, relay: 'ok', mcp });
+      conversation(data, 'codex', 'c0dec0de000000000000000000000001', { owner: process.pid, ownerAgeMs: 400_000, ageMs: 300_000, relay: 'ok', mcp });
       const r = doctor(pa);
       assert.equal(r.status, status, `${name}\n${r.stdout}`);
       assert.match(r.stdout.split('\n').filter(l => /codex|Codex/.test(l) && /mcp|MCP/.test(l)).join('\n'), re, name);
     }
     // young: still starting is not yet a failure
     const { pa, data } = install();
-    conversation(data, 'codex', 'c0dec0de-0001', { owner: process.pid, ownerAgeMs: 4_000, ageMs: 3_000, relay: 'ok', mcp: { omnigent: { status: 'starting', error: null } } });
+    conversation(data, 'codex', 'c0dec0de000000000000000000000001', { owner: process.pid, ownerAgeMs: 4_000, ageMs: 3_000, relay: 'ok', mcp: { omnigent: { status: 'starting', error: null } } });
     const young = doctor(pa);
     assert.equal(young.status, 0, young.stdout);
     assert.ok(has(young, 'WARN', /omnigent is still starting; run this again in a moment/));
     // no mcp_startup.json at all: FAIL once the conversation is old enough, and only for Codex (Pi and Antigravity have none)
     const none = install();
-    conversation(none.data, 'codex', 'c0dec0de-0001', { owner: process.pid, ownerAgeMs: 400_000, ageMs: 300_000, relay: 'ok' });
-    conversation(none.data, 'pi', 'p1p1p1p1-0002', { owner: process.pid, ownerAgeMs: 400_000, ageMs: 300_000, relay: 'ok' });
+    conversation(none.data, 'codex', 'c0dec0de000000000000000000000001', { owner: process.pid, ownerAgeMs: 400_000, ageMs: 300_000, relay: 'ok' });
+    conversation(none.data, 'pi', 'f1f1f1f1000000000000000000000002', { owner: process.pid, ownerAgeMs: 400_000, ageMs: 300_000, relay: 'ok' });
     const missing = doctor(none.pa);
     assert.equal(missing.status, 1);
     assert.match(failText(missing), /Codex conversation .* has no mcp_startup\.json/);
@@ -288,12 +344,12 @@ describe('the conversations', () => {
   });
   it('judges the newest conversation that is open, not an older one, and ignores the .locks folder', () => {
     const { pa, data } = install();
-    conversation(data, 'pi', 'p1p1p1p1-old0', { owner: process.pid, ownerAgeMs: 900_000, ageMs: 800_000, relay: 'ok' });
-    conversation(data, 'pi', 'p1p1p1p1-new0', { owner: process.pid, ownerAgeMs: 400_000, ageMs: 100_000 });     // newer, open, no relay
+    conversation(data, 'pi', 'f1f1f1f10000000000000000000000a0', { owner: process.pid, ownerAgeMs: 900_000, ageMs: 800_000, relay: 'ok' });
+    conversation(data, 'pi', 'f1f1f1f10000000000000000000000b0', { owner: process.pid, ownerAgeMs: 400_000, ageMs: 100_000 });     // newer, open, no relay
     fs.mkdirSync(path.join(data, 'pi-native', '.locks'), { mode: 0o700 });
     const r = doctor(pa);
     assert.equal(r.status, 1);
-    assert.ok(has(r, 'FAIL', /Pi conversation p1p1p1p1\.\.\. .* has no tool_relay\.json/), r.stdout);
+    assert.ok(has(r, 'FAIL', /Pi conversation f1f1f1f1\.\.\. .* has no tool_relay\.json/), r.stdout);
     const json = JSON.parse(doctor(pa, ['--no-host', '--json']).stdout);
     assert.equal(json.engines.pi.conversation.considered, 2);
   });
@@ -302,8 +358,8 @@ describe('the conversations', () => {
 describe('what it never says, and never opens', () => {
   it('--json: exactly the documented fields, and no planted secret', () => {
     const { pa, data } = install();
-    conversation(data, 'codex', 'c0dec0de-0001', { owner: process.pid, relay: 'ok', mcp: MCP_READY });
-    conversation(data, 'pi', 'p1p1p1p1-0002', { owner: process.pid, relay: 'ok' });
+    conversation(data, 'codex', 'c0dec0de000000000000000000000001', { owner: process.pid, relay: 'ok', mcp: MCP_READY });
+    conversation(data, 'pi', 'f1f1f1f1000000000000000000000002', { owner: process.pid, relay: 'ok' });
     const r = doctor(pa, ['--no-host', '--json']);
     assert.equal(r.status, 0, r.stdout);
     const j = JSON.parse(r.stdout);
@@ -335,9 +391,9 @@ wrap(fs.promises, ['open', 'readFile', 'copyFile', 'cp'], 'promises.');
 syncBuiltinESMExports();
 `);
     const { pa, data } = install();
-    conversation(data, 'codex', 'c0dec0de-0001', { owner: process.pid, relay: 'ok', mcp: MCP_READY });
-    conversation(data, 'pi', 'p1p1p1p1-0002', { owner: process.pid, relay: 'ok' });
-    conversation(data, 'antigravity', 'a9a9a9a9-0003', { owner: process.pid, relay: 'wide' });
+    conversation(data, 'codex', 'c0dec0de000000000000000000000001', { owner: process.pid, relay: 'ok', mcp: MCP_READY });
+    conversation(data, 'pi', 'f1f1f1f1000000000000000000000002', { owner: process.pid, relay: 'ok' });
+    conversation(data, 'antigravity', 'a9a9a9a9000000000000000000000003', { owner: process.pid, relay: 'wide' });
     const env = { PATH: process.env.PATH, PI_AGENT_HOME: pa, SPY_LOG: log };
     for (const args of [['--no-host'], ['--no-host', '--json']]) {
       const r = spawnSync(process.execPath, ['--import', pathToFileURL(spy).href, DOCTOR, ...args], { env, encoding: 'utf8', timeout: 30_000 });
@@ -347,7 +403,7 @@ syncBuiltinESMExports();
     }
     assert.ok(!fs.existsSync(log) || fs.readFileSync(log, 'utf8') === '', `the command opened a relay file:\n${fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : ''}`);
     // the control: the same spy sees a plain read of such a file
-    const target = path.join(data, 'pi-native', 'p1p1p1p1-0002', 'tool_relay.json');
+    const target = path.join(data, 'pi-native', 'f1f1f1f1000000000000000000000002', 'tool_relay.json');
     spawnSync(process.execPath, ['--import', pathToFileURL(spy).href, '-e', `require('node:fs').readFileSync(${JSON.stringify(target)}, 'utf8')`], { env, encoding: 'utf8', timeout: 30_000 });
     assert.match(fs.readFileSync(log, 'utf8'), /readFileSync .*tool_relay\.json/, 'the spy sees a read');
   });
@@ -376,14 +432,14 @@ describe('the host process (Linux: /proc)', { skip: !isLinux }, () => {
     const host = standIn(hostEnv({ pa, data: hostData }));
     await waitFor(() => fs.existsSync(`/proc/${host.pid}/environ`), 'the stand-in host');
     await new Promise(r => setTimeout(r, 300));                    // the exec has happened
-    conversation(hostData, 'pi', 'p1p1p1p1-0002', { owner: process.pid, relay: 'ok', ageMs: 100 });            // since the host started
-    conversation(hostData, 'codex', 'c0dec0de-0001', { owner: process.pid, relay: 'ok', mcp: MCP_READY, ageMs: 3 * 3600_000 });   // before it
+    conversation(hostData, 'pi', 'f1f1f1f1000000000000000000000002', { owner: process.pid, relay: 'ok', ageMs: 100 });            // since the host started
+    conversation(hostData, 'codex', 'c0dec0de000000000000000000000001', { owner: process.pid, relay: 'ok', mcp: MCP_READY, ageMs: 3 * 3600_000 });   // before it
     const r = doctor(pa, []);
     assert.equal(r.status, 0, r.stdout);
     assert.ok(has(r, 'PASS', new RegExp(`the host of this install is running \\(pid ${host.pid}, started`)), r.stdout);
     assert.ok(has(r, 'PASS', /the host has OMNIGENT_DATA_DIR set, to an absolute path/));
     assert.match(r.stdout, new RegExp(`data directory: ${hostData.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(OMNIGENT_DATA_DIR of the host\\)`));
-    assert.ok(has(r, 'PASS', /Pi conversation p1p1p1p1\.\.\. /), r.stdout);
+    assert.ok(has(r, 'PASS', /Pi conversation f1f1f1f1\.\.\. /), r.stdout);
     assert.ok(has(r, 'NOTE', /Codex: no conversation since the host started \(1 older one is not judged\)/), r.stdout);
     const j = JSON.parse(doctor(pa, ['--json']).stdout);
     assert.equal(j.host.pid, host.pid);
@@ -452,7 +508,7 @@ describe('the host process (Linux: /proc)', { skip: !isLinux }, () => {
   });
   it('nothing of the host\'s environment or command line is printed (planted: an API key variable and an argument)', async () => {
     const { pa, data } = install();
-    conversation(data, 'pi', 'p1p1p1p1-0002', { owner: process.pid, relay: 'ok' });
+    conversation(data, 'pi', 'f1f1f1f1000000000000000000000002', { owner: process.pid, relay: 'ok' });
     const host = standIn(hostEnv({ pa, data }));
     await waitFor(() => fs.existsSync(`/proc/${host.pid}/environ`), 'the stand-in host');
     // run() fails the test if ENV_SECRET or ARGV_SECRET appear in the output; make sure the host really carries them
@@ -509,11 +565,11 @@ describe('the host process without /proc, and with a planted one (PI_AGENT_DOCTO
   });
   it('the install\'s own folder is what it then judges: a conversation there without its relay is a FAIL even with no /proc', () => {
     const { pa, data } = install();
-    conversation(data, 'pi', 'p1p1p1p1-0003', { owner: process.pid, relay: 'ok' });
-    conversation(data, 'antigravity', 'a9a9a9a9-0004', { owner: process.pid, ageMs: 5 * 60_000 });      // open, five minutes old, no relay
+    conversation(data, 'pi', 'f1f1f1f1000000000000000000000003', { owner: process.pid, relay: 'ok' });
+    conversation(data, 'antigravity', 'a9a9a9a9000000000000000000000004', { owner: process.pid, ageMs: 5 * 60_000 });      // open, five minutes old, no relay
     const r = doctor(pa, [], { [PROC_ROOT]: path.join(TMP, `no-such-proc-${counter}`) });
     assert.equal(r.status, 1, r.stdout);
-    assert.ok(has(r, 'PASS', /Pi conversation p1p1p1p1\.\.\. /), r.stdout);
+    assert.ok(has(r, 'PASS', /Pi conversation f1f1f1f1\.\.\. /), r.stdout);
     assert.match(failText(r), /Antigravity conversation a9a9a9a9\.\.\./);
   });
   it('a /proc with no process of an Omnigent host in it (empty, or others only): that is a WARN that no host runs, not the Mac NOTE', () => {
@@ -540,12 +596,12 @@ describe('the host process without /proc, and with a planted one (PI_AGENT_DOCTO
     const older = { pid: FAKE_PID, ticks: 0, env: { HOME: path.join(pa, 'home'), OMNIGENT_CONFIG_HOME: config, OMNIGENT_DATA_DIR: data } };
     const newer = { pid: FAKE_PID + 1, ticks: 1000, env: { HOME: path.join(pa, 'home'), OMNIGENT_CONFIG_HOME: config, OMNIGENT_DATA_DIR: hostData } };   // 1000 ticks after boot: 10 s at 100 ticks/s, 1 s at 1000
     const root = fakeProc([older, newer], { btime });
-    conversation(hostData, 'pi', 'p1p1p1p1-0005', { owner: process.pid, relay: 'ok', ageMs: 100 });
+    conversation(hostData, 'pi', 'f1f1f1f1000000000000000000000005', { owner: process.pid, relay: 'ok', ageMs: 100 });
     const r = doctor(pa, [], { [PROC_ROOT]: root });
     assert.equal(r.status, 0, r.stdout);
     assert.ok(has(r, 'PASS', new RegExp(`the host of this install is running \\(pid ${FAKE_PID + 1}, started `)), r.stdout);
     assert.ok(has(r, 'PASS', /the host has OMNIGENT_DATA_DIR set, to an absolute path/), r.stdout);
-    assert.ok(has(r, 'PASS', /Pi conversation p1p1p1p1\.\.\. /), r.stdout);
+    assert.ok(has(r, 'PASS', /Pi conversation f1f1f1f1\.\.\. /), r.stdout);
     assert.ok(has(r, 'NOTE', /PI_AGENT_DOCTOR_PROC_ROOT is set/), r.stdout);
     assert.ok(!has(r, 'NOTE', /this system has no \/proc/), r.stdout);
     const j = JSON.parse(doctor(pa, ['--json'], { [PROC_ROOT]: root }).stdout);

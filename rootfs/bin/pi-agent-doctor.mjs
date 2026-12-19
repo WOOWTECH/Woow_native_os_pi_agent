@@ -28,17 +28,24 @@
 //     output says so in a NOTE, so that a value left in somebody's environment cannot pass for a real check.
 //   - metadata of folders and files (lstat: kind, owner, permissions, size, time).
 //   - owner.pid of a bridge folder: the pid of the runner that owns it, to tell a conversation that is open from
-//     one that has ended (a number; the runner is alive or it is not).
+//     one that has ended (a number; the runner is alive or it is not). Omnigent writes it in the same step that makes
+//     the folder (0.16.0 and 0.23.0 alike, for every engine), so a folder WITHOUT one is not an open conversation:
+//     it is what is left of one that ended (an engine can make part of its folder again after the runner removed
+//     it, e.g. agy's cache below agy-home) or, for a moment, one being made. Kit 0.2.19 took such a folder that had
+//     changed in the last 15 minutes to be open, and reported its missing tool_relay.json as a failure.
+//   - only folders named the way Omnigent names a conversation folder: the first 32 hex digits of a SHA-256. The
+//     other entries of an engine folder are Omnigent's own (.locks, and in codex-native process-owners and
+//     process-registry.json); kit 0.2.19 judged codex-native/process-owners as a conversation.
 //   - mcp_startup.json, parsed; of it only servers.omnigent.status is used (one of four fixed words) and the number
 //     of servers. Error texts in it are dropped, they are not printed.
 //   - tool_relay.json is NEVER OPENED. It holds a bearer token. Existence, kind, permissions, size and time are all
 //     this command says about it (tests/pi-agent-doctor.test.mjs plants a token in one and watches for any open).
 //
-// USAGE  pi-agent doctor [--json] [--recent MINUTES] [--data-dir DIR] [--no-host]
-//   --recent N     only for a conversation folder that has no owner.pid (made by an older Omnigent): one that was
-//                  active in the last N minutes (default 15) is taken to be open
+// USAGE  pi-agent doctor [--json] [--data-dir DIR] [--no-host]
 //   --data-dir D   check this folder instead of the host's OMNIGENT_DATA_DIR (and do not look for the host)
 //   --no-host      do not look for the host process; check the install's own folder
+//   --recent N     accepted, so that a command line written for kit 0.2.19 still runs, and ignored (a NOTE says so):
+//                  it set how recent a folder without owner.pid had to be to count as open, and no such folder does
 // EXIT   0 nothing wrong (including: nothing to check yet), 1 a failure was found, 2 wrong usage.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -54,12 +61,13 @@ const ENGINES = [
 const MCP_WORDS = new Set(['starting', 'ready', 'failed', 'cancelled']);
 const HOST_PATTERN = /omnigent( host |\.host\.service_entry)/;   // the same match as pi-agent-session-home's host_pids
 const STARTUP_GRACE_MS = 60_000;       // the runner writes the relay, Codex reports its MCP servers, a moment after the start
-const USAGE = 'usage: pi-agent doctor [--json] [--recent MINUTES] [--data-dir DIR] [--no-host]';
+const BRIDGE_NAME = /^[0-9a-f]{32}$/;  // sha256(id).hexdigest()[:32]: how Omnigent names a conversation folder (see the header)
+const USAGE = 'usage: pi-agent doctor [--json] [--data-dir DIR] [--no-host]';
 const DEFAULT_PROC_ROOT = '/proc';
 const PROC_ROOT_ENV = 'PI_AGENT_DOCTOR_PROC_ROOT';   // TEST ONLY: where the host is looked for instead of /proc (see the header)
 
 export function parseArgs(argv) {
-  const opts = { json: false, recentMin: 15, dataDir: '', noHost: false, help: false };
+  const opts = { json: false, recentGiven: false, dataDir: '', noHost: false, help: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--json') opts.json = true;
@@ -72,7 +80,7 @@ export function parseArgs(argv) {
       else {
         const n = Number(v);
         if (!Number.isFinite(n) || n < 0) throw new Error('--recent needs a number of minutes');
-        opts.recentMin = n;
+        opts.recentGiven = true;                   // ignored now (see USAGE in the header)
       }
     } else throw new Error(`unknown argument: ${a}`);
   }
@@ -255,7 +263,7 @@ export function diagnose({ piHome, dataRoot, opts, now = Date.now(), procRoot = 
   } else add('note', 'installed', `no Omnigent of the plugin's own was found below ${path.join(dataRoot, 'omnigent-plugin')}`);
 
   // --- the newest conversation of each engine
-  const recentMs = opts.recentMin * 60_000;
+  if (opts.recentGiven) add('note', 'recent', '--recent is ignored: whether a conversation is open is read from the runner named in its owner.pid, which Omnigent writes in every conversation folder it makes');
   for (const engine of ENGINES) {
     const root = path.join(dataDir, engine.dir);
     const info = { root, conversation: null };
@@ -271,7 +279,7 @@ export function diagnose({ piHome, dataRoot, opts, now = Date.now(), procRoot = 
     try { names = fs.readdirSync(root); } catch (error) { add('fail', `${engine.id}-root`, `${engine.label}: ${root} cannot be listed (${error.code})`); continue; }
     const rows = [];
     for (const name of names) {
-      if (name.startsWith('.')) continue;               // Omnigent's own lock folder
+      if (!BRIDGE_NAME.test(name)) continue;            // Omnigent's own: .locks, process-owners, process-registry.json
       const dir = path.join(root, name);
       const ds = lstatOrNull(dir);
       if (!ds || ds.error || !ds.isDirectory()) continue;
@@ -288,14 +296,16 @@ export function diagnose({ piHome, dataRoot, opts, now = Date.now(), procRoot = 
     // the one that is open and newest; failing that, the newest
     current.sort((a, b) => (Number(b.owner?.alive === true) - Number(a.owner?.alive === true)) || (b.activityMs - a.activityMs));
     const row = current[0];
-    const age = now - row.activityMs;
-    // open: its runner is alive; without an owner.pid (an older Omnigent made it): active in the last --recent minutes
-    const open = row.owner ? row.owner.alive : age <= recentMs;
-    const startedMs = row.owner ? row.owner.writtenMs : row.activityMs;
-    const starting = open && now - startedMs < STARTUP_GRACE_MS;
+    // open: the runner named in its owner.pid is alive. A folder without owner.pid is never open (see the header).
+    const open = Boolean(row.owner?.alive);
     const idText = row.name.length > 8 ? `${row.name.slice(0, 8)}...` : row.name;
     const where = `${engine.label} conversation ${idText} (${open ? 'open' : 'ended'}, active ${ago(row.activityMs, now)})`;
     info.conversation = { id: row.name.slice(0, 8), lastActivity: new Date(row.activityMs).toISOString(), open, ownerKnown: Boolean(row.owner), considered: current.length };
+    if (!row.owner) {
+      add('note', `${engine.id}-owner`, `${where} has no owner.pid. Omnigent writes one when it makes a conversation folder, so this is what is left of a conversation that ended (an engine can make part of its folder again afterwards), or one being made at this moment; it is not judged. ${again}`);
+      continue;
+    }
+    const starting = open && now - row.owner.writtenMs < STARTUP_GRACE_MS;
 
     // tool_relay.json: look at it, never open it
     const rel = row.relay;

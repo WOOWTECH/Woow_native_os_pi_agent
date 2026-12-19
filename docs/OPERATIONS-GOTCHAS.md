@@ -1350,12 +1350,17 @@ the server named `omnigent` and a count, not the error text). It reports PASS, W
   is there as a regular owner-only file, and for Codex `mcp_startup.json` says that the MCP server `omnigent` is
   `ready`. A conversation that has ended has no `tool_relay.json`, because the runner removes it when a conversation
   ends (a NOTE); an open one older than a minute without it is the failure of the second limit above. With no
-  conversation yet it says so: open one in each engine and run it again while it is open.
+  conversation yet it says so: open one in each engine and run it again while it is open. Only folders named the
+  way Omnigent names a conversation folder (32 hex digits) are looked at, so its own entries (`.locks`, and in
+  `codex-native` also `process-owners` and `process-registry.json`) are not. A folder without `owner.pid` is never
+  taken to be open: Omnigent writes that file in the step that makes the folder, so such a folder is what is left of
+  a conversation that ended (agy can make part of its folder again after the runner removed it), and it gets a
+  NOTE. Kit 0.2.19 took both kinds for open conversations and reported failures that were not real; 0.2.20 fixes it.
 
 Exit status 0 is ok, with warnings or with nothing to judge yet, 1 is a failure, 2 a mistake in the command. `--json`
-gives the same as one document (`pi-agent-doctor/v1`), `--recent MINUTES` (default 15) sets how recent a
-conversation without `owner.pid` must be, `--data-dir DIR` names the folder to look in, `--no-host` skips the
-process lookup. `tests/pi-agent-doctor.test.mjs` plants a token, an error text, an environment variable and a
+gives the same as one document (`pi-agent-doctor/v1`), `--data-dir DIR` names the folder to look in, `--no-host` skips
+the process lookup. `--recent MINUTES` of kit 0.2.19 is still accepted, so that a command line written for it runs,
+and is ignored, with a NOTE. `tests/pi-agent-doctor.test.mjs` plants a token, an error text, an environment variable and a
 command-line argument and fails when any of them reaches the output. `PI_AGENT_DOCTOR_PROC_ROOT=DIR` is for those
 tests only: the host is then looked for below `DIR` instead of `/proc` (a `DIR` that does not exist is a Mac), which
 is how the Mac branch is tested on Linux, and the output says in a NOTE that the setting is on. Nothing sets it in an
