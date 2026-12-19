@@ -766,7 +766,7 @@ def wrap(text, width, style="word", indent=2):
     while len(rest) > width:
         if style == "word":
             cut = rest.rfind(" ", 1, width + 1)
-            if cut <= 0:
+            if cut <= len(rest) - len(rest.lstrip(" ")):     # no space after the leading blanks: cut the word (it looped forever)
                 cut = width
             rows.append(rest[:cut].rstrip())
             rest = " " * indent + rest[cut:].lstrip()
@@ -851,7 +851,9 @@ class FakeAgy:
     ("drop": the character is lost, "wrong": another one arrives, "double": Backspace deletes two characters), refresh_lag (the character
     arrives that many seconds late). busy_after_enter: agy is busy from Enter on (a message was sent right after the pick). blank_under_box:
     nothing is drawn under the box while it holds text and no list is open (no footer either; a layout that no capture of a real agy has
-    shown, the one of R6-1 of the 0.2.19 review). hooks: functions (terminal, tmux arguments) called after every tmux call; a scenario uses
+    shown, the one of R6-1 of the 0.2.19 review). gap_above_list: that many blank rows between the box and the rows of an open list.
+    box_vanishes: while the box holds text, the pane shows only the header and the transcript (no rule, no box, no footer; no capture
+    shows it). hooks: functions (terminal, tmux arguments) called after every tmux call; a scenario uses
     them to make something happen at a moment."""
     def __init__(self, clock, *, width=80, wrap_style="word", hint=None, hint_after_clear=False, box="", busy=False, history=(), history_rows=40,
                  menu_delay=0.0, answer_delay=0.0, marker=True, selected=0, menu_models=None, filter_menu=True, ctrl_keys=True,
@@ -859,7 +861,7 @@ class FakeAgy:
                  info_wait=0.0, info_error=None, footer_hidden=False, current=HIGH[1], show_hint_line=True, fail_on=None, box_after_enter="", answers_before=(), menu_above=False,
                  tmux_time=0.0, boot_delay=0.0, boot_screen="blank", footer_delay=0.0, active_at=None, exit_at=None, list_gaps=False, list_heading=None,
                  heading_gap=False, catalog_delay=None, list_footer="cancel", align=None, refresh_garble=None, refresh_lag=0.0, busy_after_enter=False,
-                 blank_under_box=False, hooks=()):
+                 blank_under_box=False, gap_above_list=0, box_vanishes=False, hooks=()):
         self.__dict__.update(locals())
         del self.__dict__["self"], self.__dict__["clock"]
         self.clock, self.born = clock, clock.now
@@ -920,11 +922,14 @@ class FakeAgy:
         out = ["", "  Antigravity CLI 1.5.25", f"  {self.current}", "  /work/session", ""]
         for line in self.history[-self.history_rows:]:
             out.extend(wrap(line, self.width, "word", 5))
+        if self.box_vanishes and self.box:
+            return "\n".join(out) + "\n"                         # only the header and the transcript (box_vanishes)
         out += [" ┃ Upgrade to Antigravity CLI 9.9.9", " ┃ esc to dismiss"]
         rule = "─" * self.width
         rows = self.menu()
         listing = []
         if rows:
+            listing += [""] * self.gap_above_list
             if self.list_heading:
                 listing += wrap(self.list_heading, self.width, self.wrap_style)
                 if self.heading_gap:
@@ -1187,7 +1192,7 @@ def refresh_problems(keys, times, lo, hi, tail, typed=TYPED, pair=PAIR):
 
 
 def check(ns, label, tag, kw=None, call_kw=None, *, ok=False, reason=None, status=None, code=None, person=None, words=(), notwords=(),
-          keys=None, max_took=None, min_took=None, box=None, refresh=None, applied=None):
+          keys=None, forbid_keys=(), max_took=None, min_took=None, box=None, refresh=None, applied=None):
     clock = Clock(); agy = FakeAgy(clock, **(kw or {}))
     got = call(ns, agy, clock, **(call_kw or {}))
     behaviour, attributes = [], []
@@ -1208,6 +1213,7 @@ def check(ns, label, tag, kw=None, call_kw=None, *, ok=False, reason=None, statu
             attributes.append(f"wanted the generic error, got {got.info}")
     if keys is not None and got.keys != keys:
         behaviour.append(f"keys {got.keys} != {keys}")
+    behaviour += [f"{key} was sent: {got.keys}" for key in forbid_keys if key in got.keys]
     if refresh is not None:
         behaviour += refresh_problems(got.keys, agy.key_times, **refresh)
     if applied is not None and agy.applied != applied:
@@ -1358,6 +1364,8 @@ def cases(ns):
     c("the answer needs the whole of its own time even after a list that was slow", "deadline", {"menu_delay": 4.9, "answer_delay": 99.0}, reason="not_confirmed", keys=[TYPED, ENTER], min_took=4.9 + 5.0, max_took=4.9 + 5.0 + 0.5)
     c("Enter was lost (the command is still in the box): taken out, and said so", "clear", {"enter_lost": True}, reason="enter_lost", status=503, code="antigravity_native_model_unconfirmed",
       words=["did not take the command", "removed from the input box"], keys=[TYPED, ENTER, *CLEAR], box="", max_took=5.0 + 2.8)
+    c("another model was applied and the transcript holds agy's key hint: the answer is not held back for it (only what is under the box is read)", "wrong-model",
+      {"history": [KEYHINT], "applies": HELIUM[1]}, reason="wrong_model", max_took=1.0)
     c("another model was applied: not a success, and the message says which one is active", "wrong-model", {"applies": HELIUM[1]}, reason="wrong_model", status=503, code="antigravity_native_wrong_model",
       words=[HELIUM[1], DISPLAY, "now using " + HELIUM[1], "not the model it had before"], keys=[TYPED, ENTER])
     c("'already set' naming another model is the same", "wrong-model", {"applies": HELIUM[1], "answer_style": "already", "current": HELIUM[1]}, reason="wrong_model", words=[HELIUM[1]], keys=[TYPED, ENTER])
@@ -1392,6 +1400,8 @@ def cases(ns):
     c("a terminal that ignores Home and kill-to-end: the message says the text is still there", "clear", {"menu_delay": 99.0, "ctrl_keys": False}, reason="picker_not_shown",
       words=["could not be removed from the input box; clear it in the terminal"], keys=[TYPED, *CLEAR, *CLEAR], max_took=5.0 + 2.8)
     c("... no Escape is sent when no list is open (it would cancel a running turn)", "clear", {"menu_delay": 99.0, "ctrl_keys": False}, reason="picker_not_shown", keys=[TYPED, *CLEAR, *CLEAR])
+    c("... and with agy's key hint in the transcript, not under the box: still no Escape", "clear", {"menu_delay": 99.0, "ctrl_keys": False, "history": [KEYHINT]},
+      reason="picker_not_shown", keys=[TYPED, *CLEAR, *CLEAR])
     c("a terminal that ignores everything: still bounded, still says so", "clear", {"info_wait": 4.9, "menu_delay": 99.0, "ctrl_keys": False, "escape_closes_menu": False}, reason="picker_not_shown",
       words=["could not be removed"], max_took=4.9 + 5.0 + 2.8)
     c("tmux fails at Enter: the generic error goes on, and the command is taken out", "generic", {"fail_on": lambda args: args[-1:] == ("Enter",)}, keys=[TYPED, *CLEAR], box="", words=["can't find pane"])
@@ -1556,6 +1566,15 @@ def cases(ns):
     c("... and without that message: the key hint in the transcript is no open list, so no pair of keystrokes and no Escape; the box is cleared", "clear",
       {"menu_delay": 99.0, "blank_under_box": True, "history": [KEYHINT]}, reason="picker_not_shown", status=503,
       code="antigravity_native_picker_not_shown", notwords=["could not be removed"], keys=[TYPED, *CLEAR], box="", applied=[])
+    c("no box is drawn once the command is typed (no capture shows it), and the transcript holds a message that ends with the id and agy's key hint: no list of agy, so no Enter, no Escape, and the answer is that the list was not shown", "row-id",
+      {"box_vanishes": True, "history": ["> please use " + MODEL, "  ok", KEYHINT]}, reason="picker_not_shown", status=503, code="antigravity_native_picker_not_shown",
+      notwords=["did not read the command"], forbid_keys=[("key", "Escape"), ENTER], applied=[])
+    c("... and a terminal that ignores Home and kill-to-end, so the text stays and no box is drawn: the clear is tried twice and never with Escape (agy's key hint is in the transcript only)", "clear",
+      {"box_vanishes": True, "ctrl_keys": False, "history": ["> please use " + MODEL, "  ok", KEYHINT]}, reason="picker_not_shown", forbid_keys=[("key", "Escape"), ENTER],
+      keys=[TYPED, *CLEAR, *CLEAR], applied=[])
+    c("a quotation in the transcript between two rules, above the box: the list is read under the lowest box, and the pick goes through", "mounted",
+      {"history": ["hello", RULE, "> a quotation of the person", RULE, "done"]}, ok=True, keys=[TYPED, ENTER])
+    c("blank rows between the box and the rows of the list are skipped: the pick goes through", "row-id", {"gap_above_list": 2}, ok=True, keys=[TYPED, ENTER])
     # what is said when the wait ends and a row of exactly this id is on the screen: not "not shown"
     c("the row of the id is on the screen, highlighted, but the box does not read the command (somebody's keystrokes came right after it): Enter is not pressed, and the answer says the box did not read the command", "row-id",
       {"menu_models": [LOW], "filter_menu": False, "hooks": [when_keys(1, lambda agy: agy.insert("zz"))]}, reason="input_changed", status=503, code="antigravity_native_input_changed",
