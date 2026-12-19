@@ -16,7 +16,12 @@
 // This command checks that this is so, on the running host, and that a conversation opened since then has what it
 // needs. It is the check that docs/OPERATIONS-GOTCHAS.md section 28 asks for after the one restart of each host.
 //
-// WHAT IT READS. Read-only throughout; it starts, stops and writes nothing.
+// WHAT IT READS. Read-only throughout; it stops and writes nothing. The one program it starts is the patch step of this
+// kit with --check, which writes nothing either (see "the patches of this kit" below), and `getconf CLK_TCK`.
+//   - whether the Omnigent patches of this kit are in place (asked of omnigent-apply-patches.py --check under the
+//     Omnigent tool's own interpreter), and the newest time at which one of them wrote a file of that Omnigent,
+//     against the start of the host: a patch that a running host loads is left by Pi Web for a start at which
+//     nothing runs from this Omnigent, so a restart does not by itself put it in place.
 //   - the environment of this install's Omnigent host, from /proc/<pid>/environ (Linux): ONLY the variables
 //     OMNIGENT_DATA_DIR, OMNIGENT_CONFIG_HOME and HOME are picked out of it, nothing else is kept or printed.
 //     The host is the process whose OMNIGENT_CONFIG_HOME is this install's. macOS has no /proc: there the
@@ -54,7 +59,7 @@
 // EXIT   0 nothing wrong (including: nothing to check yet), 1 a failure was found, 2 wrong usage.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const SCHEMA = 'pi-agent-doctor/v1';
@@ -175,11 +180,62 @@ function installedOmnigent(dataRoot) {
       const site = path.join(lib, py, 'site-packages');
       for (const name of fs.readdirSync(site)) {
         const m = /^omnigent-(\d[0-9A-Za-z.+!_-]*)\.dist-info$/.exec(name);
-        if (m) return { version: m[1], installedMs: fs.statSync(path.join(site, name)).mtimeMs };
+        if (m) return { version: m[1], installedMs: fs.statSync(path.join(site, name)).mtimeMs, site };
       }
     }
   } catch {}
   return null;
+}
+
+// ---------------------------------------------------------------- the patches of this kit --------------------
+// Pi Web writes the patches of this kit (docs/OMNIGENT-PATCHES.md) at its start, before the host starts, and leaves a patch
+// that a running host loads for a start at which nothing runs from this Omnigent: a conversation of a native terminal that
+// is still open keeps a process of it running across a restart (its MCP relay), and the connection service can start the
+// host again before Pi Web comes to the step. Whether the patches are in place is asked of the step itself: --check writes
+// nothing and never waits for a host. It runs under the Omnigent tool's own interpreter, as at the start of Pi Web, with -I,
+// -B (no bytecode is written) and a bare environment; of its output only the lines of the form "[patch] ..." are read, and only patch names are kept.
+const PATCH_CHECK_TIMEOUT_MS = 60_000;
+const PATCH_LINE = /^\[([a-z0-9-]+)\] (.*)$/;
+function omnigentPatches(piHome, toolDir) {
+  const step = path.join(piHome, 'bin', 'omnigent-apply-patches.py');
+  const python = path.join(toolDir, 'bin', 'python');
+  if (!fs.existsSync(step)) return { checked: false, why: `the patch step of this kit is not installed (${step})` };
+  if (!fs.existsSync(python)) return { checked: false, why: `the Omnigent of the plugin has no interpreter at ${python}` };
+  const run = spawnSync(python, ['-I', '-B', step, '--tool-dir', toolDir, '--check', '--strict', '--total-timeout', '45'], {
+    encoding: 'utf8', timeout: PATCH_CHECK_TIMEOUT_MS, maxBuffer: 1 << 20,
+    env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', PYTHONDONTWRITEBYTECODE: '1' } });   // -B: no __pycache__ either
+  if (run.error) return { checked: false, why: `the patch step could not be run (${run.error.code || 'error'})` };
+  const inPlace = new Set(), missing = new Set(), problems = [];
+  for (const line of `${run.stdout || ''}\n${run.stderr || ''}`.split('\n')) {
+    const m = PATCH_LINE.exec(line.trim());
+    if (!m) continue;
+    const [, who, text] = m;
+    if (/-- --check, nothing written$/.test(text)) missing.add(who);           // what every patch says when it would write
+    else if (/already patched -- no change$/.test(text)) inPlace.add(who);
+    else if (who === 'omnigent-apply-patches' && !/^not everything was applied/.test(text) && !/ has no --check/.test(text)) problems.push(text);
+  }
+  if (run.status !== 0 && problems.length === 0) problems.push(run.signal ? `it was stopped (${run.signal})` : `it ended with exit status ${run.status}`);
+  return { checked: true, inPlace: [...inPlace].sort(), missing: [...missing].sort(), problems };
+}
+
+// When a patch of this kit last wrote a file of the Omnigent tool: the newest time of the files beside which a patch keeps
+// the original as NAME.orig (a function that 0.2.19 inserted and 0.2.20 replaced in place keeps the .orig of 0.2.19).
+function newestPatchedMs(site) {
+  let newest = 0;
+  const walk = dir => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile() && entry.name.endsWith('.orig')) {
+        const st = lstatOrNull(full.slice(0, -'.orig'.length));
+        if (st && !st.error && st.isFile()) newest = Math.max(newest, st.mtimeMs);
+      }
+    }
+  };
+  walk(path.join(site, 'omnigent'));
+  return newest;
 }
 
 // The runner that owns a bridge folder, from its owner.pid (a number): { pid, alive, writtenMs }; { unusable, writtenMs }
@@ -273,6 +329,32 @@ export function diagnose({ piHome, dataRoot, opts, now = Date.now(), procRoot = 
     } else if (hostStartMs) add('pass', 'host-age', `the host started after the plugin's Omnigent ${installed.version} was installed`);
     else add('note', 'installed', `the plugin's own Omnigent is ${installed.version}`);
   } else add('note', 'installed', `no Omnigent of the plugin's own was found below ${path.join(dataRoot, 'omnigent-plugin')}`);
+
+  // --- the patches of this kit: in place, and written before the host started?
+  if (installed) {
+    const toolDir = path.join(dataRoot, 'omnigent-plugin', 'uv', 'tools', 'omnigent');
+    const patches = omnigentPatches(piHome, toolDir);
+    report.patches = { checked: patches.checked, inPlace: patches.inPlace ?? [], notInPlace: patches.missing ?? [], problems: patches.problems ?? [] };
+    const restart = 'docs/OPERATIONS-GOTCHAS.md section 28, "The one restart"';
+    if (!patches.checked) add('note', 'patches', `the Omnigent patches of this kit were not checked: ${patches.why}`);
+    else {
+      const n = patches.missing.length;
+      if (patches.problems.length) add('warn', 'patches', `asked whether the Omnigent patches of this kit are in place, the patch step reported a problem: ${patches.problems.slice(0, 2).join('; ')}`);
+      if (n) {
+        add('warn', 'patches', `${n === 1 ? 'an Omnigent patch' : `${n} Omnigent patches`} of this kit ${n === 1 ? 'is' : 'are'} not in place yet (${patches.missing.join(', ')}): `
+          + 'Pi Web writes them at a start at which nothing runs from this Omnigent. A conversation of a native terminal (Claude, Codex, Antigravity) that is '
+          + 'still open keeps a process of it running across a restart, and the host can be started again before Pi Web comes to them; Pi Web\'s log then says '
+          + `"NOT applied now". Close those conversations, then restart (${restart})`);
+      } else if (!patches.problems.length) {
+        add('pass', 'patches', `the Omnigent patches of this kit are in place (${patches.inPlace.length})`);
+        const newest = newestPatchedMs(installed.site);
+        if (newest) report.patches.writtenAt = new Date(newest).toISOString();
+        if (newest && hostStartMs && hostStartMs + 5000 < newest) {
+          add('warn', 'patches-age', `the host started (${stamp(hostStartMs)}) before the Omnigent patches were last written (${stamp(newest)}): it runs what it loaded at its start until it is restarted (${restart})`);
+        } else if (newest && hostStartMs) add('pass', 'patches-age', 'the host started after the Omnigent patches were written');
+      }
+    }
+  }
 
   // --- the newest conversation of each engine
   if (opts.recentGiven) add('note', 'recent', '--recent is ignored: whether a conversation is open is read from the runner named in its owner.pid, which Omnigent writes in every conversation folder it makes');
