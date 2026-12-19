@@ -66,12 +66,12 @@
       "sha256": "69fdfd431701a565b95637573a272f45dbc5c23a4b0916d5533e50c6d0839374"
     },
     {
-      "bytes": 360967,
-      "gitBlob": "596e5aff1efdd4d0f5336a37e931323ffa147929",
+      "bytes": 380739,
+      "gitBlob": "62dd75b1137d095b2c0ae47a4e2e38c5347ae62d",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/TESTING.md",
-      "sha256": "b5ceab3cf097d881d3ed620d01cc3b7813f177691ca5bd681993edb3927bbd12"
+      "sha256": "c68f721839cf6b6021e8af2d0a103f05f446d523885f108c63dfeab2073e9b71"
     },
     {
       "bytes": 3491,
@@ -352,5 +352,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "2e1aacd837555b0c4fe9ed55e1b3b0670ac4b473c36b543cde8a6a5237e3442e"
+  "sourceRowsSha256": "e3292f11f80217a3e44e42ff98215f21c7acb1a00a8fdb018adf20cac75ebe7a"
 }

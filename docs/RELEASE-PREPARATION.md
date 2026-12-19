@@ -40,7 +40,8 @@ Changes from 0.2.19. AI agents wrote them and AI agents checked them; no person 
   pids, and `pi-agent doctor` now says it too (next item). The same review found that on Linux the connection service could
   start the host before Pi Web came to the patches; the unit is changed so that it cannot (the item after the next).
 - **On Linux the patch step runs before anything can start the host** (`install.sh`, stage `service`;
-  `rootfs/bin/pi-web-start.sh`; `tests/omnigent-fresh-install.sh`, `tests/omnigent-apply-patches.sh`). The connection service
+  `rootfs/bin/pi-web-start.sh`; `tests/omnigent-fresh-install.sh`, `tests/omnigent-apply-patches.sh`,
+  `tests/test_local_resume.py`). The connection service
   (`woow-native-connection.service`), which starts the host, is ordered after `pi-web.service`, and systemd counts a
   `Type=simple` service as started as soon as its `ExecStart=` is forked. In 0.2.19 the step ran inside `ExecStart=`, so the
   host could load Omnigent while the step was still to come or writing; the step reads the process list once, at the first
@@ -52,8 +53,12 @@ Changes from 0.2.19. AI agents wrote them and AI agents checked them; no person 
   "-" keeps a failure of the step from stopping Pi Web, as the step inside the start never did either. Without an argument
   the start script runs the step itself, as before: launchd on a Mac (which runs only this script), `pi-agent start` where
   there is no systemd, and a unit that an older installer wrote. A unit written by this installer and a start script of an
-  older kit do not go together (the older script ignores the argument and would run all of Pi Web as `ExecStartPre=`); the
-  installer puts both in place in one run. Checked with the real systemd user manager of an Ubuntu machine (systemd 255):
+  older kit do not go together (the older script ignores the argument and would run all of Pi Web as `ExecStartPre=`, which
+  systemd stops after `TimeoutStartSec=` and starts again, without end): the installer puts both in place in one run, and
+  `./install.sh service` on its own over the start script of an older kit refuses, before it writes anything, and names
+  `./install.sh wire service`. `tests/test_local_resume.py` took the first `TimeoutStartSec=` of `install.sh` for that of the
+  connection service (900 s, against the 780 s of its loop); it now reads that unit's own text. Checked with the real
+  systemd user manager of an Ubuntu machine (systemd 255):
   two transient units, the second ordered after the first, the first running this start script from a root with a blank
   and a stand-in patch step that sleeps 4 s. With the new lines the second unit started 0.03 s after the step ended, and the
   step ran once; with the lines of 0.2.19 it started 3.02 s before the step ended. Not seen on a host with a real Omnigent.
@@ -78,7 +83,11 @@ Changes from 0.2.19. AI agents wrote them and AI agents checked them; no person 
   It asks the patch step itself, `omnigent-apply-patches.py --check --strict` under the Omnigent tool's own interpreter (`-I -B`,
   a bare environment; `--check` writes nothing and never waits for a host), and reads only the lines of the form
   `[patch] ...`: a patch that would be written is not in place (a WARN that names it, what keeps it out and the restart of
-  section 28), all in place is a PASS, a problem of the step is a WARN, and no step or no interpreter is a NOTE. When all are
+  section 28), all in place is a PASS, a problem of the step is a WARN, and no step or no interpreter is a NOTE. A problem
+  that names a patch ("omnigent-agy-rpc-port-patch.py: exit status 1") carries that patch's own last line, cut at 240
+  characters: the step's line says that the patch failed, the patch's last line why (found by a second AI review of this
+  release). The step itself now runs every patch as `python -I -B` (0.2.19: `-I`), so a patch writes no bytecode for what
+  it imports, as the doctor's run of the step writes none (the same review). When all are
   in place it compares the newest time of a patched file (one with `NAME.orig` beside it) with the start of the host, and
   warns when the host started before. `--json` has them under `patches`. Checked against the real Omnigent 0.23.0 package in
   a scratch install: unpatched (all five named), patched by kit 0.2.19 (the model switch alone), patched (PASS); no
@@ -130,11 +139,11 @@ Changes from 0.2.19. AI agents wrote them and AI agents checked them; no person 
   model and its year, the CPU, the memory) stays in the records of the tests (`docs/TESTING.md`, `docs/MACOS.md`), in
   `docs/n100-deployment.md` and in comments that quote a measurement, because the measurements depend on it; it names a kind
   of machine, not whose. The notes of earlier releases and the review page of 0.2.19 keep their text. A second AI review of
-  this release found, in test scripts and comments, a quotation of a billing refusal of the maintainers' account
-  (`rootfs/bin/pi-agent-litellm`, `tests/litellm.sh`), a sentence on the quota of the account that a real run of the model
-  switch used (`rootfs/bin/omnigent-agy-model-switch-patch.py`, in its own documentation, not in the code it inserts), "the
-  real MacBook" (`tests/session-home-macos.sh`) and, in a plan of Agent Connect that is not in its package, where the source
-  of another repository is kept (`docs/plans/2026-11-21-agent-connect.md`, a commit on top of the package's source commit,
+  this release found more wording about the maintainers' own accounts in test scripts and comments
+  (`rootfs/bin/pi-agent-litellm`, `tests/litellm.sh`, and `rootfs/bin/omnigent-agy-model-switch-patch.py` in its own
+  documentation, not in the code it inserts), "the real MacBook" (`tests/session-home-macos.sh`) and, in a plan of Agent
+  Connect that is not in its package, where the source of another repository is kept
+  (`docs/plans/2026-11-21-agent-connect.md`, a commit on top of the package's source commit,
   which builds the same package); all are worded generally now. It also found that the manual live probe of the shared
   runtime (`tests/live-probe.mjs`, not run by `npm test`) reads `PI_SHARED_LIVE_PROBE_CALLS` only after it has started the
   bridge: a value that is not valid JSON still overwrites `live-probe.json` with what the probe has, and the JSON error is
