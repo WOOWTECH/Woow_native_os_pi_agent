@@ -235,11 +235,11 @@
     },
     {
       "bytes": 90379,
-      "gitBlob": "18bba250551394a9d68e28a5c9fc387143712453",
+      "gitBlob": "7b6a7ff91360bee0ace36e9aa0cc9eec50e13fc5",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/test_owned_ci_authority.py",
-      "sha256": "a2ae031dc56e53891501e49ef4e2b5d34e786609bec66cfbb48fee80677fd5f7"
+      "sha256": "4bdc06813a2c616f5d9286e47dc5a0c5b6127cf0b7bae21089e6d0f02f9e22ed"
     },
     {
       "bytes": 82780,
@@ -267,11 +267,11 @@
     },
     {
       "bytes": 65566,
-      "gitBlob": "57d988ae1ee40efa0def5bc1631c086cfd26737a",
+      "gitBlob": "f7ec3f05ad3918b1172bc9dd17b104e14ad20c73",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/test_owned_native_acceptance.py",
-      "sha256": "c935e4d2fa5569fd1b1ddeed51e01996a22ec3173424de918f065161ce90dd28"
+      "sha256": "5ac5e4b06267d120f475080e877a3593ca7488b141af6456038faeee3add60e1"
     },
     {
       "bytes": 19689,
@@ -352,5 +352,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "c6ec8bc32acd6168838b902977778a9c529fbca91d8f57011671396d7660b2a9"
+  "sourceRowsSha256": "716339b61c0f4e86b0c959ecd269d28d922987356495d379fea26019e3ca5ee2"
 }

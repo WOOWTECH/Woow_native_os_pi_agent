@@ -1052,7 +1052,7 @@ class ScenarioTests(unittest.TestCase):
 
     def test_source_lock_substitution_and_mode_rejected(self):
         source = mod.verify_source(HERE.parent)['files']
-        self.assertEqual(len(source), 51)
+        self.assertEqual(len(source), 50)
         self.assertIn('lib/node-rename-noreplace.sh', {row['path'] for row in source})
         self.assertIn('rootfs/bin/pi-web-rotate-preview.mjs', {row['path'] for row in source})
         self.assertIn('rootfs/bin/omnigent-agy-onboarding-patch.py', {row['path'] for row in source})
