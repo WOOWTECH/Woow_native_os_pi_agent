@@ -40,14 +40,14 @@ Found on real machines, and fixed (a sandbox could not show these)
     one version marker in settings.json and a clean-up time-stamp); the cutover backs
     the directory up first. A gateway that lives only in the install's own Pi data is
     not offered until it is added to the user's models.json (docs/SESSION-HOME.md).
-  - An owner's own launchd job can rest on the old host: an hourly health check asked
+  - A user's own launchd job can rest on the old host: an hourly health check asked
     launchd whether ai.omnigent.host runs and would have raised a false "login lost"
     alarm, and a job logging under ~/.omnigent would have stopped starting. The preflight
     now names such jobs, and the cutover recreates the log directories they write to.
   - After a cutover the install's host name is the replaced host's own, usually the
     machine's plain hostname. `install.sh wire` (run on every update) warned about it
     and printed a command to rename it -- which, on an adopted identity, would rename
-    the owner's host on the server. pi-agent-host-name now reports it as `adopted`.
+    the adopted host on the server. pi-agent-host-name now reports it as `adopted`.
   - tests/session-home-macos.sh was not isolated from the environment of an Omnigent
     conversation (OMNIGENT_CONFIG_HOME and friends), which is where it is run from on a
     cut-over Mac; it now scrubs them.
@@ -58,14 +58,14 @@ Verified
     tests/session-home-macos.sh        262 passed, 0 failed (run from inside an Omnigent conversation)
     tests/host-name.sh                 138 passed, 0 failed
     tests/pi-wrapper-session-home.sh   12 passed, 0 failed (4 fail against v0.2.2's wrapper)
-  On the maintainer's two Macs, each time with the server as the evidence
+  On two test Macs, each time with the server as the evidence
     first Mac          16 conversations: same host row (created_at unchanged), same name,
                        online; all 16 still bound.
     second Mac         39 conversations: same, all 39 still bound; the conversation that
                        typed the command came back after reopening.
     Claude verified on both through `pi-omnigent verify`; Pi verified through the user's
     LiteLLM gateway on the first Mac. Codex, and Pi on the ChatGPT-subscription route, were
-    answered by the provider's weekly usage limit that day -- the request reached the
+    refused by the provider at the time -- the request reached the
     provider; not a defect of this release.
   The signed and notarized v0.2.2 .pkg was installed on the MacBook: the first end-to-end
   install of the pkg on another machine (about 4 minutes, memory and the running demos

@@ -724,8 +724,8 @@ grep alone), and the unchanged files pass the same checks.
 pinned binary, copied into a scratch folder with its automatic update off) in real tmux sockets of its own, a host started the way the plugin starts it in a
 scratch environment built from the kit's hash-locked requirements with the kit's five patches applied, a local copy of a 0.23.0
 server's code on the loopback interface (no authentication, telemetry and update checks off, its database in the scratch folder), and the
-page's calls replayed over HTTP; no real browser, no Mac, no real server. **The account's quota was used up, so no turn could run on a model: every turn
-failed at once with the quota error, and the history of a conversation here is that of turns that failed.** Results:
+page's calls replayed over HTTP; no real browser, no Mac, no real server. **The provider refused every turn, so no turn could run on a model: every turn
+failed at once, and the history of a conversation here is that of turns that failed.** Results:
 
 | | text before 2026-12-19 (the control: the earlier files put back, host restarted) | this text |
 |---|---|---|
@@ -773,8 +773,8 @@ row (the id too) taken for the name; the name of any listed row taken for agy's 
 automatic update off, the copy checked by its sha256 before and after) in real tmux sockets of its own; a host started the way the plugin starts it, in a scratch environment built from
 the kit's hash-locked requirements with the kit's five patches applied with `--strict` (the result of `bridge.py` was the pinned one); a local copy of a 0.23.0 server's code on the
 loopback interface (no authentication, telemetry and update checks off, its database in the scratch folder); the page's calls replayed over HTTP (a `GET` of the session, as the page does when it opens one, and at once the `PATCH` of
-`model_override`, whose arrival wakes a conversation that is asleep, so its answer includes the wake); no real browser, no Mac, no real server. **The account's quota was still used up, so no turn
-could run on a model: the one message that gave the conversation its history ended at once with the quota error.** One addition to the earlier arrangement: the copy of agy was started
+`model_override`, whose arrival wakes a conversation that is asleep, so its answer includes the wake); no real browser, no Mac, no real server. **The provider still refused every turn, so no turn
+could run on a model: the one message that gave the conversation its history ended at once with the provider's refusal.** One addition to the earlier arrangement: the copy of agy was started
 through a wrapper of the test bed that changed nothing but the output of `agy models`, and only when a file said so (`Gemini 4 Hydrogen (X)`, or `Model Hydrogen - tier X`, in place
 of `Gemini Hydrogen (X)`); agy's own list and its answers were never touched, and the ids are the real ones. The host's keys were read from a shim in front of tmux (every `send-keys`
 with the time), and agy's screen was sampled every 150 ms for the first 12 picks and every 60 ms after that. Every wake started a new agy for the conversation: the runner's log says
@@ -798,7 +798,7 @@ on its id. In the 10 picks with the catalog's spelling changed by the wrapper, a
 answer follows the spelling of its list**, which is the reason for step 5's second name. Without the wrapper the case of the other test (a list and a catalog that disagree) did not occur
 by itself in this run; what the 3 failures of the control and the 9 picks of this text show is the fix for it made on purpose, not how often it happens.
 
-Not tried, and disclosed: a turn that really runs on a model (the quota); the replay of a long history that overlaps the typing (the history was one failed turn); a real browser, a Mac,
+Not tried, and disclosed: a turn that really runs on a model (the provider refused every turn); the replay of a long history that overlaps the typing (the history was one failed turn); a real browser, a Mac,
 a real server; a host that `install.sh` installed; other agy versions; the control only in the case of `Gemini 4 Hydrogen (X)` (not with the third spelling, and not with agy's own names);
 the failure paths of this change (`list_not_open`, `input_changed` with a row on the screen: agy never drew what they need), which are shown with the fake terminal only. agy wrote its own
 files into the account folder that the scratch `HOME` links to, which the arrangement needs (60 log files, its conversation-summaries database, an onboarding cache file and a
@@ -839,7 +839,7 @@ delivery** was looked at too: whether, between the moment the delivery ends (the
 an empty composer, the idle footer and no marker, which would let a pick through if the runner's tables also said free. In 3
 deliveries on a real agy, the pane sampled every 20 to 25 ms, the composer was seen empty 521, 549 and 545 ms after the message came in and the
 working marker was **already on that same first screen** (no screen with the empty composer and the idle footer without the marker, 0 of 3);
-the marker stayed on the screen for 402, 422 and 221 ms (agy's quota was used up, so every turn was refused at once and was short). That
+the marker stayed on the screen for 402, 422 and 221 ms (the provider refused every turn at once, so each was short). That
 is 3 deliveries measured by a sampler with an interval of 20 to 25 ms: a window shorter than the interval would not be seen, and a
 turn that really runs on a model was not measured.
 Do not change the model while a message is being sent.
@@ -901,7 +901,7 @@ to 150 ms after the first message (0.05 to 0.06 s each time) and went on with it
 `session_not_ready` is shown with fakes only.
 
 **Not done.** A real browser and a Mac (the page's calls were replayed over HTTP, so the picker's own state and the
-notice were read from the page's code and not seen); **a turn that really runs on a model** (the fourth real run had no quota: every turn failed
+notice were read from the page's code and not seen); **a turn that really runs on a model** (in the fourth real run the provider refused every turn
 at once, so a long working marker was only made by agy's bash mode typed by hand, and the race of a pick and a message sent at almost the same time
 was not repeated since the early acceptance of agy's answer); **the replay of a long history overlapping the typing**, which the third run met and the
 fourth could not reproduce (the fix is shown by fakes and by the stale status after a failed turn, see "A fourth real run"); a wake that resumed its

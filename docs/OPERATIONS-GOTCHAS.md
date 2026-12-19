@@ -1,6 +1,6 @@
-# Operational gotchas on this Mac
+# Operational gotchas on a Mac
 
-Written 2026-11-02 by the lane that built the installer, for whoever works on
+Written 2026-11-02 while the installer was being built, for whoever works on
 the signing/notarization track next. These are measurement and process traps,
 not code bugs — every one of them cost real time here. `docs/MACOS.md` covers
 the code-level findings (keychain path, flock); this file covers the rest.
@@ -15,8 +15,8 @@ security find-identity -v    →  (prints nothing, or misses identities)
 claude auth status           →  loggedIn: false   ← even when it IS logged in
 ```
 
-This produced a wrong conclusion here twice. The owner's own `claude`, with the
-owner's own HOME, reports `loggedIn: false` over SSH while their Omnigent is
+This produced a wrong conclusion here twice. A user's own `claude`, with that
+user's own HOME, reports `loggedIn: false` over SSH while their Omnigent is
 demonstrably working.
 
 **Always measure in the GUI session:**
@@ -56,12 +56,12 @@ The redirect applies to the whole pipeline and replaces the piped password:
 `pi-agent-env.sh` sets `HOME=$PI_AGENT_HOME/home`. Any later `~/...` in that
 same shell resolves there, not to `/Users/<user>`.
 
-This went wrong when the owner was asked to run two commands: the first sourced
+This went wrong when someone was asked to run two commands: the first sourced
 the env, the second used `~`, and the symlink landed at
 `…/pi-agent/home/.local/share/pi-agent/home/Library/Keychains` — a nested path
 that does nothing.
 
-**Use absolute paths in anything handed to the owner to run**, and note that
+**Use absolute paths in anything handed to someone else to run**, and note that
 `$SCOPED/home/.local/bin/` holds the real `pi-web` / `pi-omnigent-web` Omnigent
 launcher shims — do not `rm -rf` that `.local` while cleaning up a mistake.
 
@@ -113,13 +113,12 @@ curl -s localhost:30141/api/home | python3 -c 'import sys,json;print(json.load(s
 
 It must print this machine's scoped home.
 
-## 8. Do not restart or stop the owner's Omnigent daemon
+## 8. Do not restart or stop an existing Omnigent installation's daemon
 
-The daemon that runs from `~/.omnigent` (the `ai.omnigent.host` job on a Mac) is the
-owner's own live integration, with running sessions and a state folder of more than a
-gigabyte where this was seen. It is separate from this install's host. Stopping the
-scoped host (§5) does not touch it — note its pid first, and check that it survived
-afterwards:
+The daemon that runs from `~/.omnigent` (the `ai.omnigent.host` job on a Mac) belongs to
+an Omnigent installation that was already on the machine, with running sessions of its
+own. It is separate from this install's host. Stopping the scoped host (§5) does not
+touch it — note its pid first, and check that it survived afterwards:
 
 ```bash
 ps -p <pid of that daemon> -o pid=
@@ -135,22 +134,22 @@ like a credentials problem. Extract with `sed -n 's/^KEY=//p' | head -1`.
 
 Reading a k8s secret, creating a link inside `~/Library/Keychains`, and even
 printing the *lengths* of lines in a credential file were all refused here. If
-you hit this, hand the exact command to the owner rather than working around it.
+you hit this, hand the exact command to a person to run rather than working around it.
 
 ## 11. A signing identity can exist only as a `.p12` — not in any keychain
 
-Even measured correctly in the GUI session, `security find-identity -v` lists
-only `Apple Development` and `Apple Distribution` on this Mac. That does **not**
+Even measured correctly in the GUI session, `security find-identity -v` can list
+only `Apple Development` and `Apple Distribution` identities. That does **not**
 mean the team has no Developer ID. A signing identity (the *Developer ID
 Application* certificate, for one) may exist only as a `.p12` outside every
-keychain, which the maintainer keeps together with the build tooling that uses
-it: electron-builder imports it into a throwaway keychain via `CSC_LINK` at
-build time, and it is deliberately kept out of the login keychain.
+keychain: electron-builder, for example, imports a `.p12` named by `CSC_LINK` into
+a throwaway keychain at build time, so the identity never has to be in the login
+keychain.
 
 Reading `find-identity` as "no certificate" led to a wrong correction here and a
-false request for the owner to go create one. Ask the maintainer where the
-team's signing material is kept, and read the notes that record it, before
-concluding that a certificate is missing.
+false request that someone go and create one. The signing material is kept outside
+this repository, so do not conclude from the keychains alone that a certificate is
+missing.
 
 Also from that track: `codesign` does not find an identity that lives only in a
 temporary keychain unless that keychain is on the user search list
@@ -166,7 +165,7 @@ list from the real one (here: only `login.keychain-db`, without the
 `electron-builder-root-certs.keychain` the real list has). And `codesign` run
 under that HOME does not find the signing keychain's identity **whichever list
 was edited** — while `find-identity` on that keychain lists it as valid.
-Measured on this Mac:
+Measured on a test Mac:
 
 | search list edited in | `codesign` ran with | result |
 |---|---|---|
@@ -198,8 +197,8 @@ verification passed.
 
 ## 13. Two Omnigent hosts with one name take each other's registration away
 
-Sections 13–16 were added with v0.2.2, after the host-name incident on this Mac
-(2026-11-02/03): this install's scoped host and the owner's own Omnigent host were
+Sections 13–16 were added with v0.2.2, after the host-name incident on a test Mac
+(2026-11-02/03): this install's scoped host and the Mac's existing Omnigent host were
 both named `Example-MacBook-Air.local`, under one account. `docs/MACOS.md` used to
 call that cosmetic ("a second host with the same display name … nothing
 functional depends on it"). **That was wrong.**
@@ -291,7 +290,7 @@ a coding agent's shell — the rest (`OMNIGENT_RUNNER_*` and friends) come along
 into a daemon that is supposed to be this install's own. `env -i` clears them; the
 wrapper re-establishes `PATH`, `HOME` and the install's variables itself, which is
 why the command uses the absolute path. To take over a host on purpose, add the
-variable after `-i`: `env -i PI_AGENT_TAKEOVER_HOST_ID=7c3e91fa …/pi-omnigent
+variable after `-i`: `env -i PI_AGENT_TAKEOVER_HOST_ID=0a1b2c3d …/pi-omnigent
 repair …`.
 
 ## 15. A conversation follows its host binding — and the daemon behind it may have another HOME
@@ -300,10 +299,10 @@ A conversation is bound to a `host_id`; whichever daemon currently holds that
 registration serves it. After a rotation (§13) or a takeover, that can be a daemon
 with a different `HOME`, working directory, MCP servers and plugins than the one
 the conversation started on — here, the scoped install (`HOME=$PI_AGENT_HOME/home`)
-versus the owner's own host (their real home).
+versus a host that runs with the user's real home.
 
-Measured on this Mac: the work on this track ran in a conversation served by the
-owner's live daemon — the real `HOME` — while its working directory was the scoped
+Measured on a test Mac: the work on this track ran in a conversation served by the
+Mac's existing live daemon — the real `HOME` — while its working directory was the scoped
 home. `~` is the real home there, until a script sources `pi-agent-env.sh`, after
 which it is the scoped one (§4); a relative path means the scoped home either way.
 Use **absolute paths** in anything run from such a conversation, and check which
@@ -313,7 +312,7 @@ config it will resolve.
 
 ## 16. Read the RESULT line of a script's result file, not whether the script finished
 
-The host-rename script on this Mac ran to the end and exited 0 — and its result
+The host-rename script on a test Mac ran to the end and exited 0 — and its result
 file ended `RESULT: UNVERIFIED`. The rename had gone through but the check that
 proves it could not run, because of §14. "Finished" told nothing; the last line
 did, and reading only the first would have reported success.
@@ -1282,7 +1281,7 @@ held the lock until the parent did, and the next command answered `OPERATION_BUS
   1. `pi-agent stop`: Pi Web stops, and the host stays (section 21).
   2. `HOME="$A/home" OMNIGENT_CONFIG_HOME="$A/home/.omnigent" "$A/data/omnigent-plugin/uv/tools/omnigent/bin/omnigent" host stop`
      (section 5; with `PI_AGENT_DATA_DIR` set, its folder is the one that holds `omnigent-plugin`). That is the host of
-     this install. The owner's own daemon of section 8 is another one, and is not stopped.
+     this install. The daemon of an existing installation (section 8) is another one, and is not stopped.
   3. Wait a few seconds, then look for what still runs from the old Omnigent: `ps -axww -o pid=,command= | grep -F
      "$A/data/omnigent-plugin/uv/tools/omnigent/" | grep -v grep` must print nothing. A `_zygote` child of the host that
      is still there is stopped the way section 21 says; files must not be replaced under it.
