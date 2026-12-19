@@ -128,7 +128,7 @@ artifact platform/source/adapter/package-manifest checks remain authoritative.
   wrapper; the step that applies the Omnigent patches and the three Antigravity
   patches it runs for 0.23.0, model switch, RPC port and instructions) are
   pinned at their current bytes. The
-  lock also binds all 45 expected
+  lock also binds all 46 expected
   Linux plugin member bytes/modes after native overlays. Source provenance
   refers to that base; it does not claim this new driver was committed there.
   The copied inputs include `VERSION`, which the actual artifact manifest
