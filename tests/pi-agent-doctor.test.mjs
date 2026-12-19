@@ -326,7 +326,9 @@ describe('the conversations', () => {
     fs.mkdirSync(path.join(root, 'process-owners'), { recursive: true, mode: 0o700 });     // kit 0.2.19 judged it a Codex conversation: two FAILs
     fs.mkdirSync(path.join(root, '.locks'), { mode: 0o700 });
     fs.writeFileSync(path.join(root, 'process-registry.json'), '{}');
-    fs.mkdirSync(path.join(root, 'C0DEC0DE000000000000000000000001'), { mode: 0o700 });    // capitals: Omnigent writes lower case
+    // capitals: Omnigent writes lower case. Not the conversation's id below in capitals: a file system that ignores case
+    // (macOS's by default) takes the two for one name, and making the conversation's folder would fail.
+    fs.mkdirSync(path.join(root, 'C0DEC0DE000000000000000000000009'), { mode: 0o700 });
     fs.mkdirSync(path.join(root, 'c0dec0de00000000000000000000001'), { mode: 0o700 });     // 31 digits
     fs.mkdirSync(path.join(root, 'c0dec0de0000000000000000000000001'), { mode: 0o700 });   // 33 digits
     const none = doctor(pa);
