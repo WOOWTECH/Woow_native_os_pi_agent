@@ -9,7 +9,7 @@ Downloads
   - WoowPiAgent-0.2.6-macos-arm64.pkg    Apple silicon
   - piweb-0.10.0-<os>-<arch>.tar.gz      the prebuilt pi-web trees; each pkg pins its own
 
-  CI builds and attaches the trees. The pkgs are signed and notarized on the maintainer's Mac and attached after that.
+  CI builds and attaches the trees. The pkgs are signed and notarized on a Mac and attached after that.
 
 What was wrong, and the fix
 

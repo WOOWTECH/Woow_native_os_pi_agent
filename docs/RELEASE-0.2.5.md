@@ -13,8 +13,8 @@ Downloads
   - piweb-0.10.0-macos-x64.tar.gz        the prebuilt pi-web tree for Intel Macs (new); the pkg pins it
   - tools-macos-x64.tar.gz               the x86_64 tmux the Intel pkg bundles (new), for building it
 
-  CI builds and attaches the trees and tools-macos-x64. The pkgs are signed and notarized on the
-  maintainer's Mac and attached after that.
+  CI builds and attaches the trees and tools-macos-x64. The pkgs are signed and notarized on a
+  Mac and attached after that.
 
 What was wrong on an Intel Mac, and the fix
 

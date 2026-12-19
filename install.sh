@@ -939,7 +939,20 @@ stage_service() {
   case "$OS" in
     linux|wsl)
       if have systemctl && systemctl --user show-environment >/dev/null 2>&1; then
+        # The unit below runs pi-web-start.sh with --omnigent-patches and --no-omnigent-patches. A start script of an
+        # older kit ignores both: it would run all of Pi Web as ExecStartPre=, which systemd stops after TimeoutStartSec=
+        # and starts again, without end. The stage wire puts this kit's script in place; `./install.sh service` on its
+        # own, from a newer kit over an older install, is refused here, before anything is written.
+        if [ -f "$PA_BIN_DIR/pi-web-start.sh" ] && ! grep -q -e '--no-omnigent-patches)' "$PA_BIN_DIR/pi-web-start.sh"; then
+          die "$PA_BIN_DIR/pi-web-start.sh is the start script of an older kit (it has no --omnigent-patches), which the service of this installer needs: run ./install.sh wire service"
+        fi
         local unitdir="$HOME/.config/systemd/user"; mkdir -p "$unitdir"
+        # ExecStartPre= runs the step that patches Omnigent, and ExecStart= the rest of the start without it
+        # (pi-web-start.sh, "--omnigent-patches" and "--no-omnigent-patches"): systemd counts a Type=simple service as
+        # started as soon as its ExecStart= is forked, and woow-native-connection.service, which starts the host, is
+        # ordered after this one, so with the step inside ExecStart= the host could load Omnigent while the step was still
+        # to come or writing. The "-" keeps a failure of the step from stopping Pi Web (the step never fails the start
+        # either), and TimeoutStartSec= leaves room for the step's own 90 s.
         cat > "$unitdir/pi-web.service" <<EOF
 [Unit]
 Description=Woow Pi Agent (pi-web)
@@ -949,7 +962,9 @@ After=network-online.target
 Type=simple
 Environment=$(pa_unit_env PI_AGENT_HOME "$PI_AGENT_HOME")
 Environment=PI_WEB_PORT=$PIN_PI_WEB_PORT
-ExecStart=$(pa_unit_exec "$PA_BIN_DIR/pi-web-start.sh")
+TimeoutStartSec=180
+ExecStartPre=-$(pa_unit_exec "$PA_BIN_DIR/pi-web-start.sh") --omnigent-patches
+ExecStart=$(pa_unit_exec "$PA_BIN_DIR/pi-web-start.sh") --no-omnigent-patches
 Restart=on-failure
 RestartSec=3
 

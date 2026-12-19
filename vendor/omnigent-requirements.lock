@@ -1,5 +1,5 @@
 # Omnigent 0.23.0 runtime, all transitive dependencies hash-locked.
-# Source: paas-odoo-ci/pi-agent/omnigent-requirements.lock (2026-10-25, Omnigent 0.16.0).
+# Source: the hash lock that the maintainers' CI made for Omnigent 0.16.0 (2026-10-25).
 # Moved to Omnigent 0.23.0 in this repository on 2026-12-17 with every other release kept:
 # only omnigent, omnigent-client and omnigent-ui-sdk (0.16.0 -> 0.23.0) and certifi
 # (2026.7.22 -> 2026.11.20, because 0.23.0 requires certifi >= 2026.10.19) differ from the

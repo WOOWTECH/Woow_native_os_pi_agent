@@ -12,11 +12,11 @@ PATH. Global synchronization happens before Omnigent session synchronization.
 A non-cooperating writer can still race a read/check/rename; the API's lock
 serializes participating writers, not arbitrary external editors.
 
-The integrated shared-runtime candidate is `0.1.7-antigravity.0` from
-commit `d82f9ec`, SHA-256
-`7a4e17b9c4955b03e3c7af8c2cab5446b1dac86a245e90acf1d161aceccfa08e`.
+The integrated shared-runtime candidate is `0.1.7-antigravity.1` from
+commit `1a1c177`, SHA-256
+`103184cedd040cb7361300479ac623593fb1baa6789bbf45e43f3742ac4a6b61`.
 The macOS package payload check takes the version from `lib/pins.sh`.
-All 43 archive file bytes were compared with the named source commit. The
+All 42 archive file bytes were compared with the named source commit. The
 macOS package payload check takes its version from `lib/pins.sh`. Candidate
 mode of `tests/antigravity-session.test.mjs` exercises that archive and the
 real installed Pi SDK with isolated HOME/data and the Omnigent 0.16.0 bridge;

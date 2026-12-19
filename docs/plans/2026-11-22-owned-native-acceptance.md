@@ -13,7 +13,7 @@
 3. Implement exact source lock and platform/mode checks; explicit nonservice stages and preprovisioned prerequisite verification. Test source substitution, hostile environment and unsupported supervisor/platform refusal without executing the installer.
 4. Implement current bridge contract, synthetic sentinel preservation and bounded stdio JSON-RPC. Tests use a plainly synthetic child protocol, never the real SDK, installer or bridge.
 5. Compose fixed future acceptance stages and receipt limits; add interruption/failed-sync/failed-teardown regressions. A synthetic composition may only produce safety-fixture evidence.
-6. Replace legacy smoke body with unconditional refusal; document the new seam and separate future Ubuntu/WSL2/provider/reboot evidence. Run only new safety fixtures and source/compiler checks, inspect final delta, then freeze source/evidence for root review. Do not commit or publish.
+6. Replace legacy smoke body with unconditional refusal; document the new seam and separate future Ubuntu/WSL2/provider/reboot evidence. Run only new safety fixtures and source/compiler checks, inspect final delta, then freeze source/evidence for independent review. Do not commit or publish.
 
 ## V2 corrections in a separate worktree
 
@@ -31,5 +31,5 @@ Wire the owned safety suite unconditionally into the existing Python 3.12 /
 Node 22 deployment job, preserve the existing maintenance suite, and parse the
 real workflow in a focused no-skip wiring assertion. Run only the affected
 safety suite under Python 3.12.14, source/compiler and workflow checks. Freeze
-the new source and receipts for root review; actual Ubuntu, WSL2, provider,
+the new source and receipts for independent review; actual Ubuntu, WSL2, provider,
 reboot and CI acceptance remain false until separately observed.

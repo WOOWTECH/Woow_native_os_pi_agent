@@ -16,7 +16,12 @@
 // This command checks that this is so, on the running host, and that a conversation opened since then has what it
 // needs. It is the check that docs/OPERATIONS-GOTCHAS.md section 28 asks for after the one restart of each host.
 //
-// WHAT IT READS. Read-only throughout; it starts, stops and writes nothing.
+// WHAT IT READS. Read-only throughout; it stops and writes nothing. It starts two programs: the patch step of this kit
+// with --check, which writes nothing either (see "the patches of this kit" below), and `getconf CLK_TCK`.
+//   - whether the Omnigent patches of this kit are in place (asked of omnigent-apply-patches.py --check under the
+//     Omnigent tool's own interpreter), and the newest time at which one of them wrote a file of that Omnigent,
+//     against the start of the host: a patch that a running host loads is left by Pi Web for a start at which
+//     nothing runs from this Omnigent, so a restart does not by itself put it in place.
 //   - the environment of this install's Omnigent host, from /proc/<pid>/environ (Linux): ONLY the variables
 //     OMNIGENT_DATA_DIR, OMNIGENT_CONFIG_HOME and HOME are picked out of it, nothing else is kept or printed.
 //     The host is the process whose OMNIGENT_CONFIG_HOME is this install's. macOS has no /proc: there the
@@ -28,21 +33,33 @@
 //     output says so in a NOTE, so that a value left in somebody's environment cannot pass for a real check.
 //   - metadata of folders and files (lstat: kind, owner, permissions, size, time).
 //   - owner.pid of a bridge folder: the pid of the runner that owns it, to tell a conversation that is open from
-//     one that has ended (a number; the runner is alive or it is not).
+//     one that has ended (a number; the runner is alive or it is not). Omnigent writes it in the same step that makes
+//     the folder (0.16.0 and 0.23.0 alike, for every engine), so a folder WITHOUT one is not an open conversation:
+//     it is what is left of one that ended (an engine can make part of its folder again after the runner removed
+//     it, e.g. agy's cache below agy-home) or, for a moment, one being made. Kit 0.2.19 took such a folder that had
+//     changed in the last 15 minutes to be open, and reported its missing tool_relay.json as a failure. Such a folder
+//     is never judged, and it is the one looked at only when no folder of that engine since the host started has an
+//     owner.pid: a newer one does not hide an older conversation that has one. An owner.pid that holds no pid is
+//     treated the same way (whether that conversation is open cannot be told; Omnigent keeps such a folder and never
+//     removes it). Omnigent 0.23.0 writes owner.pid again, in place, every time it prepares the folder for a turn,
+//     which does not move the folder's own time: the time of owner.pid counts as activity of the conversation.
+//   - only folders named the way Omnigent names a conversation folder: the first 32 hex digits of a SHA-256. The
+//     other entries of an engine folder are Omnigent's own (.locks, and in codex-native process-owners and
+//     process-registry.json); kit 0.2.19 judged codex-native/process-owners as a conversation.
 //   - mcp_startup.json, parsed; of it only servers.omnigent.status is used (one of four fixed words) and the number
 //     of servers. Error texts in it are dropped, they are not printed.
 //   - tool_relay.json is NEVER OPENED. It holds a bearer token. Existence, kind, permissions, size and time are all
 //     this command says about it (tests/pi-agent-doctor.test.mjs plants a token in one and watches for any open).
 //
-// USAGE  pi-agent doctor [--json] [--recent MINUTES] [--data-dir DIR] [--no-host]
-//   --recent N     only for a conversation folder that has no owner.pid (made by an older Omnigent): one that was
-//                  active in the last N minutes (default 15) is taken to be open
+// USAGE  pi-agent doctor [--json] [--data-dir DIR] [--no-host]
 //   --data-dir D   check this folder instead of the host's OMNIGENT_DATA_DIR (and do not look for the host)
 //   --no-host      do not look for the host process; check the install's own folder
+//   --recent N     accepted, so that a command line written for kit 0.2.19 still runs, and ignored (a NOTE says so):
+//                  it set how recent a folder without owner.pid had to be to count as open, and no such folder does
 // EXIT   0 nothing wrong (including: nothing to check yet), 1 a failure was found, 2 wrong usage.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const SCHEMA = 'pi-agent-doctor/v1';
@@ -54,12 +71,13 @@ const ENGINES = [
 const MCP_WORDS = new Set(['starting', 'ready', 'failed', 'cancelled']);
 const HOST_PATTERN = /omnigent( host |\.host\.service_entry)/;   // the same match as pi-agent-session-home's host_pids
 const STARTUP_GRACE_MS = 60_000;       // the runner writes the relay, Codex reports its MCP servers, a moment after the start
-const USAGE = 'usage: pi-agent doctor [--json] [--recent MINUTES] [--data-dir DIR] [--no-host]';
+const BRIDGE_NAME = /^[0-9a-f]{32}$/;  // sha256(id).hexdigest()[:32]: how Omnigent names a conversation folder (see the header)
+const USAGE = 'usage: pi-agent doctor [--json] [--data-dir DIR] [--no-host]';
 const DEFAULT_PROC_ROOT = '/proc';
 const PROC_ROOT_ENV = 'PI_AGENT_DOCTOR_PROC_ROOT';   // TEST ONLY: where the host is looked for instead of /proc (see the header)
 
 export function parseArgs(argv) {
-  const opts = { json: false, recentMin: 15, dataDir: '', noHost: false, help: false };
+  const opts = { json: false, recentGiven: false, dataDir: '', noHost: false, help: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--json') opts.json = true;
@@ -72,7 +90,7 @@ export function parseArgs(argv) {
       else {
         const n = Number(v);
         if (!Number.isFinite(n) || n < 0) throw new Error('--recent needs a number of minutes');
-        opts.recentMin = n;
+        opts.recentGiven = true;                   // ignored now (see USAGE in the header)
       }
     } else throw new Error(`unknown argument: ${a}`);
   }
@@ -162,20 +180,92 @@ function installedOmnigent(dataRoot) {
       const site = path.join(lib, py, 'site-packages');
       for (const name of fs.readdirSync(site)) {
         const m = /^omnigent-(\d[0-9A-Za-z.+!_-]*)\.dist-info$/.exec(name);
-        if (m) return { version: m[1], installedMs: fs.statSync(path.join(site, name)).mtimeMs };
+        if (m) return { version: m[1], installedMs: fs.statSync(path.join(site, name)).mtimeMs, site };
       }
     }
   } catch {}
   return null;
 }
 
-// The runner that owns a bridge folder, from its owner.pid (a number): { pid, alive, writtenMs } or null.
+// ---------------------------------------------------------------- the patches of this kit --------------------
+// Pi Web writes the patches of this kit (docs/OMNIGENT-PATCHES.md) at its start, before the host starts, and leaves a patch
+// that a running host loads for a start at which nothing runs from this Omnigent: a conversation of a native terminal that
+// is still open keeps a process of it running across a restart (its MCP relay). (Kit 0.2.19 also let the Linux connection
+// service start the host before Pi Web came to the step; the unit now runs the step first, as its ExecStartPre=.)
+// Whether the patches are in place is asked of the step itself: --check writes
+// nothing and never waits for a host. It runs under the Omnigent tool's own interpreter, as at the start of Pi Web, with -I,
+// -B (no bytecode is written; the step runs every patch with -I -B too) and a bare environment. Of its output only the lines
+// of the form "[patch] ..." are read: patch names, the problems that the step reports, and of each patch its last line of
+// its own, which is added to a problem that the step reports with that patch (a patch that does not apply says why in one
+// such line, the contract in the header of the step).
+const PATCH_CHECK_TIMEOUT_MS = 60_000;
+const PATCH_LINE = /^\[([a-z0-9-]+)\] (.*)$/;
+function omnigentPatches(piHome, toolDir) {
+  const step = path.join(piHome, 'bin', 'omnigent-apply-patches.py');
+  const python = path.join(toolDir, 'bin', 'python');
+  if (!fs.existsSync(step)) return { checked: false, why: `the patch step of this kit is not installed (${step})` };
+  if (!fs.existsSync(python)) return { checked: false, why: `the Omnigent of the plugin has no interpreter at ${python}` };
+  const run = spawnSync(python, ['-I', '-B', step, '--tool-dir', toolDir, '--check', '--strict', '--total-timeout', '45'], {
+    encoding: 'utf8', timeout: PATCH_CHECK_TIMEOUT_MS, maxBuffer: 1 << 20,
+    env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', PYTHONDONTWRITEBYTECODE: '1' } });   // -B: no __pycache__ either
+  if (run.error) return { checked: false, why: `the patch step could not be run (${run.error.code || 'error'})` };
+  const inPlace = new Set(), missing = new Set(), problems = [], lastWord = new Map();
+  for (const line of `${run.stdout || ''}\n${run.stderr || ''}`.split('\n')) {
+    const m = PATCH_LINE.exec(line.trim());
+    if (!m) continue;
+    const [, who, text] = m;
+    if (/-- --check, nothing written$/.test(text)) missing.add(who);           // what every patch says when it would write
+    else if (/already patched -- no change$/.test(text)) inPlace.add(who);
+    else if (who === 'omnigent-apply-patches') {
+      if (!/^not everything was applied/.test(text) && !/ has no --check/.test(text)) problems.push(text);
+    } else lastWord.set(who, text);                                            // a patch's own line; the last one is kept
+  }
+  // "omnigent-agy-rpc-port-patch.py: exit status 1" says that the patch did not apply, not why: its own last line does
+  // (a version it was not written for, a file it refuses), and the step has passed it on just above. After a crash that
+  // line can be an earlier one ("found omnigent ..."), so it is given as its last line, not as the reason.
+  const told = problems.map(text => {
+    const named = /^([a-z0-9-]+)\.py: /.exec(text);
+    const last = named && lastWord.get(named[1]);
+    return last ? `${text} (its last line: ${last.length > 240 ? `${last.slice(0, 239)}\u2026` : last})` : text;
+  });
+  if (run.status !== 0 && told.length === 0) told.push(run.signal ? `it was stopped (${run.signal})` : `it ended with exit status ${run.status}`);
+  return { checked: true, inPlace: [...inPlace].sort(), missing: [...missing].sort(), problems: told };
+}
+
+// When a patch of this kit last wrote a file of the Omnigent tool: the newest time of the files beside which a patch keeps
+// the original as NAME.orig (a function that 0.2.19 inserted and 0.2.20 replaced in place keeps the .orig of 0.2.19).
+function newestPatchedMs(site) {
+  let newest = 0;
+  const walk = dir => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile() && entry.name.endsWith('.orig')) {
+        const st = lstatOrNull(full.slice(0, -'.orig'.length));
+        if (st && !st.error && st.isFile()) newest = Math.max(newest, st.mtimeMs);
+      }
+    }
+  };
+  walk(path.join(site, 'omnigent'));
+  return newest;
+}
+
+// The runner that owns a bridge folder, from its owner.pid (a number): { pid, alive, writtenMs }; { unusable, writtenMs }
+// when there is an owner.pid that names no pid (unusable says why); null when there is no owner.pid.
 function ownerOf(dir) {
   const file = path.join(dir, 'owner.pid');
   const st = lstatOrNull(file);
-  if (!st || st.error || !st.isFile() || st.size > 32) return null;
-  const pid = Number(fs.readFileSync(file, 'utf8').trim());
-  if (!Number.isInteger(pid) || pid <= 0) return null;
+  if (st === null) return null;
+  if (st.error) return { unusable: `cannot be examined (${st.error})`, writtenMs: 0 };
+  if (!st.isFile()) return { unusable: `is a ${kindOf(st)}, not a file`, writtenMs: st.mtimeMs };
+  if (st.size > 32) return { unusable: `holds ${st.size} bytes, more than a pid`, writtenMs: st.mtimeMs };
+  let text;
+  try { text = fs.readFileSync(file, 'utf8').trim(); }
+  catch (error) { return { unusable: `cannot be read (${error.code || 'ERR'})`, writtenMs: st.mtimeMs }; }
+  const pid = Number(text);
+  if (text === '' || !Number.isInteger(pid) || pid <= 0) return { unusable: text === '' ? 'is empty' : 'holds no pid', writtenMs: st.mtimeMs };
   let alive;
   try { process.kill(pid, 0); alive = true; }
   catch (error) { alive = error.code === 'EPERM'; }   // EPERM: it exists, it is not ours; ESRCH (or a number no pid can be): it is gone
@@ -254,8 +344,34 @@ export function diagnose({ piHome, dataRoot, opts, now = Date.now(), procRoot = 
     else add('note', 'installed', `the plugin's own Omnigent is ${installed.version}`);
   } else add('note', 'installed', `no Omnigent of the plugin's own was found below ${path.join(dataRoot, 'omnigent-plugin')}`);
 
+  // --- the patches of this kit: in place, and written before the host started?
+  if (installed) {
+    const toolDir = path.join(dataRoot, 'omnigent-plugin', 'uv', 'tools', 'omnigent');
+    const patches = omnigentPatches(piHome, toolDir);
+    report.patches = { checked: patches.checked, inPlace: patches.inPlace ?? [], notInPlace: patches.missing ?? [], problems: patches.problems ?? [] };
+    const restart = 'docs/OPERATIONS-GOTCHAS.md section 28, "The one restart"';
+    if (!patches.checked) add('note', 'patches', `the Omnigent patches of this kit were not checked: ${patches.why}`);
+    else {
+      const n = patches.missing.length;
+      if (patches.problems.length) add('warn', 'patches', `asked whether the Omnigent patches of this kit are in place, the patch step reported a problem: ${patches.problems.slice(0, 2).join('; ')}`);
+      if (n) {
+        add('warn', 'patches', `${n === 1 ? 'an Omnigent patch' : `${n} Omnigent patches`} of this kit ${n === 1 ? 'is' : 'are'} not in place yet (${patches.missing.join(', ')}): `
+          + 'Pi Web writes them at a start at which nothing runs from this Omnigent. A conversation of a native terminal (Claude, Codex, Antigravity) that is '
+          + 'still open keeps a process of it running across a restart; Pi Web\'s log then says '
+          + `"NOT applied now". Close those conversations, then restart (${restart})`);
+      } else if (!patches.problems.length) {
+        add('pass', 'patches', `the Omnigent patches of this kit are in place (${patches.inPlace.length})`);
+        const newest = newestPatchedMs(installed.site);
+        if (newest) report.patches.writtenAt = new Date(newest).toISOString();
+        if (newest && hostStartMs && hostStartMs + 5000 < newest) {
+          add('warn', 'patches-age', `the host started (${stamp(hostStartMs)}) before the Omnigent patches were last written (${stamp(newest)}): it runs what it loaded at its start until it is restarted (${restart})`);
+        } else if (newest && hostStartMs) add('pass', 'patches-age', 'the host started after the Omnigent patches were written');
+      }
+    }
+  }
+
   // --- the newest conversation of each engine
-  const recentMs = opts.recentMin * 60_000;
+  if (opts.recentGiven) add('note', 'recent', '--recent is ignored: whether a conversation is open is read from the runner named in its owner.pid, which Omnigent writes in every conversation folder it makes');
   for (const engine of ENGINES) {
     const root = path.join(dataDir, engine.dir);
     const info = { root, conversation: null };
@@ -271,13 +387,16 @@ export function diagnose({ piHome, dataRoot, opts, now = Date.now(), procRoot = 
     try { names = fs.readdirSync(root); } catch (error) { add('fail', `${engine.id}-root`, `${engine.label}: ${root} cannot be listed (${error.code})`); continue; }
     const rows = [];
     for (const name of names) {
-      if (name.startsWith('.')) continue;               // Omnigent's own lock folder
+      if (!BRIDGE_NAME.test(name)) continue;            // Omnigent's own: .locks, process-owners, process-registry.json
       const dir = path.join(root, name);
       const ds = lstatOrNull(dir);
       if (!ds || ds.error || !ds.isDirectory()) continue;
       const relay = lstatOrNull(path.join(dir, 'tool_relay.json'));
       const relayMs = relay && !relay.error && relay.isFile() ? relay.mtimeMs : 0;
-      rows.push({ name, dir, dirStat: ds, relay, activityMs: Math.max(ds.mtimeMs, relayMs), owner: ownerOf(dir) });
+      const owner = ownerOf(dir);
+      // its last activity: the folder, its relay, and its owner.pid, which Omnigent writes again in place at every turn (the
+      // folder's own time does not move then): a conversation resumed since the host started is one of the current ones
+      rows.push({ name, dir, dirStat: ds, relay, owner, activityMs: Math.max(ds.mtimeMs, relayMs, owner?.writtenMs ?? 0) });
     }
     const current = rows.filter(r => hostStartMs === null || r.activityMs >= hostStartMs);
     const older = rows.length - current.length;
@@ -285,17 +404,27 @@ export function diagnose({ piHome, dataRoot, opts, now = Date.now(), procRoot = 
       add('note', `${engine.id}-none`, `${engine.label}: no conversation ${hostStartMs ? `since the host started${older ? ` (${older} older ${older === 1 ? 'one is' : 'ones are'} not judged)` : ''}` : 'yet'}. ${again}`);
       continue;
     }
-    // the one that is open and newest; failing that, the newest
-    current.sort((a, b) => (Number(b.owner?.alive === true) - Number(a.owner?.alive === true)) || (b.activityMs - a.activityMs));
+    // the one that is open and newest; failing that, the newest one whose owner.pid names a runner (it has ended); a folder
+    // without a usable owner.pid only when there is no other: it is never open, and it is not judged (see the header)
+    const known = r => Boolean(r.owner && !r.owner.unusable);
+    const rank = r => (r.owner?.alive === true ? 2 : known(r) ? 1 : 0);
+    current.sort((a, b) => (rank(b) - rank(a)) || (b.activityMs - a.activityMs));
     const row = current[0];
-    const age = now - row.activityMs;
-    // open: its runner is alive; without an owner.pid (an older Omnigent made it): active in the last --recent minutes
-    const open = row.owner ? row.owner.alive : age <= recentMs;
-    const startedMs = row.owner ? row.owner.writtenMs : row.activityMs;
-    const starting = open && now - startedMs < STARTUP_GRACE_MS;
+    // open: the runner named in its owner.pid is alive
+    const open = Boolean(row.owner?.alive);
     const idText = row.name.length > 8 ? `${row.name.slice(0, 8)}...` : row.name;
-    const where = `${engine.label} conversation ${idText} (${open ? 'open' : 'ended'}, active ${ago(row.activityMs, now)})`;
-    info.conversation = { id: row.name.slice(0, 8), lastActivity: new Date(row.activityMs).toISOString(), open, ownerKnown: Boolean(row.owner), considered: current.length };
+    const state = open ? 'open' : known(row) ? 'ended' : row.owner ? 'owner.pid unusable' : 'no owner.pid';
+    const where = `${engine.label} conversation ${idText} (${state}, active ${ago(row.activityMs, now)})`;
+    info.conversation = { id: row.name.slice(0, 8), lastActivity: new Date(row.activityMs).toISOString(), open, ownerKnown: known(row), considered: current.length };
+    if (!known(row)) {
+      add('note', `${engine.id}-owner`, row.owner
+        ? `${where}: its owner.pid ${row.owner.unusable}, so whether this conversation is open cannot be told; it is not judged (Omnigent keeps such a folder and never removes it). ${again}`
+        : `${where} has no owner.pid. Omnigent writes one when it makes a conversation folder, so this is what is left of a conversation that ended (an engine can make part of its folder again afterwards), or one being made at this moment; it is not judged. ${again}`);
+      continue;
+    }
+    const newer = current.filter(r => !known(r) && r.activityMs > row.activityMs).length;
+    if (newer) add('note', `${engine.id}-unowned`, `${engine.label}: ${newer} newer folder${newer === 1 ? '' : 's'} without a usable owner.pid ${newer === 1 ? 'is' : 'are'} not judged: what is left of a conversation that ended, or one being made at this moment`);
+    const starting = open && now - row.owner.writtenMs < STARTUP_GRACE_MS;
 
     // tool_relay.json: look at it, never open it
     const rel = row.relay;

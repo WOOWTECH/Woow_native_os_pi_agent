@@ -142,7 +142,7 @@ jobs:
   # `pi-omnigent install-dependencies --update`. Its own job: it needs the whole history (the 0.2.18 commit), about 2.5 GB of disk and
   # some minutes, and it can be run by hand on a Linux machine the same way (see docs/TESTING.md).
   # Scenario A (the clean replacement) is expected to pass. Scenario B (the download of the new Omnigent fails after uv has resolved
-  # it) is expected to pass with the plugin that lib/pins.sh pins (0.3.45-antigravity.0; its source commit is in
+  # it) is expected to pass with the plugin that lib/pins.sh pins (0.3.46-antigravity.0, the code of the last build of 0.3.45; its source commit is in
   # candidate-packages/manifest.json): it downloads first, installs offline and puts the old environment back when that fails. It
   # fails against a plugin that replaces with `uv tool install --force`, which removes the working environment before it downloads:
   # the plugin 0.3.44, and the first candidate of 0.3.45 (source commit beda9dd); the run labels a failure with 0.3.44 as that
