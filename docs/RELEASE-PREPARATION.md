@@ -45,9 +45,10 @@ Changes from 0.2.19. AI agents wrote them and AI agents checked them; no person 
   time, counts as activity, so a conversation resumed since the host started is judged instead of being passed over as
   older than the host.
 - **Internal details of the maintainers' own deployments are out of the public content** (findings M4-1, M4-2, R4K-5 and
-  R4P-5 of the review of 0.2.19, which the owner left to this release on 2026-12-19). In this repository the identifiers of
-  gateway models in tests and in `docs/TESTING.md` are generic now (`api-gateway/...`, `pool/...`, `team/claude-*`,
-  `qwen3-4b-local`; the order in which `tests/litellm.sh` sorts them is the same), and "the aicoder host" is "a test host".
+  R4P-5 of the review of 0.2.19, which the repository owner left to this release on 2026-12-19). In this repository the
+  identifiers of gateway models in tests and in `docs/TESTING.md` are generic now (`api-gateway/...`, `pool/...`,
+  `team/claude-*`, `qwen3-4b-local`; the order in which `tests/litellm.sh` sorts them is the same), and a test narrative
+  that named one of the maintainers' hosts says "a test host".
   The two components are built again with the same cleanup and the same code: Omnigent plugin `0.3.46-antigravity.0`
   (source commit `75f30b1e20d347f5b6b21a46a9d99e6fbc463a8e`, sha256
   `5e78e2000ef412f8c16f1c53ba568154e764a219134d41cdcbbfe30f51ffa523`; 33 files against the source of 0.3.45, among them the
