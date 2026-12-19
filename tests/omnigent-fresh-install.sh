@@ -227,8 +227,13 @@ else
     # (read into variables, not piped to grep -q: with pipefail an early exit of grep ends systemd-analyze with SIGPIPE)
     out_unquoted="$(vcheck "$W/unquoted/pi-web.service" "$W/unquoted/woow-native-connection.service")"
     out_quoted="$(vcheck "$UNITS/pi-web.service" "$UNITS/woow-native-connection.service")"
-    if grep -q -E "$complaint" <<< "$out_unquoted"; then
-      if grep -q -E "$complaint" <<< "$out_quoted"; then no "systemd-analyze reads the quoted unit files with no complaint about a path" "$(printf '%s' "$out_quoted" | head -3 | tr '\n' '|')"
+    # Only a line that names one of these two unit files counts. `systemd-analyze --user verify` loads the system's own user
+    # units too, and when the runtime directory above has a long path (a socket's path may not be longer than 108 bytes),
+    # units such as gnome-keyring-daemon.socket print "Failed to parse address value ..., ignoring: File name too long",
+    # which says nothing about these files: a run under a long TMPDIR failed here on those lines alone.
+    ours() { grep -E 'pi-web\.service|woow-native-connection\.service' <<< "$1" | grep -E "$complaint"; }
+    if [ -n "$(ours "$out_unquoted")" ]; then
+      if [ -n "$(ours "$out_quoted")" ]; then no "systemd-analyze reads the quoted unit files with no complaint about a path" "$(ours "$out_quoted" | head -3 | tr '\n' '|')"
       else ok "...and systemd-analyze reads them with no complaint about a path (the same files without the quotes it does complain about: the control)"; fi
     else skip "systemd-analyze reads the unit files of a root with a blank (here it does not complain about the unquoted ones either, so it proves nothing)"; fi
   else skip "systemd-analyze reads the unit files of a root with a blank (no systemd-analyze here)"; fi
