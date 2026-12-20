@@ -5,7 +5,8 @@
  *
  *   PIWEB_TREE=<dir that holds lib/node_modules/@agegr/pi-web> node tests/pi-web-preview-live.mjs
  *
- * What it does. It builds a private install in a temp directory -- the repo's own
+ * First check semver as resolved by both Pi Web and the SDK in the unpacked artifact.
+ * Then build a private install in a temp directory with the repo's own
  * rootfs/bin/pi-web-start.sh (+ pi-agent-env.sh and, when the repo has it,
  * pi-web-rotate-preview.mjs), the real node behind $PI_AGENT_HOME/node/bin/node, and a COPY of the
  * tree's `.next` and `bin` with everything else (node_modules, app, lib, ...) linked to the real tree --
@@ -53,6 +54,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertPiWebSemver } from './pi-web-semver.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(process.env.PIWEB_REPO || path.join(HERE, '..'));
@@ -318,6 +320,15 @@ async function main() {
   }
   const treePkg = findPackageDir(path.resolve(process.env.PIWEB_TREE));
   if (!treePkg) throw new SetupError('PIWEB_TREE does not hold a built Pi Web (.next/prerender-manifest.json and bin/pi-web.js)');
+
+  const semverCheck = 'Pi Web root and installed Pi SDK both load semver 7.8.6';
+  try {
+    await assertPiWebSemver(treePkg);
+  } catch {
+    no(semverCheck);
+    return 1;
+  }
+  ok(semverCheck);
 
   const published = previewSets(treePkg); // the values every copy of this build carries
   const buildIds = []; // [where it was found, the id]: the published ids to try

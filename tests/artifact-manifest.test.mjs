@@ -6,16 +6,18 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { assertPiWebSemver } from './pi-web-semver.mjs';
 import { expectedManifest, receiptName, verifyManifest, writeManifest } from '../lib/artifact-manifest.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const pins = Object.fromEntries(execFileSync('bash', ['-c',
-  '. "$1/lib/pins.sh"; printf "%s\\n" "$PIN_PI_WEB_VERSION" "$PIN_PI_WEB_REF" "$PIN_OMNIGENT_UI_SHA256" "$PIN_OMNIGENT_PLUGIN_VERSION" "$PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT"', '_', repo],
-{ encoding: 'utf8' }).trim().split('\n').map((value, i) => [['version', 'ref', 'adapter', 'pluginVersion', 'pluginCommit'][i], value]));
+  '. "$1/lib/pins.sh"; printf "%s\\n" "$PIN_PI_WEB_VERSION" "$PIN_PI_WEB_REF" "$PIN_OMNIGENT_UI_SHA256" "$PIN_OMNIGENT_PLUGIN_VERSION" "$PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT" "$PIN_PASEO_PLUGIN_VERSION" "$PIN_PASEO_PLUGIN_SHA256"', '_', repo],
+{ encoding: 'utf8' }).trim().split('\n').map((value, i) => [['version', 'ref', 'adapter', 'pluginVersion', 'pluginCommit', 'paseoVersion', 'paseoSha256'][i], value]));
 // The Omnigent plugin that is bundled: the package, and the commit of the plugin's repository that it was built from, are the ones that
 // lib/pins.sh pins. The manifest has to agree with them (it is the other place that names them, so a build vendored again by changing one
 // and not the other fails here); neither is written out in this file.
 const pluginFile = `woowtech-pi-omnigent-plugin-${pins.pluginVersion}.tgz`;
+const paseoFile = `woowtech-pi-paseo-${pins.paseoVersion}.tgz`;
 const expected = () => expectedManifest(repo, 'linux', 'x64', pins.version, pins.ref, pins.adapter);
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-artifact-'));
@@ -36,6 +38,7 @@ test('matching release, platform and exact frozen archives are accepted', t => {
 });
 for (const [name, mutate] of [
   ['old native version', m => { m.version = '0.2.7'; }],
+  ['the preceding 0.2.20 release', m => { m.version = '0.2.20'; }],
   ['wrong architecture', m => { m.arch = 'arm64'; }],
   ['wrong platform', m => { m.os = 'macos'; }],
   ['stale combined adapter', m => { m.adapterSha256 = '0'.repeat(64); }],
@@ -54,6 +57,83 @@ test('a receipt cannot hide missing compiled Agent Connect routes', t => {
   const f = fixture(t); fs.unlinkSync(path.join(f.pkg, '.next/server/app/paseo/setup/page.js'));
   assert.throws(() => verifyManifest(f.tree, expected()), /ENOENT/);
 });
+// Exercise Node's resolution order in a small artifact fixture. The preview test repeats
+// the check on the actual build, including any nested copies left by npm prune.
+function semverFixture(t, rootVersion, sdkVersion) {
+  const { pkg, tree } = fixture(t);
+  const name = '@earendil-works/pi-coding-agent';
+  const sdk = path.join(pkg, 'node_modules', name);
+  const manager = path.join(sdk, 'dist/core/package-manager.js');
+  fs.mkdirSync(path.dirname(manager), { recursive: true });
+  fs.writeFileSync(manager, 'export class DefaultPackageManager {}');
+  const checker = path.join(sdk, 'dist/utils/version-check.js');
+  fs.mkdirSync(path.dirname(checker), { recursive: true });
+  fs.writeFileSync(checker, 'import { valid } from "semver";');
+  fs.writeFileSync(path.join(sdk, 'package.json'), JSON.stringify({ name, version: '1.4.0', type: 'module' }));
+  fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({
+    version: pins.version, dependencies: { [name]: '1.4.0', semver: '7.8.6' },
+  }));
+  for (const [base, version] of [[pkg, rootVersion], [sdk, sdkVersion]]) {
+    if (!version) continue;
+    const dir = path.join(base, 'node_modules/semver');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'semver', version }));
+    fs.writeFileSync(path.join(dir, 'index.js'), "exports.maxSatisfying = () => '1.2.3';\n");
+  }
+  return { pkg, manager, checker, sdk, tree };
+}
+test('Pi Web and the installed SDK can share the root semver 7.8.6', async t => {
+  await assertPiWebSemver(semverFixture(t, '7.8.6').pkg);
+});
+test('a current SDK copy cannot hide the old Pi Web root semver', async t => {
+  const { pkg } = semverFixture(t, '7.8.5', '7.8.6');
+  await assert.rejects(assertPiWebSemver(pkg), /Pi Web root installed semver/);
+});
+test('a current Pi Web root cannot hide stale semver under the SDK', async t => {
+  const { pkg } = semverFixture(t, '7.8.6', '7.8.5');
+  await assert.rejects(assertPiWebSemver(pkg), /Pi SDK installed semver/);
+});
+test('a current package manager cannot hide a stale copy used only by the SDK version checker', async t => {
+  const { pkg, checker } = semverFixture(t, '7.8.6');
+  const shadow = path.join(path.dirname(checker), 'node_modules/semver');
+  fs.mkdirSync(shadow, { recursive: true });
+  fs.writeFileSync(path.join(shadow, 'package.json'), JSON.stringify({ name: 'semver', version: '7.8.5' }));
+  fs.writeFileSync(path.join(shadow, 'index.js'), 'exports.maxSatisfying = () => "1.2.3";');
+  await assert.rejects(assertPiWebSemver(pkg), /Pi SDK version checker resolved semver outside/);
+});
+test('a missing SDK version checker cannot pass by resolving root semver', async t => {
+  const { pkg, checker } = semverFixture(t, '7.8.6');
+  fs.unlinkSync(checker);
+  await assert.rejects(assertPiWebSemver(pkg), /ENOENT.*version-check\.js/);
+});
+test('an SDK manifest with the fixed version cannot hide different JavaScript', async t => {
+  const { pkg, sdk } = semverFixture(t, '7.8.6', '7.8.6');
+  fs.appendFileSync(path.join(sdk, 'node_modules/semver/index.js'), '// divergent code');
+  await assert.rejects(assertPiWebSemver(pkg), /semver content/);
+});
+test('an ancestor semver installation cannot stand in for the Pi Web root', async t => {
+  const { pkg, tree } = semverFixture(t, '7.8.6');
+  fs.renameSync(path.join(pkg, 'node_modules/semver'), path.join(tree, 'lib/node_modules/semver'));
+  await assert.rejects(assertPiWebSemver(pkg), /Pi Web root resolved semver outside/);
+});
+test('a missing SDK package manager cannot pass by resolving root semver', async t => {
+  const { pkg, manager } = semverFixture(t, '7.8.6');
+  fs.unlinkSync(manager);
+  await assert.rejects(assertPiWebSemver(pkg), /ENOENT.*package-manager\.js/);
+});
+test('the preview check rejects stale SDK semver before starting a server', t => {
+  const { pkg, tree } = semverFixture(t, '7.8.6', '7.8.5');
+  fs.mkdirSync(path.join(pkg, 'bin'));
+  fs.writeFileSync(path.join(pkg, 'bin/pi-web.js'), '');
+  // No preview keys. Even if the semver check goes missing, the fixture cannot start a server.
+  fs.writeFileSync(path.join(pkg, '.next/prerender-manifest.json'), '{}');
+  const result = spawnSync(process.execPath, [path.join(repo, 'tests/pi-web-preview-live.mjs')], {
+    encoding: 'utf8', env: { HOME: tree, PATH: process.env.PATH, TMPDIR: tree, PIWEB_TREE: tree },
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, /FAIL .*semver 7\.8\.6/);
+});
+
 test('source writer binds the actual checked-out source commit', t => {
   const f = fixture(t);
   const git = args => execFileSync('git', ['-C', f.pkg, ...args], { encoding: 'utf8' }).trim();
@@ -126,9 +206,11 @@ for (const [label, mutate] of [
 
 test('paired archives bind exact source and runtime provenance', () => {
   const rows = JSON.parse(fs.readFileSync(path.join(repo, 'candidate-packages/manifest.json'))).artifacts;
-  const paseo = rows.find(x => x.file === 'woowtech-pi-paseo-0.1.30-antigravity.0.tgz');
+  assert.equal(pins.paseoVersion, '0.1.31-antigravity.0');
+  const paseo = rows.find(x => x.file === paseoFile);
+  assert.equal(paseo.sha256, pins.paseoSha256);
   const omni = rows.find(x => x.file === pluginFile);
-  assert.equal(paseo.sourceCommit, '3f10ad1a5d347d77d01d4897bcfde4c196dbf7a4');
+  assert.equal(paseo.sourceCommit, '860e7f51d2dbb6a958ef82a75017a63a1ec621a0');
   assert.equal(paseo.runtimeRevision, '0.18.1-r1-0eab31a359a7');
   assert.equal(paseo.runtimeLockSha256, '0eab31a359a7707f1162d2a328371876ba89346b39c1cc20c25e0c898d529c6a');
   assert.equal(omni.sourceCommit, pins.pluginCommit);
@@ -145,6 +227,13 @@ test('actual paired archives agree on adapter, runtime lock and provenance', () 
   const member = (row, name) => execFileSync('tar', ['-xOzf', path.join(repo, 'candidate-packages', row.file), `package/${name}`]);
   const sha = data => createHash('sha256').update(data).digest('hex');
   const meta = JSON.parse(member(omni, 'integrations/pi-web/combined.adapter-meta.json'));
+  const ac = JSON.parse(member(paseo, 'package.json'));
+  assert.equal(paseo.file, paseoFile);
+  assert.equal(omni.file, pluginFile);
+  assert.equal(ac.version, pins.paseoVersion);
+  assert.equal(ac.dependencies.semver, '7.8.6');
+  assert.equal(meta.paseo.packageVersion, pins.paseoVersion);
+  assert.equal(meta.omnigent.packageVersion, pins.pluginVersion);
   const lock = member(paseo, 'runtime/package-lock.json');
   assert.equal(sha(lock), paseo.runtimeLockSha256);
   assert.equal(paseo.runtimeRevision, `0.18.1-r1-${sha(lock).slice(0, 12)}`);
@@ -162,7 +251,7 @@ test('native Pi policy blocks missing fallback and preserves existing launchers 
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ac = path.join(dir, 'ac'), install = path.join(dir, 'install'), bin = path.join(install, 'bin');
   fs.mkdirSync(ac); fs.mkdirSync(bin, { recursive: true });
-  execFileSync('tar', ['-xzf', path.join(repo, 'candidate-packages/woowtech-pi-paseo-0.1.30-antigravity.0.tgz'), '--strip-components=1', '-C', ac]);
+  execFileSync('tar', ['-xzf', path.join(repo, 'candidate-packages', paseoFile), '--strip-components=1', '-C', ac]);
   const { resolveProviderLaunchers } = await import(pathToFileURL(path.join(ac, 'src/provider-launchers.mjs')).href);
   const node = path.join(install, 'node/bin/node');
   fs.mkdirSync(path.dirname(node), { recursive: true }); fs.symlinkSync(process.execPath, node);

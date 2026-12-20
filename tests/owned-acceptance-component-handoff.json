@@ -1,9 +1,9 @@
 {
   "archive": {
-    "bytes": 336541,
-    "memberCount": 36,
-    "sha256": "448e81ae039af59f27795675ce4a3bbcff0266d7021bdd6dc007902f4ea19bfe",
-    "sourceRowsSha256": "9bb6d2289ce49d9fd83e93b47a53088dc8e268d8cc7cb17d0ad1b842283dc4f9"
+    "bytes": 331962,
+    "memberCount": 38,
+    "sha256": "d3f28de7fc448d2e5a3d2efa94b433001289f518836ac3f32893faaa24185e70",
+    "sourceRowsSha256": "feb3866b148c1fba4d2328843f84a0bc1df95f5ca3e203676b12ca55426558cd"
   },
   "classification": "AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY",
   "closure": [
@@ -35,6 +35,8 @@
     "tests/owned_native_acceptance.py",
     "tests/owned_process_custody.py",
     "tests/owned_suite_reaper.py",
+    "tests/pi-web-preview-live.mjs",
+    "tests/pi-web-semver.mjs",
     "tests/smoke.sh",
     "tests/test_owned_ci_authority.py",
     "tests/test_owned_custody_departure.py",
@@ -44,7 +46,7 @@
     "tests/test_owned_proc_lifecycle.py",
     "tests/test_owned_process_custody.py"
   ],
-  "freezeSha256": "f1ccd9e01edc5a467437d235a5ae80709ce5b29693be76cbdece88f4985d58ab",
+  "freezeSha256": "47d173b2d54e5482b5511a2ed6768885470ac47185f09a1b065f57366103e2de",
   "invocation": {
     "argv": [
       "{python}",
@@ -138,6 +140,8 @@
       "tests/build-macos-pkg.sh",
       "tests/cli-wrappers.sh",
       "tests/node-sha256.sh",
+      "tests/pi-web-preview-live.mjs",
+      "tests/pi-web-semver.mjs",
       "tests/test_owned_ci_authority.py",
       "tests/test_owned_custody_departure.py",
       "tests/test_owned_custody_reproof.py",

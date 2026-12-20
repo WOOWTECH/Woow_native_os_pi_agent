@@ -1,5 +1,53 @@
 # Testing / QA
 
+## 0.2.21 dependency checks
+
+Run `node --test tests/artifact-manifest.test.mjs` to verify the two archives,
+their adapter and runtime digests, and their source commits. The fixtures
+include a stale private semver, an inherited module outside the tree and a
+missing SDK entry point. The preview test checks the package before starting
+a server.
+
+After applying the combined adapter to the pinned Pi Web commit, run
+`npm ci --omit=dev --ignore-scripts --no-audit --no-fund` in that checkout.
+From the kit, run `node tests/pi-web-semver.mjs PATH_TO_PI_WEB`. Repeat
+against the pruned package. The web root, SDK package manager and SDK version checker must each
+resolve semver 7.8.6 within the package and perform a range calculation.
+A private SDK copy must match the root JavaScript files. A stale nested
+copy of 7.8.5 must fail even when the root is correct.
+
+The Linux comparison against the previous adapter loaded 7.8.5 at both
+locations. The new adapter loaded 7.8.6 at both locations before and after
+pruning. A scoped install of agy 1.5.25 completed an ACP initialization
+with protocol version 1. No model turn, interactive login, reboot or
+in-place user upgrade was part of this check.
+
+### Linux rehearsal before the final component pins
+
+The first assembly used Agent Connect `ddb9c1c` and a temporary package of
+the paired plugin. Its combined Pi Web adapter is the one identified by
+SHA-256 `1f222f8ab68a96364d607bc4becc44c03c13a48c43efeb918b80dd97e745ef86`.
+The later standalone host and repeat-install fixes require new packages.
+This rehearsal covers the adapter and build path only.
+
+- The scoped `node fetch piweb shared` stages completed. The pruned Pi Web
+  tree resolved 7.8.6 from both entry points. The installed distribution
+  and session suites passed 16 tests. The packaged tree passed 26 preview
+  checks and the test left no server running.
+- The artifact suite passed 33 tests. Plugin patch coverage passed 79
+  checks including historical versions. Pin consistency passed 13 checks.
+- The first process suite ran under the Python distributed for Omnigent.
+  That build lacked `os.pidfd_open`. Use a Linux test driver providing
+  that API and keep the isolated Omnigent interpreter for the target.
+  With the system Python 3.12 driver, one run reported
+  `TEARDOWN_UNCERTAIN` in the sleep case of
+  `test_command_failure_output_and_time_bounds`. The single test passed
+  in isolation. Two further full runs passed 46 tests each with the
+  original time limits. Recheck that suite on the final source.
+- The draft authority suite passed 77 of 78 tests. The review page cannot
+  pass its acceptance check until the repository owner has accepted this
+  release and the record is frozen again.
+
 ## Linux — validated 2026-11-01 (on an Ubuntu 24.04 test host)
 
 A full QA pass on a clean machine. All green.

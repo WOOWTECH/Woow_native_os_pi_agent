@@ -32,7 +32,7 @@
 #      the environment, `uv/tools/omnigent.previous`, file for file as the old environment was, with `replace/previous.json` and a
 #      `previousOmnigent` in `pi-omnigent status`; no omnigent 0.16.0 is left anywhere else outside uv's cache and no aside copy
 #      is; a second `install-dependencies` finds nothing to do and leaves the kept copy alone.
-#      Run against plugin 0.3.46-antigravity.0 (the build that lib/pins.sh pins, the code of the last build of 0.3.45; its source commit is in
+#      Run against plugin 0.3.47-antigravity.0 (the build that lib/pins.sh pins, with its source commit in
 #      candidate-packages/manifest.json) this is expected to PASS.
 #
 #   B  the download fails after the resolution. The index (tests/upgrade_rehearsal_index.py) serves every page and every file's
@@ -41,7 +41,7 @@
 #      environment still works (Omnigent 0.16.0, the same files, byte for byte, the same commands); the command fails, with ok false;
 #      its output says why (the download failed: UPGRADE_REASON_PATTERN) and that the old Omnigent was kept (UPGRADE_KEPT_PATTERN);
 #      nothing is left behind; and a retry with a healthy index ends with 0.23.0.
-#      EXPECTED TO PASS against plugin 0.3.46-antigravity.0 as vendored now (source commit in candidate-packages/manifest.json): it downloads
+#      EXPECTED TO PASS against plugin 0.3.47-antigravity.0 as vendored now (source commit in candidate-packages/manifest.json): it downloads
 #      first (the cache is warmed with `uv pip install --target`, hash-checked when the lock is hash-locked), sets the old
 #      environment aside, installs offline, and puts the old environment back when anything fails. It FAILS against 0.3.44 and
 #      against the first candidate of 0.3.45 (source commit beda9dd, sha256 916b3f2c...), which replaced with

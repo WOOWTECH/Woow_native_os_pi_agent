@@ -15,17 +15,17 @@ PIN_PI_WEB_VERSION=0.10.0
 PIN_PI_WEB_REF=6fcd7d44981ab51a21d6cd6eb06d361d0e3d3068
 PIN_PI_WEB_REPO=https://github.com/agegr/pi-web.git
 
-PIN_OMNIGENT_PLUGIN_VERSION=0.3.46-antigravity.0
-PIN_OMNIGENT_PLUGIN_SHA256=a31b10f0cea355ee4dc8bf93d6529b01c5e448d11f1e162e59bb5367aad2671f
+PIN_OMNIGENT_PLUGIN_VERSION=0.3.47-antigravity.0
+PIN_OMNIGENT_PLUGIN_SHA256=b053d6393f782e7f6dce7b6077cae0577cd3b25118eeac88fe94461400910a11
 # The commit of the plugin's repository that the package above was built from. candidate-packages/manifest.json names the
 # same one, and tests/artifact-manifest.test.mjs fails when the two differ: a plugin build is vendored again by changing the
 # version, the sha256 and this commit here and the file, sha256 and sourceCommit of its row in that manifest, together.
-PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT=78a703396da4aef65052934337ba6ece3cb738ac
-PIN_OMNIGENT_UI_SHA256=89f588c5df87e570a9934815186be9cb78e748b679a6cbaec44f98d7cfa71c7a
+PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT=93541880326fd62a89c0fd1eb9d9dec1d3bf1d44
+PIN_OMNIGENT_UI_SHA256=1f222f8ab68a96364d607bc4becc44c03c13a48c43efeb918b80dd97e745ef86
 PIN_OMNIGENT_PLUGIN_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-omnigent-plugin-${PIN_OMNIGENT_PLUGIN_VERSION}.tgz"
 
-PIN_PASEO_PLUGIN_VERSION=0.1.30-antigravity.0
-PIN_PASEO_PLUGIN_SHA256=52e3c9199c811cb3abfe9d70abfba7f9816872918f676c2d91ee9966ec2effe1
+PIN_PASEO_PLUGIN_VERSION=0.1.31-antigravity.0
+PIN_PASEO_PLUGIN_SHA256=42669e9cf44e5ec32ddbcb2f7bef563458aac8a9d76050788ce7985d50740af0
 PIN_PASEO_PLUGIN_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-paseo-${PIN_PASEO_PLUGIN_VERSION}.tgz"
 PIN_GETPASEO_CLI_VERSION=0.18.1
 
