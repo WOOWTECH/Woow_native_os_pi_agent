@@ -201,7 +201,7 @@ class AuthorityTests(unittest.TestCase):
         proof = controller.verify_authority(ROOT)
         self.assertEqual(proof['custodyMode'], 'owned-subreaper')
         self.assertIn('tests/test_owned_custody_runtime_p2.py', proof['roles']['safetySuites'])
-        for name in ('tests/antigravity-installer.sh', 'tests/antigravity-session.test.mjs', 'tests/artifact-manifest.test.mjs', 'tests/cli-wrappers.sh', 'tests/node-sha256.sh', 'tests/build-macos-pkg.sh'):
+        for name in ('tests/antigravity-installer.sh', 'tests/antigravity-session.test.mjs', 'tests/artifact-manifest.test.mjs', 'tests/pi-web-semver.mjs', 'tests/cli-wrappers.sh', 'tests/node-sha256.sh', 'tests/build-macos-pkg.sh'):
             self.assertIn(name, proof['roles']['safetySuites'])
         self.assertIn('docs/NODE-INSTALL-RECOVERY.md', proof['roles']['docs'])
         self.assertEqual(proof['roles']['packaging'], ['scripts/build-macos-pkg.sh'])

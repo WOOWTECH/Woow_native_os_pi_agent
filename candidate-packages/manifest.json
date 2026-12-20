@@ -8,18 +8,18 @@
       "sourceCommit": "1a1c1772c0b607856d6fb2d1576da01a3d2208ab"
     },
     {
-      "file": "woowtech-pi-paseo-0.1.30-antigravity.0.tgz",
-      "sha256": "52e3c9199c811cb3abfe9d70abfba7f9816872918f676c2d91ee9966ec2effe1",
-      "status": "bundled with this native release; built from the source commit named in sourceCommit of the component repository, which has to be in the history of that repository's main before the kit is tagged (docs/RELEASE-PREPARATION.md, Before the tag) (the code of 0.1.29-antigravity.0 unchanged: its documents and test data no longer carry details of the maintainers' own deployments and test hosts), AI-written and not reviewed by a person; not released separately",
-      "sourceCommit": "3f10ad1a5d347d77d01d4897bcfde4c196dbf7a4",
+      "file": "woowtech-pi-paseo-0.1.31-antigravity.0.tgz",
+      "sha256": "42669e9cf44e5ec32ddbcb2f7bef563458aac8a9d76050788ce7985d50740af0",
+      "status": "Bundled with the native kit and built from the component commit named in sourceCommit. The commit must be in that repository's main history before the kit is tagged. AI-written and not reviewed by a person. Component not released separately.",
+      "sourceCommit": "860e7f51d2dbb6a958ef82a75017a63a1ec621a0",
       "runtimeRevision": "0.18.1-r1-0eab31a359a7",
       "runtimeLockSha256": "0eab31a359a7707f1162d2a328371876ba89346b39c1cc20c25e0c898d529c6a"
     },
     {
-      "file": "woowtech-pi-omnigent-plugin-0.3.46-antigravity.0.tgz",
-      "sha256": "a31b10f0cea355ee4dc8bf93d6529b01c5e448d11f1e162e59bb5367aad2671f",
-      "status": "bundled with this native release; built from the source commit named in sourceCommit of the component repository, which has to be in the history of that repository's main before the kit is tagged (docs/RELEASE-PREPARATION.md, Before the tag) (the code of 0.3.45-antigravity.0 unchanged: its documents and test data no longer carry details of the maintainers' own deployments and test hosts, and it pairs with Agent Connect 0.1.30-antigravity.0, the same code with the same cleanup), AI-written and not reviewed by a person; not released separately",
-      "sourceCommit": "78a703396da4aef65052934337ba6ece3cb738ac"
+      "file": "woowtech-pi-omnigent-plugin-0.3.47-antigravity.0.tgz",
+      "sha256": "b053d6393f782e7f6dce7b6077cae0577cd3b25118eeac88fe94461400910a11",
+      "status": "Bundled with the native kit and built from the component commit named in sourceCommit. The commit must be in that repository's main history before the kit is tagged. AI-written and not reviewed by a person. Component not released separately.",
+      "sourceCommit": "93541880326fd62a89c0fd1eb9d9dec1d3bf1d44"
     }
   ]
 }

@@ -149,6 +149,7 @@ try {
   run(node, ['-e', 'const p=require(process.argv[1]);const t=p.spawn("/bin/echo",["pty-ok"],{env:process.env});let out="";t.onData(s=>out+=s);t.onExit(()=>{if(!out.includes("pty-ok"))process.exitCode=1});', path.join(sdk, 'node_modules/node-pty')]);
   receipt.checks.nativePty = true;
   receipt.versions = { node: pins.PIN_NODE_VERSION, piweb: pins.PIN_PI_WEB_VERSION };
+  run(node, ['tests/pi-web-semver.mjs', sdk]);
   const expectedPi = read(path.join(sdk, 'package.json')).dependencies['@earendil-works/pi-coding-agent'];
   assert.match(expectedPi, /^\d+\.\d+\.\d+$/);
   assert.equal(read(path.join(sdk, 'node_modules/@earendil-works/pi-coding-agent/package.json')).version, expectedPi);

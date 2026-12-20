@@ -53,16 +53,17 @@ const script = name => `omnigent-plugin-${name}-patch.mjs`;
 const PLUGIN_TGZ = /^woowtech-pi-omnigent-plugin-(.+)\.tgz$/;
 // Older plugins that the four scripts still list, read from the kit's own history. Kit 0.2.20 took their archives out of
 // candidate-packages/: the documents inside them carried details of the maintainers' own deployments and test hosts, and an
-// install uses the pinned plugin alone. Each one is read with `git show` from the commit of kit 0.2.19 (tag v0.2.19), which
-// still holds it, and checked by the sha256 recorded here before it is used. A copy of the kit without that history (an
-// archive of the tree, a shallow clone) fails on them: run it with --pinned-only there, as every caller but
-// tests/native-maintenance-consumers.test.py does (CI runs that one in a clone with the whole history).
-const HISTORY_COMMIT = 'ac3c0345c992203a04c09c7ebc56b6d1d0b25a89';
+// install uses the pinned plugin alone. Read each archive with `git show` from the kit release that held it and check
+// its recorded sha256 before use. An archive or a shallow clone needs --pinned-only. CI runs
+// tests/native-maintenance-consumers.test.py with the whole history to cover the older releases.
+const KIT_0219 = 'ac3c0345c992203a04c09c7ebc56b6d1d0b25a89';
+const KIT_0220 = '2bb25736546c6fac5c1ab95a812b3eb5244a909b';
 const HISTORY = [
-  ['0.3.34', 'e9e80783881f8a036cbf922d2f50fad860dac3bd23e170dda768ab3c56107945'],
-  ['0.3.43', 'a6a30b4f1180ab9f4efae91bda63a2d94cda0ee60e2714e8422addef3478e420'],
-  ['0.3.44-antigravity.0', '24e4d03b6451283dd4fdadae8adda69acaf7c8d52424af914ede5b07a7690e83'],
-  ['0.3.45-antigravity.0', '9dedec54d9709ee0426a4cb30c66afdaecd0d3e29040cada19e2de4ca82334d2'],
+  ['0.3.34', 'e9e80783881f8a036cbf922d2f50fad860dac3bd23e170dda768ab3c56107945', KIT_0219],
+  ['0.3.43', 'a6a30b4f1180ab9f4efae91bda63a2d94cda0ee60e2714e8422addef3478e420', KIT_0219],
+  ['0.3.44-antigravity.0', '24e4d03b6451283dd4fdadae8adda69acaf7c8d52424af914ede5b07a7690e83', KIT_0219],
+  ['0.3.45-antigravity.0', '9dedec54d9709ee0426a4cb30c66afdaecd0d3e29040cada19e2de4ca82334d2', KIT_0219],
+  ['0.3.46-antigravity.0', 'a31b10f0cea355ee4dc8bf93d6529b01c5e448d11f1e162e59bb5367aad2671f', KIT_0220],
 ];
 
 // What a patch writes into a maintenance-aware plugin (0.3.35 and later), by script.
@@ -150,13 +151,13 @@ attempt('the vendored omnigent plugin archives can be read', () => {
 const older = [];   // { archive, version, where }: every plugin but the pinned one that section 5 runs the scripts on
 for (const { file, version } of vendored) if (version !== pinned) older.push({ archive: path.join(vendoredDir, file), version, where: 'vendored' });
 if (!PINNED_ONLY) {
-  for (const [version, want] of HISTORY) {
+  for (const [version, want, commit] of HISTORY) {
     if (version === pinned || older.some(item => item.version === version)) continue;
     const member = `candidate-packages/woowtech-pi-omnigent-plugin-${version}.tgz`;
     attempt(`older plugin ${version} from the kit's history`, () => {
-      const read = spawnSync('git', ['-C', ROOT, 'show', `${HISTORY_COMMIT}:${member}`], { maxBuffer: 64 * 1024 * 1024 });
+      const read = spawnSync('git', ['-C', ROOT, 'show', `${commit}:${member}`], { maxBuffer: 64 * 1024 * 1024 });
       if (read.status !== 0) {
-        say(false, `plugin ${version} can be read from the kit's history (${HISTORY_COMMIT.slice(0, 7)}:${member})`,
+        say(false, `plugin ${version} can be read from the kit's history (${commit.slice(0, 7)}:${member})`,
             `${String(read.stderr || read.error || 'git failed').trim()}; this needs a clone with the whole history, or --pinned-only`);
         return;
       }

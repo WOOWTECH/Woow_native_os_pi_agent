@@ -200,7 +200,8 @@ class RecoveryTests(ResumeFixture):
 # real runtime.prepare() in a scratch home: the install step was replaced by one that fails, one that throws, and one
 # that reports the maintenance guard's refusal, and for the busy answer another process held initialize.lock.flock.
 # `startup` is the status() that boot() reads after the failed prepare(); it never carries a reason.
-# The plugin that is vendored now is 0.3.46-antigravity.0 (commit 75f30b1), the source of the 0.3.45-antigravity.0 build bf82010
+# Plugin 0.3.47-antigravity.0 keeps src/web.mjs and src/runtime.mjs unchanged from 0.3.46-antigravity.0.
+# Kit 0.2.20 bundled 0.3.46-antigravity.0 (commit 78a7033), the source of the 0.3.45-antigravity.0 build bf82010
 # with its documents, test data and adapter metadata cleaned (one comment of src/issues.mjs reworded). That build of 0.3.45
 # did not touch src/web.mjs or prepare() in src/runtime.mjs, and the answers of
 # its prepare() and boot() have the same shape (read from the diff of the archives, which are the same in both functions; they

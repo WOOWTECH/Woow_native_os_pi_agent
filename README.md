@@ -22,6 +22,17 @@ acceptance require separate host evidence.
 | **macOS** (Intel x86_64, 13.7 + 15.4 verified) | ✅ installs end to end with no compiler, Omnigent dependencies complete · since v0.2.5 · see [`docs/MACOS.md`](docs/MACOS.md#intel-macs-x86_64) |
 | **Windows (WSL2)** | ⏳ reuses the Linux path |
 
+**0.2.21 updates semver to 7.8.6 in Pi Web and the Pi SDK.** The kit pairs
+Agent Connect `0.1.31-antigravity.0` with the Omnigent plugin
+`0.3.47-antigravity.0`. Earlier builds could load 7.8.5 from the SDK even
+when the development lock recorded 7.8.6. The new combined adapter pins
+both copies during the Pi Web build. The standalone Agent Connect installer
+also repairs the SDK's private copy. This covers external module imports.
+Code embedded in upstream CLI and RPC bundles is unchanged.
+The shared runtime, Omnigent 0.23.0 and
+Paseo 0.18.1 stay at the previous versions. See the
+[release notes](docs/RELEASE-PREPARATION.md) for verification and limits.
+
 **0.2.20 fixes a fault of the Antigravity model switch and false failures of `pi-agent doctor`, lets `pi-agent doctor` say whether the kit's Omnigent patches are in place, on Linux writes those patches before anything can start the host, and takes internal details of the maintainers' own machines out of the public content.** Nothing else changes: the same Omnigent 0.23.0, the same plugin and Agent Connect code. Upgrading from 0.2.18, read 0.2.19 below as well: all of it applies.
 
 - **The model switch reads agy's list only where agy draws it, under the input box.** In 0.2.19, when nothing at all was drawn under the box, a message of yours in the conversation that started with `>` and ended with the model's id could be taken for the highlighted row of a list, and the switch pressed Enter with no list open; it then answered that agy had not confirmed the switch (no other model could be picked that way). The key hint of a list (`enter Select`) anywhere on the screen also counted as an open list. Now, with nothing under the box, the switch answers that agy did not show the model, clears the box and sends no other key. Only a test's fake terminal has drawn that screen; no screen of a real agy has shown it. [docs/OMNIGENT-PATCHES.md](docs/OMNIGENT-PATCHES.md), "Only what is under the box".
@@ -116,21 +127,21 @@ defers the replacement by itself when its own room is not there).
 Check out the source that matches the release:
 
 ```bash
-git clone --branch v0.2.20 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.21 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
 ```
 
 Then run the command for your Mac. **Apple silicon (arm64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.20/piweb-0.10.0-macos-arm64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.21/piweb-0.10.0-macos-arm64.tar.gz \
   ./install.sh
 ```
 
 **Intel (x64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.20/piweb-0.10.0-macos-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.21/piweb-0.10.0-macos-x64.tar.gz \
   ./install.sh
 ```
 
@@ -151,9 +162,9 @@ full toolchain. Releases ship that tree prebuilt per platform, so no compiler is
 needed and the build disappears entirely.
 
 ```bash
-git clone --branch v0.2.20 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.21 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.20/piweb-0.10.0-linux-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.21/piweb-0.10.0-linux-x64.tar.gz \
   ./install.sh
 ```
 

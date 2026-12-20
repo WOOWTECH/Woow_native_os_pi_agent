@@ -1,5 +1,42 @@
 # Native release preparation
 
+## 0.2.21
+
+Agent Connect `0.1.31-antigravity.0` and the Omnigent plugin
+`0.3.47-antigravity.0` change the semver that the Pi package manager
+actually loads. Keep these packages and their adapters together.
+
+- With the development lock, Pi SDK 1.0.0 brings its own npm shrinkwrap.
+  It restores semver 7.8.5 even when the outer lock says 7.8.6. Agent
+  Connect now provides 7.8.6 directly. Its installation hook uses this
+  copy to replace the SDK's private 7.8.5 before loading the SDK. A
+  newer stable 7.x is kept. Skipping lifecycle scripts skips this repair.
+  Upstream still declares 7.8.5, so npm's dependency listing can flag
+  the repaired tree. Check module resolution from the SDK itself. Both
+  the package manager and version checker resolve the replacement under
+  `dist/node_modules` when inheriting 7.8.5. This keeps the fix across a
+  repeat install even if npm skips the hook. The fix covers external
+  imports only. Code embedded in upstream CLI and RPC bundles is unchanged.
+- The kit builds Pi Web 0.10.0 with a different dependency tree. Its
+  combined adapter pins semver 7.8.6 for both Pi Web and Pi SDK 1.4.0
+  at installation, including builds with lifecycle scripts disabled.
+  Check this tree with `node tests/pi-web-semver.mjs PATH_TO_PI_WEB`.
+  The live preview test checks the prebuilt tree as well.
+- Existing installations retain their old files until upgraded. The kit
+  keeps the previous release's shared runtime and Paseo runtime lock.
+  It does not upgrade a separate installation of upstream Pi Web or
+  rewrite the upstream SDK's dependency declaration.
+
+### Before tagging 0.2.21
+
+Build the two changed archives from the exact commits on their respective
+main branches. Compare two independent packs of each, verify the paired
+Agent Connect source, archive and adapter digests, and refresh the source
+locks. Keep the existing review and CI requirements. The tag must have
+the same tree as the reviewed and tested pull request head. See
+[the review record](OWNED-DRAFT-AUTHORITY-REVIEW.md) for the scope of
+review and the remaining limits.
+
 ## 0.2.20
 
 Changes from 0.2.19. AI agents wrote them and AI agents checked them; no person has read them.

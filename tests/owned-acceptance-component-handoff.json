@@ -1,11 +1,11 @@
 {
   "archive": {
-    "bytes": 336541,
-    "memberCount": 36,
-    "sha256": "448e81ae039af59f27795675ce4a3bbcff0266d7021bdd6dc007902f4ea19bfe",
-    "sourceRowsSha256": "9bb6d2289ce49d9fd83e93b47a53088dc8e268d8cc7cb17d0ad1b842283dc4f9"
+    "bytes": 323488,
+    "memberCount": 37,
+    "sha256": "7d35f784a3d9626bea060f4ccabfd6128047b3d52b961d8a6b709265fec9c0e9",
+    "sourceRowsSha256": "8043adfa554e65fb760a4976a416659db47abfa516bb7c33ce57a2c2ef323622"
   },
-  "classification": "AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY",
+  "classification": "DRAFT_SOURCE_ONLY",
   "closure": [
     ".github/workflows/deployment-ci.yml",
     ".github/workflows/macos-installer.yml",
@@ -35,6 +35,7 @@
     "tests/owned_native_acceptance.py",
     "tests/owned_process_custody.py",
     "tests/owned_suite_reaper.py",
+    "tests/pi-web-semver.mjs",
     "tests/smoke.sh",
     "tests/test_owned_ci_authority.py",
     "tests/test_owned_custody_departure.py",
@@ -44,7 +45,7 @@
     "tests/test_owned_proc_lifecycle.py",
     "tests/test_owned_process_custody.py"
   ],
-  "freezeSha256": "f1ccd9e01edc5a467437d235a5ae80709ce5b29693be76cbdece88f4985d58ab",
+  "freezeSha256": "0663216562854fd69630a400d7218d6a4f684bd656b55f74544cfd782b3381fe",
   "invocation": {
     "argv": [
       "{python}",
@@ -138,6 +139,7 @@
       "tests/build-macos-pkg.sh",
       "tests/cli-wrappers.sh",
       "tests/node-sha256.sh",
+      "tests/pi-web-semver.mjs",
       "tests/test_owned_ci_authority.py",
       "tests/test_owned_custody_departure.py",
       "tests/test_owned_custody_reproof.py",
