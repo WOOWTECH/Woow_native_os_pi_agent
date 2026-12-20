@@ -4,7 +4,31 @@
 
 ## Review record
 
-Not complete at this commit: the recorded classification is still `DRAFT_SOURCE_ONLY`.
+Last reviewed commit: `4d4fd0eb5aa9d31223fb33568870d6951f3db798`
+
+Accepted by the repository owner on 2026-12-20 for native 0.2.21 only,
+on the basis of two non-author AI reviews of the source named above in
+pull request 32, knowing that no person reviewed the source. The owner
+authorized merge and publication only if existing policy permits them
+and every necessary check passes.
+
+The source classification is `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY`.
+It records the review method. The release still depends on verification
+of the final commit, including the owned Ubuntu receipt, both Mac installs
+and the three packaged trees. A branch build never publishes a release.
+
+| Native source | Reviewers | Scope | Findings and disposition |
+|---|---|---|---|
+| Initial integration through `c93526a` | Two non-author AI reviewers across the round | Native changes, paired archive identities, Pi Web resolution, installation instructions and frozen inputs | The version checker could resolve a different copy and five install examples selected the old release. Both were corrected by this commit. A check of the frozen inputs then found the missing preview script, a stale file count and an inaccurate description of SDK import timing. |
+| `4d4fd0e` | Two non-author AI reviewers | Difference from the release base, including the updated tests, documents and regenerated source archive | The preview script and its required role are present. The 38-file count and the explanation of postinstall timing match the implementation. Both reviewers checked the fixes. |
+
+On the reviewed commit the artifact suite passed all 36 tests from
+the 50 installer inputs and 38 source files alone. The Mac installation
+jobs, upgrade rehearsal and three-platform trial build passed. The
+draft review page left one of 78 authority tests failing. Owned Ubuntu
+stopped in preparation before any target ran. Those draft runs do not
+count as the final checks. The results on the commit containing this
+record and on the tag belong to their respective workflow runs.
 
 ## Scope and release requirements
 
@@ -84,10 +108,40 @@ separate installation of upstream Pi Web. These checks cover the external
 semver module loaded by the SDK. The upstream CLI and RPC bundles also
 contain inlined code, which this update does not replace or certify.
 
-The real agy check covered initialization only. It does not establish a
-signed-in session, provider response, model switch or live user workflow.
+The isolated Linux check exercised the real agy 1.5.25 wrapper and
+cold and warm ACP initialization at protocol version 1. The Mac suites
+exercise the installed binary and check that an explicit update cannot
+replace the pinned files. These tests do not establish a signed-in
+session, provider response, model switch or live user workflow.
 There was no acceptance on a user's Mac, Windows or WSL2, no reboot
 exercise and no production admission. The other limitations recorded in
 the section “Known limits” of this page at tag v0.2.20 continue to apply
 except for the semver installation issue addressed here. That record can
 be read with `git show v0.2.20:docs/OWNED-DRAFT-AUTHORITY-REVIEW.md`.
+
+## For a person who reviews it later
+
+Compare the previous tag with the last reviewed commit above. Check the
+two component pull requests against the source commits and archives in
+the table. In a clean full checkout made with `umask 022`, run the
+authority suite and the release controller. Compare the actual PR head
+and tree with the identity and receipt collected by owned Ubuntu.
+Check its completion, teardown and private-root flags. Check the two
+Mac receipts for the installed agy version, update protection and a
+clean stop. Check the trial build and the tag separately. For each
+platform use its Pi Web tree and check the SDK imports and live preview.
+Match the public files against the tag run's own `release-assets.json`.
+
+## Freezing again
+
+Only this page and the four review files may differ from the reviewed
+commit. Regenerate the component rows and their canonical digest, the
+deterministic source archive and the handoff, then refresh the controller
+lock. Leave the installer lock intact. Rebuild and compare every file
+and mode. A change outside the five files requires a fresh review.
+
+Run `python3 -B tests/test_owned_ci_authority.py` and
+`/usr/bin/python3 -I -S -B scripts/owned-ubuntu-acceptance-ci.py release HEAD_SHA`
+with the full commit ID in place of `HEAD_SHA`. Keep the reviewed commit
+in the history with a merge commit. Check that its tree equals the
+tested PR tree and that the controller accepts the merge before tagging.
