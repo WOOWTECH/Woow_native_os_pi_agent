@@ -24,8 +24,11 @@ alone is insufficient evidence of usage on live user hosts. The tests
 described below are limited to isolated processes and temporary installs.
 
 The source lock covers 50 installer inputs. The component freeze covers
-37 files, including the new Pi Web semver test alongside the artifact
-suite that imports it.
+38 files, including both Pi Web helpers used by the artifact suite.
+A second non-author review reproduced a missing live preview helper
+when running the regression from the frozen inputs alone. The freeze
+now includes it and the authority test checks for both helpers. The
+release notes also clarify when a new process sees the repaired SDK.
 Any change after the last review, outside this page and the four generated
 review files allowed by the controller, requires another review. The
 controller rejects draft authority before running the owned target or

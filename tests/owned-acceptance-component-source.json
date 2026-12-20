@@ -42,12 +42,12 @@
       "sha256": "5f7a7f123557346ae2e375e30838af73a3dc04b1c7ca756bf8a190550ff79f77"
     },
     {
-      "bytes": 5231,
-      "gitBlob": "d6101f3dd4f4eb3093f00dbb7a64c45425969fc4",
+      "bytes": 5480,
+      "gitBlob": "44791e7c89a661ef628af0777d846858c26f725a",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/OWNED-DRAFT-AUTHORITY-REVIEW.md",
-      "sha256": "cc88a16ebb5b4b31603bdaf83d1b2e03faf5dd82335abb62af2dd0a65ce1dd54"
+      "sha256": "b83dfee1bda780d637ac9db4356d6afc53b46a0ea1bd349a31c2fcf8c0b0016a"
     },
     {
       "bytes": 36608,
@@ -58,12 +58,12 @@
       "sha256": "68afb0ed95b5ef9b1bee8fafe7add5c374000978f3fea7bb8aa665a27e20f0a6"
     },
     {
-      "bytes": 12146,
-      "gitBlob": "98030340874625fe3e4eda9cc4c920b825f264e5",
+      "bytes": 12193,
+      "gitBlob": "9a3568735d0ec34b82255a4999d210015a1a031f",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/OWNED-UBUNTU-GENUINE-CI.md",
-      "sha256": "ef7f6efa0fde14a3b0c44e6518b2f87dfafa87c589114d2ea07b860b13061afe"
+      "sha256": "4545980639b386e27c0433ae493c10286c7ae2d518b028751f0dc64d0ba14391"
     },
     {
       "bytes": 386285,
@@ -226,6 +226,14 @@
       "sha256": "53a076722b5c2712ccbc77fb1cd19d5e918aead42e9d1331c122d4bdac2cce6a"
     },
     {
+      "bytes": 22900,
+      "gitBlob": "613caad1afde69aa83110bb6d3df8cfc64c998c0",
+      "gitMode": "100755",
+      "mode": 493,
+      "path": "tests/pi-web-preview-live.mjs",
+      "sha256": "b38ec67b604f3449f24211841c095a74bfdf0a770649adeac1239f4d52c6c1dd"
+    },
+    {
       "bytes": 3357,
       "gitBlob": "41ab7eac2592b38c9572140c4c62b7b83c08734a",
       "gitMode": "100644",
@@ -242,12 +250,12 @@
       "sha256": "2023ab29ae20656a3adfa1b646342c4ca515759b07337c56adc5cbd27429e6dd"
     },
     {
-      "bytes": 90406,
-      "gitBlob": "5116ebd5c4f62d0597cf0e49a3d68bbc918fb332",
+      "bytes": 90460,
+      "gitBlob": "ac4903545d0c1b53609ea30e74ab6a1bda12b8d4",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/test_owned_ci_authority.py",
-      "sha256": "7072749aa731fed4a2b6974aac4512f857874093652d05e64003e31aafdcef52"
+      "sha256": "8172a32cbc1e23a09d8f6622943ef70ed32fde3c164b5d1f44d61a8a52a782a9"
     },
     {
       "bytes": 82780,
@@ -341,6 +349,7 @@
       "tests/build-macos-pkg.sh",
       "tests/cli-wrappers.sh",
       "tests/node-sha256.sh",
+      "tests/pi-web-preview-live.mjs",
       "tests/pi-web-semver.mjs",
       "tests/test_owned_ci_authority.py",
       "tests/test_owned_custody_departure.py",
@@ -361,5 +370,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "8043adfa554e65fb760a4976a416659db47abfa516bb7c33ce57a2c2ef323622"
+  "sourceRowsSha256": "a226bac1c8d0d15d58797dbbc6ba25f64a4af6ef8fcdcb6062b6b4088ec6d3ff"
 }

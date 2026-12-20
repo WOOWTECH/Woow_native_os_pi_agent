@@ -9,8 +9,10 @@ actually loads. Keep these packages and their adapters together.
 - With the development lock, Pi SDK 1.0.0 brings its own npm shrinkwrap.
   It restores semver 7.8.5 even when the outer lock says 7.8.6. Agent
   Connect now provides 7.8.6 directly. Its installation hook uses this
-  copy to replace the SDK's private 7.8.5 before loading the SDK. A
-  newer stable 7.x is kept. Skipping lifecycle scripts skips this repair.
+  copy to replace the SDK's private 7.8.5. The postinstall process imports
+  the SDK before the hook runs. A new process started after installation
+  loads the repaired copy. The hook keeps newer stable 7.x releases.
+  Skipping lifecycle scripts skips this repair.
   Upstream still declares 7.8.5, so npm's dependency listing can flag
   the repaired tree. Check module resolution from the SDK itself. Both
   the package manager and version checker resolve the replacement under

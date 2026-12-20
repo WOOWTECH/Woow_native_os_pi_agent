@@ -3,12 +3,12 @@
   "baseTree": "4ebb37ac864d1a423eccfb6cdd838f1f94bbf21f",
   "componentSource": {
     "archive": {
-      "bytes": 323488,
-      "memberCount": 37,
-      "sha256": "7d35f784a3d9626bea060f4ccabfd6128047b3d52b961d8a6b709265fec9c0e9",
-      "sourceRowsSha256": "8043adfa554e65fb760a4976a416659db47abfa516bb7c33ce57a2c2ef323622"
+      "bytes": 330711,
+      "memberCount": 38,
+      "sha256": "af77c02228415ee41e0db9fea10d2dd71ae1616b3bb43cfc78af1d35e6df69a7",
+      "sourceRowsSha256": "a226bac1c8d0d15d58797dbbc6ba25f64a4af6ef8fcdcb6062b6b4088ec6d3ff"
     },
-    "fileCount": 37,
+    "fileCount": 38,
     "files": [
       {
         "bytes": 11483,
@@ -51,12 +51,12 @@
         "sha256": "5f7a7f123557346ae2e375e30838af73a3dc04b1c7ca756bf8a190550ff79f77"
       },
       {
-        "bytes": 5231,
-        "gitBlob": "d6101f3dd4f4eb3093f00dbb7a64c45425969fc4",
+        "bytes": 5480,
+        "gitBlob": "44791e7c89a661ef628af0777d846858c26f725a",
         "gitMode": "100644",
         "mode": 420,
         "path": "docs/OWNED-DRAFT-AUTHORITY-REVIEW.md",
-        "sha256": "cc88a16ebb5b4b31603bdaf83d1b2e03faf5dd82335abb62af2dd0a65ce1dd54"
+        "sha256": "b83dfee1bda780d637ac9db4356d6afc53b46a0ea1bd349a31c2fcf8c0b0016a"
       },
       {
         "bytes": 36608,
@@ -67,12 +67,12 @@
         "sha256": "68afb0ed95b5ef9b1bee8fafe7add5c374000978f3fea7bb8aa665a27e20f0a6"
       },
       {
-        "bytes": 12146,
-        "gitBlob": "98030340874625fe3e4eda9cc4c920b825f264e5",
+        "bytes": 12193,
+        "gitBlob": "9a3568735d0ec34b82255a4999d210015a1a031f",
         "gitMode": "100644",
         "mode": 420,
         "path": "docs/OWNED-UBUNTU-GENUINE-CI.md",
-        "sha256": "ef7f6efa0fde14a3b0c44e6518b2f87dfafa87c589114d2ea07b860b13061afe"
+        "sha256": "4545980639b386e27c0433ae493c10286c7ae2d518b028751f0dc64d0ba14391"
       },
       {
         "bytes": 386285,
@@ -235,6 +235,14 @@
         "sha256": "53a076722b5c2712ccbc77fb1cd19d5e918aead42e9d1331c122d4bdac2cce6a"
       },
       {
+        "bytes": 22900,
+        "gitBlob": "613caad1afde69aa83110bb6d3df8cfc64c998c0",
+        "gitMode": "100755",
+        "mode": 493,
+        "path": "tests/pi-web-preview-live.mjs",
+        "sha256": "b38ec67b604f3449f24211841c095a74bfdf0a770649adeac1239f4d52c6c1dd"
+      },
+      {
         "bytes": 3357,
         "gitBlob": "41ab7eac2592b38c9572140c4c62b7b83c08734a",
         "gitMode": "100644",
@@ -251,12 +259,12 @@
         "sha256": "2023ab29ae20656a3adfa1b646342c4ca515759b07337c56adc5cbd27429e6dd"
       },
       {
-        "bytes": 90406,
-        "gitBlob": "5116ebd5c4f62d0597cf0e49a3d68bbc918fb332",
+        "bytes": 90460,
+        "gitBlob": "ac4903545d0c1b53609ea30e74ab6a1bda12b8d4",
         "gitMode": "100644",
         "mode": 420,
         "path": "tests/test_owned_ci_authority.py",
-        "sha256": "7072749aa731fed4a2b6974aac4512f857874093652d05e64003e31aafdcef52"
+        "sha256": "8172a32cbc1e23a09d8f6622943ef70ed32fde3c164b5d1f44d61a8a52a782a9"
       },
       {
         "bytes": 82780,
@@ -308,16 +316,16 @@
       }
     ],
     "freeze": {
-      "bytes": 12346,
+      "bytes": 12657,
       "mode": 420,
       "path": "tests/owned-acceptance-component-source.json",
-      "sha256": "0663216562854fd69630a400d7218d6a4f684bd656b55f74544cfd782b3381fe"
+      "sha256": "1c77122ac9e2a852b3ce2160377cc3def098fcfc85fe0daef2efbaa0112b5995"
     },
     "handoff": {
-      "bytes": 5458,
+      "bytes": 5534,
       "mode": 420,
       "path": "tests/owned-acceptance-component-handoff.json",
-      "sha256": "2ab4a747ab9c512540101d925a367d9959c947d1bd44d91463635cc7723c412a"
+      "sha256": "bc97d1d6872b919aab5833129f736945c1c7c9d48d517a6cdee3d65e394bc55b"
     },
     "roles": {
       "compatibilityEntries": [
@@ -362,6 +370,7 @@
         "tests/build-macos-pkg.sh",
         "tests/cli-wrappers.sh",
         "tests/node-sha256.sh",
+        "tests/pi-web-preview-live.mjs",
         "tests/pi-web-semver.mjs",
         "tests/test_owned_ci_authority.py",
         "tests/test_owned_custody_departure.py",
@@ -381,7 +390,7 @@
         ".github/workflows/release.yml"
       ]
     },
-    "sourceRowsSha256": "8043adfa554e65fb760a4976a416659db47abfa516bb7c33ce57a2c2ef323622"
+    "sourceRowsSha256": "a226bac1c8d0d15d58797dbbc6ba25f64a4af6ef8fcdcb6062b6b4088ec6d3ff"
   },
   "historicalSupersededAuthority": {
     "acceptedCommit": "ec0a52a20958d7ca8ad779a5b5d2391b52248892",
