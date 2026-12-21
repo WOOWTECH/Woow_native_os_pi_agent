@@ -518,3 +518,124 @@ test('PI_AGENT_SHARED_CHANNEL=official puts a new home on the latest release', {
   const again = ok(source(home, 'stage_shared', { PI_AGENT_SHARED_CHANNEL: 'official', FAKE_CURL: 'refuse' }), 'again');
   expectProbes(again, latest, ['unchanged']);
 });
+
+// ------------------------------------------------- stopped switches ---
+
+// Stop lib/shared-runtime.mjs right after the rename onto STOP_RENAME (a path
+// suffix), or, with STOP_PROBE=N, send Ctrl-C to the whole installer process
+// group (bash, Node, the probe) while the Nth runtime probe runs.
+const switchHook = path.join(tmp, 'stop-switch.cjs');
+fs.writeFileSync(switchHook, `if ((process.argv[1] || '').endsWith('/lib/shared-runtime.mjs')) {
+const fs=require('node:fs'),cp=require('node:child_process');const move=fs.renameSync,spawn=cp.spawnSync;
+const at=process.env.STOP_RENAME,probeAt=Number(process.env.STOP_PROBE||0);let probes=0;
+fs.renameSync=function(a,b){const v=move(a,b);if(at&&String(b).endsWith(at))process.exit(97);return v;};
+cp.spawnSync=function(cmd,args,opts){
+  if(probeAt&&String(args&&args[0]).endsWith('/shared-probe.mjs')&&++probes===probeAt)
+    return spawn('/bin/sh',['-c','kill -INT 0; sleep 5'],opts);
+  return spawn.apply(this,arguments);};
+}\n`);
+const setsid = ['/usr/bin/setsid', '/bin/setsid'].find(file => fs.existsSync(file));
+
+function stopSwitch(home, args, stop) {
+  const extra = { NODE_OPTIONS: ((process.env.NODE_OPTIONS || '') + ' --require ' + switchHook).trim(), ...stop };
+  if (!stop.STOP_PROBE) return run(home, args, extra);
+  // A session of its own, so the Ctrl-C reaches the installer only.
+  const r = spawnSync(setsid, ['-w', 'bash', path.join(repo, 'install.sh'), ...args], {
+    cwd: repo, encoding: 'utf8', timeout: 400000, env: environment({ PI_AGENT_HOME: home, ...extra }),
+  });
+  return { ...r, events: events(r.stdout) };
+}
+
+const programId = dir => {
+  const st = fs.statSync(dir);
+  return [st.ino, JSON.parse(fs.readFileSync(path.join(dir, 'package.json'))).version].join(' ');
+};
+const programs = home => [programId(path.join(home, 'shared-runtime')), programId(path.join(home, '.shared-runtime-previous'))];
+
+// Every stop between the switch journal and the archive of the marker: after
+// each program move, and Ctrl-C during the probe of the new live version.
+const releaseStops = [
+  ['incoming moved to live', { STOP_RENAME: '/shared-runtime' }],
+  ['previous version retired', { STOP_RENAME: '/.shared-runtime-update/retired' }],
+  ['old version moved to the rollback slot', { STOP_RENAME: '/.shared-runtime-previous' }],
+  ['Ctrl-C during the probe of the new live version', { STOP_PROBE: '2' }],
+];
+
+test('shared-recover undoes a rollback stopped after its switch', { skip: missing || (!setsid && 'needs setsid') }, () => {
+  const home = makeHome('switch');
+  state.switchHome = home;
+  ok(run(home, ['shared-release', '0.1.5']), 'release 0.1.5');
+  ok(run(home, ['shared-release', '0.1.6']), 'release 0.1.6');
+  const original = programs(home);
+  for (const [label, stop] of [releaseStops[0], releaseStops[2], releaseStops[3]]) {
+    const stopped = stopSwitch(home, ['shared-rollback'], stop);
+    assert.notEqual(stopped.status, 0, label + ': ' + stopped.stderr.slice(-800));
+    assert.ok(fs.existsSync(path.join(home, '.shared-runtime-update')), label);
+    assert.match(run(home, ['shared-release', '0.1.6']).stderr, /unfinished shared runtime update/, label);
+    const r = ok(run(home, ['shared-recover']), 'recover after ' + label);
+    assert.deepEqual(r.events.map(e => e.phase).filter(p => p === 'restored'), ['restored'], label);
+    assert.equal(r.events.at(-1).loaded, '0.1.6', label);
+    assert.ok(!fs.existsSync(path.join(home, '.shared-runtime-update')), label);
+    assert.deepEqual(programs(home), original, label);
+  }
+  expectProbes(ok(run(home, ['shared-rollback']), 'rollback'), '0.1.5', ['staged', 'active']);
+  assert.deepEqual(programs(home), [original[1], original[0]]);
+});
+
+test('shared-recover undoes a release stopped after its switch', { skip: missing || (!setsid && 'needs setsid') }, () => {
+  const home = state.switchHome;
+  assert.ok(home, 'needs the rollback test home');
+  const original = programs(home);
+  assert.match(original.join(','), /0\.1\.5,.* 0\.1\.6$/);
+  for (const [label, stop] of releaseStops) {
+    const stopped = stopSwitch(home, ['shared-release', '0.1.6'], stop);
+    assert.notEqual(stopped.status, 0, label + ': ' + stopped.stderr.slice(-800));
+    assert.ok(fs.existsSync(path.join(home, '.shared-runtime-update')), label);
+    for (const blocked of [run(home, ['shared-release', '0.1.6']), source(home, 'stage_shared')])
+      assert.match(blocked.stderr, /unfinished shared runtime update/, label);
+    const r = ok(run(home, ['shared-recover']), 'recover after ' + label);
+    assert.equal(r.events.at(-1).phase, 'restored', label);
+    assert.equal(r.events.at(-1).loaded, '0.1.5', label);
+    assert.ok(!fs.existsSync(path.join(home, '.shared-runtime-update')), label);
+    assert.deepEqual(programs(home), original, label);
+    expectProbes(ok(source(home, 'stage_shared', { FAKE_CURL: 'refuse' }), 'shared after ' + label), '0.1.5', ['unchanged']);
+  }
+  expectProbes(ok(run(home, ['shared-release', '0.1.6']), 'release'), '0.1.6', ['staged', 'active']);
+  assert.equal(programs(home)[1], original[0]);
+});
+
+test('shared-recover takes back a first release stopped after its switch', { skip: missing }, () => {
+  const home = makeHome('switch-new');
+  const stopped = stopSwitch(home, ['shared-release', '0.1.6'], { STOP_RENAME: '/shared-runtime' });
+  assert.equal(stopped.status, 97, stopped.stderr.slice(-800));
+  assert.equal(liveVersion(home), '0.1.6');
+  const r = ok(run(home, ['shared-recover']), 'recover');
+  assert.deepEqual(r.events.map(e => e.phase), ['switch-reverted']);
+  assert.ok(!fs.existsSync(path.join(home, 'shared-runtime')));
+  assert.ok(!fs.existsSync(path.join(home, '.shared-runtime-update')));
+  expectProbes(ok(run(home, ['shared-release', '0.1.6']), 'release'), '0.1.6', ['staged', 'active']);
+});
+
+test('shared-recover finishes an owner file left empty and names the manual steps', () => {
+  const home = antigravityHome('recover-empty-owner');
+  const none = run(home, ['shared-recover']);
+  assert.equal(none.status, 1);
+  assert.match(none.stderr, /no unfinished shared runtime update to recover/);
+  assert.doesNotMatch(none.stderr, /ENOENT/);
+  placeHelpers(home, { 'pi-agent-share-state.mjs': fixture('v0.2.21/pi-agent-share-state.mjs') });
+  const marker = path.join(home, '.shared-runtime-update');
+  fs.mkdirSync(marker, { mode: 0o700 });
+  fs.writeFileSync(path.join(marker, 'owner.sqlite'), '', { mode: 0o600 });
+  assert.match(wireHelpers(home).stderr, /unfinished shared runtime update[,;] run \.\/install\.sh shared-recover/);
+  assert.deepEqual(ok(run(home, ['shared-recover']), 'recover').events.map(e => e.phase), ['update-released']);
+  ok(wireHelpers(home), 'wire');
+  assertGuarded(home);
+  // A marker recovery cannot account for: refused, with the README section named.
+  fs.mkdirSync(marker, { mode: 0o700 });
+  fs.writeFileSync(path.join(marker, 'owner.sqlite'), '', { mode: 0o600 });
+  fs.writeFileSync(path.join(marker, 'outgoing'), 'not an installer entry');
+  const refused = run(home, ['shared-recover']);
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /README\.md, section "Upgrade, rollback, recovery"/);
+  assert.ok(fs.existsSync(path.join(marker, 'outgoing')));
+});

@@ -297,10 +297,21 @@ Run these alone, with the same `PI_AGENT_HOME`:
 `shared-release` keeps the version it replaces as the rollback copy, and
 `shared-rollback` swaps the two. An update that fails its final check puts the
 old version back by itself (`shared runtime switch reverted`). If an update was
-killed half way, the next one stops with `unfinished shared runtime update`;
-`shared-recover` then restores the version that was active. Provider settings,
-account files, project files and the retained versions are kept. Restart this
-installation's own Pi Web to load the selected version.
+killed half way, for example by Ctrl-C or a closed SSH session, the next one
+stops with `unfinished shared runtime update`; `shared-recover` then restores
+the version that was active (`{"phase":"restored"}`), wherever the stop left
+the programs, including after the new version had already been moved into
+place. Before any program moves, the update writes a journal
+(`.shared-runtime-update/before.json`) that names the active, the incoming and
+the retiring version by inode and file tree; recovery moves each back to where
+it was and checks it. On a new installation, a first release stopped after
+its switch is taken back (`{"phase":"switch-reverted"}`) and the installation
+has no shared runtime again until the next `shared-release`. The unfinished
+update itself, including the half-installed version, is kept under
+`.shared-runtime-recovered-*`. Provider settings, account files, project files
+and the retained versions are kept. Restart this installation's own Pi Web to
+load the selected version. `shared-recover` with no unfinished update says so
+(`no unfinished shared runtime update to recover`) and changes nothing.
 
 `shared-recover` also finishes a `wire` (or any helper update) that was stopped,
 for example by Ctrl-C or a closed SSH session, on either kind of installation.
@@ -310,13 +321,19 @@ no helper had been touched yet, archives the unfinished update as it is
 old helper bytes stay under `.shared-helper-history`. It refuses, and changes
 nothing, when it cannot tell a stop from someone else's change: for example a
 helper that is missing right after its publication was recorded, which looks
-the same as a deletion. Then look at `.shared-runtime-update` and
-`.shared-helper-history` yourself. If `.shared-runtime-update` holds none of
-`before.json`, `outgoing`, `restoring.json` or `rolled-back.json` (no program
-was being switched) and no installer is running, moving it aside
+the same as a deletion. Its message then ends with
+`(README.md, section "Upgrade, rollback, recovery")`. Look at
+`.shared-runtime-update` and `.shared-helper-history` yourself. If
+`.shared-runtime-update` holds none of `before.json`, `outgoing`, `retired`,
+`restoring.json` or `rolled-back.json` (no program was being switched), and no
+installer is running, moving it aside
 (`mv .shared-runtime-update .shared-runtime-update.inspected` in
 `$PI_AGENT_HOME`) and running `./install.sh wire` reinstalls the helpers.
-Nothing is deleted.
+Nothing is deleted. Do not move it aside when it holds any of those entries:
+`outgoing` and `retired` are installed versions, and `before.json` is what
+`shared-recover` needs to put them back. A refusal there means a version was
+changed or replaced after the stop; keep the directory and install a fresh
+`PI_AGENT_HOME`.
 
 Offline: put the archive in a directory and set `PI_AGENT_ASSET_CACHE` to it
 (the tgz alone, as on the release page, is enough), and either set
