@@ -31,6 +31,38 @@ follow the new lock, 38 component rows under `DRAFT_SOURCE_ONLY`.
 Not covered here: a Mac (the macOS workflow covers it), a real Claude Code
 or Codex login, and the owned Ubuntu target, which refuses draft authority.
 
+### Round 2: macOS keychain isolation and the acceptance's minor findings
+
+The non-author acceptance of `e651bdd` found that on a Mac the page switched and
+deleted the Mac user's own Claude Code login (finding K1, `docs/AI-ACCOUNTS.md`,
+section "macOS"). Linux x64 host, every command under the resource guard, in
+scratch folders:
+
+| What | Result |
+|---|---|
+| `tests/claude-keychain-item.sh` (new; also in `deployment-ci` and the macOS jobs) | 14 passed; with the `pi-agent-env.sh` and `claude` of `e651bdd`: 6 of them fail |
+| `tests/ai-accounts-keychain.test.mjs` (4 new tests: the install's item, `ownItemOnly`, `containRoots`, a store that never touches the user's item) and `tests/ai-accounts-native.test.mjs` (3 new: page login, second account, switch and sign-out leave the user's item byte-identical; Pi Web started without the variable; a login run never inherits it) | with the other three AI 帳號 suites 48 passed. The 3 new native tests fail on the `e651bdd` tree; with the environment that `e651bdd`'s `pi-agent-env.sh` gives, the page shows the user's login as the install's and its login does not land in the install's item |
+| `tests/shared-release.test.mjs`, new test: a refused `shared-rollback` leaves no folder | passes; with `e651bdd`'s `lib/shared-runtime.mjs` it fails with a new `.shared-runtime-recovered-*` folder. The hermetic part of the file: 11 passed, 8 skipped (they need the release archives; CI runs them) |
+| `test_owned_native_acceptance.py`; `test_owned_ci_authority.py` | 46 passed; 78 run, 77 passed (the review-page test fails until the owner's acceptance is recorded, as designed) |
+| `artifact-manifest.test.mjs`, `cli-wrappers.sh`, `claude-no-tools.sh`, `pi-wrapper-session-home.sh` | 40, 37, 9, 12 passed |
+| Claude Code 2.1.296 itself (`@anthropic-ai/claude-code-darwin-arm64`, `-darwin-x64`, `-linux-x64`) | the item-naming function read from both darwin binaries is the same; the real linux-x64 binary's `claude auth status --json` reports a synthetic plaintext login, and reports none when `CLAUDE_SECURESTORAGE_CONFIG_DIR` names a folder without one |
+
+On the macOS runners (`macos-installer.yml`, Full installer jobs, arm64 and
+x64), `tests/macos-claude-keychain.mjs` runs on the install the job made: a
+temporary keychain as the login keychain, the user's item with a sentinel
+value that the real Claude Code run as the user reports as logged in, the
+installed page server (login, second account, switch, sign-out) and after each
+step the real Claude Code through `bin/claude`. The same step with the files of
+`e651bdd` swapped in must report the defect, or the job fails.
+
+Real agy (release requirement 2, "agy is exercised on real hosts"): the macOS
+Full installer jobs of run 50878999461 (on `e651bdd`, arm64 and x64) install
+the real agy 1.5.25, run `--version` and require `agy update` to fail with the
+pinned file unchanged; the same steps run in every later run of that
+workflow. On Linux, the non-author acceptance ran `install.sh antigravity` in
+the home upgraded from v0.2.21 to 0.2.22, and the real agy 1.5.25 answered an
+ACP `initialize` at protocol version 1, cold and warm.
+
 ## 0.2.21 dependency checks
 
 Run `node --test tests/artifact-manifest.test.mjs` to verify the two archives,
