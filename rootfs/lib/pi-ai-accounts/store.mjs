@@ -21,7 +21,7 @@
 //              regular file in its place; the file it named is never written, renamed or removed. A
 //              folder on the way that lies outside containRoot is refused (STORE_UNSAFE).
 //   claudeCredentials: where Claude Code keeps its tokens when that is not .credentials.json (the macOS
-//              login keychain): { read(file), write(file, value), remove(file), modified(file),
+//              login keychain): { read(file), write(file, value), remove(file), modified(file), stamp(file),
 //              discard(file) }, each given the .credentials.json path the CLI would use otherwise.
 import fs from 'node:fs';
 import path from 'node:path';

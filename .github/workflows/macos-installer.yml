@@ -43,11 +43,29 @@ jobs:
       - name: One Omnigent release in every place that names it
         timeout-minutes: 10
         run: /bin/bash tests/omnigent-pin-consistency.sh
+      # Settings › AI 帳號: Claude Code keeps its tokens in the keychain on macOS (rootfs/lib/pi-ai-accounts/keychain.mjs). With
+      # AI_ACCOUNTS_REAL_KEYCHAIN=1 the keychain suite uses the real /usr/bin/security and a temporary keychain made for the run
+      # (synthetic items only; the login keychain is not touched). /private/tmp: the per-user TMPDIR is too long for the sockets.
+      - name: AI accounts page and the real macOS keychain (temporary keychain, synthetic items)
+        timeout-minutes: 10
+        env:
+          AI_ACCOUNTS_REAL_KEYCHAIN: '1'
+          TMPDIR: /private/tmp
+        run: node --test tests/ai-accounts.test.mjs tests/ai-accounts-disabled.test.mjs tests/ai-accounts-contain.test.mjs tests/ai-accounts-keychain.test.mjs tests/ai-accounts-native.test.mjs
       - name: Complete scoped install and credential-free lifecycle
         env:
           NATIVE_MAC_ARCH: ${{ matrix.arch }}
           NATIVE_MAC_EVIDENCE: ${{ runner.temp }}/native-mac-evidence
+          NATIVE_MAC_PIWEB_COPY: ${{ runner.temp }}/piweb-ai-accounts.tar.gz
         run: node tests/macos-installer.mjs
+      - name: Settings › AI 帳號 in this macOS Pi Web build (HTTP; Claude Code tokens in a temporary keychain)
+        timeout-minutes: 15
+        env:
+          TMPDIR: /private/tmp
+        run: |
+          mkdir -p "$RUNNER_TEMP/piweb-ai-accounts"
+          tar -xzf "$RUNNER_TEMP/piweb-ai-accounts.tar.gz" -C "$RUNNER_TEMP/piweb-ai-accounts"
+          PIWEB_TREE="$RUNNER_TEMP/piweb-ai-accounts/lib/node_modules/@agegr/pi-web" node --test --test-timeout=240000 tests/ai-accounts-piweb-live.mjs
       - name: Retain nonsecret installer receipt
         if: always()
         uses: actions/upload-artifact@v4

@@ -90,7 +90,10 @@ export async function startNativeAccounts({ env = process.env, platform = proces
       const options = { linkPolicy: 'contain', containRoot: layout.home, ...storeOptions };
       if (platform === 'darwin' && !options.claudeCredentials) {
         const { createKeychainCredentials } = await load('keychain.mjs');
-        options.claudeCredentials = createKeychainCredentials({ env });
+        // PI_AI_ACCOUNTS_TEST_KEYCHAIN: tests only (a temporary keychain file instead of the login keychain). Claude
+        // Code itself always uses the default keychain, so a real install must not set it.
+        const keychain = env.PI_AI_ACCOUNTS_TEST_KEYCHAIN;
+        options.claudeCredentials = createKeychainCredentials({ env, ...(keychain ? { keychain } : {}) });
       }
       accounts = createAccountsServer({ env, directory: layout.directory, bins: layout.bins, storeOptions: options, ...(watchMs === undefined ? {} : { watchMs }) });
     } else {

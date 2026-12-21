@@ -150,9 +150,12 @@ test('nothing stops Pi Web: an occupied path, an over-long path or a missing ins
   const stub = { read() {}, write() {}, remove() {}, modified: () => 0, stamp: () => '-' };
   assert.equal(await startNativeAccounts({ env: mid, platform: 'darwin', storeOptions: { claudeCredentials: stub } }), null);
   assert.match(logged.at(-1), /SOCKET_PATH_TOO_LONG/);
-  const linux = await start(t, f, { env: mid });
-  assert.ok(linux, 'the same path is fine on Linux');
-  linux.close();
+  if (process.platform === 'linux') {
+    // Only a Linux kernel binds a 105-byte path; a Mac refuses it whatever native.mjs is told.
+    const linux = await start(t, f, { env: mid });
+    assert.ok(linux, 'the same path is fine on Linux');
+    linux.close();
+  }
   assert.equal(await start(t, f, { env: { ...f.env, PI_AGENT_HOME: '' } }), null);
   assert.match(logged.at(-1), /PI_AGENT_HOME_MISSING/);
 });
