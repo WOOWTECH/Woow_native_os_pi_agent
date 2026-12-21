@@ -118,8 +118,15 @@ full copy (about 112 MB) under `.shared-runtime-retired-*`, each recovery
 keeps the unfinished update under `.shared-runtime-recovered-*`, and each
 release or rollback leaves a small `.shared-runtime-completed-*`; they can
 be removed by hand once the installation works (README, section
-"Official shared Runtime"). A refused `shared-rollback` no longer leaves
-a folder. The default Antigravity install still
+"Official shared Runtime"). A `shared-rollback` with no previous
+version, or with a previous or live version that fails verification (or
+a candidate over an official version, or no Pi Web), is refused before
+the update folder is taken and leaves nothing (until round 3 of the
+acceptance, the verification refusals still left a
+`.shared-runtime-recovered-*` folder). A rollback or release that fails
+after its checks, for example in a probe of the version it starts, still
+keeps that attempt under `.shared-runtime-recovered-*` for inspection.
+The default Antigravity install still
 uses the user's npm cache, as in 0.2.21. The catalog records dependency
 digests for linux-x64 only, and the online dependency install was checked
 on linux-x64 only.
@@ -131,7 +138,11 @@ now uses a keychain item of its own and the page refuses the user's item;
 see `docs/AI-ACCOUNTS.md`, section "macOS". What remains: the install's
 item lives in the user's login keychain; Claude Code's per-user item
 `Claude Code-device-keys` (not a login) is shared with the user's Claude
-Code, as the binary names it after no folder (read, not exercised); a
+Code, as the binary names it after no folder (read, not exercised), and
+the two do not take the same write lock for it: the install's Claude
+Code locks under `<PI_AGENT_HOME>/home/.claude`, the user's under
+`~/.claude`, while each rewrites that one whole item, so writes made at
+the same moment by both could lose one side's entry; a
 Mac install that used the user's login is signed out after the upgrade
 until someone signs in once on the page; a session-home session keeps
 the user's own login. It was verified on the macOS runners with

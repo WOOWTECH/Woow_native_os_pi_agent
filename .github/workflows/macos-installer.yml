@@ -34,6 +34,8 @@ jobs:
         run: /bin/bash tests/cli-wrappers.sh
       - name: The keychain item Claude Code uses in the install (pi-agent-env.sh, claude wrapper)
         run: /bin/bash tests/claude-keychain-item.sh
+      - name: pi-agent-adopt-logins leaves the install's own Claude Code login alone (macOS system bash)
+        run: /bin/bash tests/adopt-logins.sh
       # The hermetic suites of the new install checks. Nothing here reaches the network or starts a service: a stand-in df and
       # stand-in tools, planted files, and a planted /proc (the doctor's own folder-only branch is the one every Mac takes).
       - name: Disk space check before the first stage (macOS system bash, stand-in df and tools)
@@ -131,7 +133,7 @@ jobs:
         timeout-minutes: 10
         env:
           AI_ACCOUNTS_REAL_KEYCHAIN: '1'
-        run: node --test tests/ai-accounts.test.mjs tests/ai-accounts-disabled.test.mjs tests/ai-accounts-contain.test.mjs tests/ai-accounts-keychain.test.mjs tests/ai-accounts-native.test.mjs
+        run: node --test --test-timeout=120000 tests/ai-accounts.test.mjs tests/ai-accounts-disabled.test.mjs tests/ai-accounts-contain.test.mjs tests/ai-accounts-keychain.test.mjs tests/ai-accounts-native.test.mjs
       - name: Pi Web 0.10.0 with the combined adapter and the AI accounts patch, as the piweb stage builds it
         timeout-minutes: 25
         run: |

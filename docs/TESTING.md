@@ -55,6 +55,21 @@ installed page server (login, second account, switch, sign-out) and after each
 step the real Claude Code through `bin/claude`. The same step with the files of
 `e651bdd` swapped in must report the defect, or the job fails.
 
+### Round 3: the findings left open by the acceptance of `dcd2fec`
+
+The non-author acceptance of `dcd2fec` passed K1 but listed four minor
+findings that release requirement 1 did not yet cover. Each is fixed (the
+device-keys lock is documented, it needs no code). Linux x64 host, every
+command under the resource guard, in scratch folders:
+
+| What | Result |
+|---|---|
+| `tests/adopt-logins.sh` (new; in `deployment-ci` and the macOS Full installer jobs): a fake user home and a test `PI_AGENT_HOME`, simulated Mac and Linux | 25 passed; with `dcd2fec`'s `pi-agent-adopt-logins`: 9 of them fail (the page login's account block replaced by the user's on Linux and on a Mac, also by `--undo`; on a Mac the user's account block copied and the log line about the same keychain entry) |
+| `tests/ai-accounts-native.test.mjs`: cleanup registered before the assertions, the login stand-in of the last test killed | with `e651bdd`'s four files swapped in, tests 8–10 fail and the file ends in about a second, with no `--test-timeout` (before: it hung until the guard stopped it). `deployment-ci` and the macOS AI accounts jobs now pass `--test-timeout=120000` as well |
+| `tests/shared-release.test.mjs`, new test: a `shared-rollback` to a previous version that fails verification leaves no folder (`lib/shared-runtime.mjs` checks the pair read-only before it takes the update folder) | passes; with `dcd2fec`'s `lib/shared-runtime.mjs` it fails with a new `.shared-runtime-recovered-*` folder |
+| the five AI 帳號 suites; `claude-keychain-item.sh`, `cli-wrappers.sh`, `claude-no-tools.sh`, `pi-wrapper-session-home.sh`; `artifact-manifest.test.mjs`; the hermetic part of `shared-release.test.mjs` | 48 passed; 14, 37, 9, 12 passed; 40 passed; 12 passed, 8 skipped (they need the release archives; CI and the isolated harness run them) |
+| `test_owned_native_acceptance.py`; `test_owned_ci_authority.py` | 46 passed; 78 run, 77 passed (the review-page test fails until the owner's acceptance is recorded, as designed) |
+
 Real agy (release requirement 2, "agy is exercised on real hosts"): the macOS
 Full installer jobs of run 50878999461 (on `e651bdd`, arm64 and x64) install
 the real agy 1.5.25, run `--version` and require `agy update` to fail with the

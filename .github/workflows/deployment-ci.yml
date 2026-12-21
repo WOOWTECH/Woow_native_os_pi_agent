@@ -131,6 +131,7 @@ jobs:
           bash tests/macos-ci-isolation.sh
           bash tests/cli-wrappers.sh
           bash tests/claude-keychain-item.sh
+          bash tests/adopt-logins.sh
           bash tests/omnigent-agy-onboarding-patch.sh
           python3 -B tests/test_omnigent_model_options_patch.py
           bash tests/omnigent-agy-model-switch-patch.sh
@@ -205,7 +206,7 @@ jobs:
           node-version: '22.23.4'
       - name: AI accounts page, contained link writes, keychain backend (stand-in security) and the native start
         timeout-minutes: 10
-        run: node --test tests/ai-accounts.test.mjs tests/ai-accounts-disabled.test.mjs tests/ai-accounts-contain.test.mjs tests/ai-accounts-keychain.test.mjs tests/ai-accounts-native.test.mjs
+        run: node --test --test-timeout=120000 tests/ai-accounts.test.mjs tests/ai-accounts-disabled.test.mjs tests/ai-accounts-contain.test.mjs tests/ai-accounts-keychain.test.mjs tests/ai-accounts-native.test.mjs
       - name: Pi Web 0.10.0 with the combined adapter and the AI accounts patch, as the piweb stage builds it
         timeout-minutes: 25
         run: |

@@ -321,7 +321,8 @@ update itself, including the half-installed version, is kept under
 and the retained versions are kept. Restart this installation's own Pi Web to
 load the selected version. `shared-recover` with no unfinished update says so
 (`no unfinished shared runtime update to recover`) and changes nothing, and a
-`shared-rollback` with no previous version is refused and leaves nothing.
+`shared-rollback` with no previous version, or with a previous (or live)
+version that fails verification, is refused and leaves nothing.
 
 Disk space: nothing removes the versions kept along the way. Each release or
 rollback that retires a version keeps it, a full copy as installed (about

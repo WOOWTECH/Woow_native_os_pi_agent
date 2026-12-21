@@ -363,6 +363,24 @@ test('a refused shared-rollback leaves no folder behind', () => {
   assert.equal(liveVersion(home), '0.1.7-antigravity.1');
 });
 
+// A previous version that is there but fails verification is refused the same way, before the update folder is taken:
+// before round 3 of the 0.2.22 acceptance each such refusal still left a .shared-runtime-recovered-* folder.
+test('a shared-rollback to a previous version that fails verification leaves no folder behind', () => {
+  const home = antigravityHome('unverified-previous');
+  const previous = path.join(home, '.shared-runtime-previous');
+  fs.mkdirSync(previous);
+  fs.writeFileSync(path.join(previous, 'package.json'), JSON.stringify({ name: 'x', version: '0.0.0' }));
+  const before = sharedEntries(home);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const r = run(home, ['shared-rollback']);
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /shared runtime source mismatch/);
+    assert.deepEqual(sharedEntries(home), before, 'attempt ' + (attempt + 1) + ' left a folder behind');
+  }
+  assert.deepEqual(fs.readdirSync(previous), ['package.json'], 'the previous folder is left as it was');
+  assert.equal(liveVersion(home), '0.1.7-antigravity.1');
+});
+
 test('shared-release on an Antigravity installation names the separate home and downloads nothing', () => {
   const home = antigravityHome('antigravity-release');
   placeHelpers(home, { 'pi-agent-share-state.mjs': fixture('v0.2.7/pi-agent-share-state.mjs') });

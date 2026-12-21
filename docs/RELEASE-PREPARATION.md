@@ -51,9 +51,14 @@ Antigravity Runtime, Omnigent 0.23.0 and Paseo 0.18.1 are unchanged.
   keychain and the real Claude Code 2.1.296 (`tests/macos-claude-keychain.mjs`).
   **After the upgrade, a Mac install whose Claude Code used the user's login
   is signed out: sign in once on Settings › AI 帳號.** Nothing is copied
-  from the user's login.
-- **Fewer leftovers.** A `shared-rollback` with no previous version is
-  refused before it takes the update folder, so it no longer leaves a
+  from the user's login. `pi-agent-adopt-logins` adopts no Claude Code
+  login on a Mac any more, and on Linux it no longer copies the user's
+  account block over that of a login made on the page
+  (`tests/adopt-logins.sh`); `docs/MACOS.md` describes the Mac as it is
+  now.
+- **Fewer leftovers.** A `shared-rollback` with no previous version, or
+  with a previous (or live) version that fails verification, is refused
+  before it takes the update folder, so it no longer leaves a
   `.shared-runtime-recovered-*` folder each time. The versions that
   releases, rollbacks and recoveries keep (a full copy, about 112 MB, each)
   are not removed automatically; README, section "Official shared

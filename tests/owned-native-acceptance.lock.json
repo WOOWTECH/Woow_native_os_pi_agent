@@ -102,10 +102,10 @@
     },
     {
       "path": "lib/shared-runtime.mjs",
-      "bytes": 36367,
+      "bytes": 36927,
       "mode": 420,
-      "sha256": "495572b479b919b85af1de49f6fcb8ada05a02cbad4ebd1d196651245d6be633",
-      "gitBlob": "ac2496eabd2530b3b0dad5ca86889f7a5118a58f"
+      "sha256": "300d08a34b8f803d768bb2e72bb93f0aa0d089f22d28674e7cc869fa8731bca0",
+      "gitBlob": "a105053f1a1fad6e89e5c2e99b9548cfda390f8d"
     },
     {
       "path": "lib/shared-source.mjs",
@@ -277,10 +277,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent-adopt-logins",
-      "bytes": 6155,
+      "bytes": 7724,
       "mode": 493,
-      "sha256": "20e64c824016f06196a4d171a6381ee34d70614ef1c5df427b3dae3431262e04",
-      "gitBlob": "1280f9193c518865e5862becab372bec7914e6fc"
+      "sha256": "f6265016c866972384f28fc514071c2c76e2d5e995cd975b913ec6bae7be60c6",
+      "gitBlob": "2ba0cccd579b36aa15f61d64fd5ac59daca24fc9"
     },
     {
       "path": "rootfs/bin/pi-agent-agy-session.mjs",

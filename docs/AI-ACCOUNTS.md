@@ -82,7 +82,16 @@ acceptance, finding K1). The owner chose keychain support with isolation (round 
   The page does not reach those sessions, on either system (below).
 - **What is shared still.** The install's item lives in the user's login keychain, which is a file outside the install
   that gains that one item. Claude Code's per-user item `Claude Code-device-keys` (device keys, not a login) is not
-  named after a folder, so the install's Claude Code shares it with the user's; the page never touches it.
+  named after a folder, so the install's Claude Code shares it with the user's; the page never touches it. The two
+  do not share its write lock: Claude Code 2.1.296 (read from its darwin binary, not exercised) takes that lock in the
+  folder of `$HOME/.claude/.device-keys.json`, which is `<PI_AGENT_HOME>/home/.claude` for the install's Claude Code
+  and `~/.claude` for the user's, and each rewrites the whole item. Writes made at the same moment by both could lose
+  one side's entry.
+- **`pi-agent-adopt-logins`** adopts no Claude Code login on a Mac any more (no link to `~/.claude/.credentials.json`,
+  which would be the install's plaintext fallback, and no account block from `~/.claude.json`); it says to sign in on
+  this page. On Linux it merges the user's account block only while the install's `.claude/.credentials.json` is not
+  a regular file holding a login of its own, so a login made on this page keeps naming its own account (`--undo` leaves
+  it too; `tests/adopt-logins.sh`).
 
 Tests: `tests/ai-accounts-keychain.test.mjs` and `tests/ai-accounts-native.test.mjs` (a stand-in `security` on
 Linux; on the macOS runners the real `/usr/bin/security` with a temporary keychain, `AI_ACCOUNTS_REAL_KEYCHAIN=1`),

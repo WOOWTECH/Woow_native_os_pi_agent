@@ -306,6 +306,10 @@ test('macOS: the page names the install\'s own item even when Pi Web was started
   // A launcher that did not source the new pi-agent-env.sh: no CLAUDE_SECURESTORAGE_CONFIG_DIR at all (or an empty one).
   for (const extra of [{}, { CLAUDE_SECURESTORAGE_CONFIG_DIR: '' }]) {
     const started = await startNativeAccounts({ env: { ...f.env, ...k.env, USER: k.user, ...extra }, platform: 'darwin', watchMs: 0, modules, storeOptions: { stableMs: 0 } });
+    // Registered before the assertions: a failing one must still close the socket, or the file never ends.
+    let closed = false;
+    const close = () => { if (!closed && started) { closed = true; started.close(); } };
+    t.after(close);
     assert.ok(started);
     const options = seen.at(-1);
     assert.equal(options.env.CLAUDE_SECURESTORAGE_CONFIG_DIR, path.join(fs.realpathSync(f.home), 'home/.claude'));
@@ -313,7 +317,7 @@ test('macOS: the page names the install\'s own item even when Pi Web was started
     assert.equal(options.ownItemOnly, true);
     assert.deepEqual(options.containRoots, [f.home, f.data]);
     assert.equal((await api(f)).json.providers.find(p => p.key === 'claude').active, null, 'the user\'s login is not shown as the install\'s');
-    started.close();
+    close();
   }
   assert.equal(k.raw('Claude Code-credentials'), before);
 });
@@ -322,12 +326,19 @@ test('a login run never inherits CLAUDE_SECURESTORAGE_CONFIG_DIR', async t => {
   const f = nativeInstall(t);
   const started = await start(t, f, { env: { ...f.env, CLAUDE_SECURESTORAGE_CONFIG_DIR: path.join(f.scoped, '.claude') } });
   assert.ok(started);
-  // A stand-in that records its environment.
+  // A stand-in that records its environment and its pid, then waits like a login waiting for its code.
   const bin = path.join(f.home, 'clis/claude/node_modules/.bin/claude');
-  fs.writeFileSync(bin, `#!/usr/bin/env node\nrequire('node:fs').writeFileSync(${JSON.stringify(path.join(f.logs, 'env.json'))}, JSON.stringify({ secure: process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR ?? null, dir: process.env.CLAUDE_CONFIG_DIR ?? null }));\nsetInterval(() => {}, 1000);\n`, { mode: 0o755 });
+  const record = path.join(f.logs, 'env.json');
+  fs.writeFileSync(bin, `#!/usr/bin/env node\nrequire('node:fs').writeFileSync(${JSON.stringify(record)}, JSON.stringify({ pid: process.pid, secure: process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR ?? null, dir: process.env.CLAUDE_CONFIG_DIR ?? null }));\nsetInterval(() => {}, 1000);\n`, { mode: 0o755 });
+  // Registered before the assertions: the stand-in never ends by itself, so a failing assertion must not leave it running
+  // (it would keep the file from ending). The page's cancel first, then the stand-in itself.
+  t.after(async () => {
+    await api(f, { action: 'cancel' }).catch(() => {});
+    try { process.kill(JSON.parse(fs.readFileSync(record, 'utf8')).pid, 'SIGKILL'); } catch {}
+  });
   assert.equal((await api(f, { action: 'login', provider: 'claude' })).status, 200);
-  for (let i = 0; i < 300 && !fs.existsSync(path.join(f.logs, 'env.json')); i++) await new Promise(r => setTimeout(r, 20));
-  const seen = JSON.parse(fs.readFileSync(path.join(f.logs, 'env.json'), 'utf8'));
+  for (let i = 0; i < 300 && !fs.existsSync(record); i++) await new Promise(r => setTimeout(r, 20));
+  const seen = JSON.parse(fs.readFileSync(record, 'utf8'));
   await api(f, { action: 'cancel' });
   assert.equal(seen.secure, null);
   assert.match(seen.dir, /\.login-/);
