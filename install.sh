@@ -407,9 +407,11 @@ stage_shared() {
   local marker="$PI_AGENT_HOME/.shared-runtime-update" channel="${PI_AGENT_SHARED_CHANNEL:-}"
   local occupied installed
   case "$channel" in ''|official) ;; *) die "PI_AGENT_SHARED_CHANNEL must be official or unset" ;; esac
-  for occupied in "$staged" "$previous" "$marker"; do
+  for occupied in "$staged" "$previous"; do
     [ ! -e "$occupied" ] && [ ! -L "$occupied" ] || die "unfinished shared runtime update; inspect $occupied"
   done
+  [ ! -e "$marker" ] && [ ! -L "$marker" ] \
+    || die "unfinished shared runtime update; run ./install.sh shared-recover (README.md, Upgrade, rollback, recovery), or inspect $marker"
   installed="$(shared_installed_version)"
   if [ -n "$installed" ] && shared_is_stable "$installed"; then
     log "stage shared — official shared runtime $installed"
@@ -896,11 +898,28 @@ EOF
 # shared Runtime or these helpers yet, so there is no update to coordinate with:
 # install them as earlier kits did, still keeping a different file that was there.
 wire_shared_helpers() {
+  local f dest keep="" busy
   if [ -x "$PA_NODE_DIR/bin/node" ]; then
+    # The guarded update replaces regular files only. Earlier installers
+    # replaced a symbolic link at a helper path; keep the link in history.
+    # Never while an unfinished update owns the helpers (shared-recover).
+    for f in pi-agent-share-state.mjs pi-agent-shared-session.mjs; do
+      dest="$PA_BIN_DIR/$f"
+      [ -L "$dest" ] || continue
+      for busy in "$PI_AGENT_HOME/.shared-runtime-update" "$PI_AGENT_HOME/.shared-runtime-new" "$PI_AGENT_HOME/.shared-runtime-old"; do
+        [ ! -e "$busy" ] && [ ! -L "$busy" ] \
+          || die "unfinished shared runtime update; run ./install.sh shared-recover, or inspect $busy"
+      done
+      if [ -z "$keep" ]; then
+        mkdir -p "$PI_AGENT_HOME/.shared-helper-history"
+        chmod 700 "$PI_AGENT_HOME/.shared-helper-history"
+        keep="$(mktemp -d "$PI_AGENT_HOME/.shared-helper-history/link-XXXXXX")"
+      fi
+      mv "$dest" "$keep/before-$f"
+    done
     shared_installer wire-helpers ""
     return
   fi
-  local f dest keep=""
   for f in pi-agent-share-state.mjs pi-agent-shared-session.mjs; do
     dest="$PA_BIN_DIR/$f"
     if [ -e "$dest" ] || [ -L "$dest" ]; then

@@ -109,7 +109,8 @@ jobs:
             curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/shared-releases/woowtech-pi-agent-shared-runtime-$v.tgz" \
               "https://github.com/WOOWTECH/pi-agent-shared-runtime/releases/download/v$v/woowtech-pi-agent-shared-runtime-$v.tgz"
           done
-          SHARED_RELEASE_ARCHIVES="$RUNNER_TEMP/shared-releases" PI_SHARED_SDK_ROOT="$RUNNER_TEMP/pi-web-sdk" node --test --test-concurrency=1 tests/shared-release.test.mjs
+          PA_TEST_REQUIRE_REAL=1 SHARED_RELEASE_ARCHIVES="$RUNNER_TEMP/shared-releases" PI_SHARED_SDK_ROOT="$RUNNER_TEMP/pi-web-sdk" \
+            node --test --test-concurrency=1 tests/shared-release.test.mjs
       - name: Pinned plugin patch composition and installer lifecycle
         if: ${{ !cancelled() }}
         timeout-minutes: 30

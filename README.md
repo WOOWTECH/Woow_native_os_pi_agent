@@ -269,11 +269,16 @@ installed copy before committing, and prints one line per check, for example
 two steps: run the stages without `shared`, then `./install.sh shared-release 0.1.6`.
 `service` is left out on purpose; see *Side by side* below.
 
-From then on a plain `./install.sh` (or `./install.sh shared`) in this home only
+From then on `./install.sh shared`, or the stage list above, in this home only
 verifies the installed release, read-only and without the archive, and reports
 `{"phase":"unchanged","loaded":"0.1.6",...}`. It never puts the Antigravity
-Runtime back. It downloads the archive again only to repair the installed copy
-or to bring its helpers up to date.
+Runtime back. A plain `./install.sh` does the same for the shared Runtime but
+also runs `service`, which points the per-machine units at this home; see
+*Side by side* below. The archive is downloaded again only to re-create the
+private load-check directory (`.shared-runtime-validation`) or to bring the
+helpers up to date. A modified installed Runtime is not repaired: the `shared`
+stage and `shared-release` stop with `shared runtime source mismatch` and change
+nothing. Install a fresh `PI_AGENT_HOME` in that case.
 
 An existing Antigravity installation cannot be switched in place:
 `./install.sh shared-release 0.1.6` there stops with a message that names this
@@ -297,10 +302,28 @@ killed half way, the next one stops with `unfinished shared runtime update`;
 account files, project files and the retained versions are kept. Restart this
 installation's own Pi Web to load the selected version.
 
+`shared-recover` also finishes a `wire` (or any helper update) that was stopped,
+for example by Ctrl-C or a closed SSH session, on either kind of installation.
+It publishes the remaining helpers (`{"phase":"helpers-restored"}`), or, when
+no helper had been touched yet, archives the unfinished update as it is
+(`{"phase":"update-released"}`); the next `wire` then installs the helpers. The
+old helper bytes stay under `.shared-helper-history`. It refuses, and changes
+nothing, when it cannot tell a stop from someone else's change: for example a
+helper that is missing right after its publication was recorded, which looks
+the same as a deletion. Then look at `.shared-runtime-update` and
+`.shared-helper-history` yourself. If `.shared-runtime-update` holds none of
+`before.json`, `outgoing`, `restoring.json` or `rolled-back.json` (no program
+was being switched) and no installer is running, moving it aside
+(`mv .shared-runtime-update .shared-runtime-update.inspected` in
+`$PI_AGENT_HOME`) and running `./install.sh wire` reinstalls the helpers.
+Nothing is deleted.
+
 Offline: put the archive in a directory and set `PI_AGENT_ASSET_CACHE` to it
 (the tgz alone, as on the release page, is enough), and either set
 `PI_AGENT_NPM_CACHE` to a prepared npm cache or `PI_OFFLINE=1` to use the
-installation's own cache. `PI_OFFLINE=1` never goes to the network.
+installation's own cache. `PI_OFFLINE=1` only keeps the dependency install off
+the network (`npm ci --offline`); without `PI_AGENT_ASSET_CACHE` the archive is
+still downloaded.
 
 ### Side by side with an Antigravity installation
 

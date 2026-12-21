@@ -248,6 +248,107 @@ test('wire before the node stage installs the helpers and keeps the old file', (
   assert.equal(historyFiles(home).length, 1);
 });
 
+test('wire replaces a symlinked helper and keeps the link in history', () => {
+  const home = antigravityHome('wire-symlink');
+  const mine = path.join(home, 'my-helper.mjs');
+  fs.writeFileSync(mine, '// my own copy\n');
+  placeHelpers(home, { 'pi-agent-shared-session.mjs': fixture('v0.2.21/pi-agent-shared-session.mjs') });
+  fs.symlinkSync(mine, path.join(home, 'bin/pi-agent-share-state.mjs'));
+  ok(wireHelpers(home), 'wire over a symlink');
+  assertGuarded(home);
+  assert.equal(fs.readFileSync(mine, 'utf8'), '// my own copy\n');
+  const history = path.join(home, '.shared-helper-history');
+  const links = fs.readdirSync(history).filter(name => name.startsWith('link-'))
+    .map(name => path.join(history, name, 'before-pi-agent-share-state.mjs')).filter(file => fs.existsSync(file));
+  assert.equal(links.length, 1);
+  assert.equal(fs.readlinkSync(links[0]), mine);
+  const entries = sharedEntries(home);
+  ok(wireHelpers(home), 'second wire');
+  assert.deepEqual(sharedEntries(home), entries);
+});
+
+// A default installation upgraded from v0.2.21 replaces both stock helpers in
+// its first wire. Stop that wire after each file-system change it makes (as
+// Ctrl-C or a closed SSH session would), then recover.
+const claimed = (home, name) => {
+  const history = path.join(home, '.shared-helper-history');
+  return fs.existsSync(history) && fs.readdirSync(history).some(id => fs.existsSync(path.join(history, id, 'claim-' + name)));
+};
+test('shared-recover finishes a wire stopped at any step on an Antigravity installation', t => {
+  const stock = {
+    'pi-agent-share-state.mjs': fixture('v0.2.21/pi-agent-share-state.mjs'),
+    'pi-agent-shared-session.mjs': fixture('v0.2.21/pi-agent-shared-session.mjs'),
+  };
+  const hook = path.join(tmp, 'stop-after.cjs');
+  fs.writeFileSync(hook, `const fs=require('node:fs');const at=Number(process.env.STOP_AFTER);let n=0;
+for (const k of ['renameSync','linkSync','writeFileSync','mkdirSync','mkdtempSync','unlinkSync','rmSync','rmdirSync','symlinkSync','copyFileSync']) {
+  const f=fs[k];fs[k]=function(...a){const v=f.apply(this,a);if(++n===at)process.exit(97);return v;};
+}\n`);
+  const options = ((process.env.NODE_OPTIONS || '') + ' --require ' + hook).trim();
+  const outcomes = [];
+  for (let at = 1; ; at++) {
+    assert.ok(at < 100, 'wire never finished');
+    const home = antigravityHome('wire-stop-' + at);
+    placeHelpers(home, stock);
+    const runtime = digest(path.join(home, 'shared-runtime/package.json'));
+    const marker = path.join(home, '.shared-runtime-update');
+    const stopped = wireHelpers(home, { NODE_OPTIONS: options, STOP_AFTER: String(at) });
+    if (stopped.status === 0) break;
+    assert.equal(stopped.status, 97, stopped.stderr);
+    const label = 'stop ' + at;
+    if (!fs.existsSync(marker)) outcomes.push('archived');
+    else if (Object.keys(stock).some(name => claimed(home, name) && !fs.existsSync(path.join(home, 'bin', name)))) {
+      // Recorded as published, but missing: a stop before the link, or a
+      // deletion after it. Recovery cannot tell them apart and changes nothing.
+      const before = sharedEntries(home);
+      const r = run(home, ['shared-recover']);
+      assert.equal(r.status, 1, label);
+      assert.deepEqual(sharedEntries(home), before, label);
+      outcomes.push('refused');
+      continue;
+    } else {
+      const r = ok(run(home, ['shared-recover']), 'recover after ' + label);
+      assert.ok(!fs.existsSync(marker), label);
+      outcomes.push(r.events.at(-1)?.phase);
+    }
+    ok(wireHelpers(home), 'wire after ' + label);
+    assertGuarded(home);
+    const kept = historyFiles(home);
+    for (const [name, bytes] of Object.entries(stock))
+      assert.ok(kept.some(file => path.basename(file) === 'before-' + name && fs.readFileSync(file).equals(bytes)), label + ' ' + name);
+    assert.equal(digest(path.join(home, 'shared-runtime/package.json')), runtime, label);
+    const entries = sharedEntries(home);
+    ok(wireHelpers(home), 'second wire after ' + label);
+    assert.deepEqual(sharedEntries(home), entries, label);
+  }
+  t.diagnostic('outcomes by stop: ' + outcomes.join(','));
+  const count = phase => outcomes.filter(o => o === phase).length;
+  assert.ok(outcomes.length >= 20, outcomes.join(','));
+  assert.ok(count('refused') <= Object.keys(stock).length, outcomes.join(','));
+  assert.ok(count('update-released') && count('helpers-restored'), outcomes.join(','));
+  assert.equal(count('update-released') + count('helpers-restored') + count('refused') + count('archived'), outcomes.length,
+    outcomes.join(','));
+});
+
+test('shared-recover still refuses a helper gap whose journal was removed', () => {
+  const home = antigravityHome('wire-stop-no-journal');
+  const old = fixture('v0.2.21/pi-agent-share-state.mjs');
+  placeHelpers(home, { 'pi-agent-share-state.mjs': old, 'pi-agent-shared-session.mjs': fixture('v0.2.21/pi-agent-shared-session.mjs') });
+  const hook = path.join(tmp, 'stop-at-move.cjs');
+  fs.writeFileSync(hook, `const fs=require('node:fs');const move=fs.renameSync;
+fs.renameSync=function(a,b){const v=move(a,b);if(b.endsWith('/before-pi-agent-share-state.mjs'))process.exit(97);return v;};\n`);
+  const stopped = wireHelpers(home, { NODE_OPTIONS: ((process.env.NODE_OPTIONS || '') + ' --require ' + hook).trim() });
+  assert.equal(stopped.status, 97, stopped.stderr);
+  const marker = path.join(home, '.shared-runtime-update');
+  fs.unlinkSync(path.join(marker, 'helpers.json'));
+  const r = run(home, ['shared-recover']);
+  assert.equal(r.status, 1);
+  assert.ok(fs.existsSync(marker));
+  assert.ok(!fs.existsSync(path.join(home, 'bin/pi-agent-share-state.mjs')));
+  assert.ok(historyFiles(home).some(file => path.basename(file) === 'before-pi-agent-share-state.mjs' && fs.readFileSync(file).equals(old)));
+  assert.equal(wireHelpers(home).status, 1);
+});
+
 test('shared-release on an Antigravity installation names the separate home and downloads nothing', () => {
   const home = antigravityHome('antigravity-release');
   placeHelpers(home, { 'pi-agent-share-state.mjs': fixture('v0.2.7/pi-agent-share-state.mjs') });
@@ -310,13 +411,27 @@ test('shared-release with no cache downloads the official archive and checks it'
   assert.deepEqual(leftovers(home), []);
 });
 
-test('PI_OFFLINE=1 never reaches for the network', { skip: missing }, () => {
+// PI_OFFLINE=1 is about dependencies; the archive comes from
+// PI_AGENT_ASSET_CACHE, or is downloaded when that is not set.
+test('PI_OFFLINE=1 keeps the dependency install off the network', { skip: missing }, () => {
   const home = makeHome('offline');
   const empty = path.join(tmp, 'empty-npm-cache');
   fs.mkdirSync(empty, { recursive: true });
+  resetCurl();
   const r = run(home, ['shared-release', '0.1.6'], { PI_OFFLINE: '1', PI_AGENT_NPM_CACHE: empty });
   assert.equal(r.status, 1);
   assert.match(r.stdout + r.stderr, /ENOTCACHED|only-if-cached/);
+  assert.ok(!fs.existsSync(path.join(home, 'shared-runtime')));
+  assert.equal(curlCalls().length, 1);
+  const cache = path.join(tmp, 'offline-cache');
+  fs.mkdirSync(cache);
+  fs.copyFileSync(path.join(archives, archiveName('0.1.6')), path.join(cache, archiveName('0.1.6')));
+  resetCurl();
+  const cached = run(home, ['shared-release', '0.1.6'], { PI_OFFLINE: '1', PI_AGENT_NPM_CACHE: empty,
+    PI_AGENT_ASSET_CACHE: cache, FAKE_CURL: 'refuse' });
+  assert.equal(cached.status, 1);
+  assert.match(cached.stdout + cached.stderr, /ENOTCACHED|only-if-cached/);
+  assert.deepEqual(curlCalls(), []);
   assert.ok(!fs.existsSync(path.join(home, 'shared-runtime')));
 });
 
