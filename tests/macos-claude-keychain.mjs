@@ -50,9 +50,9 @@ const receipt = { mode: negative ? 'negative-control' : 'check', arch: process.a
 const sha8 = value => createHash('sha256').update(value.normalize('NFC')).digest('hex').slice(0, 8);
 const ownItem = `${USER_ITEM}-${sha8(path.join(fs.realpathSync(install), 'home/.claude'))}`;
 
-// The synthetic logins must not reach Anthropic: Claude Code may try to refresh a token it does not like, the server
-// answers invalid_grant to a made-up one, and Claude Code then empties the tokens in its item (measured on the first CI
-// run of this test). A proxy on a closed port makes every request fail before it leaves the runner.
+// The synthetic logins never reach Anthropic: if Claude Code tried to refresh a made-up token, the server's
+// invalid_grant would make it empty the tokens in its item (its dead-token handling, read in the binary). A proxy on a
+// closed port makes every request fail before it leaves the runner.
 const offline = 'http://127.0.0.1:9';
 const base = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LANG: 'en_US.UTF-8', USER, LOGNAME: USER, TMPDIR: tmp,
   DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', NO_COLOR: '1',
@@ -110,6 +110,10 @@ const request = (socketPath, route, { method = 'GET', headers = {}, body } = {})
 
 const swapped = [];
 let originalDefault = null, originalList = null, accounts = null, link = null;
+// Each run starts with no saved logins in the install and leaves none behind: the negative control's sign-out saves
+// the user's login there (what the older release does), which must not reach the next run.
+const store = path.join(install, 'data/ai-accounts'), storeAside = path.join(root, 'ai-accounts-before');
+if (fs.existsSync(store)) fs.renameSync(store, storeAside);
 try {
   // An older release's files, for the negative control.
   if (negative) {
@@ -266,6 +270,8 @@ try {
   receipt.error = { name: error.name, message: String(error.message).slice(0, 600) }; process.exitCode = 1;
 } finally {
   try { accounts?.close(); } catch {}
+  fs.rmSync(store, { recursive: true, force: true });
+  if (fs.existsSync(storeAside)) fs.renameSync(storeAside, store);
   for (const [backup, target] of swapped) { fs.copyFileSync(backup, target); fs.chmodSync(target, fs.statSync(backup).mode & 0o777); }
   if (link) fs.rmSync(link, { force: true });
   // The runner's own keychain settings back, last.
