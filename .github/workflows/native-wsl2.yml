@@ -1,0 +1,25 @@
+name: Native v0.2.21 on Windows WSL2
+'on':
+  push:
+    branches: ['test/wsl2-native-0221-20261221']
+    paths:
+      - '.github/workflows/native-wsl2.yml'
+      - 'tests/wsl2-ci/**'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    if: github.repository == 'WOOWTECH/Woow_native_os_pi_agent' && github.event.repository.private == false
+    runs-on: windows-2025
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Test the published kit in a disposable Ubuntu 24.04 distro
+        env:
+          TEST_RUNNER: ${{ runner.environment }}
+        shell: pwsh
+        run: python -I -B -u tests/wsl2-ci/windows.py
