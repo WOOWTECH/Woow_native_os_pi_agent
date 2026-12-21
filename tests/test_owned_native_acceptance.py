@@ -1052,8 +1052,12 @@ class ScenarioTests(unittest.TestCase):
 
     def test_source_lock_substitution_and_mode_rejected(self):
         source = mod.verify_source(HERE.parent)['files']
-        self.assertEqual(len(source), 50)
+        self.assertEqual(len(source), 68)
         self.assertIn('lib/node-rename-noreplace.sh', {row['path'] for row in source})
+        # 0.2.22: the official shared Runtime modules and the AI accounts patch and page files are installer inputs.
+        for name in ('lib/shared-runtime.mjs', 'lib/shared-helpers.mjs', 'lib/shared-releases.json', 'rootfs/pi-web/native-ai-accounts.patch',
+                     'rootfs/lib/pi-ai-accounts/store.mjs', 'rootfs/share/pi-ai-accounts/index.html'):
+            self.assertIn(name, {row['path'] for row in source})
         self.assertIn('rootfs/bin/pi-web-rotate-preview.mjs', {row['path'] for row in source})
         self.assertIn('rootfs/bin/omnigent-agy-onboarding-patch.py', {row['path'] for row in source})
         with tempfile.TemporaryDirectory() as raw:
