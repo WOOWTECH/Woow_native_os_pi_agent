@@ -43,15 +43,6 @@ jobs:
       - name: One Omnigent release in every place that names it
         timeout-minutes: 10
         run: /bin/bash tests/omnigent-pin-consistency.sh
-      # Settings › AI 帳號: Claude Code keeps its tokens in the keychain on macOS (rootfs/lib/pi-ai-accounts/keychain.mjs). With
-      # AI_ACCOUNTS_REAL_KEYCHAIN=1 the keychain suite uses the real /usr/bin/security and a temporary keychain made for the run
-      # (synthetic items only; the login keychain is not touched). /private/tmp: the per-user TMPDIR is too long for the sockets.
-      - name: AI accounts page and the real macOS keychain (temporary keychain, synthetic items)
-        timeout-minutes: 10
-        env:
-          AI_ACCOUNTS_REAL_KEYCHAIN: '1'
-          TMPDIR: /private/tmp
-        run: node --test tests/ai-accounts.test.mjs tests/ai-accounts-disabled.test.mjs tests/ai-accounts-contain.test.mjs tests/ai-accounts-keychain.test.mjs tests/ai-accounts-native.test.mjs
       - name: Complete scoped install and credential-free lifecycle
         env:
           NATIVE_MAC_ARCH: ${{ matrix.arch }}
@@ -75,3 +66,56 @@ jobs:
           if-no-files-found: error
       - name: Native pkg payload preservation (unsigned, no installation)
         run: bash tests/build-macos-pkg.sh
+
+  # Settings › AI 帳號 on macOS (docs/AI-ACCOUNTS.md), apart from the installer so that it reports on its own. Claude Code
+  # keeps its tokens in the keychain on macOS (rootfs/lib/pi-ai-accounts/keychain.mjs): with AI_ACCOUNTS_REAL_KEYCHAIN=1 the
+  # keychain suite uses the real /usr/bin/security and a temporary keychain made for the run (synthetic items only; the login
+  # keychain is not touched). Then Pi Web built from source as the piweb stage builds it, checked over HTTP with its Claude Code
+  # tokens in a temporary keychain. /private/tmp: the per-user TMPDIR is too long for the Unix sockets.
+  ai-accounts:
+    name: AI accounts / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    env:
+      TMPDIR: /private/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+      - name: AI accounts page and the real macOS keychain (temporary keychain, synthetic items)
+        timeout-minutes: 10
+        env:
+          AI_ACCOUNTS_REAL_KEYCHAIN: '1'
+        run: node --test tests/ai-accounts.test.mjs tests/ai-accounts-disabled.test.mjs tests/ai-accounts-contain.test.mjs tests/ai-accounts-keychain.test.mjs tests/ai-accounts-native.test.mjs
+      - name: Pi Web 0.10.0 with the combined adapter and the AI accounts patch, as the piweb stage builds it
+        timeout-minutes: 25
+        run: |
+          . lib/pins.sh
+          src="$RUNNER_TEMP/pi-web"
+          git init -q "$src"
+          git -C "$src" fetch --depth=1 "$PIN_PI_WEB_REPO" "$PIN_PI_WEB_REF"
+          git -C "$src" checkout --detach -q FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = "$PIN_PI_WEB_REF"
+          echo "$PIN_OMNIGENT_PLUGIN_SHA256  candidate-packages/woowtech-pi-omnigent-plugin-$PIN_OMNIGENT_PLUGIN_VERSION.tgz" | shasum -a 256 -c
+          tar -xOf "candidate-packages/woowtech-pi-omnigent-plugin-$PIN_OMNIGENT_PLUGIN_VERSION.tgz" package/integrations/pi-web/combined.adapter.patch > "$RUNNER_TEMP/combined.adapter.patch"
+          echo "$PIN_OMNIGENT_UI_SHA256  $RUNNER_TEMP/combined.adapter.patch" | shasum -a 256 -c
+          echo "$PIN_AI_ACCOUNTS_PATCH_SHA256  rootfs/pi-web/native-ai-accounts.patch" | shasum -a 256 -c
+          git -C "$src" apply "$RUNNER_TEMP/combined.adapter.patch"
+          git -C "$src" apply "$PWD/rootfs/pi-web/native-ai-accounts.patch"
+          cd "$src"
+          npm ci --include=dev --no-audit --no-fund
+          NEXT_TELEMETRY_DISABLED=1 npm run build
+      - name: Settings › AI 帳號 in that build over HTTP (Claude Code tokens in a temporary keychain)
+        timeout-minutes: 10
+        run: PIWEB_TREE="$RUNNER_TEMP/pi-web" node --test --test-timeout=240000 tests/ai-accounts-piweb-live.mjs
