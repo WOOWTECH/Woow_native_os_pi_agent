@@ -96,9 +96,32 @@ def run(wsl, name, work):
                     and b'ERR_CONNECTION_' not in dom.stdout, 'EDGE_DOM')
             print(f'Edge loaded Pi Web in round {attempt}')
         finally:
-            sp.run([wsl, '--terminate', name], timeout=50, check=True)
+            sp.run([wsl, '--terminate', name], stdout=sp.DEVNULL, timeout=50, check=True)
             server.wait(timeout=30)
         require(not windows_http(), 'SERVICE_SURVIVED_TERMINATE')
+    # The separately installed application must also survive a distro restart
+    # via its own service units. Keep only a root sleep process open for WSL.
+    setup = (HERE / 'services.sh').read_bytes().replace(b'\r\n', b'\n')
+    root = guest('root')
+    sp.run(root + script + ['configure'], input=setup, timeout=90, check=True)
+    sp.run([wsl, '--terminate', name], stdout=sp.DEVNULL, timeout=50, check=True)
+    for phase in ('provision', 'observe'):
+        print('Testing systemd services', phase)
+        holder = sp.Popen(root + ['/bin/sleep', '360'], stdin=sp.DEVNULL)
+        try:
+            sp.run(root + script + [phase], input=setup, timeout=310, check=True)
+            require(holder.poll() is None, 'HOLDER_EXITED')
+            require(windows_http(), 'SYSTEMD_WINDOWS_HTTP')
+            print('Windows verified systemd service', phase, *ROUTES)
+        finally:
+            sp.run([wsl, '--terminate', name], stdout=sp.DEVNULL, timeout=50, check=True)
+            holder.wait(timeout=30)
+        require(not windows_http(), 'SERVICE_SURVIVED_TERMINATE')
+    # Preserve the scope of the original receipt, which covers only the owned scenario.
+    result['separateInstall'] = dict(antigravityVersion='1.5.25', installStages=11,
+                                     systemdAutoStartAfterDistroRestart=True,
+                                     units=['pi-web.service', 'woow-native-connection.service'],
+                                     restartCounts=[0, 0], windowsHttpRounds=4)
     result.update(windowsWslVersion=2, windowsHttpRoutes=list(ROUTES), edgeLoads=2,
                   distroRestart=True, persistentServiceTested=False, ubuntuImageSha256=IMAGE_SHA)
     return result
@@ -125,7 +148,7 @@ def main():
             result = run(wsl, name, work)
         finally:
             # Never touch any other distro or the global WSL VM.
-            sp.run([wsl, '--unregister', name], timeout=90, check=True)
+            sp.run([wsl, '--unregister', name], stdout=sp.DEVNULL, timeout=90, check=True)
     result['distroRemoved'] = True
     receipt = json.dumps(result, sort_keys=True)
     print('WSL2_RESULT', receipt)

@@ -8,7 +8,8 @@ if [[ $1 == prepare ]]; then
     apt-get -o Acquire::Retries=3 update -qq
     apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
         ca-certificates curl git gnupg jq openssh-client xz-utils build-essential \
-        python3 python3-venv python3-pip util-linux tmux procps >/dev/null
+        python3 python3-venv python3-pip util-linux tmux procps \
+        systemd systemd-sysv dbus-user-session >/dev/null
     useradd --create-home --shell /bin/bash tester
     exit 0
 fi
@@ -34,7 +35,7 @@ export PI_AGENT_PIWEB_ARTIFACT="$HOME/web.tar.gz"
 case "$1" in
     install)
         cd kit
-        for stage in node fetch piweb clis shared paseo omnigent wire; do
+        for stage in preflight node fetch piweb clis shared paseo omnigent wire antigravity; do
             echo "Separate web install $stage"
             /bin/bash ./install.sh "$stage" >"$HOME/installation.log" 2>&1
         done
