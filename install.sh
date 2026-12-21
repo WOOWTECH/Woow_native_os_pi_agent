@@ -549,7 +549,7 @@ piweb_from_artifact() {
   # The same assertion the source build makes: the settings routes must exist,
   # or the Omnigent/Paseo tabs silently will not be there.
   local w="$PA_PIWEB_DIR/lib/node_modules/@agegr/pi-web"
-  for f in .next/BUILD_ID .next/server/app/omnigent/page.js .next/server/app/paseo/setup/page.js; do
+  for f in .next/BUILD_ID .next/server/app/omnigent/page.js .next/server/app/paseo/setup/page.js .next/server/app/ai-accounts/route.js .next/server/app/api/ai-accounts/route.js; do
     [ -e "$w/$f" ] || die "prebuilt pi-web is missing $f — rebuild the artifact"
   done
   log "prebuilt pi-web installed"
@@ -564,6 +564,10 @@ stage_piweb() {
   log "stage piweb — build pi-web $PIN_PI_WEB_VERSION @ ${PIN_PI_WEB_REF:0:12} + settings patch"
   local patch="$PA_PLUGINS_DIR/pi-omnigent-plugin/integrations/pi-web/combined.adapter.patch"
   [ -f "$patch" ] || die "run 'fetch' first (settings patch not present)"
+  # Native's own patch on top of the combined adapter: Settings › AI 帳號 (docs/AI-ACCOUNTS.md).
+  local ai_patch="$HERE/rootfs/pi-web/native-ai-accounts.patch"
+  [ -f "$ai_patch" ] || die "rootfs/pi-web/native-ai-accounts.patch is missing from $HERE"
+  [ "$(sha256_of "$ai_patch")" = "$PIN_AI_ACCOUNTS_PATCH_SHA256" ] || die "native-ai-accounts.patch sha256 differs from PIN_AI_ACCOUNTS_PATCH_SHA256"
   # The source build needs git and a compiler. On macOS both come only with the
   # Command Line Tools; without them /usr/bin/git is a stub that opens an
   # installer dialog and fails, which reads as a broken install. Say so plainly.
@@ -580,6 +584,8 @@ stage_piweb() {
     [ "$(git rev-parse HEAD)" = "$PIN_PI_WEB_REF" ] || die "pi-web ref mismatch"
     git apply --check "$patch" || die "settings patch does not apply to this pi-web ref"
     git apply "$patch"
+    git apply --check "$ai_patch" || die "AI accounts patch does not apply on top of the settings patch"
+    git apply "$ai_patch"
     log "patch applied; npm ci (dev) — this pulls the toolchain, a few minutes"
     NODE_ENV=development PA_NPM ci --include=dev --no-audit --no-fund
     # CIRCLE_NODE_TOTAL is what Next.js sizes its static-generation worker pool
@@ -590,7 +596,7 @@ stage_piweb() {
     log "npm run build (Next.js) — $workers worker(s), ${heap}MiB heap cap (host has $(pa_ram_mib)MiB RAM)"
     NEXT_TELEMETRY_DISABLED=1 CIRCLE_NODE_TOTAL="$workers" \
       NODE_OPTIONS="--max-old-space-size=$heap" PA_NPM run build
-    for f in .next/BUILD_ID .next/server/app/omnigent/page.js .next/server/app/paseo/setup/page.js .next/server/app/api/omnigent/route.js; do
+    for f in .next/BUILD_ID .next/server/app/omnigent/page.js .next/server/app/paseo/setup/page.js .next/server/app/api/omnigent/route.js .next/server/app/ai-accounts/route.js .next/server/app/api/ai-accounts/route.js; do
       [ -e "$f" ] || die "expected built artifact missing: $f (settings routes did not compile)"
     done
     log "settings routes compiled (omnigent + paseo pages present)"
@@ -952,6 +958,16 @@ stage_wire() {
   # refuses to start pi-web, so fail here, where the cause is obvious, and not at the first service start.
   [ -x "$PA_BIN_DIR/pi-web-rotate-preview.mjs" ] \
     || die "pi-web-rotate-preview.mjs was not installed (is rootfs/bin/pi-web-rotate-preview.mjs missing from $HERE?); pi-web refuses to start without it -- docs/OPERATIONS-GOTCHAS.md section 23"
+  # Settings › AI 帳號 (docs/AI-ACCOUNTS.md): the page server that Pi Web starts inside its own process (the
+  # native-ai-accounts Pi Web patch loads lib/pi-ai-accounts/native.mjs at startup), and the page it serves.
+  # Read once at Pi Web's start, so replacing them under a running Pi Web takes effect at the next start.
+  mkdir -p "$PI_AGENT_HOME/lib/pi-ai-accounts" "$PI_AGENT_HOME/share/pi-ai-accounts"
+  for f in store.mjs login.mjs server.mjs disabled.mjs keychain.mjs native.mjs; do
+    install -m 0644 "$HERE/rootfs/lib/pi-ai-accounts/$f" "$PI_AGENT_HOME/lib/pi-ai-accounts/$f"
+  done
+  for f in index.html app.js style.css; do
+    install -m 0644 "$HERE/rootfs/share/pi-ai-accounts/$f" "$PI_AGENT_HOME/share/pi-ai-accounts/$f"
+  done
   # Host name: the plugin patch (also applied by `fetch`; a no-op when already
   # there, which is what makes this cover an install fetched before it existed)
   # and a unique default name when the install has none. An existing name is

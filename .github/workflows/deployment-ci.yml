@@ -189,3 +189,59 @@ jobs:
           name: upgrade-rehearsal-logs
           path: ${{ runner.temp }}/upgrade-rehearsal-*/logs
           retention-days: 7
+
+  # Settings › AI 帳號 (docs/AI-ACCOUNTS.md). The page's own suites, then Pi Web built the way the piweb stage builds it (the
+  # pinned source, the combined adapter, rootfs/pi-web/native-ai-accounts.patch), then that build started with stand-in CLIs and
+  # checked over HTTP and in a browser (the runner's Google Chrome). Its own job: the Pi Web build takes some minutes and about
+  # 2 GB of disk, and nothing here depends on the other jobs.
+  ai-accounts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+      - name: AI accounts page, contained link writes, keychain backend (stand-in security) and the native start
+        timeout-minutes: 10
+        run: node --test tests/ai-accounts.test.mjs tests/ai-accounts-disabled.test.mjs tests/ai-accounts-contain.test.mjs tests/ai-accounts-keychain.test.mjs tests/ai-accounts-native.test.mjs
+      - name: Pi Web 0.10.0 with the combined adapter and the AI accounts patch, as the piweb stage builds it
+        timeout-minutes: 25
+        run: |
+          . lib/pins.sh
+          src="$RUNNER_TEMP/pi-web"
+          git init -q "$src"
+          git -C "$src" fetch --depth=1 "$PIN_PI_WEB_REPO" "$PIN_PI_WEB_REF"
+          git -C "$src" checkout --detach -q FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = "$PIN_PI_WEB_REF"
+          echo "$PIN_OMNIGENT_PLUGIN_SHA256  candidate-packages/woowtech-pi-omnigent-plugin-$PIN_OMNIGENT_PLUGIN_VERSION.tgz" | sha256sum --check --strict
+          tar -xOf "candidate-packages/woowtech-pi-omnigent-plugin-$PIN_OMNIGENT_PLUGIN_VERSION.tgz" package/integrations/pi-web/combined.adapter.patch > "$RUNNER_TEMP/combined.adapter.patch"
+          echo "$PIN_OMNIGENT_UI_SHA256  $RUNNER_TEMP/combined.adapter.patch" | sha256sum --check --strict
+          echo "$PIN_AI_ACCOUNTS_PATCH_SHA256  rootfs/pi-web/native-ai-accounts.patch" | sha256sum --check --strict
+          git -C "$src" apply --check "$RUNNER_TEMP/combined.adapter.patch"
+          git -C "$src" apply "$RUNNER_TEMP/combined.adapter.patch"
+          git -C "$src" apply --check "$PWD/rootfs/pi-web/native-ai-accounts.patch"
+          git -C "$src" apply "$PWD/rootfs/pi-web/native-ai-accounts.patch"
+          cd "$src"
+          npm ci --include=dev --no-audit --no-fund
+          node --experimental-strip-types --test lib/settings-navigation.test.mjs components/SettingsPanel.test.mjs
+          NEXT_TELEMETRY_DISABLED=1 npm run build
+          for f in .next/server/app/ai-accounts/route.js '.next/server/app/ai-accounts/[file]/route.js' .next/server/app/api/ai-accounts/route.js; do test -f "$f"; done
+      - name: Settings › AI 帳號 in that build over HTTP (Host, password, token, logins, contained links, stop with Pi Web)
+        timeout-minutes: 10
+        run: PIWEB_TREE="$RUNNER_TEMP/pi-web" node --test --test-timeout=240000 tests/ai-accounts-piweb-live.mjs
+      - name: Settings › AI 帳號 in that build in a browser (desktop and phone widths)
+        timeout-minutes: 10
+        run: |
+          npm install --prefix "$RUNNER_TEMP/playwright" --no-audit --no-fund playwright-core@1.55.0
+          PIWEB_TREE="$RUNNER_TEMP/pi-web" PLAYWRIGHT_MODULE="$RUNNER_TEMP/playwright/node_modules/playwright-core/index.mjs" \
+            CHROMIUM_EXECUTABLE="$(command -v google-chrome)" EVIDENCE_DIR="$RUNNER_TEMP/ai-accounts-evidence" \
+            node --test --test-timeout=240000 tests/ai-accounts-piweb-browser.mjs
+      - name: Screenshots of the tab
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-accounts-screenshots
+          path: ${{ runner.temp }}/ai-accounts-evidence
+          if-no-files-found: ignore
+          retention-days: 7

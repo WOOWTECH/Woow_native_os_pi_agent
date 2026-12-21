@@ -142,6 +142,12 @@ try {
   delete env.PI_AGENT_PIWEB_ARTIFACT;
   receipt.releaseArtifact = { sha256: sha(artifact),
     manifest: read(path.join(install, 'piweb/pi-agent-artifact.json')), installed: true };
+  // The workflow runs Settings › AI 帳號 against this same macOS build afterwards (tests/ai-accounts-piweb-live.mjs).
+  if (process.env.NATIVE_MAC_PIWEB_COPY) fs.copyFileSync(artifact, path.resolve(process.env.NATIVE_MAC_PIWEB_COPY));
+  // The page server and the page the wire stage installed, where Pi Web loads them from.
+  for (const file of ['lib/pi-ai-accounts/native.mjs', 'lib/pi-ai-accounts/keychain.mjs', 'share/pi-ai-accounts/index.html'].map(name => path.join(install, name))) {
+    assert.ok(fs.statSync(file).isFile(), file);
+  }
   assert.equal(run(node, ['--version']), `v${pins.PIN_NODE_VERSION}`);
   const sdk = path.join(install, 'piweb/lib/node_modules/@agegr/pi-web');
   assert.equal(read(path.join(sdk, 'package.json')).version, pins.PIN_PI_WEB_VERSION);
