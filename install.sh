@@ -1242,7 +1242,7 @@ main() {
       shared_installer recover ""
       return ;;
   esac
-  for s in "${stages[@]}"; do
+  for s in "$@"; do
     case "$s" in shared-release|shared-rollback|shared-recover) die "shared maintenance must run alone" ;; esac
   done
   case "$setting" in auto|install|skip) ;; *) die "PI_AGENT_ANTIGRAVITY must be auto, install, or skip" ;; esac
