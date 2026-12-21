@@ -102,10 +102,10 @@
     },
     {
       "path": "lib/shared-runtime.mjs",
-      "bytes": 35953,
+      "bytes": 36367,
       "mode": 420,
-      "sha256": "2051d3da6fbd00c76ed998e8f057b69f5e848ff05086cd7231cce02fae4800e4",
-      "gitBlob": "0471b5ef660a80fe1a238ff551eac47d3e8971e6"
+      "sha256": "495572b479b919b85af1de49f6fcb8ada05a02cbad4ebd1d196651245d6be633",
+      "gitBlob": "ac2496eabd2530b3b0dad5ca86889f7a5118a58f"
     },
     {
       "path": "lib/shared-source.mjs",
@@ -158,10 +158,10 @@
     },
     {
       "path": "rootfs/bin/claude",
-      "bytes": 3100,
+      "bytes": 3408,
       "mode": 493,
-      "sha256": "0aa99e8bdd80144b2a0c2ad186d1dde31651566d369f36b3fb52e0cd27d81d1c",
-      "gitBlob": "1e3a1766eb6f10efe2172f30799c8ed34acc3474"
+      "sha256": "cfe213dde020d57857f43d3c39c9eb9adb3a03f0ddb4bd48da8c17f72529e6c4",
+      "gitBlob": "9f0d287e1d59231a67faa4cc239a8c3ea4e82bee"
     },
     {
       "path": "rootfs/bin/codex",
@@ -305,10 +305,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent-env.sh",
-      "bytes": 6200,
+      "bytes": 7563,
       "mode": 420,
-      "sha256": "bd22893a6f432728e75e49e343dd957941ee9145bd6e66fb4616a7981248921f",
-      "gitBlob": "ecb5fc3bc0f42e62c8658f5bae856ce2340b4fa7"
+      "sha256": "38ca6f705fe2fd7f7cc3185bd490679c863c36810353e9f4248e67a8d7825091",
+      "gitBlob": "4f2492e08aab06b2fb0d4c2c1293a9c0718321b3"
     },
     {
       "path": "rootfs/bin/pi-agent-host-name",
@@ -410,10 +410,10 @@
     },
     {
       "path": "rootfs/lib/pi-ai-accounts/keychain.mjs",
-      "bytes": 7375,
+      "bytes": 9454,
       "mode": 420,
-      "sha256": "50a916f230e06fcf67a4f7b7023ac1343cff0d6612acb053c51067ecd1c0ae7f",
-      "gitBlob": "b031619a7a0c247732b7f926196e97851e5340bf"
+      "sha256": "b03a0ecc46f3ec3691bf225ed395d04ff3c4439e10a32131d6db258adb03b4f2",
+      "gitBlob": "9fba77927c525258c8e91ec6e3f5ad7d19c0a40c"
     },
     {
       "path": "rootfs/lib/pi-ai-accounts/login.mjs",
@@ -424,10 +424,10 @@
     },
     {
       "path": "rootfs/lib/pi-ai-accounts/native.mjs",
-      "bytes": 6953,
+      "bytes": 8454,
       "mode": 420,
-      "sha256": "d93c1357cbc759f94c7f50e9e8b4823c049cae77fab48eac28067731655bd450",
-      "gitBlob": "ee2bcdd939b39e000870bf14bc71394a04f394df"
+      "sha256": "a161f32d4a14d9bb0240ae6ca5173db9ecd17eebb2f2cdddf04df34f27625e70",
+      "gitBlob": "d289667f5d482a40abb52e4d68419b5d21066590"
     },
     {
       "path": "rootfs/lib/pi-ai-accounts/server.mjs",

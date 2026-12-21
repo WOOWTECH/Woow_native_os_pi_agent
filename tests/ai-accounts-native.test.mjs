@@ -7,12 +7,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { startNativeAccounts, nativeLayout } from '../rootfs/lib/pi-ai-accounts/native.mjs';
-import { codexAuth, installFakeClis } from './ai-accounts-fixtures.mjs';
+import { codexAuth, installFakeClis, installKeychainClaude } from './ai-accounts-fixtures.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..');
+// AI_ACCOUNTS_REAL_KEYCHAIN=1 on a Mac (the macos-installer workflow): the macOS tests below use the real /usr/bin/security
+// and a temporary keychain made for the run, with synthetic items only. Otherwise tests/fixtures/fake-security.mjs.
+const REAL = process.env.AI_ACCOUNTS_REAL_KEYCHAIN === '1';
+if (REAL) assert.equal(process.platform, 'darwin', 'AI_ACCOUNTS_REAL_KEYCHAIN=1 needs macOS');
 const consoleError = console.error;
 const logged = [];
 console.error = (...args) => { logged.push(args.map(String).join(' ')); };
@@ -185,4 +190,145 @@ test('macOS: the Claude Code backend is the login keychain unless one is given',
   assert.deepEqual(calls, [f.scoped]);
   const status = await api(f);
   assert.equal(status.json.providers.find(p => p.key === 'claude').active, null);
+});
+
+// ------------------------------------------------------------------------------------------------------------------
+// macOS, finding K1 of the 0.2.22 acceptance: the page must never change or delete the Mac user's own Claude Code login,
+// the keychain item "Claude Code-credentials" of the account $USER (the one Claude Code uses without
+// CLAUDE_SECURESTORAGE_CONFIG_DIR and CLAUDE_CONFIG_DIR). The install has an item of its own, named after
+// <real PI_AGENT_HOME>/home/.claude; pi-agent-env.sh hands that name to every Claude Code of the install.
+
+/** A keychain of the test's own: the real security with a temporary keychain file, or the stand-in with a JSON file. */
+function testKeychain(t, root) {
+  const k = { user: 'pi-agent-test' };
+  if (REAL) {
+    k.security = '/usr/bin/security';
+    k.keychain = path.join(root, 'native-test.keychain-db');
+    execFileSync(k.security, ['create-keychain', '-p', 'pi-agent-test-only', k.keychain]);
+    execFileSync(k.security, ['unlock-keychain', '-p', 'pi-agent-test-only', k.keychain]);
+    execFileSync(k.security, ['set-keychain-settings', k.keychain]);
+    t.after(() => spawnSync(k.security, ['delete-keychain', k.keychain]));
+    k.env = {};
+  } else {
+    k.security = path.join(root, 'security');
+    fs.writeFileSync(k.security, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(repo, 'tests/fixtures/fake-security.mjs'))} "$@"\n`, { mode: 0o755 });
+    k.keychain = path.join(root, 'test.keychain-db');
+    k.env = { FAKE_KEYCHAIN_DB: path.join(root, 'items.json'), FAKE_SECURITY_LOG: path.join(root, 'argv.log') };
+  }
+  /** The item's bytes as security itself prints them (undefined: no such item). */
+  k.raw = service => {
+    const result = spawnSync(k.security, ['find-generic-password', '-a', k.user, '-w', '-s', service, k.keychain], { encoding: 'utf8', env: { ...process.env, ...k.env } });
+    return result.status === 0 ? result.stdout : result.status === 44 ? undefined : assert.fail(`security exited ${result.status}`);
+  };
+  k.put = (service, value) => execFileSync(k.security, ['add-generic-password', '-U', '-a', k.user, '-s', service, '-w', value, k.keychain], { env: { ...process.env, ...k.env } });
+  k.services = () => REAL
+    ? [...execFileSync(k.security, ['dump-keychain', k.keychain], { encoding: 'utf8' }).matchAll(/"svce"<blob>="([^"]*)"/g)].map(m => m[1]).sort()
+    : Object.keys(JSON.parse(fs.readFileSync(k.env.FAKE_KEYCHAIN_DB, 'utf8'))).map(key => key.split('|')[1]).sort();
+  return k;
+}
+
+/** What rootfs/bin/pi-agent-env.sh exports as CLAUDE_SECURESTORAGE_CONFIG_DIR for this install on a Mac (uname says Darwin). */
+function itemFolderFromEnvSh(f) {
+  const sim = path.join(f.root, 'sim');
+  fs.mkdirSync(sim, { recursive: true });
+  fs.writeFileSync(path.join(sim, 'uname'), '#!/bin/sh\n[ "$1" = -s ] && { echo Darwin; exit 0; }\nexec /usr/bin/uname "$@"\n', { mode: 0o755 });
+  const out = execFileSync('/bin/bash', ['-c', '. "$1"; printf %s "${CLAUDE_SECURESTORAGE_CONFIG_DIR-unset}"', '-', path.join(repo, 'rootfs/bin/pi-agent-env.sh')],
+    { env: { PATH: `${sim}:/usr/bin:/bin`, PI_AGENT_HOME: f.home, HOME: f.real }, encoding: 'utf8' });
+  return out;
+}
+
+test('macOS: login, a second account, switch and sign-out on the page never touch the user\'s own Claude Code item', async t => {
+  const f = nativeInstall(t);
+  const k = testKeychain(t, f.root);
+  const USER_ITEM = 'Claude Code-credentials';
+  const userLogin = JSON.stringify({ claudeAiOauth: { accessToken: 'sentinel-user-own-token', refreshToken: 'sentinel-user-own-renewal', expiresAt: 4102444800000, scopes: ['user:inference'] } });
+  k.put(USER_ITEM, userLogin);
+  const before = k.raw(USER_ITEM);
+  assert.ok(before?.includes('sentinel-user-own-token'));
+  // The install's Claude Code, as pi-agent-env.sh starts it: the login stand-in honours CLAUDE_SECURESTORAGE_CONFIG_DIR
+  // as Claude Code does, so a login run that inherited it would save the new login in the install's item.
+  installKeychainClaude(path.join(f.home, 'clis/claude/node_modules/.bin/claude'), k);
+  const folder = itemFolderFromEnvSh(f);
+  assert.equal(folder, path.join(fs.realpathSync(f.home), 'home/.claude'), 'pi-agent-env.sh names the install\'s own folder on a Mac');
+  const own = `Claude Code-credentials-${createHash('sha256').update(folder.normalize('NFC')).digest('hex').slice(0, 8)}`;
+  const env = { ...f.env, ...k.env, USER: k.user, CLAUDE_SECURESTORAGE_CONFIG_DIR: folder };
+  const { createKeychainCredentials } = await import('../rootfs/lib/pi-ai-accounts/keychain.mjs');
+  // keychain.mjs as native.mjs loads it, pointed at this test's keychain.
+  const modules = { 'keychain.mjs': async () => ({ createKeychainCredentials: options => createKeychainCredentials({ ...options, security: k.security, keychain: k.keychain }) }),
+    'server.mjs': () => import('../rootfs/lib/pi-ai-accounts/server.mjs') };
+  const started = await startNativeAccounts({ env, platform: 'darwin', watchMs: 0, modules, storeOptions: { stableMs: 0, now: () => new Date(Date.now() + 2000) } });
+  t.after(() => started?.close());
+  assert.ok(started);
+  const until = async (predicate, label) => {
+    const began = Date.now();
+    for (;;) { const { json } = await api(f); if (predicate(json)) return json; if (Date.now() - began > 15000) throw new Error(`${label}: ${json.login?.phase} ${json.login?.code}`); await new Promise(r => setTimeout(r, 40)); }
+  };
+  const login = async who => {
+    assert.equal((await api(f, { action: 'login', provider: 'claude' })).status, 200);
+    await until(json => json.login?.phase === 'awaiting_code', 'waits for the code');
+    await api(f, { action: 'code', code: `GOOD-${who}#state` });
+    return until(json => json.login?.phase === 'done' || json.login?.phase === 'error', `login ${who}`);
+  };
+  const claude = async () => (await api(f)).json.providers.find(p => p.key === 'claude');
+  // A Mac upgraded from 0.2.21 whose Claude Code used the user's item: the install shows no login (nothing is copied).
+  assert.equal((await claude()).active, null, 'the user\'s own login is not the install\'s');
+  assert.equal((await login('A')).login.phase, 'done');
+  assert.equal(JSON.parse(k.raw(own)).claudeAiOauth.refreshToken, 'refresh-A-1', 'the login is in the install\'s own item');
+  assert.equal(k.raw(USER_ITEM), before, 'login: the user\'s item is unchanged');
+  assert.equal((await login('B')).login.phase, 'done');
+  assert.equal(JSON.parse(k.raw(own)).claudeAiOauth.refreshToken, 'refresh-B-1');
+  assert.equal(k.raw(USER_ITEM), before, 'second account: the user\'s item is unchanged');
+  const accounts = (await claude()).accounts;
+  assert.deepEqual(accounts.map(a => a.email).sort(), ['a@example.test', 'b@example.test'], 'only the two page logins are saved, never the user\'s');
+  assert.equal((await api(f, { action: 'switch', provider: 'claude', id: accounts.find(a => a.email === 'a@example.test').id })).status, 200);
+  assert.equal(JSON.parse(k.raw(own)).claudeAiOauth.refreshToken, 'refresh-A-1');
+  assert.equal(k.raw(USER_ITEM), before, 'switch: the user\'s item is unchanged');
+  assert.equal((await api(f, { action: 'deactivate', provider: 'claude', confirm: true })).status, 200);
+  assert.equal(k.raw(own), undefined, 'sign-out removes the install\'s own item');
+  assert.equal(k.raw(USER_ITEM), before, 'sign-out: the user\'s item is still there, byte for byte');
+  assert.equal((await claude()).active, null);
+  // The login runs left nothing behind: only the user's item remains.
+  for (let i = 0; i < 100 && fs.readdirSync(path.join(f.data, 'ai-accounts')).some(name => name.startsWith('.login-')); i++) await new Promise(r => setTimeout(r, 40));
+  assert.deepEqual(k.services(), [USER_ITEM]);
+  // No plaintext login was written anywhere in the install.
+  assert.equal(fs.existsSync(path.join(f.scoped, '.claude/.credentials.json')), false);
+});
+
+test('macOS: the page names the install\'s own item even when Pi Web was started without it, and refuses the user\'s', async t => {
+  const f = nativeInstall(t);
+  const k = testKeychain(t, f.root);
+  k.put('Claude Code-credentials', '{"claudeAiOauth":{"accessToken":"sentinel-user-own-token"}}');
+  const before = k.raw('Claude Code-credentials');
+  const seen = [];
+  const { createKeychainCredentials, keychainService } = await import('../rootfs/lib/pi-ai-accounts/keychain.mjs');
+  const modules = { 'keychain.mjs': async () => ({ createKeychainCredentials: options => { seen.push(options); return createKeychainCredentials({ ...options, security: k.security, keychain: k.keychain }); } }),
+    'server.mjs': () => import('../rootfs/lib/pi-ai-accounts/server.mjs') };
+  // A launcher that did not source the new pi-agent-env.sh: no CLAUDE_SECURESTORAGE_CONFIG_DIR at all (or an empty one).
+  for (const extra of [{}, { CLAUDE_SECURESTORAGE_CONFIG_DIR: '' }]) {
+    const started = await startNativeAccounts({ env: { ...f.env, ...k.env, USER: k.user, ...extra }, platform: 'darwin', watchMs: 0, modules, storeOptions: { stableMs: 0 } });
+    assert.ok(started);
+    const options = seen.at(-1);
+    assert.equal(options.env.CLAUDE_SECURESTORAGE_CONFIG_DIR, path.join(fs.realpathSync(f.home), 'home/.claude'));
+    assert.notEqual(keychainService(path.join(f.scoped, '.claude'), options.env), 'Claude Code-credentials');
+    assert.equal(options.ownItemOnly, true);
+    assert.deepEqual(options.containRoots, [f.home, f.data]);
+    assert.equal((await api(f)).json.providers.find(p => p.key === 'claude').active, null, 'the user\'s login is not shown as the install\'s');
+    started.close();
+  }
+  assert.equal(k.raw('Claude Code-credentials'), before);
+});
+
+test('a login run never inherits CLAUDE_SECURESTORAGE_CONFIG_DIR', async t => {
+  const f = nativeInstall(t);
+  const started = await start(t, f, { env: { ...f.env, CLAUDE_SECURESTORAGE_CONFIG_DIR: path.join(f.scoped, '.claude') } });
+  assert.ok(started);
+  // A stand-in that records its environment.
+  const bin = path.join(f.home, 'clis/claude/node_modules/.bin/claude');
+  fs.writeFileSync(bin, `#!/usr/bin/env node\nrequire('node:fs').writeFileSync(${JSON.stringify(path.join(f.logs, 'env.json'))}, JSON.stringify({ secure: process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR ?? null, dir: process.env.CLAUDE_CONFIG_DIR ?? null }));\nsetInterval(() => {}, 1000);\n`, { mode: 0o755 });
+  assert.equal((await api(f, { action: 'login', provider: 'claude' })).status, 200);
+  for (let i = 0; i < 300 && !fs.existsSync(path.join(f.logs, 'env.json')); i++) await new Promise(r => setTimeout(r, 20));
+  const seen = JSON.parse(fs.readFileSync(path.join(f.logs, 'env.json'), 'utf8'));
+  await api(f, { action: 'cancel' });
+  assert.equal(seen.secure, null);
+  assert.match(seen.dir, /\.login-/);
 });

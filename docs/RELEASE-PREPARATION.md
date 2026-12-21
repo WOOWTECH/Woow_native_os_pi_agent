@@ -35,13 +35,34 @@ Antigravity Runtime, Omnigent 0.23.0 and Paseo 0.18.1 are unchanged.
   prebuilt Pi Web receipt records the patch; a tree without its compiled
   routes is refused. `store.mjs` writes a login that `pi-agent-adopt-logins`
   linked to the user's own file as a regular file of the install
-  (`linkPolicy: 'contain'`). On macOS the Claude Code login is read from
-  and written to the keychain item that Claude Code 2.1.296 uses, which is
-  the user's own login (owner decision pending). `docs/AI-ACCOUNTS.md`.
+  (`linkPolicy: 'contain'`). `docs/AI-ACCOUNTS.md`.
+- **macOS: the install's Claude Code has a keychain item of its own.** The
+  first candidate read and wrote the item `Claude Code-credentials`, which
+  is the login of the Mac user's own Claude Code, so a switch or sign-out
+  on the page changed or deleted that login (acceptance finding K1). The
+  owner chose keychain support with isolation (round 2 of the 0.2.22
+  acceptance, 2026-12-22). `pi-agent-env.sh` now exports
+  `CLAUDE_SECURESTORAGE_CONFIG_DIR=<physical PI_AGENT_HOME>/home/.claude`
+  on a Mac, so every Claude Code of the install uses
+  `Claude Code-credentials-<sha256(that folder)[0:8]>` (Claude Code
+  2.1.296); the page uses the same item and refuses the user's item
+  outright; a session-home session keeps the user's own login. Verified on
+  the macOS runners, arm64 and x64, with synthetic logins in a temporary
+  keychain and the real Claude Code 2.1.296 (`tests/macos-claude-keychain.mjs`).
+  **After the upgrade, a Mac install whose Claude Code used the user's login
+  is signed out: sign in once on Settings › AI 帳號.** Nothing is copied
+  from the user's login.
+- **Fewer leftovers.** A `shared-rollback` with no previous version is
+  refused before it takes the update folder, so it no longer leaves a
+  `.shared-runtime-recovered-*` folder each time. The versions that
+  releases, rollbacks and recoveries keep (a full copy, about 112 MB, each)
+  are not removed automatically; README, section "Official shared
+  Runtime", says how to remove them by hand.
 - **Upgrade from 0.2.21.** Rerun `./install.sh` from the 0.2.22 checkout
   with the 0.2.22 Pi Web artifact. The installed Antigravity Runtime and
   user data stay; the stock helpers are replaced once and kept in
   `.shared-helper-history`; `data/ai-accounts` is created on first use.
+  On a Mac, sign in to Claude Code once on the AI 帳號 page (above).
 - **Way back.** Reinstall from the v0.2.21 tag with its own Pi Web
   artifact. It keeps `data/ai-accounts`, `lib/pi-ai-accounts`,
   `share/pi-ai-accounts` and `.shared-helper-history` and does not read

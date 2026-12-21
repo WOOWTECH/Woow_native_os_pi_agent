@@ -13,6 +13,11 @@
 // sets CLAUDE_CONFIG_DIR to its own folder, login.mjs) leaves its tokens in an item named after that folder,
 // which `discard` removes once the store has read it.
 //
+// A native install names its own item (CLAUDE_SECURESTORAGE_CONFIG_DIR, pi-agent-env.sh and native.mjs) and passes
+// ownItemOnly: the item a Claude Code without either variable uses -- the Mac user's own login, "Claude
+// Code-credentials" -- is then refused for every read, write and removal (KEYCHAIN_ITEM_REFUSED), and containRoots
+// keeps the plaintext file it removes next to a write inside the install (STORE_UNSAFE, before anything changes).
+//
 // Every call is given the .credentials.json path the CLI would use without a keychain; the folder of that path
 // decides the item. Tokens never reach a command line while they fit `security -i` (as Claude Code does it),
 // never a log or an error message: errors carry a code only.
@@ -23,6 +28,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 
 const NOT_FOUND = 44;
+/** The item of a Claude Code that has neither CLAUDE_CONFIG_DIR nor CLAUDE_SECURESTORAGE_CONFIG_DIR: the user's own. */
+export const DEFAULT_SERVICE = 'Claude Code-credentials';
 const INTERACTIVE_LIMIT = 4032; // the longest line `security -i` reads, as Claude Code counts it
 const LIMIT = 1024 * 1024;
 const fail = code => Object.assign(new Error(code), { code });
@@ -43,11 +50,22 @@ export function keychainService(folder, env = process.env) {
   const [plain, dir] = path.resolve(folder) === path.resolve(own)
     ? (secure !== undefined ? [!secure, secure] : [!env.CLAUDE_CONFIG_DIR, own])
     : [false, folder];
-  return `Claude Code-credentials${plain ? '' : `-${createHash('sha256').update(dir.normalize('NFC')).digest('hex').slice(0, 8)}`}`;
+  return `${DEFAULT_SERVICE}${plain ? '' : `-${createHash('sha256').update(dir.normalize('NFC')).digest('hex').slice(0, 8)}`}`;
 }
 
-export function createKeychainCredentials({ env = process.env, security = '/usr/bin/security', keychain = null, timeoutMs = 10_000 } = {}) {
+/** The real path of a folder, or of the nearest one that exists followed by the names still to be made. */
+function realFolder(value) {
+  try { return fs.realpathSync(value); } catch (error) { if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error; }
+  const parent = path.dirname(value);
+  if (parent === value) return null;
+  const base = realFolder(parent);
+  return base === null ? null : path.join(base, path.basename(value));
+}
+
+export function createKeychainCredentials({ env = process.env, security = '/usr/bin/security', keychain = null, timeoutMs = 10_000,
+  ownItemOnly = false, containRoots = null } = {}) {
   if (keychain !== null && (typeof keychain !== 'string' || !path.isAbsolute(keychain) || /["\\\n\r]/.test(keychain))) throw fail('INVALID_INPUT');
+  if (containRoots !== null && (!Array.isArray(containRoots) || !containRoots.length || !containRoots.every(root => typeof root === 'string' && path.isAbsolute(root)))) throw fail('INVALID_INPUT');
   const account = keychainAccount(env);
   const tail = keychain ? [keychain] : [];
   const run = (args, input) => {
@@ -55,7 +73,19 @@ export function createKeychainCredentials({ env = process.env, security = '/usr/
     if (result.error) throw fail('KEYCHAIN_UNAVAILABLE');
     return result;
   };
-  const item = file => keychainService(path.dirname(file), env);
+  const item = file => {
+    const service = keychainService(path.dirname(file), env);
+    if (ownItemOnly && service === DEFAULT_SERVICE) throw fail('KEYCHAIN_ITEM_REFUSED');
+    return service;
+  };
+  /** The plaintext file next to an item may only be removed inside containRoots. Checked before the item changes. */
+  const removable = file => {
+    if (containRoots === null) return file;
+    const folder = realFolder(path.dirname(file));
+    const inside = root => { const base = realFolder(root); return base !== null && folder !== null && (folder === base || folder.startsWith(base.endsWith(path.sep) ? base : base + path.sep)); };
+    if (!containRoots.some(inside)) throw fail('STORE_UNSAFE');
+    return file;
+  };
   const readFile = file => {
     let raw;
     try {
@@ -78,16 +108,17 @@ export function createKeychainCredentials({ env = process.env, security = '/usr/
     try { const value = JSON.parse(text); return value && typeof value === 'object' && !Array.isArray(value) ? value : null; } catch { return null; }
   }
   function remove(file) {
-    const result = run(['delete-generic-password', '-a', account, '-s', item(file), ...tail]);
+    const service = item(file), plaintext = removable(file);
+    const result = run(['delete-generic-password', '-a', account, '-s', service, ...tail]);
     if (result.status !== 0 && result.status !== NOT_FOUND) throw fail('KEYCHAIN_UNAVAILABLE');
-    fs.rmSync(file, { force: true });
+    fs.rmSync(plaintext, { force: true });
   }
   return {
     /** Claude Code's own order: the keychain item, then the file. */
     read(file) { const value = readItem(file); return value === undefined ? readFile(file) : value; },
     write(file, value) {
       const hex = Buffer.from(JSON.stringify(value), 'utf8').toString('hex');
-      const service = item(file);
+      const service = item(file), plaintext = removable(file);
       const quoted = [account, service, hex, ...tail].map(part => `"${part}"`);
       const line = `add-generic-password -U -a ${quoted[0]} -s ${quoted[1]} -X ${quoted[2]}${tail.length ? ` ${quoted[3]}` : ''}\n`;
       const result = line.length <= INTERACTIVE_LIMIT
@@ -95,7 +126,7 @@ export function createKeychainCredentials({ env = process.env, security = '/usr/
         : run(['add-generic-password', '-U', '-a', account, '-s', service, '-X', hex, ...tail]);
       if (result.status !== 0) throw fail('KEYCHAIN_UNAVAILABLE');
       // A file next to it would hide nothing (the keychain is read first) but would keep an old login on disk.
-      fs.rmSync(file, { force: true });
+      fs.rmSync(plaintext, { force: true });
     },
     remove,
     /** When the item last changed (the keychain's own modification date), else the file's. */

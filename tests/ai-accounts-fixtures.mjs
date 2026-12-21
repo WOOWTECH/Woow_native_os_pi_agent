@@ -66,3 +66,35 @@ export function installFakeClis(bin) {
   fs.writeFileSync(path.join(bin, 'codex'), fakeCodex, { mode: 0o755 });
   return { claude: path.join(bin, 'claude'), codex: path.join(bin, 'codex') };
 }
+
+/**
+ * A stand-in Claude Code `auth login` for macOS, as far as the keychain goes (Claude Code 2.1.296): the tokens go to
+ * the item it would use -- "Claude Code-credentials", plus "-" and the first 8 hex digits of sha256(folder, NFC) for
+ * CLAUDE_SECURESTORAGE_CONFIG_DIR when that is set (empty: no suffix), else for CLAUDE_CONFIG_DIR -- never to a
+ * file; the account block goes to $CLAUDE_CONFIG_DIR/.claude.json. `security` and `keychain` (null: the default
+ * keychain) say where. Written to `file` (0755).
+ */
+export function installKeychainClaude(file, { security, keychain = null }) {
+  const script = `#!/usr/bin/env node
+import fs from 'node:fs'; import path from 'node:path'; import readline from 'node:readline';
+import { createHash } from 'node:crypto'; import { execFileSync } from 'node:child_process';
+const dir = process.env.CLAUDE_CONFIG_DIR, secure = process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
+const named = secure !== undefined ? secure : dir;
+const service = 'Claude Code-credentials' + (named ? '-' + createHash('sha256').update(named.normalize('NFC')).digest('hex').slice(0, 8) : '');
+const account = /^[a-zA-Z0-9._-]+$/.test(process.env.USER || '') ? process.env.USER : 'claude-code-user';
+const files = ${JSON.stringify({ A: claudeFiles('A'), B: claudeFiles('B') })};
+if (process.env.FAKE_LOG_DIR) fs.writeFileSync(path.join(process.env.FAKE_LOG_DIR, 'claude-' + process.pid + '.json'), JSON.stringify({ pid: process.pid, dir, secure: secure ?? null, service }));
+process.stdout.write("If the browser didn't open, visit: https://claude.ai/oauth/authorize?abc=1&state=xyz\\nPaste code here if prompted > ");
+readline.createInterface({ input: process.stdin }).on('line', line => {
+  const match = /^GOOD-([AB])#state$/.exec(line);
+  if (!match) { process.stdout.write('Invalid code.\\nPaste code here if prompted > '); return; }
+  execFileSync(${JSON.stringify(security)}, ['add-generic-password', '-U', '-a', account, '-s', service, '-w', JSON.stringify(files[match[1]].credentials)${keychain ? `, ${JSON.stringify(keychain)}` : ''}]);
+  fs.writeFileSync(path.join(dir, '.claude.json'), JSON.stringify({ oauthAccount: files[match[1]].account }));
+  console.log('Login successful.'); process.exit(0);
+});
+`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, script, { mode: 0o755 });
+  fs.chmodSync(file, 0o755);
+  return file;
+}

@@ -326,7 +326,10 @@ try {
   receipt.checks.finalStop = stopped;
   if (!stopped) { receipt.success = false; process.exitCode = 1; }
   save();
-  if (stopped) {
+  if (stopped && receipt.success && process.env.NATIVE_MAC_KEEP) {
+    // The next step (tests/macos-claude-keychain.mjs) uses this stopped install and removes the scratch folder.
+    fs.writeFileSync(path.resolve(process.env.NATIVE_MAC_KEEP), JSON.stringify({ scratch, install, account }) + '\n');
+  } else if (stopped) {
     const releases = path.join(install, 'clis/antigravity');
     if (fs.existsSync(releases)) spawnSync('/bin/chmod', ['-R', 'u+w', releases]);
     fs.rmSync(scratch, { recursive: true, force: true });

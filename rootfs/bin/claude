@@ -22,6 +22,9 @@ _pa_caller_home="${HOME:-}"
 # omnigent gives each codex session, and the scoped HOME of pi-web's terminal.
 if [ -f "${PI_AGENT_HOME}/session-home.state" ] && [ -n "${_pa_caller_home:-}" ]; then
   export HOME="$_pa_caller_home"
+  # macOS: such a session also keeps the user's own Claude Code login (their default keychain item), as a Linux one
+  # keeps ~/.claude/.credentials.json; pi-agent-env.sh names this install's own item only for the scoped HOME.
+  [ "$HOME" = "${PI_AGENT_HOME}/home" ] || unset CLAUDE_SECURESTORAGE_CONFIG_DIR
 fi
 
 # --version and --help start no session, so they need no shared state, and the

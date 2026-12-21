@@ -29,8 +29,16 @@ as PaaS and the HA add-on) in an installation of their own; see
 [Official shared Runtime](#official-shared-runtime). A normal installation
 keeps its bundled Antigravity Runtime `0.1.7-antigravity.1`. Pi Web gets the
 AI 帳號 tab of the other packages: saved Claude Code and Codex logins for this
-installation, which never writes through a link into the user's own home
-([docs/AI-ACCOUNTS.md](docs/AI-ACCOUNTS.md)). Agent Connect, the Omnigent
+installation. It changes this installation's logins only: it never writes
+through a link into the user's own home, and on a Mac this installation's
+Claude Code now keeps its login in a keychain item of its own
+(`Claude Code-credentials-` and 8 hex digits), so the page never changes or
+deletes the login of the user's own Claude Code (the item
+`Claude Code-credentials`) ([docs/AI-ACCOUNTS.md](docs/AI-ACCOUNTS.md)).
+**On a Mac, Claude Code in Pi Agent is signed out after this upgrade** when it
+used the Mac's own Claude Code login until now (0.2.21 and earlier did):
+sign in once on Settings › AI 帳號 › Claude Code. Nothing is copied from the
+user's login. Agent Connect, the Omnigent
 plugin, Omnigent 0.23.0 and Paseo 0.18.1 stay at the 0.2.21 versions. See the
 [release notes](docs/RELEASE-PREPARATION.md) for verification and limits.
 
@@ -312,7 +320,25 @@ update itself, including the half-installed version, is kept under
 `.shared-runtime-recovered-*`. Provider settings, account files, project files
 and the retained versions are kept. Restart this installation's own Pi Web to
 load the selected version. `shared-recover` with no unfinished update says so
-(`no unfinished shared runtime update to recover`) and changes nothing.
+(`no unfinished shared runtime update to recover`) and changes nothing, and a
+`shared-rollback` with no previous version is refused and leaves nothing.
+
+Disk space: nothing removes the versions kept along the way. Each release or
+rollback that retires a version keeps it, a full copy as installed (about
+112 MB for 0.1.5 or 0.1.6), under `.shared-runtime-retired-*`; each recovery
+keeps the unfinished update, again up to a full copy, under
+`.shared-runtime-recovered-*`; each release or rollback also leaves a small
+`.shared-runtime-completed-*` (about 68 KB). Once this installation's Pi Web
+works on the selected version and no installer is running, remove them by
+hand. npm leaves parts of them read-only, hence the `chmod`:
+
+```sh
+cd "$PI_AGENT_HOME" && for d in .shared-runtime-retired-* .shared-runtime-recovered-* .shared-runtime-completed-*; do
+  [ -d "$d" ] && chmod -R u+w "$d" && rm -rf "$d"; done
+```
+
+Keep `shared-runtime`, `.shared-runtime-previous` (the rollback copy),
+`.shared-runtime-update` and `.shared-helper-history`.
 
 `shared-recover` also finishes a `wire` (or any helper update) that was stopped,
 for example by Ctrl-C or a closed SSH session, on either kind of installation.
@@ -360,8 +386,15 @@ scoped Node, Pi Web, CLIs and accounts. Two things are per machine:
   export PI_AGENT_HOME="$HOME/.local/share/pi-agent-official"
   PI_WEB_PORT=30142 nohup "$PI_AGENT_HOME/bin/pi-web-start.sh" >> "$PI_AGENT_HOME/logs/pi-web.log" 2>&1 &
   # http://127.0.0.1:30142 ; stop it with:
+  "$PI_AGENT_HOME/bin/pi-paseo" stop
   pkill -f "$PI_AGENT_HOME/piweb/lib/node_modules/@agegr/pi-web/bin/pi-web.js"
   ```
+
+  `pi-paseo stop` stops that home's Agent Connect: its Paseo supervisor and
+  daemon rename their processes (`Paseo Supervisor`, `Paseo Daemon`), so the
+  `pkill` line does not match them, and they keep running after Pi Web has
+  stopped. The AI 帳號 socket `data/ai-accounts.sock` can stay after such a
+  stop; it is harmless, and the next start replaces it.
 
   On a Mac, `PI_AGENT_LAUNCHD_LABEL=io.woowtech.pi-agent-official
   PI_WEB_PORT=30142 ./install.sh service` gives the second home a launchd agent

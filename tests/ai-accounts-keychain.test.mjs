@@ -131,6 +131,89 @@ test('a store with the keychain backend shows, saves, switches and signs out the
   assert.equal(store.status({}).find(p => p.key === 'claude').active, null);
 });
 
+// A native install on a Mac (0.2.22 acceptance, finding K1): pi-agent-env.sh sets CLAUDE_SECURESTORAGE_CONFIG_DIR to the
+// install's own folder for every Claude Code of the install, and native.mjs gives keychain.mjs the same name with
+// ownItemOnly and containRoots. The Mac user's own login, the item "Claude Code-credentials", is never read or changed.
+test('with CLAUDE_SECURESTORAGE_CONFIG_DIR the install has its own item; a login run still names its own folder', () => {
+  const home = '/Users/someone/Library/Application Support/pi-agent/home';
+  const secure = '/Users/someone/Library/Application Support/pi-agent/home/.claude';
+  const env = { HOME: home, USER: 'someone', CLAUDE_SECURESTORAGE_CONFIG_DIR: secure };
+  const sha8 = value => createHash('sha256').update(value).digest('hex').slice(0, 8);
+  assert.equal(keychainService(path.join(home, '.claude'), env), `Claude Code-credentials-${sha8(secure)}`);
+  assert.notEqual(keychainService(path.join(home, '.claude'), env), 'Claude Code-credentials');
+  // The login run's folder: native.mjs does not hand the variable to a login run, so Claude Code names that folder.
+  const folder = '/Users/someone/Library/Application Support/pi-agent/data/ai-accounts/.login-AbC123';
+  assert.equal(keychainService(folder, env), `Claude Code-credentials-${sha8(folder)}`);
+  // The same with CLAUDE_CONFIG_DIR inherited from somewhere: still the install's item, as Claude Code decides it.
+  assert.equal(keychainService('/cfg', { ...env, CLAUDE_CONFIG_DIR: '/cfg' }), `Claude Code-credentials-${sha8(secure)}`);
+  assert.throws(() => createKeychainCredentials({ containRoots: ['relative'] }), { code: 'INVALID_INPUT' });
+  assert.throws(() => createKeychainCredentials({ containRoots: [] }), { code: 'INVALID_INPUT' });
+});
+
+test('ownItemOnly refuses the user\'s own item for every read, write and removal', t => {
+  const k = keychain(t);
+  const user = { claudeAiOauth: { accessToken: 'sentinel-user-own-token', refreshToken: 'sentinel-user-own-renewal' } };
+  k.put('Claude Code-credentials', user);
+  // No CLAUDE_SECURESTORAGE_CONFIG_DIR: this would be the user's item, so a guarded backend refuses it.
+  const guarded = createKeychainCredentials({ env: k.env, security: k.security, keychain: k.keychain, ownItemOnly: true });
+  for (const call of [() => guarded.read(k.credentials), () => guarded.write(k.credentials, claudeFiles('A').credentials),
+    () => guarded.remove(k.credentials), () => guarded.modified(k.credentials)]) assert.throws(call, { code: 'KEYCHAIN_ITEM_REFUSED' });
+  guarded.discard(k.credentials); // never throws, and does nothing here
+  assert.deepEqual(k.item('Claude Code-credentials'), user);
+  // With the install's own folder named, the same backend works on the install's item only.
+  const env = { ...k.env, CLAUDE_SECURESTORAGE_CONFIG_DIR: path.join(k.home, '.claude') };
+  const own = createKeychainCredentials({ env, security: k.security, keychain: k.keychain, ownItemOnly: true });
+  own.write(k.credentials, claudeFiles('A').credentials);
+  assert.equal(k.item(keychainService(path.join(k.home, '.claude'), env)).claudeAiOauth.refreshToken, 'refresh-A-1');
+  own.remove(k.credentials);
+  assert.equal(k.item(keychainService(path.join(k.home, '.claude'), env)), undefined);
+  assert.deepEqual(k.item('Claude Code-credentials'), user);
+});
+
+test('containRoots: the plaintext file next to an item is only removed inside the install, checked before the item changes', t => {
+  const k = keychain(t);
+  const env = { ...k.env, CLAUDE_SECURESTORAGE_CONFIG_DIR: path.join(k.home, '.claude') };
+  const service = keychainService(path.join(k.home, '.claude'), env);
+  // The scoped home's .claude is a link to the user's own folder (outside the install), holding a plaintext login.
+  const outside = path.join(k.dir, 'user-home/.claude');
+  fs.mkdirSync(outside, { recursive: true });
+  fs.writeFileSync(path.join(outside, '.credentials.json'), JSON.stringify({ user: 'own' }));
+  fs.symlinkSync(outside, path.join(k.home, '.claude'));
+  const backend = createKeychainCredentials({ env, security: k.security, keychain: k.keychain, ownItemOnly: true, containRoots: [k.home] });
+  assert.throws(() => backend.write(k.credentials, claudeFiles('A').credentials), { code: 'STORE_UNSAFE' });
+  assert.equal(k.item(service), undefined, 'refused before the item was written');
+  assert.throws(() => backend.remove(k.credentials), { code: 'STORE_UNSAFE' });
+  assert.equal(fs.readFileSync(path.join(outside, '.credentials.json'), 'utf8'), JSON.stringify({ user: 'own' }), 'the user\'s file is still there');
+  // A folder inside the install is fine.
+  fs.rmSync(path.join(k.home, '.claude'));
+  backend.write(k.credentials, claudeFiles('B').credentials);
+  assert.equal(k.item(service).claudeAiOauth.refreshToken, 'refresh-B-1');
+});
+
+test('a store with the install\'s own item saves, switches and signs out without touching the user\'s item', t => {
+  const k = keychain(t);
+  const USER_ITEM = 'Claude Code-credentials';
+  const user = { claudeAiOauth: { accessToken: 'sentinel-user-own-token', refreshToken: 'sentinel-user-own-renewal', expiresAt: 4102444800000, scopes: ['user:inference'] } };
+  k.put(USER_ITEM, user);
+  const env = { ...k.env, CLAUDE_SECURESTORAGE_CONFIG_DIR: path.join(k.home, '.claude') };
+  const own = keychainService(path.join(k.home, '.claude'), env);
+  const store = createAccountStore({ env, claudeCredentials: createKeychainCredentials({ env, security: k.security, keychain: k.keychain, ownItemOnly: true, containRoots: [k.dir] }),
+    linkPolicy: 'contain', containRoot: k.dir, stableMs: 0, now: () => new Date(Date.now() + 2000) });
+  assert.equal(store.status({}).find(p => p.key === 'claude').active, null, 'the user\'s login is not the install\'s');
+  k.put(own, claudeFiles('A').credentials);
+  fs.writeFileSync(path.join(k.home, '.claude.json'), JSON.stringify({ oauthAccount: claudeFiles('A').account }));
+  const a = store.saveActive('claude').id;
+  k.put(own, claudeFiles('B').credentials);
+  fs.writeFileSync(path.join(k.home, '.claude.json'), JSON.stringify({ oauthAccount: claudeFiles('B').account }));
+  store.saveActive('claude');
+  assert.equal(store.activate('claude', a).changed, true);
+  assert.equal(k.item(own).claudeAiOauth.refreshToken, 'refresh-A-1');
+  assert.deepEqual(k.item(USER_ITEM), user);
+  assert.equal(store.deactivate('claude').changed, true);
+  assert.equal(k.item(own), undefined);
+  assert.deepEqual(k.item(USER_ITEM), user);
+});
+
 // Claude Code's `auth login` with CLAUDE_CONFIG_DIR=<folder>, as far as the keychain goes: it saves the tokens in the
 // item named after that folder (never a file) and the account block in <folder>/.claude.json.
 function installKeychainClaude(bin, k) {

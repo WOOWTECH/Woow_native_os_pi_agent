@@ -13,7 +13,13 @@
 //   links         linkPolicy 'contain' with containRoot $PI_AGENT_HOME: a login file that
 //                 pi-agent-adopt-logins linked to the user's real home is replaced by a regular file of
 //                 this install, never written through
-//   macOS         Claude Code's tokens are in the login keychain (keychain.mjs)
+//   macOS         Claude Code's tokens are in the login keychain (keychain.mjs), in this install's own item:
+//                 "Claude Code-credentials-<sha256(<real PI_AGENT_HOME>/home/.claude)[0:8]>", the item that
+//                 pi-agent-env.sh makes every Claude Code of the install use (CLAUDE_SECURESTORAGE_CONFIG_DIR).
+//                 The Mac user's own item "Claude Code-credentials" is refused outright (ownItemOnly), and
+//                 the plaintext file a write removes must be inside the install (containRoots).
+//   login runs    never get CLAUDE_SECURESTORAGE_CONFIG_DIR: with it, Claude Code would save the new login in
+//                 the install's item instead of the item of the run's own CLAUDE_CONFIG_DIR (login.mjs)
 //
 // PI_AI_ACCOUNTS_ENABLED: unset or exactly "true" serves the page; any other value serves the fixed notice of
 // disabled.mjs (no store, no login, no home directory). Nothing here may stop Pi Web from starting: every
@@ -26,6 +32,16 @@ const logCode = error => [error?.code, error?.name].find(value => typeof value =
 // sockaddr_un.sun_path: 104 bytes on macOS, 108 on Linux, each with its terminating NUL.
 const SOCKET_PATH_MAX = { darwin: 103, linux: 107 };
 const fail = code => Object.assign(new Error(code), { code });
+
+/**
+ * The folder whose name gives this install's own Claude Code keychain item: what pi-agent-env.sh exports as
+ * CLAUDE_SECURESTORAGE_CONFIG_DIR on a Mac (`cd -P "$PI_AGENT_HOME" && pwd`, then /home/.claude).
+ */
+export function claudeItemFolder(home) {
+  let real = home;
+  try { real = fs.realpathSync(home); } catch {}
+  return path.join(real, 'home', '.claude');
+}
 
 /** Where the pieces of a native install are, from Pi Web's environment. */
 export function nativeLayout(env = process.env) {
@@ -79,7 +95,7 @@ async function listenPrivately(server, socket, platform) {
  * Start the page server for this install. Resolves to { socket, enabled, close() } or null when it could not
  * start (Pi Web goes on without the page). `modules` lets tests load the files from the repository.
  */
-export async function startNativeAccounts({ env = process.env, platform = process.platform, modules = null, storeOptions = {}, watchMs } = {}) {
+export async function startNativeAccounts({ env = process.env, platform = process.platform, modules = null, storeOptions = {}, watchMs, bins = null } = {}) {
   let accounts = null;
   try {
     const layout = nativeLayout(env);
@@ -93,9 +109,15 @@ export async function startNativeAccounts({ env = process.env, platform = proces
         // PI_AI_ACCOUNTS_TEST_KEYCHAIN: tests only (a temporary keychain file instead of the login keychain). Claude
         // Code itself always uses the default keychain, so a real install must not set it.
         const keychain = env.PI_AI_ACCOUNTS_TEST_KEYCHAIN;
-        options.claudeCredentials = createKeychainCredentials({ env, ...(keychain ? { keychain } : {}) });
+        options.claudeCredentials = createKeychainCredentials({
+          env: { ...env, CLAUDE_SECURESTORAGE_CONFIG_DIR: claudeItemFolder(layout.home) },
+          ownItemOnly: true, containRoots: [layout.home, layout.data], ...(keychain ? { keychain } : {}) });
       }
-      accounts = createAccountsServer({ env, directory: layout.directory, bins: layout.bins, storeOptions: options, ...(watchMs === undefined ? {} : { watchMs }) });
+      // The store reads no CLAUDE_SECURESTORAGE_CONFIG_DIR, and a login run must not see it (above).
+      const pageEnv = { ...env };
+      delete pageEnv.CLAUDE_SECURESTORAGE_CONFIG_DIR;
+      // bins: tests only (a stand-in login CLI next to an installed install).
+      accounts = createAccountsServer({ env: pageEnv, directory: layout.directory, bins: bins || layout.bins, storeOptions: options, ...(watchMs === undefined ? {} : { watchMs }) });
     } else {
       const { createAccountsServer } = await load('disabled.mjs');
       accounts = createAccountsServer({ directory: layout.directory });

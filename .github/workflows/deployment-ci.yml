@@ -130,6 +130,7 @@ jobs:
           bash tests/disk-preflight.sh
           bash tests/macos-ci-isolation.sh
           bash tests/cli-wrappers.sh
+          bash tests/claude-keychain-item.sh
           bash tests/omnigent-agy-onboarding-patch.sh
           python3 -B tests/test_omnigent_model_options_patch.py
           bash tests/omnigent-agy-model-switch-patch.sh

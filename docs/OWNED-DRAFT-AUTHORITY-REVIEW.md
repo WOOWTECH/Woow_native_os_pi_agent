@@ -77,7 +77,10 @@ tab, routes that forward to an owner-only socket, the `proxy.ts` matcher
 and a start of the page server inside the Pi Web process. The prebuilt
 artifact's receipt records the patch sha256, and the installer refuses a
 tree without the compiled routes. On macOS, `keychain.mjs` reads and
-writes the Claude Code keychain item of Claude Code 2.1.296.
+writes the install's own Claude Code keychain item, the one that
+`pi-agent-env.sh` makes every Claude Code of the install use
+(`CLAUDE_SECURESTORAGE_CONFIG_DIR`, Claude Code 2.1.296), and refuses the
+Mac user's own item `Claude Code-credentials`.
 
 Each branch had a non-author AI verification before integration. The
 Runtime branch passed its third round at `20303ef`, after two rounds
@@ -109,15 +112,30 @@ replaced, before any version moves, are still refused by `shared-recover`;
 the README's manual way out recovers them. An update that fails and whose
 own undo is then interrupted while the helpers are put back is refused.
 A stopped switch that retires a version leaves an empty
-`.shared-runtime-retired-*` folder. The default Antigravity install still
+`.shared-runtime-retired-*` folder. Nothing removes the versions kept
+along the way: each release or rollback that retires a version keeps a
+full copy (about 112 MB) under `.shared-runtime-retired-*`, each recovery
+keeps the unfinished update under `.shared-runtime-recovered-*`, and each
+release or rollback leaves a small `.shared-runtime-completed-*`; they can
+be removed by hand once the installation works (README, section
+"Official shared Runtime"). A refused `shared-rollback` no longer leaves
+a folder. The default Antigravity install still
 uses the user's npm cache, as in 0.2.21. The catalog records dependency
 digests for linux-x64 only, and the online dependency install was checked
 on linux-x64 only.
 
-AI 帳號: on macOS the wire stage links the user's own
-`~/Library/Keychains` into the install, so switching or signing out of
-Claude Code on the page changes the user's own Claude Code login; the
-owner has not decided how to handle this. On macOS the page server calls
+AI 帳號 on macOS: the first candidate changed or deleted the Mac user's
+own Claude Code login (finding K1). The owner chose keychain support with
+isolation (round 2 of the 0.2.22 acceptance, 2026-12-22): the install
+now uses a keychain item of its own and the page refuses the user's item;
+see `docs/AI-ACCOUNTS.md`, section "macOS". What remains: the install's
+item lives in the user's login keychain; Claude Code's per-user item
+`Claude Code-device-keys` (not a login) is shared with the user's Claude
+Code, as the binary names it after no folder (read, not exercised); a
+Mac install that used the user's login is signed out after the upgrade
+until someone signs in once on the page; a session-home session keeps
+the user's own login. It was verified on the macOS runners with
+synthetic logins only, never on a user's Mac. On macOS the page server calls
 `/usr/bin/security` synchronously inside the Pi Web process. The page
 does not say that its switch does not reach Omnigent conversations when
 session home is on. No real Claude Code or Codex account was signed in.

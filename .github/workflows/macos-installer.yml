@@ -32,6 +32,8 @@ jobs:
           node --test tests/agy-session-helper.test.mjs
       - name: claude, codex and pi wrapper fixtures
         run: /bin/bash tests/cli-wrappers.sh
+      - name: The keychain item Claude Code uses in the install (pi-agent-env.sh, claude wrapper)
+        run: /bin/bash tests/claude-keychain-item.sh
       # The hermetic suites of the new install checks. Nothing here reaches the network or starts a service: a stand-in df and
       # stand-in tools, planted files, and a planted /proc (the doctor's own folder-only branch is the one every Mac takes).
       - name: Disk space check before the first stage (macOS system bash, stand-in df and tools)
@@ -48,6 +50,7 @@ jobs:
           NATIVE_MAC_ARCH: ${{ matrix.arch }}
           NATIVE_MAC_EVIDENCE: ${{ runner.temp }}/native-mac-evidence
           NATIVE_MAC_PIWEB_COPY: ${{ runner.temp }}/piweb-ai-accounts.tar.gz
+          NATIVE_MAC_KEEP: ${{ runner.temp }}/native-mac-install.json
         run: node tests/macos-installer.mjs
       - name: Settings › AI 帳號 in this macOS Pi Web build (HTTP; Claude Code tokens in a temporary keychain)
         timeout-minutes: 15
@@ -57,6 +60,37 @@ jobs:
           mkdir -p "$RUNNER_TEMP/piweb-ai-accounts"
           tar -xzf "$RUNNER_TEMP/piweb-ai-accounts.tar.gz" -C "$RUNNER_TEMP/piweb-ai-accounts"
           PIWEB_TREE="$RUNNER_TEMP/piweb-ai-accounts/lib/node_modules/@agegr/pi-web" node --test --test-timeout=240000 tests/ai-accounts-piweb-live.mjs
+      # Finding K1 of the 0.2.22 acceptance: the page must never change or delete the Mac user's own Claude Code login
+      # (keychain item "Claude Code-credentials"). The install above, a temporary keychain standing for the login
+      # keychain (default and search list for the step only), synthetic logins, the real pinned Claude Code through the
+      # install's launcher (tests/macos-claude-keychain.mjs). First the files of e651bdd (0.2.22 before the fix) in
+      # the same install: the check must find the defect there, else it proves nothing.
+      - name: Claude Code keychain isolation, negative control (e651bdd's files must show the defect)
+        timeout-minutes: 10
+        env:
+          NATIVE_MAC_KEEP: ${{ runner.temp }}/native-mac-install.json
+          NATIVE_MAC_EVIDENCE: ${{ runner.temp }}/native-mac-evidence
+        run: |
+          git fetch --depth=1 --no-tags origin e651bdd6a6c57393e1d2e449aec611e7e1af8506
+          old="$RUNNER_TEMP/e651bdd"
+          for f in rootfs/bin/pi-agent-env.sh rootfs/bin/claude rootfs/lib/pi-ai-accounts/native.mjs rootfs/lib/pi-ai-accounts/keychain.mjs; do
+            mkdir -p "$old/$(dirname "$f")"
+            git show "FETCH_HEAD:$f" > "$old/$f"
+          done
+          node tests/macos-claude-keychain.mjs --old-files "$old"
+      - name: Claude Code keychain isolation (page login, second account, switch, sign-out; real Claude Code 2.1.296)
+        timeout-minutes: 15
+        env:
+          NATIVE_MAC_KEEP: ${{ runner.temp }}/native-mac-install.json
+          NATIVE_MAC_EVIDENCE: ${{ runner.temp }}/native-mac-evidence
+        run: node tests/macos-claude-keychain.mjs
+      - name: Remove the install kept for the keychain steps
+        if: always()
+        run: |
+          kept="$RUNNER_TEMP/native-mac-install.json"
+          [ -f "$kept" ] || exit 0
+          scratch="$(node -p 'require(process.argv[1]).scratch' "$kept")"
+          case "$scratch" in /private/tmp/native-ci-*) chmod -R u+w "$scratch" 2>/dev/null || true; rm -rf "$scratch" ;; esac
       - name: Retain nonsecret installer receipt
         if: always()
         uses: actions/upload-artifact@v4

@@ -349,6 +349,20 @@ fs.renameSync=function(a,b){const v=move(a,b);if(b.endsWith('/before-pi-agent-sh
   assert.equal(wireHelpers(home).status, 1);
 });
 
+// A refused shared-rollback (there is no previous version) changes nothing: before 0.2.22 each refusal left a new
+// .shared-runtime-recovered-* folder behind (0.2.22 acceptance, minor finding).
+test('a refused shared-rollback leaves no folder behind', () => {
+  const home = antigravityHome('refused-rollback');
+  const before = sharedEntries(home);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const r = run(home, ['shared-rollback']);
+    assert.equal(r.status, 1, r.stderr);
+    assert.deepEqual(sharedEntries(home), before, 'attempt ' + (attempt + 1) + ' left a folder behind');
+    assert.match(r.stderr, /no verified shared runtime rollback available/);
+  }
+  assert.equal(liveVersion(home), '0.1.7-antigravity.1');
+});
+
 test('shared-release on an Antigravity installation names the separate home and downloads nothing', () => {
   const home = antigravityHome('antigravity-release');
   placeHelpers(home, { 'pi-agent-share-state.mjs': fixture('v0.2.7/pi-agent-share-state.mjs') });
@@ -385,6 +399,12 @@ test('shared-release with no cache downloads the official archive and checks it'
     [official + '/v0.1.5/' + archiveName('0.1.5')]);
   assert.equal(liveVersion(home), '0.1.5');
   assert.deepEqual(leftovers(home), []);
+  // One official version and no previous one: a rollback is refused and leaves nothing behind.
+  const entries = sharedEntries(home);
+  const refused = run(home, ['shared-rollback']);
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /no verified shared runtime rollback available/);
+  assert.deepEqual(sharedEntries(home), entries);
   assert.ok(!fs.existsSync(path.join(userHome, '.npm')), 'the user npm cache was used');
   if (!offline) {
     // Online: the dependencies came from the network into this home's cache.
