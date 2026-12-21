@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "releases": [
+    {
+      "version": "0.1.5",
+      "sourceCommit": "8009ba9c77148b8d329d3660cca31c4da91e435c",
+      "sha256": "f59b204a681f147b843199ffec9845723176916dee979ee78c4cf82b7dd1f3ea",
+      "treeSha256": "42c2135d6723a72b5de656bd595232af17e8e9639a6f8e530210aa1e982888b0",
+      "dependencies": {
+        "linux-x64": "12dceed75ea6fd84d72bb733ec3673d4c63ce853789e830c91d40ba63fe09b4f"
+      }
+    },
+    {
+      "version": "0.1.6",
+      "sourceCommit": "e51849dfa340a2f91bcc7041092749d1b4859c70",
+      "sha256": "0914069fb0cf83f258cf81034bb16573f6e4242e8779cea47b4a5e841f98a937",
+      "treeSha256": "e15d9e85bf45729a97e331f151dc3310368b07fdf19878e7d0d56921edaddbbb",
+      "dependencies": {
+        "linux-x64": "384c4f17117fe5978277db6d230dfda1529bf0e3486c321f51d34a15e24b9fee"
+      }
+    }
+  ],
+  "candidates": []
+}

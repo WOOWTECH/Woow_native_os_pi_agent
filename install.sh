@@ -6,6 +6,9 @@
 #
 #   ./install.sh                 # run every stage
 #   ./install.sh <stage>...      # run only the named stage(s), in order
+#   ./install.sh shared-release VERSION  # verify and activate an official archive
+#   ./install.sh shared-rollback         # activate the previous verified version
+#   ./install.sh shared-recover          # resume an interrupted shared update
 #   PI_AGENT_HOME=/custom ./install.sh
 #
 # Stages: preflight node fetch piweb clis shared paseo omnigent wire service
@@ -336,13 +339,42 @@ stage_fetch() {
 # -------------------------------------------------------------------- shared ---
 # The bundle is immutable application code, not a user package installation.
 # npm postinstall is disabled: registration happens under the provider HOME at boot.
+shared_installer() {
+  PA_NODE "$HERE/lib/shared-runtime.mjs" "$@" "$PIN_SHARED_RUNTIME_VERSION" "$PIN_SHARED_RUNTIME_SHA256" "$PIN_SHARED_RUNTIME_TGZ"
+}
+
 stage_shared() {
   log "stage shared — shared runtime $PIN_SHARED_RUNTIME_VERSION"
   local archive="$PA_TMP_DIR/shared-runtime.tgz" staged="$PI_AGENT_HOME/.shared-runtime-new" previous="$PI_AGENT_HOME/.shared-runtime-old"
+  local marker="$PI_AGENT_HOME/.shared-runtime-update"
+  local occupied
+  for occupied in "$staged" "$previous" "$marker"; do
+    [ ! -e "$occupied" ] && [ ! -L "$occupied" ] || die "unfinished shared runtime update; inspect $occupied"
+  done
+  if [ -f "$PA_SHARED_RUNTIME_DIR/package.json" ]; then
+    local installed
+    installed="$(PA_NODE -p 'require(process.argv[1]).version' "$PA_SHARED_RUNTIME_DIR/package.json")"
+    if [[ "$installed" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      shared_installer release "$installed"
+      return
+    fi
+  fi
   mkdir -p "$PA_TMP_DIR"
+  mkdir "$staged"
+  if [ -e "$marker" ] || [ -L "$marker" ]; then
+    rmdir "$staged"
+    die "another shared-runtime update is running"
+  fi
+  # Recheck the lane once staged prevents a formal update from beginning.
+  if [ -f "$PA_SHARED_RUNTIME_DIR/package.json" ]; then
+    installed="$(PA_NODE -p 'require(process.argv[1]).version' "$PA_SHARED_RUNTIME_DIR/package.json")"
+    if [[ "$installed" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      rmdir "$staged"
+      shared_installer release "$installed"
+      return
+    fi
+  fi
   fetch_verify "$PIN_SHARED_RUNTIME_TGZ" "$PIN_SHARED_RUNTIME_SHA256" "$archive"
-  [ ! -e "$staged" ] && [ ! -e "$previous" ] || die "unfinished shared-runtime update; inspect .shared-runtime-new/.shared-runtime-old first"
-  mkdir -p "$staged"
   tar xzf "$archive" --strip-components=1 -C "$staged"
   PA_NODE -e 'const p=require(process.argv[1]); if(p.name!=="@woowtech/pi-agent-shared-runtime"||p.version!==process.argv[2]) throw Error("unexpected shared runtime")' "$staged/package.json" "$PIN_SHARED_RUNTIME_VERSION"
   PA_NPM ci --prefix "$staged" --omit=dev --legacy-peer-deps --ignore-scripts --no-audit --no-fund
@@ -798,13 +830,14 @@ EOF
 stage_wire() {
   log "stage wire — install scripts + symlinks"
   mkdirs
+  shared_installer wire-helpers ""
   # pi-web-rotate-preview.mjs comes right before pi-web-start.sh on purpose: the start script refuses to start
   # the server without it (docs/OPERATIONS-GOTCHAS.md section 23), so an install that stops half-way must
   # leave the old start script with the new helper, never the new start script without its helper. The Omnigent
   # patches and omnigent-apply-patches.py, the one step that applies them (pi-web-start.sh and the plugin hook
   # both call it), come before them for the same reason. A patch has to be in this list AND in the step's table
   # (docs/OMNIGENT-PATCHES.md); tests/omnigent-apply-patches.sh fails when the two disagree.
-  for f in pi-agent-resume.py pi-agent-unshare-omnigent.py pi-agent-env.sh pi claude codex pi-omnigent pi-paseo omnigent-model-options-patch.py omnigent-agy-onboarding-patch.py omnigent-agy-model-switch-patch.py omnigent-agy-rpc-port-patch.py omnigent-agy-instructions-patch.py omnigent-apply-patches.py pi-web-rotate-preview.mjs pi-web-start.sh pi-agent pi-agent-adopt-logins pi-agent-session-home pi-agent-session-home-macos pi-agent-host-name pi-agent-host-name.mjs pi-agent-doctor pi-agent-doctor.mjs pi-agent-litellm pi-agent-share-state.mjs pi-agent-shared-session.mjs fix-unicode-space-paths.mjs omnigent-plugin-darwin-patch.mjs omnigent-plugin-session-home-patch.mjs omnigent-plugin-host-name-guard-patch.mjs omnigent-plugin-model-options-hook-patch.mjs; do
+  for f in pi-agent-resume.py pi-agent-unshare-omnigent.py pi-agent-env.sh pi claude codex pi-omnigent pi-paseo omnigent-model-options-patch.py omnigent-agy-onboarding-patch.py omnigent-agy-model-switch-patch.py omnigent-agy-rpc-port-patch.py omnigent-agy-instructions-patch.py omnigent-apply-patches.py pi-web-rotate-preview.mjs pi-web-start.sh pi-agent pi-agent-adopt-logins pi-agent-session-home pi-agent-session-home-macos pi-agent-host-name pi-agent-host-name.mjs pi-agent-doctor pi-agent-doctor.mjs pi-agent-litellm fix-unicode-space-paths.mjs omnigent-plugin-darwin-patch.mjs omnigent-plugin-session-home-patch.mjs omnigent-plugin-host-name-guard-patch.mjs omnigent-plugin-model-options-hook-patch.mjs; do
     [ -f "$HERE/rootfs/bin/$f" ] && install -m 0755 "$HERE/rootfs/bin/$f" "$PA_BIN_DIR/$f"
   done
   # The loop above skips a file the source tree lacks. This one it must not skip: without it the new start script
@@ -1106,6 +1139,23 @@ run_stage() { "stage_$1"; }
 
 main() {
   local stages=("$@") setting="${PI_AGENT_ANTIGRAVITY:-auto}" pending="$PI_AGENT_HOME/.antigravity-default-pending" existing="" optional="" mark="" unmark="" missing="" s rc
+  case "${1:-}" in
+    shared-release)
+      [ "$#" -eq 2 ] || die "usage: install.sh shared-release VERSION"
+      shared_installer release "$2"
+      return ;;
+    shared-rollback)
+      [ "$#" -eq 1 ] || die "usage: install.sh shared-rollback"
+      shared_installer rollback ""
+      return ;;
+    shared-recover)
+      [ "$#" -eq 1 ] || die "usage: install.sh shared-recover"
+      shared_installer recover ""
+      return ;;
+  esac
+  for s in "${stages[@]}"; do
+    case "$s" in shared-release|shared-rollback|shared-recover) die "shared maintenance must run alone" ;; esac
+  done
   case "$setting" in auto|install|skip) ;; *) die "PI_AGENT_ANTIGRAVITY must be auto, install, or skip" ;; esac
   if [ "${#stages[@]}" -eq 0 ]; then
     stages=(preflight node fetch piweb clis shared paseo omnigent wire)

@@ -242,6 +242,32 @@ Run one or more stages instead of the whole thing:
 Prereqs are auto-installed per OS (Homebrew / apt / dnf). Override the install
 root with `PI_AGENT_HOME=/custom ./install.sh`.
 
+## Official shared Runtime
+
+The normal Native installation keeps its bundled Antigravity Runtime. An
+existing installation on the official Runtime channel can use `shared-release`
+to install or upgrade the shared Claude Code, Codex and Pi resources. To use
+the official channel alongside an Antigravity installation, use a separate
+`PI_AGENT_HOME` with that installation's own scoped Node and Pi Web. Keep each
+installation's account configuration and workspace in its own profile.
+
+Place the [official Runtime archives](https://github.com/WOOWTECH/pi-agent-shared-runtime/releases)
+and their reviewed `manifest.json` in `PI_AGENT_ASSET_CACHE`. The installer
+checks each archive against `lib/shared-releases.json` and uses the local npm
+cache or a matching prebuilt dependency tree. Run the maintenance stages alone.
+
+```sh
+./install.sh shared-release 0.1.6
+./install.sh shared-rollback
+./install.sh shared-recover
+```
+
+`shared-release` verifies that the staging and installed versions can load before
+committing the update. `shared-rollback` selects the previous verified Runtime.
+Use `shared-recover` if an interrupted update reports a recovery directory.
+The commands preserve provider settings, account files, project files and retained
+versions. Restart the install's own Pi Web when ready to load the selected version.
+
 ## Control
 
 ```bash

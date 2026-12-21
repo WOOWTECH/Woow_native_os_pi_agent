@@ -14,7 +14,8 @@ if (!bundle || !canonical || !actual || !home || path.resolve(actual) === path.r
 // bridge inside its own source MCP file would recursively expose itself.
 const identity = value => { try { return fs.realpathSync(value); } catch (error) { if (error.code === 'ENOENT') return path.resolve(value); throw error; } };
 if (identity(actual) === identity(canonical)) process.exit(0);
-if (!fs.existsSync(path.join(bundle, 'src/distribution.mjs'))) process.exit(0);
+if (!fs.existsSync(path.join(bundle, 'src/distribution.mjs')) ||
+    fs.existsSync(path.join(path.dirname(bundle), '.shared-runtime-update'))) process.exit(0);
 // Resource synchronization must not initialize the shared extension or execute
 // user extensions. This child-only mode retains SDK package/skill authority.
 process.env.PI_SHARED_BRIDGE = '1';

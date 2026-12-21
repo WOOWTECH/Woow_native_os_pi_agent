@@ -10,7 +10,16 @@ const home = process.env.HOME || path.join(data, "home");
 // respects explicit disable/removal and external packages; never fall back to
 // the legacy writer after that decision. HOME stays the provider caller's.
 const bundle = process.env.PI_SHARED_RUNTIME_BUNDLE_DIR || (process.env.PI_AGENT_HOME ? path.join(process.env.PI_AGENT_HOME, 'shared-runtime') : null);
-if (bundle && existsSync(path.join(bundle, 'src/distribution.mjs'))) {
+// Check the update marker after looking up the adapter. A concurrent rename
+// must never turn a provider refresh into a legacy configuration rewrite.
+const adapter = bundle && path.join(bundle, 'src/distribution.mjs');
+const present = adapter && existsSync(adapter);
+if (bundle && (existsSync(path.join(path.dirname(bundle), '.shared-runtime-update')) ||
+    (!present && (existsSync(adapter) || existsSync(path.join(process.env.PI_SHARED_DATA_DIR || data, 'shared-runtime/distribution-seed.json')))))) {
+  console.log('Shared runtime: busy');
+  process.exit(0);
+}
+if (present) {
   // This short-lived helper shares resources, not a Pi session. Bridge mode
   // keeps SDK skill authority while suppressing user extensions and the shared
   // extension's launcher/bootstrap. It cannot change the parent CLI environment.
