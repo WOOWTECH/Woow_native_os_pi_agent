@@ -1,5 +1,36 @@
 # Testing / QA
 
+## 0.2.22 integration checks
+
+The merged tree of `work/runtime-parity` (`20303ef`) and `work/ai-accounts`
+(`0c5278e`), at the commit that prepared 0.2.22, on one Linux x64 host. Every
+command ran under a resource guard (RSS, wall time, process and file-size
+limits) in scratch folders, with `HOME`, `TMPDIR` and `PI_AGENT_HOME` inside
+them.
+
+| What | Result |
+|---|---|
+| `install.sh node fetch piweb` from source (both Pi Web patches), then `scripts/build-piweb-artifact.sh` | built `piweb-0.10.0-linux-x64.tar.gz` (sha256 `9f22628b…`), receipt with the AI 帳號 patch |
+| The isolated acceptance harness, with that artifact: prepare (official 0.1.5/0.1.6 release cycle, refused channels, the default Antigravity candidate, v0.2.21 → 0.2.22 upgrade of a default installation with six user files), then `shared-distribution`, `shared-session`, `shared-sync-only`, `antigravity-session`, `agy-session-helper`, `shared-release` | prepare 16/0; 3/0, 13/0, 2/0, 2 skipped (as before), 13/0, 18/0; no guard stop, no process left |
+| v0.2.21 → 0.2.22 → v0.2.21 → 0.2.22 on one default installation (`shared` and `wire` of each tree) | 26 checks: the Antigravity Runtime keeps its bytes throughout; 0.2.22 installs the guarded helpers and the AI 帳號 page; v0.2.21 puts its stock helpers back and keeps the user files, a saved login under `data/ai-accounts`, the page files and `.shared-helper-history`; 0.2.22 again works and a rerun adds nothing |
+| `tests/test_owned_native_acceptance.py` | 46 passed |
+| `tests/test_owned_ci_authority.py` | 78 run, 77 passed; the review-page test fails until the owner's acceptance is recorded, as designed |
+| owned custody, `test_owned_custody_*`, process lifecycle, suite reaper | 45, 66, 21, 23 passed |
+| `tests/artifact-manifest.test.mjs` | 40 passed |
+| the five AI 帳號 suites | 41 passed |
+| `pi-web-rotate-preview.test.mjs`, `pi-web-start-rotation.sh`, `disk-preflight.sh` | 56, 99, 141 passed |
+| `installer-rerun.sh` (TMPDIR without the setgid bit), `cli-wrappers.sh`, `model-options-hook.sh`, `host-name.sh`, `omnigent-pin-consistency.sh` | 30, 37, 66, 193 (1 skipped), 13 passed |
+| `antigravity-installer.sh`, `test_local_resume.py`, `test_release_packages.py` | passed; 38 and 7 tests |
+
+The owned-acceptance pin chain was rebuilt from the bytes with the
+integrator's tool, which first reproduced the committed chain of 0.2.21
+byte for byte (installer lock, freeze, source archive, handoff, CI lock):
+68 installer rows (18 added, 6 changed), `INSTALLER` and `SOURCE_LOCK_SHA`
+follow the new lock, 38 component rows under `DRAFT_SOURCE_ONLY`.
+
+Not covered here: a Mac (the macOS workflow covers it), a real Claude Code
+or Codex login, and the owned Ubuntu target, which refuses draft authority.
+
 ## 0.2.21 dependency checks
 
 Run `node --test tests/artifact-manifest.test.mjs` to verify the two archives,
