@@ -32,7 +32,7 @@ import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { installKeychainClaude } from './ai-accounts-fixtures.mjs';
+import { claudeFiles, installKeychainClaude } from './ai-accounts-fixtures.mjs';
 
 assert.equal(process.platform, 'darwin', 'actual macOS required');
 const argv = process.argv.slice(2);
@@ -50,8 +50,13 @@ const receipt = { mode: negative ? 'negative-control' : 'check', arch: process.a
 const sha8 = value => createHash('sha256').update(value.normalize('NFC')).digest('hex').slice(0, 8);
 const ownItem = `${USER_ITEM}-${sha8(path.join(fs.realpathSync(install), 'home/.claude'))}`;
 
+// The synthetic logins must not reach Anthropic: Claude Code may try to refresh a token it does not like, the server
+// answers invalid_grant to a made-up one, and Claude Code then empties the tokens in its item (measured on the first CI
+// run of this test). A proxy on a closed port makes every request fail before it leaves the runner.
+const offline = 'http://127.0.0.1:9';
 const base = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LANG: 'en_US.UTF-8', USER, LOGNAME: USER, TMPDIR: tmp,
-  DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', NO_COLOR: '1' };
+  DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', NO_COLOR: '1',
+  HTTPS_PROXY: offline, HTTP_PROXY: offline, https_proxy: offline, http_proxy: offline };
 const userEnv = { ...base, HOME: userHome };              // the Mac user's own Claude Code
 const launcherEnv = { ...base, HOME: account };           // what Omnigent hands the claude wrapper
 const runnerEnv = { ...process.env };
@@ -158,7 +163,9 @@ try {
 
   // The installed page server, as Pi Web starts it.
   const { startNativeAccounts } = await import(pathToFileURL(path.join(install, 'lib/pi-ai-accounts/native.mjs')).href);
-  const fakeLogin = installKeychainClaude(path.join(root, 'fake-bin/claude'), { security: SECURITY });
+  // The two page logins, with the scopes a real claude.ai login has.
+  const files = Object.fromEntries(['A', 'B'].map(who => { const f = claudeFiles(who); f.credentials.claudeAiOauth.scopes = ['user:inference', 'user:profile']; return [who, f]; }));
+  const fakeLogin = installKeychainClaude(path.join(root, 'fake-bin/claude'), { security: SECURITY, files });
   accounts = await startNativeAccounts({ env: { ...scopedEnv, PI_WEB_PASSWORD: 'ci-only' }, platform: 'darwin', watchMs: 0,
     bins: { claude: fakeLogin, codex: path.join(install, 'clis/codex/node_modules/.bin/codex') }, storeOptions: { stableMs: 0, now: () => new Date(Date.now() + 2000) } });
   assert.ok(accounts, 'the page server started');
@@ -202,22 +209,35 @@ try {
       assert.equal(fs.existsSync(path.join(install, 'home/.claude/.credentials.json')), false, `${label}: no plaintext login in the install`);
     };
     const ownRefresh = () => { const raw = item(ownItem); return raw === undefined ? undefined : JSON.parse(raw).claudeAiOauth?.refreshToken; };
+    // What the item and the page hold after a step, for the receipt: field names and saved emails, never a value.
+    const shape = async label => {
+      const raw = item(ownItem);
+      let fields = null;
+      try { const value = raw === undefined ? null : JSON.parse(raw); fields = value && { top: Object.keys(value).sort(), oauth: Object.keys(value.claudeAiOauth || {}).sort(), sameRefresh: value.claudeAiOauth?.refreshToken?.startsWith('refresh-') ?? false }; } catch { fields = 'unparsable'; }
+      const view = await claude();
+      (receipt.trace ||= []).push({ label, item: fields, active: view.active?.email ?? null, saved: view.accounts.map(a => ({ email: a.email, active: a.active })) });
+    };
     // A Mac upgraded from 0.2.21, whose Claude Code used the user's item: the install starts signed out.
     expectInstall('before any page login', null);
     assert.equal((await claude()).active, null, 'the page does not show the user\'s login as the install\'s');
     receipt.steps.installStartsSignedOut = true;
     await login('A');
+    await shape('after login A');
     assert.equal(ownRefresh(), 'refresh-A-1', 'login: the install\'s own item');
     userUnchanged('login');
     expectInstall('after login A', 'a@example.test');
+    await shape('after claude auth status as A');
+    assert.equal(ownRefresh(), 'refresh-A-1', 'the real Claude Code left the install\'s item as the page wrote it');
     receipt.steps.login = true;
     await login('B');
+    await shape('after login B');
     assert.equal(ownRefresh(), 'refresh-B-1');
     userUnchanged('second account');
     expectInstall('after login B', 'b@example.test');
+    await shape('after claude auth status as B');
     receipt.steps.secondAccount = true;
     const saved = (await claude()).accounts;
-    assert.deepEqual(saved.map(a => a.email).sort(), ['a@example.test', 'b@example.test'], 'the page saved only its own two logins');
+    assert.deepEqual(saved.map(a => a.email).sort(), ['a@example.test', 'b@example.test'], `the page saved only its own two logins: ${JSON.stringify(receipt.trace)}`);
     assert.equal((await api({ action: 'switch', provider: 'claude', id: saved.find(a => a.email === 'a@example.test').id })).status, 200);
     assert.equal(ownRefresh(), 'refresh-A-1');
     userUnchanged('switch');
