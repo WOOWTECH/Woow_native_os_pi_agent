@@ -9,6 +9,7 @@
 #   ./install.sh shared-release VERSION  # verify and activate an official archive
 #   ./install.sh shared-rollback         # activate the previous verified version
 #   ./install.sh shared-recover          # resume an interrupted shared update
+#   PI_AGENT_SHARED_CHANNEL=official ./install.sh  # new home on the official Runtime
 #   PI_AGENT_HOME=/custom ./install.sh
 #
 # Stages: preflight node fetch piweb clis shared paseo omnigent wire service
@@ -343,22 +344,86 @@ shared_installer() {
   PA_NODE "$HERE/lib/shared-runtime.mjs" "$@" "$PIN_SHARED_RUNTIME_VERSION" "$PIN_SHARED_RUNTIME_SHA256" "$PIN_SHARED_RUNTIME_TGZ"
 }
 
+# Official releases of the shared Runtime. lib/shared-releases.json in this
+# checkout is the trust root: it names each release's sha256 and source commit.
+SHARED_RELEASE_BASE=https://github.com/WOOWTECH/pi-agent-shared-runtime/releases/download
+shared_installed_version() {
+  if [ -f "$PA_SHARED_RUNTIME_DIR/package.json" ]; then
+    PA_NODE -p 'require(process.argv[1]).version' "$PA_SHARED_RUNTIME_DIR/package.json"
+  fi
+}
+shared_is_stable() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
+
+# shared_release VERSION -- verify and activate an official release.
+# The archive comes from PI_AGENT_ASSET_CACHE when that holds it (with or without
+# a reviewed manifest.json), otherwise it is downloaded from the GitHub release.
+# Either way fetch_verify checks its sha256 against the catalog, and the
+# manifest the Runtime installer reads is written from the catalog row.
+shared_release() {
+  local version="$1" sha="" file dir installed rc=0
+  if shared_is_stable "$version"; then
+    sha="$(PA_NODE -e 'const r=require(process.argv[1]).releases.filter(x=>x.version===process.argv[2]); if(r.length===1) console.log(r[0].sha256)' "$HERE/lib/shared-releases.json" "$version")"
+  fi
+  [ -n "$sha" ] || die "no reviewed official shared runtime release $version in lib/shared-releases.json"
+  installed="$(shared_installed_version)"
+  if [ -n "$installed" ] && ! shared_is_stable "$installed"; then
+    die "this installation uses the bundled shared runtime $installed; install the official channel in a separate PI_AGENT_HOME (README.md, Official shared Runtime)"
+  fi
+  if [ -n "${PI_AGENT_ASSET_CACHE:-}" ] && [ -f "$PI_AGENT_ASSET_CACHE/manifest.json" ]; then
+    shared_installer release "$version"
+    return
+  fi
+  file="woowtech-pi-agent-shared-runtime-$version.tgz"
+  mkdir -p "$PA_TMP_DIR"
+  dir="$(mktemp -d "$PA_TMP_DIR/shared-release-$version.XXXXXXXX")"
+  ( fetch_verify "$SHARED_RELEASE_BASE/v$version/$file" "$sha" "$dir/$file" ) || { rm -rf "$dir"; exit 1; }
+  PA_NODE -e '
+    const fs = require("fs"), [catalog, version, file, out, base] = process.argv.slice(1);
+    const row = require(catalog).releases.find(r => r.version === version);
+    const item = { name: "@woowtech/pi-agent-shared-runtime", file, version, sha256: row.sha256,
+      sourceCommit: row.sourceCommit, status: "verified GitHub release asset",
+      releaseURL: base + "/v" + version + "/" + file, published: true };
+    fs.writeFileSync(out, JSON.stringify({ schema: 1, artifacts: [item] }), { flag: "wx", mode: 0o600 });
+  ' "$HERE/lib/shared-releases.json" "$version" "$file" "$dir/manifest.json" "$SHARED_RELEASE_BASE" || { rm -rf "$dir"; exit 1; }
+  PI_AGENT_SHARED_RELEASE_DIR="$dir" shared_installer release "$version" || rc=$?
+  rm -rf "$dir"
+  [ "$rc" -eq 0 ] || exit "$rc"
+}
+
+# An installation already on the official channel: verify it read-only. Only
+# a repair or a helper upgrade needs the archive (status 3 from the verifier).
+shared_verify_or_release() {
+  local rc=0
+  shared_installer verify "$1" || rc=$?
+  case "$rc" in
+    0) ;;
+    3) log "official shared runtime $1 needs its verified archive"; shared_release "$1" ;;
+    *) exit "$rc" ;;
+  esac
+}
+
 stage_shared() {
-  log "stage shared — shared runtime $PIN_SHARED_RUNTIME_VERSION"
   local archive="$PA_TMP_DIR/shared-runtime.tgz" staged="$PI_AGENT_HOME/.shared-runtime-new" previous="$PI_AGENT_HOME/.shared-runtime-old"
-  local marker="$PI_AGENT_HOME/.shared-runtime-update"
-  local occupied
+  local marker="$PI_AGENT_HOME/.shared-runtime-update" channel="${PI_AGENT_SHARED_CHANNEL:-}"
+  local occupied installed
+  case "$channel" in ''|official) ;; *) die "PI_AGENT_SHARED_CHANNEL must be official or unset" ;; esac
   for occupied in "$staged" "$previous" "$marker"; do
     [ ! -e "$occupied" ] && [ ! -L "$occupied" ] || die "unfinished shared runtime update; inspect $occupied"
   done
-  if [ -f "$PA_SHARED_RUNTIME_DIR/package.json" ]; then
-    local installed
-    installed="$(PA_NODE -p 'require(process.argv[1]).version' "$PA_SHARED_RUNTIME_DIR/package.json")"
-    if [[ "$installed" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-      shared_installer release "$installed"
-      return
-    fi
+  installed="$(shared_installed_version)"
+  if [ -n "$installed" ] && shared_is_stable "$installed"; then
+    log "stage shared — official shared runtime $installed"
+    shared_verify_or_release "$installed"
+    return
   fi
+  if [ "$channel" = official ]; then
+    [ -z "$installed" ] || die "this installation uses the bundled shared runtime $installed; install the official channel in a separate PI_AGENT_HOME (README.md, Official shared Runtime)"
+    installed="$(PA_NODE -p 'require(process.argv[1]).releases.at(-1).version' "$HERE/lib/shared-releases.json")"
+    log "stage shared — official shared runtime $installed (PI_AGENT_SHARED_CHANNEL=official)"
+    shared_release "$installed"
+    return
+  fi
+  log "stage shared — shared runtime $PIN_SHARED_RUNTIME_VERSION"
   mkdir -p "$PA_TMP_DIR"
   mkdir "$staged"
   if [ -e "$marker" ] || [ -L "$marker" ]; then
@@ -366,13 +431,11 @@ stage_shared() {
     die "another shared-runtime update is running"
   fi
   # Recheck the lane once staged prevents a formal update from beginning.
-  if [ -f "$PA_SHARED_RUNTIME_DIR/package.json" ]; then
-    installed="$(PA_NODE -p 'require(process.argv[1]).version' "$PA_SHARED_RUNTIME_DIR/package.json")"
-    if [[ "$installed" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-      rmdir "$staged"
-      shared_installer release "$installed"
-      return
-    fi
+  installed="$(shared_installed_version)"
+  if [ -n "$installed" ] && shared_is_stable "$installed"; then
+    rmdir "$staged"
+    shared_verify_or_release "$installed"
+    return
   fi
   fetch_verify "$PIN_SHARED_RUNTIME_TGZ" "$PIN_SHARED_RUNTIME_SHA256" "$archive"
   tar xzf "$archive" --strip-components=1 -C "$staged"
@@ -827,10 +890,36 @@ EOF
 }
 
 # --------------------------------------------------------------------- wire ---
+# The two shared helpers go through the guarded publication of
+# lib/shared-helpers.mjs, which keeps whatever was there in .shared-helper-history.
+# Without the scoped Node (a wire run before the node stage) nothing can run a
+# shared Runtime or these helpers yet, so there is no update to coordinate with:
+# install them as earlier kits did, still keeping a different file that was there.
+wire_shared_helpers() {
+  if [ -x "$PA_NODE_DIR/bin/node" ]; then
+    shared_installer wire-helpers ""
+    return
+  fi
+  local f dest keep=""
+  for f in pi-agent-share-state.mjs pi-agent-shared-session.mjs; do
+    dest="$PA_BIN_DIR/$f"
+    if [ -e "$dest" ] || [ -L "$dest" ]; then
+      ! cmp -s "$HERE/rootfs/bin/$f" "$dest" || continue
+      if [ -z "$keep" ]; then
+        mkdir -p "$PI_AGENT_HOME/.shared-helper-history"
+        chmod 700 "$PI_AGENT_HOME/.shared-helper-history"
+        keep="$(mktemp -d "$PI_AGENT_HOME/.shared-helper-history/no-node-XXXXXX")"
+      fi
+      mv "$dest" "$keep/before-$f"
+    fi
+    install -m 0644 "$HERE/rootfs/bin/$f" "$dest"
+  done
+}
+
 stage_wire() {
   log "stage wire — install scripts + symlinks"
   mkdirs
-  shared_installer wire-helpers ""
+  wire_shared_helpers
   # pi-web-rotate-preview.mjs comes right before pi-web-start.sh on purpose: the start script refuses to start
   # the server without it (docs/OPERATIONS-GOTCHAS.md section 23), so an install that stops half-way must
   # leave the old start script with the new helper, never the new start script without its helper. The Omnigent
@@ -1142,7 +1231,7 @@ main() {
   case "${1:-}" in
     shared-release)
       [ "$#" -eq 2 ] || die "usage: install.sh shared-release VERSION"
-      shared_installer release "$2"
+      shared_release "$2"
       return ;;
     shared-rollback)
       [ "$#" -eq 1 ] || die "usage: install.sh shared-rollback"

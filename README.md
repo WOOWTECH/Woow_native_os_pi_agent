@@ -244,29 +244,95 @@ root with `PI_AGENT_HOME=/custom ./install.sh`.
 
 ## Official shared Runtime
 
-The normal Native installation keeps its bundled Antigravity Runtime. An
-existing installation on the official Runtime channel can use `shared-release`
-to install or upgrade the shared Claude Code, Codex and Pi resources. To use
-the official channel alongside an Antigravity installation, use a separate
-`PI_AGENT_HOME` with that installation's own scoped Node and Pi Web. Keep each
-installation's account configuration and workspace in its own profile.
+A normal Native installation keeps its bundled Antigravity Runtime
+(`0.1.7-antigravity.1`), and `./install.sh` never changes that channel. The
+official Runtime releases ([pi-agent-shared-runtime](https://github.com/WOOWTECH/pi-agent-shared-runtime/releases),
+the same bytes as PaaS and the HA add-on) go into an installation of their own,
+with its own `PI_AGENT_HOME`. `lib/shared-releases.json` in this checkout lists
+each release's sha256 and source commit and is the trust root: an archive whose
+bytes differ is refused before anything is staged.
 
-Place the [official Runtime archives](https://github.com/WOOWTECH/pi-agent-shared-runtime/releases)
-and their reviewed `manifest.json` in `PI_AGENT_ASSET_CACHE`. The installer
-checks each archive against `lib/shared-releases.json` and uses the local npm
-cache or a matching prebuilt dependency tree. Run the maintenance stages alone.
+### A new installation on the official channel
 
 ```sh
-./install.sh shared-release 0.1.6
-./install.sh shared-rollback
-./install.sh shared-recover
+export PI_AGENT_HOME="$HOME/.local/share/pi-agent-official"
+PI_AGENT_SHARED_CHANNEL=official PI_AGENT_ANTIGRAVITY=skip \
+  ./install.sh preflight node fetch piweb clis shared paseo omnigent wire
 ```
 
-`shared-release` verifies that the staging and installed versions can load before
-committing the update. `shared-rollback` selects the previous verified Runtime.
-Use `shared-recover` if an interrupted update reports a recovery directory.
-The commands preserve provider settings, account files, project files and retained
-versions. Restart the install's own Pi Web when ready to load the selected version.
+The `shared` stage downloads the newest release in `lib/shared-releases.json`
+(`woowtech-pi-agent-shared-runtime-VERSION.tgz` from the GitHub release),
+checks it, installs its dependencies from the network into
+`$PI_AGENT_HOME/tmp/npm-cache` (never `~/.npm`), loads the staged and the
+installed copy before committing, and prints one line per check, for example
+`{"phase":"active","loaded":"0.1.6",...,"channel":"release"}`. The same works in
+two steps: run the stages without `shared`, then `./install.sh shared-release 0.1.6`.
+`service` is left out on purpose; see *Side by side* below.
+
+From then on a plain `./install.sh` (or `./install.sh shared`) in this home only
+verifies the installed release, read-only and without the archive, and reports
+`{"phase":"unchanged","loaded":"0.1.6",...}`. It never puts the Antigravity
+Runtime back. It downloads the archive again only to repair the installed copy
+or to bring its helpers up to date.
+
+An existing Antigravity installation cannot be switched in place:
+`./install.sh shared-release 0.1.6` there stops with a message that names this
+section and changes nothing.
+
+### Upgrade, rollback, recovery
+
+Run these alone, with the same `PI_AGENT_HOME`:
+
+```sh
+./install.sh shared-release 0.1.6   # install or upgrade to a reviewed release
+./install.sh shared-rollback        # back to the previous verified release
+./install.sh shared-recover         # finish or undo an interrupted update
+```
+
+`shared-release` keeps the version it replaces as the rollback copy, and
+`shared-rollback` swaps the two. An update that fails its final check puts the
+old version back by itself (`shared runtime switch reverted`). If an update was
+killed half way, the next one stops with `unfinished shared runtime update`;
+`shared-recover` then restores the version that was active. Provider settings,
+account files, project files and the retained versions are kept. Restart this
+installation's own Pi Web to load the selected version.
+
+Offline: put the archive in a directory and set `PI_AGENT_ASSET_CACHE` to it
+(the tgz alone, as on the release page, is enough), and either set
+`PI_AGENT_NPM_CACHE` to a prepared npm cache or `PI_OFFLINE=1` to use the
+installation's own cache. `PI_OFFLINE=1` never goes to the network.
+
+### Side by side with an Antigravity installation
+
+Both installations can live on one machine. Each has its own `PI_AGENT_HOME`,
+scoped Node, Pi Web, CLIs and accounts. Two things are per machine:
+
+- **The service.** `./install.sh service` writes `pi-web.service` and
+  `woow-native-connection.service` (systemd --user), or the launchd agent
+  `io.woowtech.pi-agent` on a Mac, and points them at the `PI_AGENT_HOME` it
+  ran with. Run `service` only for the installation that should start at login.
+  Start the other one by hand on another port. Do not use `pi-agent start`
+  for it on Linux: with systemd present that starts the `pi-web.service` unit,
+  which belongs to the first installation.
+
+  ```sh
+  export PI_AGENT_HOME="$HOME/.local/share/pi-agent-official"
+  PI_WEB_PORT=30142 nohup "$PI_AGENT_HOME/bin/pi-web-start.sh" >> "$PI_AGENT_HOME/logs/pi-web.log" 2>&1 &
+  # http://127.0.0.1:30142 ; stop it with:
+  pkill -f "$PI_AGENT_HOME/piweb/lib/node_modules/@agegr/pi-web/bin/pi-web.js"
+  ```
+
+  On a Mac, `PI_AGENT_LAUNCHD_LABEL=io.woowtech.pi-agent-official
+  PI_WEB_PORT=30142 ./install.sh service` gives the second home a launchd agent
+  of its own; use the same two variables with its `pi-agent start|stop`.
+- **The Omnigent host name.** Two installations need two names; the second one
+  is told so when it connects. Set it with
+  `PI_AGENT_HOME=… "$PI_AGENT_HOME/bin/pi-agent-host-name" set "<name> (official)"`
+  (see [A machine that already runs an Omnigent host](#a-machine-that-already-runs-an-omnigent-host)).
+
+To stop using the official installation, stop its Pi Web and remove its
+`PI_AGENT_HOME`; the Antigravity installation is not touched by any of the
+commands above.
 
 ## Control
 

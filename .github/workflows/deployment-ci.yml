@@ -101,6 +101,15 @@ jobs:
           NATIVE_DISTRIBUTION=1 SHARED_RUNTIME_TEST_BUNDLE="$RUNNER_TEMP/shared-runtime" PI_SHARED_SDK_ROOT="$RUNNER_TEMP/pi-web-sdk" node --test tests/shared-distribution.test.mjs tests/shared-session.test.mjs tests/shared-sync-only.test.mjs
           PI_SHARED_SDK_ROOT="$RUNNER_TEMP/pi-web-sdk" node --test "$RUNNER_TEMP/shared-runtime/tests/antigravity.test.mjs"
           node --check rootfs/bin/pi-agent-shared-session.mjs
+          # The official channel: release/rollback/recover, the download path with no cache (served by a stand-in curl
+          # from these release assets; install.sh checks each against lib/shared-releases.json), dependencies from the
+          # network into the installation's own npm cache, the read-only default install, and the helper migrations of wire.
+          mkdir -p "$RUNNER_TEMP/shared-releases"
+          for v in $(node -p "require('./lib/shared-releases.json').releases.map(r => r.version).join(' ')"); do
+            curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/shared-releases/woowtech-pi-agent-shared-runtime-$v.tgz" \
+              "https://github.com/WOOWTECH/pi-agent-shared-runtime/releases/download/v$v/woowtech-pi-agent-shared-runtime-$v.tgz"
+          done
+          SHARED_RELEASE_ARCHIVES="$RUNNER_TEMP/shared-releases" PI_SHARED_SDK_ROOT="$RUNNER_TEMP/pi-web-sdk" node --test --test-concurrency=1 tests/shared-release.test.mjs
       - name: Pinned plugin patch composition and installer lifecycle
         if: ${{ !cancelled() }}
         timeout-minutes: 30
