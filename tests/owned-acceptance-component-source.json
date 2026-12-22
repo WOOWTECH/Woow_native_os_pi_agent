@@ -43,11 +43,11 @@
     },
     {
       "bytes": 11831,
-      "gitBlob": "6c69d6e3fb397fd01f660dded74cd72e8344856c",
+      "gitBlob": "6cc1faf09455693a683202b7aa42b35bce109d17",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/OWNED-DRAFT-AUTHORITY-REVIEW.md",
-      "sha256": "1bd1b058995cb4b354e963addb9f697d97b57ca394f81687e8450616131f6b54"
+      "sha256": "c64a1b0050aac3d6603874cb976a08d41255d247cbfab563ffe4775442c78fd5"
     },
     {
       "bytes": 36825,
@@ -370,5 +370,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "630f9521f83ad8274638692584a928ed00273c4969b4a55ccc59e0d5fb1736ce"
+  "sourceRowsSha256": "69e10f2ded48fd6437c82f50f507659266a55915812fd6e875f8c6863f4ab634"
 }

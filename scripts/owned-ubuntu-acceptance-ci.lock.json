@@ -3,10 +3,10 @@
   "baseTree": "4ebb37ac864d1a423eccfb6cdd838f1f94bbf21f",
   "componentSource": {
     "archive": {
-      "bytes": 338627,
+      "bytes": 338629,
       "memberCount": 38,
-      "sha256": "56b7bcf2adcd503e1f4476f25b45cd113027b354c5735d51d3ed7e9138349421",
-      "sourceRowsSha256": "630f9521f83ad8274638692584a928ed00273c4969b4a55ccc59e0d5fb1736ce"
+      "sha256": "45694be335690c9ae17eded68e9ad475ed60e716044b7f20d3d28ec11d708d20",
+      "sourceRowsSha256": "69e10f2ded48fd6437c82f50f507659266a55915812fd6e875f8c6863f4ab634"
     },
     "fileCount": 38,
     "files": [
@@ -52,11 +52,11 @@
       },
       {
         "bytes": 11831,
-        "gitBlob": "6c69d6e3fb397fd01f660dded74cd72e8344856c",
+        "gitBlob": "6cc1faf09455693a683202b7aa42b35bce109d17",
         "gitMode": "100644",
         "mode": 420,
         "path": "docs/OWNED-DRAFT-AUTHORITY-REVIEW.md",
-        "sha256": "1bd1b058995cb4b354e963addb9f697d97b57ca394f81687e8450616131f6b54"
+        "sha256": "c64a1b0050aac3d6603874cb976a08d41255d247cbfab563ffe4775442c78fd5"
       },
       {
         "bytes": 36825,
@@ -319,13 +319,13 @@
       "bytes": 12679,
       "mode": 420,
       "path": "tests/owned-acceptance-component-source.json",
-      "sha256": "0721daa9c713fdd5209600fc9900e782f2765da3603fc992a649566299ca300a"
+      "sha256": "d5050d9c7aae93d5f7191848efca9ad686fac4d84f4a39ef39c48f0451aa22d0"
     },
     "handoff": {
       "bytes": 5555,
       "mode": 420,
       "path": "tests/owned-acceptance-component-handoff.json",
-      "sha256": "61d428692420a154be5f66ac2593aab5aed2f04a62eae2a5767240fde456c288"
+      "sha256": "7cabaf5cc675cefabf83c49353352897e7808d1afcd9755c8babe6808fd86b08"
     },
     "roles": {
       "compatibilityEntries": [
@@ -390,7 +390,7 @@
         ".github/workflows/release.yml"
       ]
     },
-    "sourceRowsSha256": "630f9521f83ad8274638692584a928ed00273c4969b4a55ccc59e0d5fb1736ce"
+    "sourceRowsSha256": "69e10f2ded48fd6437c82f50f507659266a55915812fd6e875f8c6863f4ab634"
   },
   "historicalSupersededAuthority": {
     "acceptedCommit": "ec0a52a20958d7ca8ad779a5b5d2391b52248892",

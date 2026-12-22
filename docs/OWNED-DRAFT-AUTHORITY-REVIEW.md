@@ -4,7 +4,7 @@
 
 ## Review record
 
-Last reviewed commit: `aee052c8b7aaaf0676e4b8ab6a31997c4504fb60`
+Last reviewed commit: `71f5b80b768f52facf2532779c4548441b4ef93b`
 
 Accepted by the repository owner on 2026-12-22 for native 0.2.22 only,
 on the basis of the non-author AI reviews of the source named above in
