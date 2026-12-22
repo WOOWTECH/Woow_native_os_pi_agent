@@ -678,7 +678,7 @@ class AuthorityTests(unittest.TestCase):
         name = 'tests/owned-native-acceptance.lock.json'
         listed = (fixture.root / name).read_bytes()
         inputs = [item['path'] for item in json.loads(listed)['files']]
-        self.assertEqual(len(inputs), 50)
+        self.assertEqual(len(inputs), 68)
         for path in ['scripts/build-piweb-artifact.sh', *inputs]:
             with self.subTest(path=path):
                 original, mode = (fixture.root / path).read_bytes(), (ROOT / path).stat().st_mode & 0o777
@@ -1257,6 +1257,15 @@ raise SystemExit('FIFO wrongly admitted')
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_build_accepts_exactly_the_manifest_keys_the_installer_writes(self):
+        # The owned build step checks the Pi Web artifact manifest's key set; it has to follow
+        # lib/artifact-manifest.mjs, or the first owned run after a manifest change holds at build.
+        source = (ROOT / 'lib/artifact-manifest.mjs').read_text()
+        returned = re.search(r'return \{ (schema: 1, [^}]*packages) \};', source)
+        self.assertIsNotNone(returned, 'expectedManifest() return statement not found')
+        keys = {part.split(':')[0].strip() for part in returned.group(1).split(',')}
+        self.assertEqual(set(controller.ARTIFACT_MANIFEST_KEYS), keys)
+
     def test_authority_suite_is_unconditional_under_actual_target_toolchains(self):
         import yaml
         workflow = yaml.safe_load((ROOT / '.github/workflows/deployment-ci.yml').read_text())

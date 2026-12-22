@@ -36,7 +36,7 @@ HANDOFF = 'tests/owned-acceptance-component-handoff.json'
 # The page that records the review, and the only files that may change between the last reviewed commit and a release.
 REVIEW = 'docs/OWNED-DRAFT-AUTHORITY-REVIEW.md'
 REVIEW_FILES = {REVIEW, LOCK, FREEZE, HANDOFF, 'tests/owned-acceptance-component-source.tar.gz'}
-INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': 'c7b87bfc2f67cede358ce8a1f15d420d7ec20d356ca46483a2c6e149c0618ff4', 'count': 50, 'bytes': 20430}
+INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': 'bf1c7908b66319789489ad9e6f27eb6fa054bd0e2f5a5e66c5088d18013a27fd', 'count': 68, 'bytes': 24849}
 PLUGIN_SHA = 'b053d6393f782e7f6dce7b6077cae0577cd3b25118eeac88fe94461400910a11'
 PACKAGER = {'path': 'scripts/build-piweb-artifact.sh',
             'sha256': '157eae7044a6dcb641f60306fb60cf1e2d024be9c64130ca714a170648ad0263',
@@ -567,6 +567,12 @@ def command(state, evidence, name, argv, env, seconds):
     prepared_source(state)  # A successful child exit cannot mint authority for source changed during it.
 
 
+# The keys lib/artifact-manifest.mjs expectedManifest() writes (0.2.22 added the AI 帳號 patch hash);
+# tests/test_owned_ci_authority.py checks that the two lists stay the same.
+ARTIFACT_MANIFEST_KEYS = frozenset({'schema', 'version', 'os', 'arch', 'piWebVersion', 'piWebRef',
+                                    'adapterSha256', 'aiAccountsPatchSha256', 'packages'})
+
+
 def build(state_dir, evidence):
     state, root = context(state_dir, evidence)
     env = environment(root / 'build')
@@ -588,8 +594,7 @@ def build(state_dir, evidence):
     save(evidence, 'artifact.sha256', sidecar)
     manifest = read(root / 'build/install/piweb/pi-agent-artifact.json', 16384)
     value = json.loads(manifest)
-    need(set(value) == {'schema', 'version', 'os', 'arch', 'piWebVersion', 'piWebRef',
-                        'adapterSha256', 'packages'}, 'ARTIFACT_MANIFEST_SHAPE')
+    need(set(value) == ARTIFACT_MANIFEST_KEYS, 'ARTIFACT_MANIFEST_SHAPE')
     save(evidence, 'artifact-manifest.json', manifest)
 
 

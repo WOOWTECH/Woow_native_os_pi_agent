@@ -1,9 +1,9 @@
 {
   "archive": {
-    "bytes": 331962,
+    "bytes": 338629,
     "memberCount": 38,
-    "sha256": "d3f28de7fc448d2e5a3d2efa94b433001289f518836ac3f32893faaa24185e70",
-    "sourceRowsSha256": "feb3866b148c1fba4d2328843f84a0bc1df95f5ca3e203676b12ca55426558cd"
+    "sha256": "45694be335690c9ae17eded68e9ad475ed60e716044b7f20d3d28ec11d708d20",
+    "sourceRowsSha256": "69e10f2ded48fd6437c82f50f507659266a55915812fd6e875f8c6863f4ab634"
   },
   "classification": "AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY",
   "closure": [
@@ -46,7 +46,7 @@
     "tests/test_owned_proc_lifecycle.py",
     "tests/test_owned_process_custody.py"
   ],
-  "freezeSha256": "47d173b2d54e5482b5511a2ed6768885470ac47185f09a1b065f57366103e2de",
+  "freezeSha256": "d5050d9c7aae93d5f7191848efca9ad686fac4d84f4a39ef39c48f0451aa22d0",
   "invocation": {
     "argv": [
       "{python}",

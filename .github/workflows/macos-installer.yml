@@ -32,6 +32,10 @@ jobs:
           node --test tests/agy-session-helper.test.mjs
       - name: claude, codex and pi wrapper fixtures
         run: /bin/bash tests/cli-wrappers.sh
+      - name: The keychain item Claude Code uses in the install (pi-agent-env.sh, claude wrapper)
+        run: /bin/bash tests/claude-keychain-item.sh
+      - name: pi-agent-adopt-logins leaves the install's own Claude Code login alone (macOS system bash)
+        run: /bin/bash tests/adopt-logins.sh
       # The hermetic suites of the new install checks. Nothing here reaches the network or starts a service: a stand-in df and
       # stand-in tools, planted files, and a planted /proc (the doctor's own folder-only branch is the one every Mac takes).
       - name: Disk space check before the first stage (macOS system bash, stand-in df and tools)
@@ -47,7 +51,48 @@ jobs:
         env:
           NATIVE_MAC_ARCH: ${{ matrix.arch }}
           NATIVE_MAC_EVIDENCE: ${{ runner.temp }}/native-mac-evidence
+          NATIVE_MAC_PIWEB_COPY: ${{ runner.temp }}/piweb-ai-accounts.tar.gz
+          NATIVE_MAC_KEEP: ${{ runner.temp }}/native-mac-install.json
         run: node tests/macos-installer.mjs
+      - name: Settings › AI 帳號 in this macOS Pi Web build (HTTP; Claude Code tokens in a temporary keychain)
+        timeout-minutes: 15
+        env:
+          TMPDIR: /private/tmp
+        run: |
+          mkdir -p "$RUNNER_TEMP/piweb-ai-accounts"
+          tar -xzf "$RUNNER_TEMP/piweb-ai-accounts.tar.gz" -C "$RUNNER_TEMP/piweb-ai-accounts"
+          PIWEB_TREE="$RUNNER_TEMP/piweb-ai-accounts/lib/node_modules/@agegr/pi-web" node --test --test-timeout=240000 tests/ai-accounts-piweb-live.mjs
+      # Finding K1 of the 0.2.22 acceptance: the page must never change or delete the Mac user's own Claude Code login
+      # (keychain item "Claude Code-credentials"). The install above, a temporary keychain standing for the login
+      # keychain (default and search list for the step only), synthetic logins, the real pinned Claude Code through the
+      # install's launcher (tests/macos-claude-keychain.mjs). First the files of e651bdd (0.2.22 before the fix) in
+      # the same install: the check must find the defect there, else it proves nothing.
+      - name: Claude Code keychain isolation, negative control (e651bdd's files must show the defect)
+        timeout-minutes: 10
+        env:
+          NATIVE_MAC_KEEP: ${{ runner.temp }}/native-mac-install.json
+          NATIVE_MAC_EVIDENCE: ${{ runner.temp }}/native-mac-evidence
+        run: |
+          git fetch --depth=1 --no-tags origin e651bdd6a6c57393e1d2e449aec611e7e1af8506
+          old="$RUNNER_TEMP/e651bdd"
+          for f in rootfs/bin/pi-agent-env.sh rootfs/bin/claude rootfs/lib/pi-ai-accounts/native.mjs rootfs/lib/pi-ai-accounts/keychain.mjs; do
+            mkdir -p "$old/$(dirname "$f")"
+            git show "FETCH_HEAD:$f" > "$old/$f"
+          done
+          node tests/macos-claude-keychain.mjs --old-files "$old"
+      - name: Claude Code keychain isolation (page login, second account, switch, sign-out; real Claude Code 2.1.296)
+        timeout-minutes: 15
+        env:
+          NATIVE_MAC_KEEP: ${{ runner.temp }}/native-mac-install.json
+          NATIVE_MAC_EVIDENCE: ${{ runner.temp }}/native-mac-evidence
+        run: node tests/macos-claude-keychain.mjs
+      - name: Remove the install kept for the keychain steps
+        if: always()
+        run: |
+          kept="$RUNNER_TEMP/native-mac-install.json"
+          [ -f "$kept" ] || exit 0
+          scratch="$(node -p 'require(process.argv[1]).scratch' "$kept")"
+          case "$scratch" in /private/tmp/native-ci-*) chmod -R u+w "$scratch" 2>/dev/null || true; rm -rf "$scratch" ;; esac
       - name: Retain nonsecret installer receipt
         if: always()
         uses: actions/upload-artifact@v4
@@ -57,3 +102,56 @@ jobs:
           if-no-files-found: error
       - name: Native pkg payload preservation (unsigned, no installation)
         run: bash tests/build-macos-pkg.sh
+
+  # Settings › AI 帳號 on macOS (docs/AI-ACCOUNTS.md), apart from the installer so that it reports on its own. Claude Code
+  # keeps its tokens in the keychain on macOS (rootfs/lib/pi-ai-accounts/keychain.mjs): with AI_ACCOUNTS_REAL_KEYCHAIN=1 the
+  # keychain suite uses the real /usr/bin/security and a temporary keychain made for the run (synthetic items only; the login
+  # keychain is not touched). Then Pi Web built from source as the piweb stage builds it, checked over HTTP with its Claude Code
+  # tokens in a temporary keychain. /private/tmp: the per-user TMPDIR is too long for the Unix sockets.
+  ai-accounts:
+    name: AI accounts / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    env:
+      TMPDIR: /private/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+      - name: AI accounts page and the real macOS keychain (temporary keychain, synthetic items)
+        timeout-minutes: 10
+        env:
+          AI_ACCOUNTS_REAL_KEYCHAIN: '1'
+        run: node --test --test-timeout=120000 tests/ai-accounts.test.mjs tests/ai-accounts-disabled.test.mjs tests/ai-accounts-contain.test.mjs tests/ai-accounts-keychain.test.mjs tests/ai-accounts-native.test.mjs
+      - name: Pi Web 0.10.0 with the combined adapter and the AI accounts patch, as the piweb stage builds it
+        timeout-minutes: 25
+        run: |
+          . lib/pins.sh
+          src="$RUNNER_TEMP/pi-web"
+          git init -q "$src"
+          git -C "$src" fetch --depth=1 "$PIN_PI_WEB_REPO" "$PIN_PI_WEB_REF"
+          git -C "$src" checkout --detach -q FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = "$PIN_PI_WEB_REF"
+          echo "$PIN_OMNIGENT_PLUGIN_SHA256  candidate-packages/woowtech-pi-omnigent-plugin-$PIN_OMNIGENT_PLUGIN_VERSION.tgz" | shasum -a 256 -c
+          tar -xOf "candidate-packages/woowtech-pi-omnigent-plugin-$PIN_OMNIGENT_PLUGIN_VERSION.tgz" package/integrations/pi-web/combined.adapter.patch > "$RUNNER_TEMP/combined.adapter.patch"
+          echo "$PIN_OMNIGENT_UI_SHA256  $RUNNER_TEMP/combined.adapter.patch" | shasum -a 256 -c
+          echo "$PIN_AI_ACCOUNTS_PATCH_SHA256  rootfs/pi-web/native-ai-accounts.patch" | shasum -a 256 -c
+          git -C "$src" apply "$RUNNER_TEMP/combined.adapter.patch"
+          git -C "$src" apply "$PWD/rootfs/pi-web/native-ai-accounts.patch"
+          cd "$src"
+          npm ci --include=dev --no-audit --no-fund
+          NEXT_TELEMETRY_DISABLED=1 npm run build
+      - name: Settings › AI 帳號 in that build over HTTP (Claude Code tokens in a temporary keychain)
+        timeout-minutes: 10
+        run: PIWEB_TREE="$RUNNER_TEMP/pi-web" node --test --test-timeout=240000 tests/ai-accounts-piweb-live.mjs

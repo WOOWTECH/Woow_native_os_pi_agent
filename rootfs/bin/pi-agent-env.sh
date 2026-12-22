@@ -59,6 +59,19 @@ if [ "$(uname -s)" = "Darwin" ]; then
     done
     unset _pa_brew_bin
     export PATH
+    # Claude Code keeps its login in the keychain on a Mac (install.sh links the user's ~/Library/Keychains into the
+    # scoped home, stage wire), in an item whose name comes from this variable. Without it the item is the user's
+    # own "Claude Code-credentials" -- the login of their Claude Code outside Pi Agent -- and Settings > AI 帳號 would
+    # switch and delete that login (0.2.22 acceptance, finding K1). With it, Claude Code 2.1.296 (read from its darwin
+    # arm64 and x64 binaries) uses "Claude Code-credentials-<first 8 hex digits of sha256(value, NFC)>", and keeps its
+    # plaintext fallback and its write lock in this folder; nothing else moves (.claude.json, settings and projects
+    # still follow HOME, which CLAUDE_CONFIG_DIR would have changed). Always this install's own folder, a value from
+    # outside is replaced; the physical path, so that every launcher names the same item however PI_AGENT_HOME was
+    # spelt. rootfs/lib/pi-ai-accounts/native.mjs names the same item for the page. The claude wrapper drops it for a
+    # session-home session, which runs with the user's own HOME and so with the user's own login, as on Linux.
+    _pa_physical="$(cd -P "$PI_AGENT_HOME" 2>/dev/null && pwd)" || _pa_physical=""
+    export CLAUDE_SECURESTORAGE_CONFIG_DIR="${_pa_physical:-$PI_AGENT_HOME}/home/.claude"
+    unset _pa_physical
 fi
 
 # The Omnigent plugin installs its own omnigent with `uv tool install omnigent==<pin>`, and uv resolves

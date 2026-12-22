@@ -631,19 +631,54 @@ returns `true`. Any claim about engine auth that was measured over SSH is void.
 `codex` is worse: its shebang needs a `node` that an SSH PATH does not have, so
 it fails for a third unrelated reason.
 
-**What can be adopted, measured in the GUI session:**
+**What is adopted (0.2.22):**
 
-| Engine | Where the credential lives | Adoptable? |
+| Engine | Where the credential lives | Adopted on a Mac? |
 |---|---|---|
 | codex | `~/.codex/auth.json` | **Yes** — symlinked; verified `Logged in using ChatGPT` |
 | pi | `~/.pi/agent/auth.json` | **Yes** — symlinked |
-| claude | login Keychain (per-user) | **Yes** — but not by copying anything; see below |
+| claude | login Keychain, item `Claude Code-credentials` | **No, since 0.2.22** — sign in once on Settings › AI 帳號 › Claude Code |
 
 They are **symlinked, not copied**: these tokens refresh, and a copy silently
 pins an old one.
 
-**Claude Code needed one link, not a login — and the search for it went wrong
-in an instructive way.** Every "adopt the credential" theory was disproved by
+**Claude Code on a Mac is not shared with the user's own Claude Code (0.2.22).**
+Up to 0.2.21 the install's Claude Code used the user's own keychain item, so
+it was signed in with the user's login without doing anything (the history is
+below). That also let Settings › AI 帳號 switch and delete the user's own
+login (0.2.22 acceptance, finding K1). Since 0.2.22 `pi-agent-env.sh` gives
+every Claude Code of the install a keychain item of its own,
+`Claude Code-credentials-<8 hex digits>`, named after
+`$PI_AGENT_HOME/home/.claude` (`CLAUDE_SECURESTORAGE_CONFIG_DIR`;
+[`AI-ACCOUNTS.md`](AI-ACCOUNTS.md), section "macOS"). So:
+
+- **A fresh install on a Mac starts signed out of Claude Code.** Sign in once on
+  Settings › AI 帳號 › Claude Code (`claude auth login` in a terminal of the
+  install works too). The login is kept in the install's own item; the user's
+  own Claude Code login outside Pi Agent is never read, changed or removed.
+- **After the upgrade from 0.2.21 or earlier**, an install that used the user's
+  login is signed out of Claude Code: the page shows no Claude Code login and
+  Omnigent conversations with Claude Code ask for a login. Sign in once on the
+  page. Nothing is copied from the user's item, on purpose: a copy would share
+  its refresh token with the user's own Claude Code, and each side's refresh
+  could end the other's login. An account block that an older
+  `pi-agent-adopt-logins` copied into the install's `.claude.json` stays there,
+  holds no tokens, and the page's login replaces the account it names.
+- **`pi-agent-adopt-logins` adopts no Claude Code login on a Mac** any more: it
+  links Codex and pi as before, and for Claude Code it makes no link to
+  `~/.claude/.credentials.json` (that path in the install is now Claude Code's
+  own plaintext fallback) and copies no account block from `~/.claude.json`; it
+  says to sign in on the page. On Linux it still links
+  `~/.claude/.credentials.json` and merges the account block, but not once the
+  install has a login of its own there (a regular file, as the page writes it):
+  that login's account block is left alone, by `--undo` too
+  (`tests/adopt-logins.sh`).
+- **A session-home session** ([`SESSION-HOME.md`](SESSION-HOME.md)) runs with the
+  user's own HOME and so keeps the user's own Claude Code login.
+
+**History: how the install came to use the user's keychain at all (before
+0.2.22).** Claude Code needed one link, not a login — and the search for it
+went wrong in an instructive way. Every "adopt the credential" theory was disproved by
 measurement in the GUI session:
 
 | Theory | Test | Result |
@@ -681,19 +716,26 @@ The fix is one symlink, created by the `wire` stage:
 $PI_AGENT_HOME/home/Library/Keychains -> ~/Library/Keychains
 ```
 
-After it, with **no login at all**, the scoped install reports
-`loggedIn: true, authMethod: claude.ai` — the credential was always there. Only
-this one directory is shared; the data dir, sessions, `.omnigent` host identity
-and the shared skills/MCP tree stay scoped. `tests/darwin-premises.mjs` §7
-asserts it, because the failure mode impersonates a login problem.
+Up to 0.2.21, after it, with **no login at all**, the scoped install reported
+`loggedIn: true, authMethod: claude.ai` — it read the user's own item. Since
+0.2.22 the link is still needed (it is how the install's Claude Code finds the
+login keychain at all), but the install's Claude Code uses its own item in that
+keychain, so a fresh install reports `loggedIn: false` until someone signs in
+on the page (the macOS CI step `tests/macos-claude-keychain.mjs` checks both:
+the install starts signed out while the user's item is there, and the user's
+item stays byte-identical). Only this one directory is shared; the data dir,
+sessions, `.omnigent` host identity and the shared skills/MCP tree stay
+scoped. `tests/darwin-premises.mjs` §7 asserts the link, because the failure
+mode impersonates a login problem.
 
 One caveat worth knowing: the Omnigent host process caches engine readiness, so
-after linking it still reported `needs-auth` until it was restarted
+after a new login it can still report `needs-auth` until it is restarted
 (`omnigent host stop`, then pi-web through its launcher shim). Measured after
-that: `claude ready=True` with `opus, fable, sonnet, haiku`, and
-`verify --engine claude` → `ok=True` on `claude-opus-5-5`.
+that (0.2.x, with the user's item): `claude ready=True` with
+`opus, fable, sonnet, haiku`, and `verify --engine claude` → `ok=True` on
+`claude-opus-5-5`.
 
-`pi-agent-adopt-logins --undo` reverses everything it did, and it never writes
+`pi-agent-adopt-logins --undo` removes the links it made, and it never writes
 to the real home — verified: the existing Omnigent installation's files stayed 6/6 after the run.
 
 ## Double-click PKG entry and candidate acceptance (2026-11-14)

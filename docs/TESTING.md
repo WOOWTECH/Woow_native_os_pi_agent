@@ -1,5 +1,83 @@
 # Testing / QA
 
+## 0.2.22 integration checks
+
+The merged tree of `work/runtime-parity` (`20303ef`) and `work/ai-accounts`
+(`0c5278e`), at the commit that prepared 0.2.22, on one Linux x64 host. Every
+command ran under a resource guard (RSS, wall time, process and file-size
+limits) in scratch folders, with `HOME`, `TMPDIR` and `PI_AGENT_HOME` inside
+them.
+
+| What | Result |
+|---|---|
+| `install.sh node fetch piweb` from source (both Pi Web patches), then `scripts/build-piweb-artifact.sh` | built `piweb-0.10.0-linux-x64.tar.gz` (sha256 `9f22628b…`), receipt with the AI 帳號 patch |
+| The isolated acceptance harness, with that artifact: prepare (official 0.1.5/0.1.6 release cycle, refused channels, the default Antigravity candidate, v0.2.21 → 0.2.22 upgrade of a default installation with six user files), then `shared-distribution`, `shared-session`, `shared-sync-only`, `antigravity-session`, `agy-session-helper`, `shared-release` | prepare 16/0; 3/0, 13/0, 2/0, 2 skipped (as before), 13/0, 18/0; no guard stop, no process left |
+| v0.2.21 → 0.2.22 → v0.2.21 → 0.2.22 on one default installation (`shared` and `wire` of each tree) | 26 checks: the Antigravity Runtime keeps its bytes throughout; 0.2.22 installs the guarded helpers and the AI 帳號 page; v0.2.21 puts its stock helpers back and keeps the user files, a saved login under `data/ai-accounts`, the page files and `.shared-helper-history`; 0.2.22 again works and a rerun adds nothing |
+| `tests/test_owned_native_acceptance.py` | 46 passed |
+| `tests/test_owned_ci_authority.py` | 78 run, 77 passed; the review-page test fails until the owner's acceptance is recorded, as designed |
+| owned custody, `test_owned_custody_*`, process lifecycle, suite reaper | 45, 66, 21, 23 passed |
+| `tests/artifact-manifest.test.mjs` | 40 passed |
+| the five AI 帳號 suites | 41 passed |
+| `pi-web-rotate-preview.test.mjs`, `pi-web-start-rotation.sh`, `disk-preflight.sh` | 56, 99, 141 passed |
+| `installer-rerun.sh` (TMPDIR without the setgid bit), `cli-wrappers.sh`, `model-options-hook.sh`, `host-name.sh`, `omnigent-pin-consistency.sh` | 30, 37, 66, 193 (1 skipped), 13 passed |
+| `antigravity-installer.sh`, `test_local_resume.py`, `test_release_packages.py` | passed; 38 and 7 tests |
+
+The owned-acceptance pin chain was rebuilt from the bytes with the
+integrator's tool, which first reproduced the committed chain of 0.2.21
+byte for byte (installer lock, freeze, source archive, handoff, CI lock):
+68 installer rows (18 added, 6 changed), `INSTALLER` and `SOURCE_LOCK_SHA`
+follow the new lock, 38 component rows under `DRAFT_SOURCE_ONLY`.
+
+Not covered here: a Mac (the macOS workflow covers it), a real Claude Code
+or Codex login, and the owned Ubuntu target, which refuses draft authority.
+
+### Round 2: macOS keychain isolation and the acceptance's minor findings
+
+The non-author acceptance of `e651bdd` found that on a Mac the page switched and
+deleted the Mac user's own Claude Code login (finding K1, `docs/AI-ACCOUNTS.md`,
+section "macOS"). Linux x64 host, every command under the resource guard, in
+scratch folders:
+
+| What | Result |
+|---|---|
+| `tests/claude-keychain-item.sh` (new; also in `deployment-ci` and the macOS jobs) | 14 passed; with the `pi-agent-env.sh` and `claude` of `e651bdd`: 6 of them fail |
+| `tests/ai-accounts-keychain.test.mjs` (4 new tests: the install's item, `ownItemOnly`, `containRoots`, a store that never touches the user's item) and `tests/ai-accounts-native.test.mjs` (3 new: page login, second account, switch and sign-out leave the user's item byte-identical; Pi Web started without the variable; a login run never inherits it) | with the other three AI 帳號 suites 48 passed. The 3 new native tests fail on the `e651bdd` tree; with the environment that `e651bdd`'s `pi-agent-env.sh` gives, the page shows the user's login as the install's and its login does not land in the install's item |
+| `tests/shared-release.test.mjs`, new test: a refused `shared-rollback` leaves no folder | passes; with `e651bdd`'s `lib/shared-runtime.mjs` it fails with a new `.shared-runtime-recovered-*` folder. The hermetic part of the file: 11 passed, 8 skipped (they need the release archives; CI runs them) |
+| `test_owned_native_acceptance.py`; `test_owned_ci_authority.py` | 46 passed; 78 run, 77 passed (the review-page test fails until the owner's acceptance is recorded, as designed) |
+| `artifact-manifest.test.mjs`, `cli-wrappers.sh`, `claude-no-tools.sh`, `pi-wrapper-session-home.sh` | 40, 37, 9, 12 passed |
+| Claude Code 2.1.296 itself (`@anthropic-ai/claude-code-darwin-arm64`, `-darwin-x64`, `-linux-x64`) | the item-naming function read from both darwin binaries is the same; the real linux-x64 binary's `claude auth status --json` reports a synthetic plaintext login, and reports none when `CLAUDE_SECURESTORAGE_CONFIG_DIR` names a folder without one |
+
+On the macOS runners (`macos-installer.yml`, Full installer jobs, arm64 and
+x64), `tests/macos-claude-keychain.mjs` runs on the install the job made: a
+temporary keychain as the login keychain, the user's item with a sentinel
+value that the real Claude Code run as the user reports as logged in, the
+installed page server (login, second account, switch, sign-out) and after each
+step the real Claude Code through `bin/claude`. The same step with the files of
+`e651bdd` swapped in must report the defect, or the job fails.
+
+### Round 3: the findings left open by the acceptance of `dcd2fec`
+
+The non-author acceptance of `dcd2fec` passed K1 but listed four minor
+findings that release requirement 1 did not yet cover. Each is fixed (the
+device-keys lock is documented, it needs no code). Linux x64 host, every
+command under the resource guard, in scratch folders:
+
+| What | Result |
+|---|---|
+| `tests/adopt-logins.sh` (new; in `deployment-ci` and the macOS Full installer jobs): a fake user home and a test `PI_AGENT_HOME`, simulated Mac and Linux | 25 passed; with `dcd2fec`'s `pi-agent-adopt-logins`: 9 of them fail (the page login's account block replaced by the user's on Linux and on a Mac, also by `--undo`; on a Mac the user's account block copied and the log line about the same keychain entry) |
+| `tests/ai-accounts-native.test.mjs`: cleanup registered before the assertions, the login stand-in of the last test killed | with `e651bdd`'s four files swapped in, tests 8–10 fail and the file ends in about a second, with no `--test-timeout` (before: it hung until the guard stopped it). `deployment-ci` and the macOS AI accounts jobs now pass `--test-timeout=120000` as well |
+| `tests/shared-release.test.mjs`, new test: a `shared-rollback` to a previous version that fails verification leaves no folder (`lib/shared-runtime.mjs` checks the pair read-only before it takes the update folder) | passes; with `dcd2fec`'s `lib/shared-runtime.mjs` it fails with a new `.shared-runtime-recovered-*` folder |
+| the five AI 帳號 suites; `claude-keychain-item.sh`, `cli-wrappers.sh`, `claude-no-tools.sh`, `pi-wrapper-session-home.sh`; `artifact-manifest.test.mjs`; the hermetic part of `shared-release.test.mjs` | 48 passed; 14, 37, 9, 12 passed; 40 passed; 12 passed, 8 skipped (they need the release archives; CI and the isolated harness run them) |
+| `test_owned_native_acceptance.py`; `test_owned_ci_authority.py` | 46 passed; 78 run, 77 passed (the review-page test fails until the owner's acceptance is recorded, as designed) |
+
+Real agy (release requirement 2, "agy is exercised on real hosts"): the macOS
+Full installer jobs of run 50878999461 (on `e651bdd`, arm64 and x64) install
+the real agy 1.5.25, run `--version` and require `agy update` to fail with the
+pinned file unchanged; the same steps run in every later run of that
+workflow. On Linux, the non-author acceptance ran `install.sh antigravity` in
+the home upgraded from v0.2.21 to 0.2.22, and the real agy 1.5.25 answered an
+ACP `initialize` at protocol version 1, cold and warm.
+
 ## 0.2.21 dependency checks
 
 Run `node --test tests/artifact-manifest.test.mjs` to verify the two archives,

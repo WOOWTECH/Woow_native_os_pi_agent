@@ -12,19 +12,24 @@
 #
 #   codex   ~/.codex/auth.json          (file)
 #   pi      ~/.pi/agent/auth.json       (file)
-#   claude  login Keychain (per-USER, already shared) + the account block in
-#           ~/.claude.json, which is per-HOME -- without it Claude Code reports
-#           loggedIn:false even though the Keychain entry is right there.
-#
-# Measured on macOS 26.4 in the GUI session (`launchctl asuser`, where the login
-# Keychain is readable -- over SSH it is not, and every check there is a false
-# negative): the SAME claude binary reports loggedIn:true under the real HOME and
-# false under the scoped one. So the gate is HOME, not the login.
+#   claude  Linux: ~/.claude/.credentials.json (file) + the account block in
+#           ~/.claude.json, which is per-HOME -- without it Claude Code names no
+#           account even though the tokens are right there.
+#           macOS: not adopted (since 0.2.22). Claude Code keeps its login in the
+#           keychain, and pi-agent-env.sh gives the install a keychain item of its
+#           own (CLAUDE_SECURESTORAGE_CONFIG_DIR, 0.2.22 acceptance finding K1), so
+#           the user's own item "Claude Code-credentials" is never this install's
+#           login. Sign in once on Settings > AI 帳號 > Claude Code instead.
 #
 # The file-based credentials are SYMLINKED, not copied: these tokens refresh, and
 # a copy would silently pin an old one (the same trap as pinning a key into
-# auth.json). The claude account block is merged, because that file is also
-# written by the install (shared MCP) and cannot simply be a link to the user's.
+# auth.json). The claude account block (Linux) is merged, because that file is
+# also written by the install (shared MCP) and cannot simply be a link to the
+# user's. It is merged only while the install's Claude Code login is the user's,
+# i.e. while $HOME/.claude/.credentials.json is not a regular file of the install
+# holding a login of its own (one made on Settings > AI 帳號, which replaces the
+# link with such a file): that login's account block is the install's, and the
+# user's would name the wrong account next to its tokens. --undo leaves it too.
 #
 # Idempotent, reversible (--undo), and it never writes to the real home.
 set -euo pipefail
@@ -68,24 +73,42 @@ link_cred ".codex/auth.json" codex
 # home was never read (on a Mac it left pi not_ready under every HOME). So the
 # user's login goes where pi actually looks, unless that already holds one.
 link_cred ".pi/agent/auth.json" pi "$PI_AGENT_DATA_DIR/auth.json"
-# Claude Code keeps its credentials in the login Keychain on macOS, but in a
-# plain file on Linux -- so there it is adoptable exactly like the other two,
-# and without this a scoped install reports needs-auth on a machine where the
-# user is plainly logged in. On macOS the file does not exist and link_cred
-# skips it, leaving the Keychain path below as the only claude handling.
+# --- claude ------------------------------------------------------------------
+if [ "$(uname -s)" = Darwin ]; then
+  # On a Mac Claude Code keeps its login in the keychain, and this install has an
+  # item of its own there (pi-agent-env.sh, CLAUDE_SECURESTORAGE_CONFIG_DIR). Its
+  # plaintext fallback lives in $HOME/.claude of this install, so a link to the
+  # user's ~/.claude/.credentials.json would hand the install the user's login
+  # again, and the user's account block would name an account whose tokens the
+  # install does not have. Neither is made, and --undo leaves the account block
+  # of the install alone as well: it may belong to a login made on the page.
+  [ "$undo" = 1 ] && link_cred ".claude/.credentials.json" claude
+  log "claude: not adopted on a Mac -- this install keeps its own Claude Code login in a keychain item of its own; sign in once on Settings > AI 帳號 > Claude Code"
+  log "done."
+  exit 0
+fi
+# Linux: Claude Code keeps its credentials in a plain file, adoptable exactly
+# like the other two; without this a scoped install reports needs-auth on a
+# machine where the user is plainly logged in.
 link_cred ".claude/.credentials.json" claude
 
-# --- claude: merge the account block (the Keychain is already shared) --------
+# --- claude: merge the account block (Linux) ----------------------------------
 "$NODE" -e '
 const fs = require("node:fs"), path = require("node:path");
 const [realHome, scopedHome, undo] = process.argv.slice(1);
 const src = path.join(realHome, ".claude.json"), dst = path.join(scopedHome, ".claude.json");
-// machineID matters as much as the account block: the Keychain entry Claude
-// Code stores is bound to it, so a scoped config carrying its own machineID
-// cannot read that credential even though the entry is per-user and sitting
-// right there. Same physical machine, so presenting the same id is accurate.
 const KEYS = ["oauthAccount", "hasAvailableSubscription", "userID", "machineID"];
 const read = f => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return null; } };
+// A login of the install itself (Settings > AI 帳號 writes a regular file, replacing
+// the link to the file of the user): its account block belongs to it, so the one of the user is
+// neither merged over it nor removed by --undo.
+const own = (() => {
+  const file = path.join(scopedHome, ".claude", ".credentials.json");
+  try { if (!fs.lstatSync(file).isFile()) return false; } catch { return false; }
+  const oauth = read(file)?.claudeAiOauth;
+  return !!(oauth && typeof oauth === "object" && (oauth.accessToken || oauth.refreshToken));
+})();
+if (own) { console.log("[adopt-logins] claude: this install has a login of its own (.claude/.credentials.json is a regular file) — leaving its account block alone"); process.exit(0); }
 const write = o => {
   const tmp = `${dst}.${process.pid}.tmp`;
   fs.mkdirSync(path.dirname(dst), { recursive: true });
@@ -108,4 +131,4 @@ write(target);
 console.log(`[adopt-logins] claude: adopted the account block (${source.oauthAccount.emailAddress || "account"})`);
 ' "$REAL_HOME" "$SCOPED_HOME" "$undo"
 
-log "done. The login Keychain is per-user, so Claude Code reads the same entry; only its account block is per-HOME."
+log "done."

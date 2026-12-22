@@ -22,15 +22,24 @@ acceptance require separate host evidence.
 | **macOS** (Intel x86_64, 13.7 + 15.4 verified) | ✅ installs end to end with no compiler, Omnigent dependencies complete · since v0.2.5 · see [`docs/MACOS.md`](docs/MACOS.md#intel-macs-x86_64) |
 | **Windows (WSL2)** | ⏳ reuses the Linux path |
 
-**0.2.21 updates semver to 7.8.6 in Pi Web and the Pi SDK.** The kit pairs
-Agent Connect `0.1.31-antigravity.0` with the Omnigent plugin
-`0.3.47-antigravity.0`. Earlier builds could load 7.8.5 from the SDK even
-when the development lock recorded 7.8.6. The new combined adapter pins
-both copies during the Pi Web build. The standalone Agent Connect installer
-also repairs the SDK's private copy. This covers external module imports.
-Code embedded in upstream CLI and RPC bundles is unchanged.
-The shared runtime, Omnigent 0.23.0 and
-Paseo 0.18.1 stay at the previous versions. See the
+**0.2.22 adds the official shared Runtime commands and the Settings › AI 帳號 tab.**
+`./install.sh shared-release 0.1.6`, `shared-rollback` and `shared-recover`
+install, roll back and repair the official Runtime releases (the same bytes
+as PaaS and the HA add-on) in an installation of their own; see
+[Official shared Runtime](#official-shared-runtime). A normal installation
+keeps its bundled Antigravity Runtime `0.1.7-antigravity.1`. Pi Web gets the
+AI 帳號 tab of the other packages: saved Claude Code and Codex logins for this
+installation. It changes this installation's logins only: it never writes
+through a link into the user's own home, and on a Mac this installation's
+Claude Code now keeps its login in a keychain item of its own
+(`Claude Code-credentials-` and 8 hex digits), so the page never changes or
+deletes the login of the user's own Claude Code (the item
+`Claude Code-credentials`) ([docs/AI-ACCOUNTS.md](docs/AI-ACCOUNTS.md)).
+**On a Mac, Claude Code in Pi Agent is signed out after this upgrade** when it
+used the Mac's own Claude Code login until now (0.2.21 and earlier did):
+sign in once on Settings › AI 帳號 › Claude Code. Nothing is copied from the
+user's login. Agent Connect, the Omnigent
+plugin, Omnigent 0.23.0 and Paseo 0.18.1 stay at the 0.2.21 versions. See the
 [release notes](docs/RELEASE-PREPARATION.md) for verification and limits.
 
 **0.2.20 fixes a fault of the Antigravity model switch and false failures of `pi-agent doctor`, lets `pi-agent doctor` say whether the kit's Omnigent patches are in place, on Linux writes those patches before anything can start the host, and takes internal details of the maintainers' own machines out of the public content.** Nothing else changes: the same Omnigent 0.23.0, the same plugin and Agent Connect code. Upgrading from 0.2.18, read 0.2.19 below as well: all of it applies.
@@ -127,21 +136,21 @@ defers the replacement by itself when its own room is not there).
 Check out the source that matches the release:
 
 ```bash
-git clone --branch v0.2.21 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.22 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
 ```
 
 Then run the command for your Mac. **Apple silicon (arm64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.21/piweb-0.10.0-macos-arm64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.22/piweb-0.10.0-macos-arm64.tar.gz \
   ./install.sh
 ```
 
 **Intel (x64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.21/piweb-0.10.0-macos-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.22/piweb-0.10.0-macos-x64.tar.gz \
   ./install.sh
 ```
 
@@ -162,9 +171,9 @@ full toolchain. Releases ship that tree prebuilt per platform, so no compiler is
 needed and the build disappears entirely.
 
 ```bash
-git clone --branch v0.2.21 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.22 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.21/piweb-0.10.0-linux-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.22/piweb-0.10.0-linux-x64.tar.gz \
   ./install.sh
 ```
 
@@ -241,6 +250,164 @@ Run one or more stages instead of the whole thing:
 
 Prereqs are auto-installed per OS (Homebrew / apt / dnf). Override the install
 root with `PI_AGENT_HOME=/custom ./install.sh`.
+
+## Official shared Runtime
+
+A normal Native installation keeps its bundled Antigravity Runtime
+(`0.1.7-antigravity.1`), and `./install.sh` never changes that channel. The
+official Runtime releases ([pi-agent-shared-runtime](https://github.com/WOOWTECH/pi-agent-shared-runtime/releases),
+the same bytes as PaaS and the HA add-on) go into an installation of their own,
+with its own `PI_AGENT_HOME`. `lib/shared-releases.json` in this checkout lists
+each release's sha256 and source commit and is the trust root: an archive whose
+bytes differ is refused before anything is staged.
+
+### A new installation on the official channel
+
+```sh
+export PI_AGENT_HOME="$HOME/.local/share/pi-agent-official"
+PI_AGENT_SHARED_CHANNEL=official PI_AGENT_ANTIGRAVITY=skip \
+  ./install.sh preflight node fetch piweb clis shared paseo omnigent wire
+```
+
+The `shared` stage downloads the newest release in `lib/shared-releases.json`
+(`woowtech-pi-agent-shared-runtime-VERSION.tgz` from the GitHub release),
+checks it, installs its dependencies from the network into
+`$PI_AGENT_HOME/tmp/npm-cache` (never `~/.npm`), loads the staged and the
+installed copy before committing, and prints one line per check, for example
+`{"phase":"active","loaded":"0.1.6",...,"channel":"release"}`. The same works in
+two steps: run the stages without `shared`, then `./install.sh shared-release 0.1.6`.
+`service` is left out on purpose; see *Side by side* below.
+
+From then on `./install.sh shared`, or the stage list above, in this home only
+verifies the installed release, read-only and without the archive, and reports
+`{"phase":"unchanged","loaded":"0.1.6",...}`. It never puts the Antigravity
+Runtime back. A plain `./install.sh` does the same for the shared Runtime but
+also runs `service`, which points the per-machine units at this home; see
+*Side by side* below. The archive is downloaded again only to re-create the
+private load-check directory (`.shared-runtime-validation`) or to bring the
+helpers up to date. A modified installed Runtime is not repaired: the `shared`
+stage and `shared-release` stop with `shared runtime source mismatch` and change
+nothing. Install a fresh `PI_AGENT_HOME` in that case.
+
+An existing Antigravity installation cannot be switched in place:
+`./install.sh shared-release 0.1.6` there stops with a message that names this
+section and changes nothing.
+
+### Upgrade, rollback, recovery
+
+Run these alone, with the same `PI_AGENT_HOME`:
+
+```sh
+./install.sh shared-release 0.1.6   # install or upgrade to a reviewed release
+./install.sh shared-rollback        # back to the previous verified release
+./install.sh shared-recover         # finish or undo an interrupted update
+```
+
+`shared-release` keeps the version it replaces as the rollback copy, and
+`shared-rollback` swaps the two. An update that fails its final check puts the
+old version back by itself (`shared runtime switch reverted`). If an update was
+killed half way, for example by Ctrl-C or a closed SSH session, the next one
+stops with `unfinished shared runtime update`; `shared-recover` then restores
+the version that was active (`{"phase":"restored"}`), wherever the stop left
+the programs, including after the new version had already been moved into
+place. Before any program moves, the update writes a journal
+(`.shared-runtime-update/before.json`) that names the active, the incoming and
+the retiring version by inode and file tree; recovery moves each back to where
+it was and checks it. On a new installation, a first release stopped after
+its switch is taken back (`{"phase":"switch-reverted"}`) and the installation
+has no shared runtime again until the next `shared-release`. The unfinished
+update itself, including the half-installed version, is kept under
+`.shared-runtime-recovered-*`. Provider settings, account files, project files
+and the retained versions are kept. Restart this installation's own Pi Web to
+load the selected version. `shared-recover` with no unfinished update says so
+(`no unfinished shared runtime update to recover`) and changes nothing, and a
+`shared-rollback` with no previous version, or with a previous (or live)
+version that fails verification, is refused and leaves nothing.
+
+Disk space: nothing removes the versions kept along the way. Each release or
+rollback that retires a version keeps it, a full copy as installed (about
+112 MB for 0.1.5 or 0.1.6), under `.shared-runtime-retired-*`; each recovery
+keeps the unfinished update, again up to a full copy, under
+`.shared-runtime-recovered-*`; each release or rollback also leaves a small
+`.shared-runtime-completed-*` (about 68 KB). Once this installation's Pi Web
+works on the selected version and no installer is running, remove them by
+hand. npm leaves parts of them read-only, hence the `chmod`:
+
+```sh
+cd "$PI_AGENT_HOME" && for d in .shared-runtime-retired-* .shared-runtime-recovered-* .shared-runtime-completed-*; do
+  [ -d "$d" ] && chmod -R u+w "$d" && rm -rf "$d"; done
+```
+
+Keep `shared-runtime`, `.shared-runtime-previous` (the rollback copy),
+`.shared-runtime-update` and `.shared-helper-history`.
+
+`shared-recover` also finishes a `wire` (or any helper update) that was stopped,
+for example by Ctrl-C or a closed SSH session, on either kind of installation.
+It publishes the remaining helpers (`{"phase":"helpers-restored"}`), or, when
+no helper had been touched yet, archives the unfinished update as it is
+(`{"phase":"update-released"}`); the next `wire` then installs the helpers. The
+old helper bytes stay under `.shared-helper-history`. It refuses, and changes
+nothing, when it cannot tell a stop from someone else's change: for example a
+helper that is missing right after its publication was recorded, which looks
+the same as a deletion. Its message then ends with
+`(README.md, section "Upgrade, rollback, recovery")`. Look at
+`.shared-runtime-update` and `.shared-helper-history` yourself. If
+`.shared-runtime-update` holds none of `before.json`, `outgoing`, `retired`,
+`restoring.json` or `rolled-back.json` (no program was being switched), and no
+installer is running, moving it aside
+(`mv .shared-runtime-update .shared-runtime-update.inspected` in
+`$PI_AGENT_HOME`) and running `./install.sh wire` reinstalls the helpers.
+Nothing is deleted. Do not move it aside when it holds any of those entries:
+`outgoing` and `retired` are installed versions, and `before.json` is what
+`shared-recover` needs to put them back. A refusal there means a version was
+changed or replaced after the stop; keep the directory and install a fresh
+`PI_AGENT_HOME`.
+
+Offline: put the archive in a directory and set `PI_AGENT_ASSET_CACHE` to it
+(the tgz alone, as on the release page, is enough), and either set
+`PI_AGENT_NPM_CACHE` to a prepared npm cache or `PI_OFFLINE=1` to use the
+installation's own cache. `PI_OFFLINE=1` only keeps the dependency install off
+the network (`npm ci --offline`); without `PI_AGENT_ASSET_CACHE` the archive is
+still downloaded.
+
+### Side by side with an Antigravity installation
+
+Both installations can live on one machine. Each has its own `PI_AGENT_HOME`,
+scoped Node, Pi Web, CLIs and accounts. Two things are per machine:
+
+- **The service.** `./install.sh service` writes `pi-web.service` and
+  `woow-native-connection.service` (systemd --user), or the launchd agent
+  `io.woowtech.pi-agent` on a Mac, and points them at the `PI_AGENT_HOME` it
+  ran with. Run `service` only for the installation that should start at login.
+  Start the other one by hand on another port. Do not use `pi-agent start`
+  for it on Linux: with systemd present that starts the `pi-web.service` unit,
+  which belongs to the first installation.
+
+  ```sh
+  export PI_AGENT_HOME="$HOME/.local/share/pi-agent-official"
+  PI_WEB_PORT=30142 nohup "$PI_AGENT_HOME/bin/pi-web-start.sh" >> "$PI_AGENT_HOME/logs/pi-web.log" 2>&1 &
+  # http://127.0.0.1:30142 ; stop it with:
+  "$PI_AGENT_HOME/bin/pi-paseo" stop
+  pkill -f "$PI_AGENT_HOME/piweb/lib/node_modules/@agegr/pi-web/bin/pi-web.js"
+  ```
+
+  `pi-paseo stop` stops that home's Agent Connect: its Paseo supervisor and
+  daemon rename their processes (`Paseo Supervisor`, `Paseo Daemon`), so the
+  `pkill` line does not match them, and they keep running after Pi Web has
+  stopped. The AI 帳號 socket `data/ai-accounts.sock` can stay after such a
+  stop; it is harmless, and the next start replaces it.
+
+  On a Mac, `PI_AGENT_LAUNCHD_LABEL=io.woowtech.pi-agent-official
+  PI_WEB_PORT=30142 ./install.sh service` gives the second home a launchd agent
+  of its own; use the same two variables with its `pi-agent start|stop`.
+- **The Omnigent host name.** Two installations need two names; the second one
+  is told so when it connects. Set it with
+  `PI_AGENT_HOME=… "$PI_AGENT_HOME/bin/pi-agent-host-name" set "<name> (official)"`
+  (see [A machine that already runs an Omnigent host](#a-machine-that-already-runs-an-omnigent-host)).
+
+To stop using the official installation, stop its Pi Web and remove its
+`PI_AGENT_HOME`; the Antigravity installation is not touched by any of the
+commands above.
 
 ## Control
 

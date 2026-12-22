@@ -12,6 +12,8 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 assert.equal(process.platform, 'darwin', 'actual macOS required');
 assert.equal(process.arch, process.env.NATIVE_MAC_ARCH);
 const evidence = path.resolve(process.env.NATIVE_MAC_EVIDENCE);
+// Read now: process.env is replaced by the installed environment further down.
+const keepFile = process.env.NATIVE_MAC_KEEP ? path.resolve(process.env.NATIVE_MAC_KEEP) : null;
 fs.mkdirSync(evidence, { recursive: true });
 // Darwin's per-user TMPDIR is too long for tmux/daemon Unix-domain sockets.
 // mkdtemp still owns a private, unpredictable root; never use the user's HOME.
@@ -142,6 +144,12 @@ try {
   delete env.PI_AGENT_PIWEB_ARTIFACT;
   receipt.releaseArtifact = { sha256: sha(artifact),
     manifest: read(path.join(install, 'piweb/pi-agent-artifact.json')), installed: true };
+  // The workflow runs Settings › AI 帳號 against this same macOS build afterwards (tests/ai-accounts-piweb-live.mjs).
+  if (process.env.NATIVE_MAC_PIWEB_COPY) fs.copyFileSync(artifact, path.resolve(process.env.NATIVE_MAC_PIWEB_COPY));
+  // The page server and the page the wire stage installed, where Pi Web loads them from.
+  for (const file of ['lib/pi-ai-accounts/native.mjs', 'lib/pi-ai-accounts/keychain.mjs', 'share/pi-ai-accounts/index.html'].map(name => path.join(install, name))) {
+    assert.ok(fs.statSync(file).isFile(), file);
+  }
   assert.equal(run(node, ['--version']), `v${pins.PIN_NODE_VERSION}`);
   const sdk = path.join(install, 'piweb/lib/node_modules/@agegr/pi-web');
   assert.equal(read(path.join(sdk, 'package.json')).version, pins.PIN_PI_WEB_VERSION);
@@ -320,7 +328,10 @@ try {
   receipt.checks.finalStop = stopped;
   if (!stopped) { receipt.success = false; process.exitCode = 1; }
   save();
-  if (stopped) {
+  if (stopped && receipt.success && keepFile) {
+    // The next steps (tests/macos-claude-keychain.mjs) use this stopped install; the workflow removes the scratch folder.
+    fs.writeFileSync(keepFile, JSON.stringify({ scratch, install, account }) + '\n');
+  } else if (stopped) {
     const releases = path.join(install, 'clis/antigravity');
     if (fs.existsSync(releases)) spawnSync('/bin/chmod', ['-R', 'u+w', releases]);
     fs.rmSync(scratch, { recursive: true, force: true });

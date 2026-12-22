@@ -22,6 +22,10 @@ PIN_OMNIGENT_PLUGIN_SHA256=b053d6393f782e7f6dce7b6077cae0577cd3b25118eeac88fe944
 # version, the sha256 and this commit here and the file, sha256 and sourceCommit of its row in that manifest, together.
 PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT=93541880326fd62a89c0fd1eb9d9dec1d3bf1d44
 PIN_OMNIGENT_UI_SHA256=1f222f8ab68a96364d607bc4becc44c03c13a48c43efeb918b80dd97e745ef86
+# Native's own Pi Web patch, applied after the combined adapter above: Settings › AI 帳號 (rootfs/pi-web/
+# native-ai-accounts.patch; docs/AI-ACCOUNTS.md). install.sh refuses a patch with another sha256, and the prebuilt
+# artifact's receipt records it (lib/artifact-manifest.mjs), so a tree built without it is not installed.
+PIN_AI_ACCOUNTS_PATCH_SHA256=2c00d92ba37b71cf95c3757385628cc32a6697edad0f41a2599f71d748a0f2da
 PIN_OMNIGENT_PLUGIN_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-omnigent-plugin-${PIN_OMNIGENT_PLUGIN_VERSION}.tgz"
 
 PIN_PASEO_PLUGIN_VERSION=0.1.31-antigravity.0

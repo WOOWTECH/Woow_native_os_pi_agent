@@ -25,7 +25,8 @@ function fixture(t) {
   const tree = path.join(dir, 'tree'), pkg = path.join(tree, 'lib/node_modules/@agegr/pi-web');
   fs.mkdirSync(pkg, { recursive: true });
   fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ version: pins.version }));
-  for (const name of ['.next/BUILD_ID', '.next/server/app/omnigent/page.js', '.next/server/app/paseo/setup/page.js']) {
+  for (const name of ['.next/BUILD_ID', '.next/server/app/omnigent/page.js', '.next/server/app/paseo/setup/page.js',
+    '.next/server/app/ai-accounts/route.js', '.next/server/app/api/ai-accounts/route.js']) {
     fs.mkdirSync(path.dirname(path.join(pkg, name)), { recursive: true });
     fs.writeFileSync(path.join(pkg, name), 'fixture');
   }
@@ -42,6 +43,8 @@ for (const [name, mutate] of [
   ['wrong architecture', m => { m.arch = 'arm64'; }],
   ['wrong platform', m => { m.os = 'macos'; }],
   ['stale combined adapter', m => { m.adapterSha256 = '0'.repeat(64); }],
+  ['stale AI accounts patch', m => { m.aiAccountsPatchSha256 = '0'.repeat(64); }],
+  ['a build without the AI accounts patch', m => { delete m.aiAccountsPatchSha256; }],
   ['stale Pi Web source', m => { m.piWebRef = '0'.repeat(40); }],
   ['changed packaged bytes', m => { m.packages[0].sha256 = '0'.repeat(64); }],
   ['missing shared package', m => { m.packages.pop(); }],
@@ -56,6 +59,17 @@ test('legacy artifact without provenance cannot satisfy the current release', t 
 test('a receipt cannot hide missing compiled Agent Connect routes', t => {
   const f = fixture(t); fs.unlinkSync(path.join(f.pkg, '.next/server/app/paseo/setup/page.js'));
   assert.throws(() => verifyManifest(f.tree, expected()), /ENOENT/);
+});
+test('a receipt cannot hide missing compiled AI accounts routes', t => {
+  for (const route of ['.next/server/app/ai-accounts/route.js', '.next/server/app/api/ai-accounts/route.js']) {
+    const f = fixture(t); fs.unlinkSync(path.join(f.pkg, route));
+    assert.throws(() => verifyManifest(f.tree, expected()), /ENOENT/, route);
+  }
+});
+test('the receipt records the AI accounts patch that lib/pins.sh pins', () => {
+  const pinned = execFileSync('bash', ['-c', '. "$1/lib/pins.sh"; printf %s "$PIN_AI_ACCOUNTS_PATCH_SHA256"', '_', repo], { encoding: 'utf8' });
+  assert.match(pinned, /^[a-f0-9]{64}$/);
+  assert.equal(expected().aiAccountsPatchSha256, pinned);
 });
 // Exercise Node's resolution order in a small artifact fixture. The preview test repeats
 // the check on the actual build, including any nested copies left by npm prune.
@@ -180,6 +194,7 @@ function withPluginRow(t, mutate) {
   t.after(() => fs.rmSync(dir, { recursive:true, force:true }));
   fs.copyFileSync(path.join(repo,'VERSION'),path.join(dir,'VERSION'));
   fs.cpSync(path.join(repo,'candidate-packages'),path.join(dir,'candidate-packages'),{recursive:true});
+  fs.mkdirSync(path.join(dir,'rootfs'),{recursive:true}); fs.cpSync(path.join(repo,'rootfs/pi-web'),path.join(dir,'rootfs/pi-web'),{recursive:true});
   const file=path.join(dir,'candidate-packages/manifest.json');
   const value=JSON.parse(fs.readFileSync(file));
   mutate(value.artifacts.find(x => x.file === pluginFile));
@@ -304,6 +319,7 @@ function prereleaseFixture(t) {
   t.after(() => fs.rmSync(dir, { recursive:true, force:true }));
   fs.writeFileSync(path.join(dir, 'VERSION'), '0.2.18-rc.1\n');
   fs.cpSync(path.join(repo, 'candidate-packages'), path.join(dir, 'candidate-packages'), { recursive:true });
+  fs.mkdirSync(path.join(dir, 'rootfs'), { recursive:true }); fs.cpSync(path.join(repo, 'rootfs/pi-web'), path.join(dir, 'rootfs/pi-web'), { recursive:true });
   const file = path.join(dir, 'candidate-packages/manifest.json');
   const value = JSON.parse(fs.readFileSync(file));
   const row = value.artifacts.find(x => x.file.includes('paseo-'));
