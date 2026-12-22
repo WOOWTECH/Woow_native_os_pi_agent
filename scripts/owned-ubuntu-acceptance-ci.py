@@ -567,6 +567,12 @@ def command(state, evidence, name, argv, env, seconds):
     prepared_source(state)  # A successful child exit cannot mint authority for source changed during it.
 
 
+# The keys lib/artifact-manifest.mjs expectedManifest() writes (0.2.22 added the AI 帳號 patch hash);
+# tests/test_owned_ci_authority.py checks that the two lists stay the same.
+ARTIFACT_MANIFEST_KEYS = frozenset({'schema', 'version', 'os', 'arch', 'piWebVersion', 'piWebRef',
+                                    'adapterSha256', 'aiAccountsPatchSha256', 'packages'})
+
+
 def build(state_dir, evidence):
     state, root = context(state_dir, evidence)
     env = environment(root / 'build')
@@ -588,8 +594,7 @@ def build(state_dir, evidence):
     save(evidence, 'artifact.sha256', sidecar)
     manifest = read(root / 'build/install/piweb/pi-agent-artifact.json', 16384)
     value = json.loads(manifest)
-    need(set(value) == {'schema', 'version', 'os', 'arch', 'piWebVersion', 'piWebRef',
-                        'adapterSha256', 'packages'}, 'ARTIFACT_MANIFEST_SHAPE')
+    need(set(value) == ARTIFACT_MANIFEST_KEYS, 'ARTIFACT_MANIFEST_SHAPE')
     save(evidence, 'artifact-manifest.json', manifest)
 
 

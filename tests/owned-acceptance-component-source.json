@@ -98,12 +98,12 @@
       "sha256": "481dd5c7f22126af7ae950a22fe049a8d5a02ca21d1b8f32e2ac733045b2fb4d"
     },
     {
-      "bytes": 44630,
-      "gitBlob": "9b7034fac406d8725f743c10366bdc353f85a9db",
+      "bytes": 44908,
+      "gitBlob": "26cf04d5e2d1047206fb66994d796d71c1993e0c",
       "gitMode": "100644",
       "mode": 420,
       "path": "scripts/owned-ubuntu-acceptance-ci.py",
-      "sha256": "bf47e1cd36f4f87fe664f356bef1605f4c9eb08394d231fa0004d95d8d64d0da"
+      "sha256": "6fc66817ba260329b0b862d5efcb722474d05690c4de61ae064852bddd3921ee"
     },
     {
       "bytes": 18566,
@@ -250,12 +250,12 @@
       "sha256": "2023ab29ae20656a3adfa1b646342c4ca515759b07337c56adc5cbd27429e6dd"
     },
     {
-      "bytes": 90460,
-      "gitBlob": "0fd3dfb8772c383da47a4ecf0dd88177d1801310",
+      "bytes": 91129,
+      "gitBlob": "bf49baa13a15fea141e64a766e6875f666e77a59",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/test_owned_ci_authority.py",
-      "sha256": "d69889506bbbd4c119c8d6d242bd47ed2000f68bcc28b039848b6cd9b73bc531"
+      "sha256": "b565408376533991cc5bb231d144e21e67f8826555d5228427f4fdb968aee10f"
     },
     {
       "bytes": 82780,
@@ -370,5 +370,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "27ff947cb7ce42fb7dae4f8da650e34e60896ef1c6efc48bf13690e26c651a20"
+  "sourceRowsSha256": "630f9521f83ad8274638692584a928ed00273c4969b4a55ccc59e0d5fb1736ce"
 }
