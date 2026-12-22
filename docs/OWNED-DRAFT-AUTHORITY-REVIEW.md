@@ -4,19 +4,18 @@
 
 ## Review record
 
-Not complete at this commit: the recorded classification is still `DRAFT_SOURCE_ONLY`.
+Last reviewed commit: `aee052c8b7aaaf0676e4b8ab6a31997c4504fb60`
 
-## Owner acceptance: placeholder
+Accepted by the repository owner on 2026-12-22 for native 0.2.22 only,
+on the basis of the non-author AI reviews of the source named above in
+pull request 35, knowing that no person reviewed the source. The owner
+gave this acceptance in writing on 2026-12-21 at 22:25 (Taipei), by
+authorizing the maintaining agent to merge, tag and publish 0.2.22 and
+to record this sentence once every check passed and a non-author review
+accepted the final head. The owner authorized merge and publication only
+if existing policy permits them and every necessary check passes.
 
-**OWNER ACCEPTANCE REQUIRED BEFORE TAG.** This section is a placeholder
-written by the integrator. It is not an acceptance and no one has accepted
-0.2.22. After the non-author reviews of the final pull request head, the
-repository owner, or someone the owner names in writing, replaces the
-review record above with the last reviewed commit and the owner's
-acceptance sentence for native 0.2.22, sets the classification to
-`AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and freezes again (below). Until
-then the owned Ubuntu target and `release` refuse this source, and the
-authority test of the review page fails on purpose.
+The source classification is `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY`.
 
 ## Scope and release requirements
 
@@ -129,7 +128,12 @@ keeps that attempt under `.shared-runtime-recovered-*` for inspection.
 The default Antigravity install still
 uses the user's npm cache, as in 0.2.21. The catalog records dependency
 digests for linux-x64 only, and the online dependency install was checked
-on linux-x64 only.
+on linux-x64 only. The test of `tests/agy-session-helper.test.mjs`
+'where they are shared already, agy does not wait for the refresh'
+assumes agy logs before the background refresh's first step; on a loaded
+host the refresh can log first, so it failed once in the 0.2.22
+acceptance harness and passed on rerun (the behaviour, agy not waiting,
+is unaffected).
 
 AI 帳號 on macOS: the first candidate changed or deleted the Mac user's
 own Claude Code login (finding K1). The owner chose keychain support with
@@ -146,7 +150,16 @@ the same moment by both could lose one side's entry; a
 Mac install that used the user's login is signed out after the upgrade
 until someone signs in once on the page; a session-home session keeps
 the user's own login. It was verified on the macOS runners with
-synthetic logins only, never on a user's Mac. On macOS the page server calls
+synthetic logins only, never on a user's Mac. A Mac install on which an
+older `pi-agent-adopt-logins` linked
+`<PI_AGENT_HOME>/home/.claude/.credentials.json` to the user's
+`~/.claude/.credentials.json` (made only when the user had that plaintext
+file) keeps the link after the upgrade: neither the upgrade nor a normal
+0.2.22 run of `pi-agent-adopt-logins` removes it or warns. Until the first
+sign-in on the page (which removes it) or `pi-agent-adopt-logins --undo`,
+that install's Claude Code and the page use the user's login and its
+refresh token, so such an install is not signed out after the upgrade as
+`docs/MACOS.md` says; run `pi-agent-adopt-logins --undo` to remove it. On macOS the page server calls
 `/usr/bin/security` synchronously inside the Pi Web process. The page
 does not say that its switch does not reach Omnigent conversations when
 session home is on. No real Claude Code or Codex account was signed in.
