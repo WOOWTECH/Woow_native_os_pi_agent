@@ -114,6 +114,67 @@ check "Darwin: it says to sign in on the AI 帳號 page" "printf '%s' \"\$out\" 
 check "Darwin: Codex is still adopted" "[ \"\$(readlink '$PA/home/.codex/auth.json')\" = '$UH/.codex/auth.json' ]" "$out"
 check "Darwin: the user's home is unchanged" "[ \"\$(tree_of '$UH')\" = \"\$user_before\" ]"
 
+# The link that pi-agent-adopt-logins of 0.2.21 and earlier made on a Mac (fixed in 0.2.23): in 0.2.22 neither
+# the upgrade nor a normal run removed it, so the install and the page kept using the user's login and refresh token.
+stale_link() { mkdir -p "$PA/home/.claude"; ln -s "$UH/.claude/.credentials.json" "$PA/home/.claude/.credentials.json"; }
+echo "== a Mac: a normal run removes the link an older release made, and nothing else"
+new_case Darwin-stale; stale_link
+user_before="$(tree_of "$UH")"
+out="$(adopt Darwin)"
+check "Darwin: the link to the user's .credentials.json is gone" \
+  "[ ! -e '$PA/home/.claude/.credentials.json' ] && [ ! -L '$PA/home/.claude/.credentials.json' ]" "$out"
+check "Darwin: it says it removed that link" "printf '%s' \"\$out\" | grep -q 'removed the link to the user'" "$out"
+check "Darwin: the user's home is unchanged (the user's own login file is still there)" "[ \"\$(tree_of '$UH')\" = \"\$user_before\" ]" "$out"
+out="$(adopt Darwin)"
+check "Darwin: a second run has nothing to remove" "! printf '%s' \"\$out\" | grep -q 'removed the link'" "$out"
+
+echo "== a Mac: a regular file of the install and a link elsewhere are left alone"
+new_case Darwin-own; page_login
+cred_before="$(sum256 < "$PA/home/.claude/.credentials.json")"
+out="$(adopt Darwin)"; out2="$(adopt Darwin --retire-stale-only)"
+check "Darwin: the install's own login file is still a regular file with the same bytes" \
+  "[ ! -L '$PA/home/.claude/.credentials.json' ] && [ \"\$(sum256 < '$PA/home/.claude/.credentials.json')\" = '$cred_before' ]" "$out $out2"
+new_case Darwin-foreign; mkdir -p "$PA/home/.claude" "$C/elsewhere"; echo '{}' > "$C/elsewhere/creds.json"
+ln -s "$C/elsewhere/creds.json" "$PA/home/.claude/.credentials.json"
+out="$(adopt Darwin)"; out2="$(adopt Darwin --retire-stale-only)"
+check "Darwin: a link that points anywhere else is kept" \
+  "[ \"\$(readlink '$PA/home/.claude/.credentials.json')\" = '$C/elsewhere/creds.json' ]" "$out $out2"
+
+echo "== --retire-stale-only: only that link, nothing adopted"
+new_case Darwin-retire; stale_link
+user_before="$(tree_of "$UH")"
+out="$(adopt Darwin --retire-stale-only)"
+check "Darwin --retire-stale-only: the stale link is gone" \
+  "[ ! -e '$PA/home/.claude/.credentials.json' ] && [ ! -L '$PA/home/.claude/.credentials.json' ]" "$out"
+check "Darwin --retire-stale-only: Codex and pi are not adopted" \
+  "[ ! -e '$PA/home/.codex/auth.json' ] && [ ! -L '$PA/home/.codex/auth.json' ] && [ ! -L '$PA/data/auth.json' ]" "$out"
+check "Darwin --retire-stale-only: the user's home is unchanged" "[ \"\$(tree_of '$UH')\" = \"\$user_before\" ]" "$out"
+new_case Linux-retire; out="$(adopt Linux)"
+out="$(adopt Linux --retire-stale-only)"
+check "Linux --retire-stale-only: the adopted link of a Linux install stays (it is how Linux adopts the login)" \
+  "[ \"\$(readlink '$PA/home/.claude/.credentials.json')\" = '$UH/.claude/.credentials.json' ]" "$out"
+out="$(adopt Darwin --bogus)"; rc=$?
+check "an unknown option is refused and changes nothing" "[ $rc -ne 0 ] && printf '%s' \"\$out\" | grep -q 'unknown option'" "$out"
+
+# install.sh's wire runs the installed script with --retire-stale-only on a Mac, and only there.
+echo "== install.sh wire: the stale link of an upgraded Mac install is removed"
+wire_retire() {
+  echo "$1" > "$W/os"
+  env -i PATH="$SIM:/usr/bin:/bin" HOME="$UH" TEST_REAL_HOME="$UH" PI_AGENT_HOME="$PA" \
+    /bin/bash -c 'cd "$1" && source ./install.sh && OS="$2" && wire_retire_stale_logins' _ "$HERE" "$3" 2>&1
+}
+check "stage_wire calls wire_retire_stale_logins in its macOS branch" \
+  "awk '/^stage_wire\\(\\)/{w=1} w&&/if \\[ \"\\\$OS\" = macos \\]; then/{m=1} w&&m&&/wire_retire_stale_logins/{f=1} /^}/{w=0} END{exit !f}' '$HERE/install.sh'"
+new_case wire-mac; stale_link
+user_before="$(tree_of "$UH")"
+out="$(wire_retire Darwin x macos)"
+check "wire on a Mac: the stale link is gone, nothing adopted, the user's home unchanged" \
+  "[ ! -L '$PA/home/.claude/.credentials.json' ] && [ ! -L '$PA/home/.codex/auth.json' ] && [ \"\$(tree_of '$UH')\" = \"\$user_before\" ]" "$out"
+new_case wire-linux; stale_link
+out="$(wire_retire Linux x linux)"
+check "wire on Linux: the link is left (Linux adopts that way)" \
+  "[ \"\$(readlink '$PA/home/.claude/.credentials.json')\" = '$UH/.claude/.credentials.json' ]" "$out"
+
 echo
 printf 'pi-agent-adopt-logins: %s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" = 0 ]

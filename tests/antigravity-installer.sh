@@ -234,4 +234,21 @@ original="$(shasum -a 256 "$HOME/.local/bin/agy")"
 [ "$(shasum -a 256 "$HOME/.local/bin/agy")" = "$original" ]
 [ "$(selector PI_AGENT_ANTIGRAVITY=skip)" = "$without" ] || fail 'skip ignored on a fresh install'
 if selector PI_AGENT_ANTIGRAVITY=maybe >/dev/null && ! grep -q 'must be auto, install, or skip' "$T/log"; then fail 'an unknown choice was accepted'; fi
+# The shared stage of a default (Antigravity) install puts the Runtime's dependencies into the installation's own npm
+# cache, as the official channel does (lib/shared-runtime.mjs): never the user's ~/.npm, and not an npm_config_cache
+# that the caller's environment names (0.2.22 used whatever npm would). npm itself is a stand-in that notes its cache.
+export PI_AGENT_HOME="$T/shared-npm"
+sdk="$PI_AGENT_HOME/piweb/lib/node_modules/@agegr/pi-web/node_modules/@earendil-works/pi-coding-agent"
+mkdir -p "$PI_AGENT_HOME/node/bin" "$sdk"; echo '{"name":"@earendil-works/pi-coding-agent"}' > "$sdk/package.json"
+ln -s "$(command -v node)" "$PI_AGENT_HOME/node/bin/node"
+(cd "$ROOT" && env -u PI_AGENT_SHARED_CHANNEL NPM_SEEN="$T/npm-seen" npm_config_cache="$HOME/.npm" NPM_CONFIG_CACHE="$HOME/.npm" \
+  bash -c 'source ./install.sh
+    PA_NPM() { env | LC_ALL=C grep -i "^npm_config_cache=" | LC_ALL=C sort > "$NPM_SEEN"; [ "$1 $2" != "ci --prefix" ] || mkdir -p "$3/node_modules"; }
+    stage_shared') > "$T/log" 2>&1 || { cat "$T/log" >&2; fail 'the shared stage of a default install failed'; }
+[ "$(cat "$T/npm-seen")" = "npm_config_cache=$PI_AGENT_HOME/tmp/npm-cache" ] \
+  || fail "the shared stage ran npm with the cache: $(tr '\n' ' ' < "$T/npm-seen")"
+[ -d "$PI_AGENT_HOME/tmp/npm-cache" ] && [ ! -e "$HOME/.npm" ] || fail 'the npm cache is not the installation'"'"'s own'
+. "$ROOT/lib/pins.sh"
+[ "$(node -p 'require(process.argv[1]).version' "$PI_AGENT_HOME/shared-runtime/package.json")" = "$PIN_SHARED_RUNTIME_VERSION" ] \
+  || fail 'the bundled Runtime was not installed'
 printf 'antigravity installer tests passed\n'

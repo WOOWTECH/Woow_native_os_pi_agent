@@ -573,6 +573,13 @@ ARTIFACT_MANIFEST_KEYS = frozenset({'schema', 'version', 'os', 'arch', 'piWebVer
                                     'adapterSha256', 'aiAccountsPatchSha256', 'packages'})
 
 
+def check_artifact_manifest(raw):
+    # strict_json, as for every other document this controller reads: a duplicated key is refused, not merged.
+    value = strict_json(raw)
+    need(type(value) is dict and set(value) == ARTIFACT_MANIFEST_KEYS, 'ARTIFACT_MANIFEST_SHAPE')
+    return value
+
+
 def build(state_dir, evidence):
     state, root = context(state_dir, evidence)
     env = environment(root / 'build')
@@ -593,8 +600,7 @@ def build(state_dir, evidence):
     save(state_dir, 'artifact.json', {'path': str(artifact), **recorded})
     save(evidence, 'artifact.sha256', sidecar)
     manifest = read(root / 'build/install/piweb/pi-agent-artifact.json', 16384)
-    value = json.loads(manifest)
-    need(set(value) == ARTIFACT_MANIFEST_KEYS, 'ARTIFACT_MANIFEST_SHAPE')
+    check_artifact_manifest(manifest)
     save(evidence, 'artifact-manifest.json', manifest)
 
 

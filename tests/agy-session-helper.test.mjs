@@ -11,7 +11,10 @@ import { fileURLToPath } from 'node:url';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // The stand-ins write down, in order, what they were asked for. agy notes itself when it starts.
-const AGY = '#!/bin/sh\necho "0 agy $*" >> "$LOG"\n[ -z "${ENV_LOG:-}" ] || env > "$ENV_LOG"\nprintf "AGY RAN %s\\n" "$*"\n';
+// With AGY_LINGER_MS it stays that long after printing, as a real agy does while it works: whatever the launch left
+// running in the background then has time to note its own first steps before the launch is over.
+const AGY = '#!/bin/sh\necho "0 agy $*" >> "$LOG"\n[ -z "${ENV_LOG:-}" ] || env > "$ENV_LOG"\nprintf "AGY RAN %s\\n" "$*"\n' +
+  '[ -z "${AGY_LINGER_MS:-}" ] || sleep "$(awk -v ms="$AGY_LINGER_MS" \'BEGIN { print ms / 1000 }\')"\n';
 // Every call of the shared runtime notes itself. BUSY_AT is busy until BUSY_MS after the first one (or several with a
 // time each); loading the SDK takes SLOW_MS, fails with FAIL, and is noisy, as it is when it runs npm. At the step MEDDLE_AT somebody else empties
 // the settings file MEDDLE; the steps of the second process are called "... behind" there.
@@ -123,10 +126,17 @@ test('only a launch that starts a conversation shares anything', async t => {
 test('where they are shared already, agy does not wait for the refresh, and never sees its output', async t => {
   const { home, launch, calls } = install(t);
   alreadyShared(home);
-  for (const env of [{ SLOW_MS: '2000' }, { SLOW_MS: '2000', CONFLICT: '1' }]) {
+  // The refresh in the background shares the log with agy, so its first step (seedDistribution) may be noted after agy's
+  // line and before the launch is over: what counts is that agy came before the slow steps, the SDK and the sync of the
+  // settings. AGY_LINGER_MS makes that interleaving certain (an assertion on the last entry failed there every time, and
+  // once in the 0.2.22 acceptance harness on a loaded host).
+  for (const env of [{ SLOW_MS: '2000' }, { SLOW_MS: '2000', CONFLICT: '1' }, { SLOW_MS: '2000', AGY_LINGER_MS: '300' }]) {
     const run = await launch(['acp'], env);
-    assert.deepEqual([run.stderr, run.calls.at(-1)], [[], 'agy acp']);
-    assert.ok(!run.calls.includes(SDK), 'agy was there first');
+    assert.deepEqual(run.stderr, []);
+    const at = run.calls.indexOf('agy acp');
+    assert.ok(at >= 0, 'agy started: ' + JSON.stringify(run.calls));
+    assert.ok(!run.calls.slice(0, at).some(call => call === SDK || call.startsWith('syncAntigravity')),
+      'agy was there first: ' + JSON.stringify(run.calls));
     await until(() => calls().at(-1) === `syncAntigravity ${home}/.gemini`, 'the refresh in the background');
   }
   const broken = await launch(['acp'], { FAIL: 'no SDK' });

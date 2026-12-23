@@ -664,11 +664,23 @@ every Claude Code of the install a keychain item of its own,
   could end the other's login. An account block that an older
   `pi-agent-adopt-logins` copied into the install's `.claude.json` stays there,
   holds no tokens, and the page's login replaces the account it names.
+  If that older script had also linked the install's
+  `.claude/.credentials.json` to the user's `~/.claude/.credentials.json`
+  (it did so when the user had that plaintext file), 0.2.22 kept the link and
+  so kept using the user's login and refresh token. Since 0.2.23 the
+  installer's `wire` stage removes exactly that link on a Mac
+  (`pi-agent-adopt-logins --retire-stale-only`), so such an install is signed
+  out after the upgrade as well. A regular file there (a login made on the
+  page) and a link that points anywhere else are left alone.
 - **`pi-agent-adopt-logins` adopts no Claude Code login on a Mac** any more: it
   links Codex and pi as before, and for Claude Code it makes no link to
   `~/.claude/.credentials.json` (that path in the install is now Claude Code's
   own plaintext fallback) and copies no account block from `~/.claude.json`; it
-  says to sign in on the page. On Linux it still links
+  says to sign in on the page. Since 0.2.23 a normal run also removes the link
+  to `~/.claude/.credentials.json` that it made itself up to 0.2.21 (only a
+  link that points exactly at the user's file, the same test as `--undo`), and
+  `--retire-stale-only` does only that, adopting nothing (`install.sh` runs it
+  on a Mac; on Linux it does nothing). On Linux it still links
   `~/.claude/.credentials.json` and merges the account block, but not once the
   install has a login of its own there (a regular file, as the page writes it):
   that login's account block is left alone, by `--undo` too
