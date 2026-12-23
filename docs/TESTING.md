@@ -1,5 +1,34 @@
 # Testing / QA
 
+## 0.2.23 bundled Agent Connect and Omnigent plugin
+
+On one Linux x64 host, at `3ee3730` (the code and pin chain of the new
+components; the commit after it adds this record and two sentences of the
+release notes, and refreezes the review files). Same guard and scratch rules
+as below.
+
+| What | Result |
+|---|---|
+| The two archives packed again from `d622b8e` (pi-paseo-plugin `main`) and `0df8d2d` (pi-omnigent-plugin `main`): `git archive`, `npm pack --ignore-scripts`, `umask 022`, npm 10.9.9 | `c694b2db...` and `96b8bbae...`, the bytes in `candidate-packages/`; the combined patch inside is `a52afaeb...`, the runtime lock `650ff475...` |
+| The 46 installed Linux plugin members: the archive with the three Linux overlays applied, by a script that reproduces the 46 rows of 0.3.47-antigravity.0 at v0.2.22 exactly | eight members changed (`package.json`, `CHANGELOG.md`, `README.md`, five files of `integrations/pi-web`) |
+| `tests/artifact-manifest.test.mjs`; `tests/plugin-patch-coverage.mjs` (with the kit's history; 0.3.47-antigravity.0 read from v0.2.21) and `--pinned-only` | 40 passed; 87 passed, 0 failed |
+| `tests/test_owned_ci_authority.py`; `tests/test_owned_native_acceptance.py`; `tests/omnigent-pin-consistency.sh`; `test_local_resume.py`; `host-name.sh`; `model-options-hook.sh` | 80 run, only the review-page test fails (no owner sentence yet), as designed; 46; passed; 38; 197 passed, 1 skipped; 66 |
+| AI 帳號 suites, `adopt-logins.sh`, `antigravity-installer.sh`, `installer-rerun.sh`, `cli-wrappers.sh`, `disk-preflight.sh`, `test_release_packages.py` | 48, 39, passed, 30, 37, 141, 7 |
+| The isolated acceptance harness (copy), with the linux-x64 Pi Web artifact of a manual `release` run of `3ee3730` (no publication) and an offline npm cache, plus an upgrade group from v0.2.22 (shared and wire of v0.2.22, user files written, then shared and wire of this commit, twice more) | `END []`: prepare 16/0 (both upgrade groups: user files, Runtime and helper history unchanged, reruns add nothing), distribution 3/0, session 13/0, sync-only 2/0, agy helper 13/0, shared release 22/0; 549 s |
+| A real upgrade on this host: v0.2.22 installed from its release (all stages but preflight, its own `PI_AGENT_HOME` and `HOME`), Pi Web started, Agent Connect started; then every stage of this commit with the artifact above while that daemon ran, and a new Pi Web | every stage exit 0; sentinel logins and sessions unchanged; the page says `需要重新啟動；請先停止 Agent Connect 服務，再按「啟動服務」。` (`RESTART_REQUIRED`); after a stop and a start the daemon runs `0.18.1-r1-650ff47586d4`; `features.dictation.enabled` is `false` in the daemon's settings (0.2.22 had downloaded 631 MB of speech models at its first start) |
+| The time from a real click on 啟動服務 (headless Chromium) to the page showing the service started, each after a stop and 3 s | 0.2.22 page (polls every 5 s): 17.8, 15.4, 15.3 s. This page: `Agent Connect 服務已確認就緒` with `連線正常` after 12.4, 12.0, 12.1, 12.3, 12.1, 12.1 s (median 12.1 s); the 服務狀態 row reads 服務已啟動 only after 18.3, 17.9, 18.2, 18.2, 18.0, 18.2 s (median 18.1 s): the plugin's status says `running` after about 12.9 s, and once the page has confirmed the start it reads the status every 5 s again |
+| A start that fails: the daemon's settings file made invalid | after 3.2 s `啟動服務回報失敗：Paseo 設定檔已損壞，外掛不會覆寫它。（代碼 CONFIG_CORRUPT）`; with the file put back the next start is ready after 12.2 s |
+| An owner file made readable by others (0604) | refused as before (`DAEMON_IDENTITY_UNSAFE` in the state), but only after the page had confirmed the start: the row then says 需要處理 and the page shows no reason |
+
+With the archives of v0.2.22 and the new tests, the paired-archive test of
+`tests/artifact-manifest.test.mjs` fails (39 passed, 1 failed); with the
+patch scripts of v0.2.22 and the new plugin, `tests/plugin-patch-coverage.mjs`
+fails on all eight version lists. Locally the clone has no older history, so
+`tests/native-maintenance-consumers.test.py` (which reads a commit of 0.2.19)
+runs in CI only. Not covered here: a Mac, a real login, the owned Ubuntu
+target (it refuses draft authority) and the way back to v0.2.22 with a daemon
+of the new revision still running.
+
 ## 0.2.23 checks
 
 On one Linux x64 host, at `c45f5ff` (the checks of the code; the commit after it

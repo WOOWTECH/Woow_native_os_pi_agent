@@ -168,8 +168,13 @@ Agent Connect: the move to the new runtime revision needs one stop and
 start of a running daemon (`RESTART_REQUIRED` until then). Going back to
 v0.2.22 (Agent Connect 0.1.31-antigravity.0) with a daemon still running
 the new revision was not exercised; stop Agent Connect first. The
-dictation default was checked by the component's tests, not on a native
-install with a real model download.
+dictation default was checked on one Linux install upgraded from v0.2.22
+(the setting written, no new download), not on a Mac. Two gaps of the
+bundled plugin's Agent Connect page remain (`docs/TESTING.md`): after it
+confirms a start it reads the status every 5 seconds again, so its 服務狀態
+row says 正在啟動 for about 6 seconds after the page has said the service is
+ready; and a failure that comes after that confirmation (for example an
+owner file that others can read) shows 需要處理 without its reason.
 
 There was no acceptance on a user's Mac, Windows or WSL2, no reboot
 exercise and no production admission. The other limitations recorded in

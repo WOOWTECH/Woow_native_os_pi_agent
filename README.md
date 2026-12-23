@@ -42,7 +42,8 @@ owner file left with group permissions by an older release is narrowed to
 start every second (was every 5 seconds) and shows a plain reason and its code
 when it fails. Voice dictation is now off by default: the first start no
 longer downloads Paseo's speech models (about 630 MB); a value the owner set
-is kept. After the upgrade a running Agent Connect keeps serving and reports
+is kept, and models an earlier Agent Connect downloaded stay in
+`data/pi-paseo/daemon/models` until removed by hand. After the upgrade a running Agent Connect keeps serving and reports
 `RESTART_REQUIRED` once: stop and start it (Settings › Agent Connect, or
 `pi-paseo stop` then `pi-paseo start`) and it runs the new runtime revision
 `0.18.1-r1-650ff47586d4` with the same `PASEO_HOME`. Both Runtimes, Omnigent

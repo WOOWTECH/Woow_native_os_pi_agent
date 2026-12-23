@@ -73,8 +73,12 @@ unchanged.
   630 MB of speech models at the first start, so Agent Connect writes
   `features.dictation.enabled: false` when the owner has set no value (a
   value already set, true or false, is kept, and `PASEO_DICTATION_ENABLED`
-  in the daemon's environment still wins). Its `host/adapter.patch` is
-  unchanged (`f8149bce...`).
+  in the daemon's environment still wins). An installation that ran Agent
+  Connect 0.1.31 or earlier has the models already, under
+  `data/pi-paseo/daemon/models` of `PI_AGENT_HOME` (631 MB in a test
+  install of 0.2.22); Agent Connect does not remove them, and with
+  dictation off nothing reads them, so they can be removed by hand. Its
+  `host/adapter.patch` is unchanged (`f8149bce...`).
   - **Paseo runtime.** The revision moves from `0.18.1-r1-0eab31a359a7` to
     `0.18.1-r1-650ff47586d4` (Paseo itself stays 0.18.1). A running daemon
     keeps serving and reports `RESTART_REQUIRED` once; stop and start Agent
