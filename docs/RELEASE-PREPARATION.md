@@ -85,24 +85,32 @@ unchanged.
     Connect (Settings › Agent Connect, or `pi-paseo stop` then `pi-paseo
     start`) and the same `PASEO_HOME` runs under the new revision, with its
     server identity, pairing, workspaces and settings.
-- **Omnigent plugin `0.3.47-antigravity.0` -> `0.3.48-antigravity.0`**
-  (pi-omnigent-plugin #45, squash-merged into `main` as
-  `0df8d2dc79a114fd84de3476b23ec4eeb060eb43`; archive sha256
-  `96b8bbae8ac321e3c514643f7c457a43ebcd2e4de539801db3094ccb87069ffe`, built
-  the same way; no GitHub Release). Its plugin source is that of
+- **Omnigent plugin `0.3.47-antigravity.0` -> `0.3.49-antigravity.0`**
+  (0.3.48-antigravity.0 = pi-omnigent-plugin #45, squash-merged into `main`
+  as `0df8d2d`, plus the draft pi-omnigent-plugin #47, head
+  `446250b3bd979b4d45dc41ee9939ea1d44530de1`, **not yet on `main`**; archive
+  sha256 `881b259a311502d021e2e786906f189f72fbdba8742c1d9f2e6e3d09441fb2fd`,
+  built the same way; no GitHub Release). Its plugin source is that of
   0.3.47-antigravity.0; only the Pi Web adapters, their metadata and its
   documents changed. The combined adapter (`PIN_OMNIGENT_UI_SHA256`
-  `a52afaebc3ede7a4196572640e5792bbaac66d59fc14485b9548dc438d1b125b`) pairs
+  `aa14ae6058c304e8d66e77e1852e571f40aa87801d1d9c307d6a28b1c88cc92e`) pairs
   Agent Connect 0.1.32-antigravity.0 and still accepts 0.1.31-antigravity.0
   (same adapter patch). **Settings › Agent Connect** checks a start every
   second (was every 5 seconds, still at most 120 seconds and without sending
-  it again), and a failed start shows a plain reason with its code (an
-  unlisted code shows a general sentence with the code); an error older
-  than the start in progress no longer ends it. It also moves the Pi Web
+  it again) until the status reports the service running with a healthy
+  daemon; a healthy daemon alone no longer counts, so the "ready" notice and
+  the 服務狀態 row change on the same status read, and a start that fails
+  after the daemon first answered (for example `DAEMON_IDENTITY_UNSAFE`) is
+  not announced as ready. A failed start shows a plain reason with its code
+  (an unlisted code shows a general sentence with the code), and whenever the
+  status is failed the 服務狀態 row shows the reason too, also when no start
+  is being watched; an error older than the start in progress no longer ends
+  it. It also moves the Pi Web
   adapters off the dependency versions that `npm audit` reports as high
   (`es-toolkit` 1.53.1, `hast-util-raw` 9.2.2, `hast-util-from-html` 2.1.0,
   `parse5` 8.1.1, `mammoth` 1.12.3). The four plugin patch scripts list
-  0.3.48-antigravity.0 in both of their lists; their anchors are unchanged.
+  0.3.48-antigravity.0 and 0.3.49-antigravity.0 in both of their lists;
+  their anchors are unchanged.
 - **Upgrade from 0.2.22.** Rerun `./install.sh` from the 0.2.23 checkout with
   the 0.2.23 Pi Web artifact (it carries the new combined adapter; the
   installer refuses the 0.2.22 artifact, whose receipt names the old one).
@@ -123,11 +131,16 @@ files frozen again. Until then the owned Ubuntu run and `release` refuse
 this source. Keep the existing review and CI requirements. The tag must
 have the same tree as the reviewed and tested pull request head.
 
-The two bundled component commits (`d622b8e` of pi-paseo-plugin and
-`0df8d2d` of pi-omnigent-plugin) are in the history of their repositories'
-`main`. Before the tag, pack each again from that commit (`git archive`,
-`npm pack --ignore-scripts`, `umask 022`) and compare the sha256 with
-`candidate-packages/manifest.json` and `lib/pins.sh`.
+The Agent Connect commit `d622b8e` is in the history of pi-paseo-plugin's
+`main`. The Omnigent plugin commit `446250b` (pi-omnigent-plugin #47) is
+**not** on `main` yet: that pull request must be reviewed and merged first.
+If it is squash-merged, the merge commit has the same tree, so the archive
+bytes stay the same, but `PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT` in
+`lib/pins.sh` and the plugin row's `sourceCommit` in
+`candidate-packages/manifest.json` must name the merge commit (and the pin
+chain is recomputed). Before the tag, pack each again from the commit on
+`main` (`git archive`, `npm pack --ignore-scripts`, `umask 022`) and compare
+the sha256 with `candidate-packages/manifest.json` and `lib/pins.sh`.
 
 ## 0.2.22
 

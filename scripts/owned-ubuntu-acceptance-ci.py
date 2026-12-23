@@ -37,7 +37,7 @@ HANDOFF = 'tests/owned-acceptance-component-handoff.json'
 REVIEW = 'docs/OWNED-DRAFT-AUTHORITY-REVIEW.md'
 REVIEW_FILES = {REVIEW, LOCK, FREEZE, HANDOFF, 'tests/owned-acceptance-component-source.tar.gz'}
 INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': '9055e87651e28581f73716e22029cf37a2ebce6948e853fa571241de8ba770d2', 'count': 68, 'bytes': 24849}
-PLUGIN_SHA = '96b8bbae8ac321e3c514643f7c457a43ebcd2e4de539801db3094ccb87069ffe'
+PLUGIN_SHA = '881b259a311502d021e2e786906f189f72fbdba8742c1d9f2e6e3d09441fb2fd'
 PACKAGER = {'path': 'scripts/build-piweb-artifact.sh',
             'sha256': '157eae7044a6dcb641f60306fb60cf1e2d024be9c64130ca714a170648ad0263',
             'bytes': 2416, 'mode': 0o755}
