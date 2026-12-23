@@ -403,12 +403,15 @@ shared_verify_or_release() {
   esac
 }
 
+# The npm cache of the shared stage: a prepared one named by PI_AGENT_NPM_CACHE (absolute), as for the official
+# channel, else the installation's own. Any inherited npm_config_cache spelling is dropped first.
 shared_npm_ci() {
-  local name
-  mkdir -p "$PA_TMP_DIR/npm-cache"
+  local name cache="${PI_AGENT_NPM_CACHE:-$PA_TMP_DIR/npm-cache}"
+  case "$cache" in /*) ;; *) die "PI_AGENT_NPM_CACHE must be an absolute path" ;; esac
+  mkdir -p "$cache"
   (
     for name in $(env | sed -n 's/^\([Nn][Pp][Mm]_[Cc][Oo][Nn][Ff][Ii][Gg]_[Cc][Aa][Cc][Hh][Ee]\)=.*/\1/p'); do unset "$name"; done
-    export npm_config_cache="$PA_TMP_DIR/npm-cache" npm_config_update_notifier=false
+    export npm_config_cache="$cache" npm_config_update_notifier=false
     PA_NPM ci --prefix "$1" --omit=dev --legacy-peer-deps --ignore-scripts --no-audit --no-fund
   )
 }

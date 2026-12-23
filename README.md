@@ -28,8 +28,8 @@ recoveries keep (see [Upgrade, rollback, recovery](#upgrade-rollback-recovery)),
 never the live version or the rollback copy; `shared-recover` with nothing to
 recover exits with status 0; a refused `shared-rollback` that failed before
 anything moved leaves no `.shared-runtime-recovered-*` folder; the default
-(Antigravity) install keeps the Runtime's npm cache in the installation, not
-in `~/.npm`. **On a Mac** a plain `./install.sh` (and `pi-agent-adopt-logins`)
+(Antigravity) install keeps the Runtime's npm cache in the installation (or
+in `PI_AGENT_NPM_CACHE`), not in `~/.npm`. **On a Mac** a plain `./install.sh` (and `pi-agent-adopt-logins`)
 now removes the link to the user's `~/.claude/.credentials.json` that
 `pi-agent-adopt-logins` of 0.2.21 and earlier made, so this installation's
 Claude Code stops using the user's login: sign in once on Settings › AI 帳號 ›
@@ -400,7 +400,10 @@ Offline: put the archive in a directory and set `PI_AGENT_ASSET_CACHE` to it
 `PI_AGENT_NPM_CACHE` to a prepared npm cache or `PI_OFFLINE=1` to use the
 installation's own cache. `PI_OFFLINE=1` only keeps the dependency install off
 the network (`npm ci --offline`); without `PI_AGENT_ASSET_CACHE` the archive is
-still downloaded.
+still downloaded. Since 0.2.23 the shared stage of a default installation (the
+bundled Antigravity Runtime) uses the same cache: `PI_AGENT_NPM_CACHE` if set
+(an absolute path), else `$PI_AGENT_HOME/tmp/npm-cache`, never `~/.npm` or an
+inherited `npm_config_cache`.
 
 ### Side by side with an Antigravity installation
 

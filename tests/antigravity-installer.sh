@@ -251,4 +251,16 @@ ln -s "$(command -v node)" "$PI_AGENT_HOME/node/bin/node"
 . "$ROOT/lib/pins.sh"
 [ "$(node -p 'require(process.argv[1]).version' "$PI_AGENT_HOME/shared-runtime/package.json")" = "$PIN_SHARED_RUNTIME_VERSION" ] \
   || fail 'the bundled Runtime was not installed'
+# A prepared cache is named with PI_AGENT_NPM_CACHE, as for the official channel; a relative one is refused.
+rm -rf "$PI_AGENT_HOME/shared-runtime"
+(cd "$ROOT" && env -u PI_AGENT_SHARED_CHANNEL NPM_SEEN="$T/npm-seen" npm_config_cache="$HOME/.npm" PI_AGENT_NPM_CACHE="$T/prepared-cache" \
+  bash -c 'source ./install.sh
+    PA_NPM() { env | LC_ALL=C grep -i "^npm_config_cache=" | LC_ALL=C sort > "$NPM_SEEN"; [ "$1 $2" != "ci --prefix" ] || mkdir -p "$3/node_modules"; }
+    stage_shared') > "$T/log" 2>&1 || { cat "$T/log" >&2; fail 'the shared stage with a prepared npm cache failed'; }
+[ "$(cat "$T/npm-seen")" = "npm_config_cache=$T/prepared-cache" ] \
+  || fail "with PI_AGENT_NPM_CACHE the shared stage ran npm with the cache: $(tr '\n' ' ' < "$T/npm-seen")"
+rm -rf "$PI_AGENT_HOME/shared-runtime"
+if (cd "$ROOT" && env -u PI_AGENT_SHARED_CHANNEL PI_AGENT_NPM_CACHE=relative-cache \
+  bash -c 'source ./install.sh; PA_NPM() { mkdir -p "$3/node_modules"; }; stage_shared') > "$T/log" 2>&1 \
+  || ! grep -q 'PI_AGENT_NPM_CACHE must be an absolute path' "$T/log"; then fail 'a relative PI_AGENT_NPM_CACHE was accepted'; fi
 printf 'antigravity installer tests passed\n'
