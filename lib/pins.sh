@@ -20,7 +20,7 @@ PIN_OMNIGENT_PLUGIN_SHA256=881b259a311502d021e2e786906f189f72fbdba8742c1d9f2e6e3
 # The commit of the plugin's repository that the package above was built from. candidate-packages/manifest.json names the
 # same one, and tests/artifact-manifest.test.mjs fails when the two differ: a plugin build is vendored again by changing the
 # version, the sha256 and this commit here and the file, sha256 and sourceCommit of its row in that manifest, together.
-PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT=446250b3bd979b4d45dc41ee9939ea1d44530de1
+PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT=470f8f30fbb8cf8267f2ed04c922038e564ad855
 PIN_OMNIGENT_UI_SHA256=aa14ae6058c304e8d66e77e1852e571f40aa87801d1d9c307d6a28b1c88cc92e
 # Native's own Pi Web patch, applied after the combined adapter above: Settings › AI 帳號 (rootfs/pi-web/
 # native-ai-accounts.patch; docs/AI-ACCOUNTS.md). install.sh refuses a patch with another sha256, and the prebuilt

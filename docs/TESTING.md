@@ -1,5 +1,19 @@
 # Testing / QA
 
+## 0.2.23 with the Omnigent plugin commit on `main`
+
+pi-omnigent-plugin #47 was squash-merged into `main` as `470f8f3`
+(`470f8f30fbb8cf8267f2ed04c922038e564ad855`). Only the source commit that
+`lib/pins.sh`, `candidate-packages/manifest.json` and the review page name
+changed, and the pin chain was recomputed; no bundled byte changed.
+
+| What | Result |
+|---|---|
+| The tree of `470f8f3` and of the reviewed head `446250b` | the same, `74ae2258904e28ac15fc713eadade89f61d62f34` |
+| The plugin archive packed again from `470f8f3` (`git archive`, `npm pack --ignore-scripts`, `umask 022`, npm 10.9.9, every `npm_config_*` unset, its own `HOME` and cache) | `881b259a...`, the bytes in `candidate-packages/` |
+| Agent Connect packed again from `d622b8e` the same way | `c694b2db...`, the bytes in `candidate-packages/` |
+| Each component commit against its repository's `main` (GitHub compare) | `470f8f3` and `d622b8e` are the heads of `main`; the shared runtime `1a1c177` and the official Runtime `8009ba9` and `e51849d` are behind `main` (in its history) |
+
 ## 0.2.23 with Omnigent plugin 0.3.49-antigravity.0 (the Agent Connect page fix)
 
 On one Linux x64 host, at `2239896` (the new plugin archive and its pin

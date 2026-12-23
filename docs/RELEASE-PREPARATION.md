@@ -87,9 +87,9 @@ unchanged.
     server identity, pairing, workspaces and settings.
 - **Omnigent plugin `0.3.47-antigravity.0` -> `0.3.49-antigravity.0`**
   (0.3.48-antigravity.0 = pi-omnigent-plugin #45, squash-merged into `main`
-  as `0df8d2d`, plus the draft pi-omnigent-plugin #47, head
-  `446250b3bd979b4d45dc41ee9939ea1d44530de1`, **not yet on `main`**; archive
-  sha256 `881b259a311502d021e2e786906f189f72fbdba8742c1d9f2e6e3d09441fb2fd`,
+  as `0df8d2d`, plus pi-omnigent-plugin #47, squash-merged into `main` as
+  `470f8f30fbb8cf8267f2ed04c922038e564ad855`, the same tree as its reviewed
+  head `446250b`; archive sha256 `881b259a311502d021e2e786906f189f72fbdba8742c1d9f2e6e3d09441fb2fd`,
   built the same way; no GitHub Release). Its plugin source is that of
   0.3.47-antigravity.0; only the Pi Web adapters, their metadata and its
   documents changed. The combined adapter (`PIN_OMNIGENT_UI_SHA256`
@@ -134,15 +134,17 @@ this source. Keep the existing review and CI requirements. The tag must
 have the same tree as the reviewed and tested pull request head.
 
 The Agent Connect commit `d622b8e` is in the history of pi-paseo-plugin's
-`main`. The Omnigent plugin commit `446250b` (pi-omnigent-plugin #47) is
-**not** on `main` yet: that pull request must be reviewed and merged first.
-If it is squash-merged, the merge commit has the same tree, so the archive
-bytes stay the same, but `PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT` in
+`main`. pi-omnigent-plugin #47 was squash-merged into `main` as `470f8f3`,
+whose tree is that of the reviewed head `446250b` (`74ae2258...`), so the
+archive bytes stay the same; `PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT` in
 `lib/pins.sh` and the plugin row's `sourceCommit` in
-`candidate-packages/manifest.json` must name the merge commit (and the pin
-chain is recomputed). Before the tag, pack each again from the commit on
-`main` (`git archive`, `npm pack --ignore-scripts`, `umask 022`) and compare
-the sha256 with `candidate-packages/manifest.json` and `lib/pins.sh`.
+`candidate-packages/manifest.json` name `470f8f3`, and the pin chain was
+recomputed. The shared runtime commit `1a1c177` and the official Runtime
+commits `8009ba9` and `e51849d` are in the history of
+pi-agent-shared-runtime's `main`. Before the tag, pack each again from the
+commit on `main` (`git archive`, `npm pack --ignore-scripts`, `umask 022`)
+and compare the sha256 with `candidate-packages/manifest.json` and
+`lib/pins.sh`.
 
 ## 0.2.22
 

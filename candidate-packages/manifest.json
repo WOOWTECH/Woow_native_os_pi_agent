@@ -19,7 +19,7 @@
       "file": "woowtech-pi-omnigent-plugin-0.3.49-antigravity.0.tgz",
       "sha256": "881b259a311502d021e2e786906f189f72fbdba8742c1d9f2e6e3d09441fb2fd",
       "status": "Bundled with the native kit and built from the component commit named in sourceCommit. The commit must be in that repository's main history before the kit is tagged. AI-written and not reviewed by a person. Component not released separately.",
-      "sourceCommit": "446250b3bd979b4d45dc41ee9939ea1d44530de1"
+      "sourceCommit": "470f8f30fbb8cf8267f2ed04c922038e564ad855"
     }
   ]
 }

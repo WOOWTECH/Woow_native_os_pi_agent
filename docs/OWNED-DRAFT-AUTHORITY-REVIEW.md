@@ -94,9 +94,10 @@ tests). See `docs/TESTING.md` for the checks of this tree.
 
 **Bundled Agent Connect and Omnigent plugin.** Agent Connect
 `0.1.32-antigravity.0` (pi-paseo-plugin `main`, `d622b8e`) and the Omnigent
-plugin `0.3.49-antigravity.0` (draft pi-omnigent-plugin #47, `446250b`, not
-yet on `main`; it is 0.3.48-antigravity.0 of `main` `0df8d2d` plus a fix of
-the Agent Connect page) replace 0.1.31-antigravity.0 and
+plugin `0.3.49-antigravity.0` (pi-omnigent-plugin #47, squash-merged into
+`main` as `470f8f3` with the tree of its reviewed head `446250b`; it is
+0.3.48-antigravity.0 of `main` `0df8d2d` plus a fix of the Agent Connect
+page) replace 0.1.31-antigravity.0 and
 0.3.47-antigravity.0. Both archives were packed again from those commits with `git archive` and `npm pack
 --ignore-scripts` under `umask 022` (npm 10.9.9) and match the sha256
 below byte for byte. Agent Connect: a start after a stop is no longer held
@@ -124,7 +125,7 @@ reviewed by AI agents that did not write them; no person did.
 | Component | Version | Source commit | Archive SHA-256 |
 |---|---|---|---|
 | Agent Connect | 0.1.32-antigravity.0 | `d622b8e07092ba18c2bc1adc1a464d532c06bf79` | `c694b2db02e2d41bbbef1d985ce2427f8173a4c73961011b78e3e5d75f43cefa` |
-| Omnigent plugin | 0.3.49-antigravity.0 | `446250b3bd979b4d45dc41ee9939ea1d44530de1` (PR #47, not yet on `main`) | `881b259a311502d021e2e786906f189f72fbdba8742c1d9f2e6e3d09441fb2fd` |
+| Omnigent plugin | 0.3.49-antigravity.0 | `470f8f30fbb8cf8267f2ed04c922038e564ad855` (PR #47, squash-merged) | `881b259a311502d021e2e786906f189f72fbdba8742c1d9f2e6e3d09441fb2fd` |
 | Shared runtime | 0.1.7-antigravity.1 | `1a1c1772c0b607856d6fb2d1576da01a3d2208ab` | `103184cedd040cb7361300479ac623593fb1baa6789bbf45e43f3742ac4a6b61` |
 
 The shared runtime is unchanged from 0.2.22. The official Runtime
