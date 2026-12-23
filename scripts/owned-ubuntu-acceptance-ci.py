@@ -36,8 +36,8 @@ HANDOFF = 'tests/owned-acceptance-component-handoff.json'
 # The page that records the review, and the only files that may change between the last reviewed commit and a release.
 REVIEW = 'docs/OWNED-DRAFT-AUTHORITY-REVIEW.md'
 REVIEW_FILES = {REVIEW, LOCK, FREEZE, HANDOFF, 'tests/owned-acceptance-component-source.tar.gz'}
-INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': 'bf1c7908b66319789489ad9e6f27eb6fa054bd0e2f5a5e66c5088d18013a27fd', 'count': 68, 'bytes': 24849}
-PLUGIN_SHA = 'b053d6393f782e7f6dce7b6077cae0577cd3b25118eeac88fe94461400910a11'
+INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': '2ff10bf5fa22e2a05149990c11d54af0bdafe589cadd0f0ff30b1d10c4964c9f', 'count': 68, 'bytes': 24849}
+PLUGIN_SHA = '881b259a311502d021e2e786906f189f72fbdba8742c1d9f2e6e3d09441fb2fd'
 PACKAGER = {'path': 'scripts/build-piweb-artifact.sh',
             'sha256': '157eae7044a6dcb641f60306fb60cf1e2d024be9c64130ca714a170648ad0263',
             'bytes': 2416, 'mode': 0o755}
@@ -573,6 +573,13 @@ ARTIFACT_MANIFEST_KEYS = frozenset({'schema', 'version', 'os', 'arch', 'piWebVer
                                     'adapterSha256', 'aiAccountsPatchSha256', 'packages'})
 
 
+def check_artifact_manifest(raw):
+    # strict_json, as for every other document this controller reads: a duplicated key is refused, not merged.
+    value = strict_json(raw)
+    need(type(value) is dict and set(value) == ARTIFACT_MANIFEST_KEYS, 'ARTIFACT_MANIFEST_SHAPE')
+    return value
+
+
 def build(state_dir, evidence):
     state, root = context(state_dir, evidence)
     env = environment(root / 'build')
@@ -593,8 +600,7 @@ def build(state_dir, evidence):
     save(state_dir, 'artifact.json', {'path': str(artifact), **recorded})
     save(evidence, 'artifact.sha256', sidecar)
     manifest = read(root / 'build/install/piweb/pi-agent-artifact.json', 16384)
-    value = json.loads(manifest)
-    need(set(value) == ARTIFACT_MANIFEST_KEYS, 'ARTIFACT_MANIFEST_SHAPE')
+    check_artifact_manifest(manifest)
     save(evidence, 'artifact-manifest.json', manifest)
 
 

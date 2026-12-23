@@ -1266,6 +1266,28 @@ class WorkflowTests(unittest.TestCase):
         keys = {part.split(':')[0].strip() for part in returned.group(1).split(',')}
         self.assertEqual(set(controller.ARTIFACT_MANIFEST_KEYS), keys)
 
+    def test_build_checks_the_manifest_with_the_shared_key_set_and_strict_json(self):
+        # The constant alone is not enough: build() has to use it, through the strict parser (two LOW notes of the
+        # non-author review of 71f5b80). The check build() calls accepts exactly the installer's keys and refuses one
+        # key more or less and a duplicated key.
+        import inspect
+        self.assertIn('check_artifact_manifest(manifest)', inspect.getsource(controller.build))
+        self.assertNotIn('json.loads', inspect.getsource(controller.build))
+        self.assertIn('ARTIFACT_MANIFEST_KEYS', inspect.getsource(controller.check_artifact_manifest))
+        self.assertIn('strict_json(raw)', inspect.getsource(controller.check_artifact_manifest))
+        good = {key: 1 for key in sorted(controller.ARTIFACT_MANIFEST_KEYS)}
+        self.assertEqual(controller.check_artifact_manifest(json.dumps(good).encode()), good)
+        missing = dict(good)
+        missing.pop('aiAccountsPatchSha256')
+        for value in (missing, {**good, 'extra': 1}, [good]):
+            with self.assertRaisesRegex(controller.Hold, 'ARTIFACT_MANIFEST_SHAPE'):
+                controller.check_artifact_manifest(json.dumps(value).encode())
+        duplicated = json.dumps(good)[:-1].encode() + b', "version": 2}'
+        with self.assertRaisesRegex(controller.Hold, 'DUPLICATE_JSON_KEY'):
+            controller.check_artifact_manifest(duplicated)
+        with self.assertRaisesRegex(controller.Hold, 'JSON_INVALID'):
+            controller.check_artifact_manifest(b'{')
+
     def test_authority_suite_is_unconditional_under_actual_target_toolchains(self):
         import yaml
         workflow = yaml.safe_load((ROOT / '.github/workflows/deployment-ci.yml').read_text())

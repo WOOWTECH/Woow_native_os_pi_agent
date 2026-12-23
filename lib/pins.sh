@@ -15,21 +15,21 @@ PIN_PI_WEB_VERSION=0.10.0
 PIN_PI_WEB_REF=6fcd7d44981ab51a21d6cd6eb06d361d0e3d3068
 PIN_PI_WEB_REPO=https://github.com/agegr/pi-web.git
 
-PIN_OMNIGENT_PLUGIN_VERSION=0.3.47-antigravity.0
-PIN_OMNIGENT_PLUGIN_SHA256=b053d6393f782e7f6dce7b6077cae0577cd3b25118eeac88fe94461400910a11
+PIN_OMNIGENT_PLUGIN_VERSION=0.3.49-antigravity.0
+PIN_OMNIGENT_PLUGIN_SHA256=881b259a311502d021e2e786906f189f72fbdba8742c1d9f2e6e3d09441fb2fd
 # The commit of the plugin's repository that the package above was built from. candidate-packages/manifest.json names the
 # same one, and tests/artifact-manifest.test.mjs fails when the two differ: a plugin build is vendored again by changing the
 # version, the sha256 and this commit here and the file, sha256 and sourceCommit of its row in that manifest, together.
-PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT=93541880326fd62a89c0fd1eb9d9dec1d3bf1d44
-PIN_OMNIGENT_UI_SHA256=1f222f8ab68a96364d607bc4becc44c03c13a48c43efeb918b80dd97e745ef86
+PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT=470f8f30fbb8cf8267f2ed04c922038e564ad855
+PIN_OMNIGENT_UI_SHA256=aa14ae6058c304e8d66e77e1852e571f40aa87801d1d9c307d6a28b1c88cc92e
 # Native's own Pi Web patch, applied after the combined adapter above: Settings › AI 帳號 (rootfs/pi-web/
 # native-ai-accounts.patch; docs/AI-ACCOUNTS.md). install.sh refuses a patch with another sha256, and the prebuilt
 # artifact's receipt records it (lib/artifact-manifest.mjs), so a tree built without it is not installed.
 PIN_AI_ACCOUNTS_PATCH_SHA256=2c00d92ba37b71cf95c3757385628cc32a6697edad0f41a2599f71d748a0f2da
 PIN_OMNIGENT_PLUGIN_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-omnigent-plugin-${PIN_OMNIGENT_PLUGIN_VERSION}.tgz"
 
-PIN_PASEO_PLUGIN_VERSION=0.1.31-antigravity.0
-PIN_PASEO_PLUGIN_SHA256=42669e9cf44e5ec32ddbcb2f7bef563458aac8a9d76050788ce7985d50740af0
+PIN_PASEO_PLUGIN_VERSION=0.1.32-antigravity.0
+PIN_PASEO_PLUGIN_SHA256=c694b2db02e2d41bbbef1d985ce2427f8173a4c73961011b78e3e5d75f43cefa
 PIN_PASEO_PLUGIN_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-paseo-${PIN_PASEO_PLUGIN_VERSION}.tgz"
 PIN_GETPASEO_CLI_VERSION=0.18.1
 

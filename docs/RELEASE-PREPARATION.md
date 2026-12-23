@@ -1,5 +1,151 @@
 # Native release preparation
 
+## 0.2.23
+
+Changes from 0.2.22: small items its acceptance left for later, and the
+Agent Connect start fixes with a new bundled Agent Connect and Omnigent
+plugin. AI agents wrote them and AI agents checked them; no person has read
+them. The bundled Antigravity Runtime, the official Runtime catalog,
+Omnigent 0.23.0, Paseo 0.18.1, Pi Web 0.10.0 and the AI 帳號 patch are
+unchanged.
+
+- **`./install.sh shared-prune [--dry-run]`.** Removes the Runtime copies
+  that releases, rollbacks and recoveries keep
+  (`.shared-runtime-retired-*`, about 112 MB each, `-recovered-*` and
+  `-completed-*`), which the README of 0.2.22 told users to remove by hand.
+  Only folders directly in `PI_AGENT_HOME` with exactly those names and the
+  six characters an update gives them, owned by the user and not a link;
+  never `shared-runtime`, `.shared-runtime-previous`, `.shared-runtime-update`
+  or `.shared-helper-history`. It holds the update lock while it works and is
+  refused while an update is unfinished. `--dry-run` lists and sizes and
+  removes nothing. README, section "Upgrade, rollback, recovery".
+- **`shared-recover` with nothing to recover exits with status 0** (1 up to
+  0.2.22), with the same message, `no unfinished shared runtime update to
+  recover`, and changes nothing.
+- **A refused rollback leaves nothing.** A `shared-rollback` that passed its
+  checks and then failed before anything public changed (the probe of the
+  previous version, the space check, an installed helper that is not the
+  reviewed one) kept a `.shared-runtime-recovered-*` folder at every attempt.
+  It now removes what the attempt made, by name, and keeps the folder (and
+  names it) only when it holds anything else.
+- **npm cache of the default install.** The shared stage of a default
+  (Antigravity) install ran `npm ci` with whatever cache npm chose, normally
+  the user's `~/.npm`. It now uses `PI_AGENT_NPM_CACHE` (absolute) when set,
+  else `$PI_AGENT_HOME/tmp/npm-cache`, as the official channel does, and
+  ignores an `npm_config_cache` inherited from the caller (a prepared cache
+  given that way before now has to be named with `PI_AGENT_NPM_CACHE`).
+- **macOS: the stale Claude Code link of an older `pi-agent-adopt-logins`.**
+  Up to 0.2.21 that script linked the install's `.claude/.credentials.json`
+  to the user's `~/.claude/.credentials.json` on a Mac (when the user had that
+  plaintext file). Since 0.2.22 that path is the plaintext fallback of the
+  install's own login, so the link kept the install, and Settings › AI 帳號,
+  on the user's login and refresh token; neither the upgrade nor a normal run
+  removed it. A normal run now removes exactly that link (only one that
+  points at the user's file), `--retire-stale-only` does only that, and
+  `install.sh` runs it on a Mac in the `wire` stage. Such an install is signed
+  out of Claude Code after the upgrade: sign in once on the page.
+  `docs/MACOS.md`, `docs/AI-ACCOUNTS.md`.
+- **Tests.** `tests/agy-session-helper.test.mjs` 'where they are shared
+  already, agy does not wait for the refresh' asserted that agy's line was
+  the last one logged, which the background refresh can break on a loaded
+  host (it failed once in the 0.2.22 acceptance harness). It now asserts that
+  agy came before the slow steps, and a stand-in agy that lingers
+  (`AGY_LINGER_MS`) makes the old assertion fail every time. The owned build
+  step checks the Pi Web artifact manifest through `check_artifact_manifest`:
+  the shared key set and the controller's strict JSON parser, which refuses a
+  duplicated key (the two LOW notes of the non-author review of the 0.2.22
+  controller fix).
+- **Agent Connect `0.1.31-antigravity.0` -> `0.1.32-antigravity.0`**
+  (pi-paseo-plugin #35, squash-merged into `main` as
+  `d622b8e07092ba18c2bc1adc1a464d532c06bf79`; archive
+  `woowtech-pi-paseo-0.1.32-antigravity.0.tgz`, sha256
+  `c694b2db02e2d41bbbef1d985ce2427f8173a4c73961011b78e3e5d75f43cefa`, built
+  with `git archive` and `npm pack --ignore-scripts` under `umask 022`; no
+  GitHub Release). It carries the start fixes of the stable Agent Connect
+  0.1.29: a start after a stop no longer stays at "starting" when the state
+  file still holds an old "off" mark from Agent Connect 0.1.4-0.1.23; an
+  owner file, runtime lock or daemon-instance file that an older release
+  left at 0660 (setgid folder, `umask 002`) is narrowed to 0600 when its
+  folder is private and nobody else can read or write it, instead of
+  refusing every start (`DAEMON_IDENTITY_UNSAFE`); a failed start writes a
+  safe error code to the state and `status().errorCode`; and voice
+  dictation is off by default: Paseo 0.18.1 turns it on and downloads about
+  630 MB of speech models at the first start, so Agent Connect writes
+  `features.dictation.enabled: false` when the owner has set no value (a
+  value already set, true or false, is kept, and `PASEO_DICTATION_ENABLED`
+  in the daemon's environment still wins). An installation that ran Agent
+  Connect 0.1.31 or earlier has the models already, under
+  `data/pi-paseo/daemon/models` of `PI_AGENT_HOME` (631 MB in a test
+  install of 0.2.22); Agent Connect does not remove them, and with
+  dictation off nothing reads them, so they can be removed by hand. Its
+  `host/adapter.patch` is unchanged (`f8149bce...`).
+  - **Paseo runtime.** The revision moves from `0.18.1-r1-0eab31a359a7` to
+    `0.18.1-r1-650ff47586d4` (Paseo itself stays 0.18.1). A running daemon
+    keeps serving and reports `RESTART_REQUIRED` once; stop and start Agent
+    Connect (Settings › Agent Connect, or `pi-paseo stop` then `pi-paseo
+    start`) and the same `PASEO_HOME` runs under the new revision, with its
+    server identity, pairing, workspaces and settings.
+- **Omnigent plugin `0.3.47-antigravity.0` -> `0.3.49-antigravity.0`**
+  (0.3.48-antigravity.0 = pi-omnigent-plugin #45, squash-merged into `main`
+  as `0df8d2d`, plus pi-omnigent-plugin #47, squash-merged into `main` as
+  `470f8f30fbb8cf8267f2ed04c922038e564ad855`, the same tree as its reviewed
+  head `446250b`; archive sha256 `881b259a311502d021e2e786906f189f72fbdba8742c1d9f2e6e3d09441fb2fd`,
+  built the same way; no GitHub Release). Its plugin source is that of
+  0.3.47-antigravity.0; only the Pi Web adapters, their metadata and its
+  documents changed. The combined adapter (`PIN_OMNIGENT_UI_SHA256`
+  `aa14ae6058c304e8d66e77e1852e571f40aa87801d1d9c307d6a28b1c88cc92e`) pairs
+  Agent Connect 0.1.32-antigravity.0 and still accepts 0.1.31-antigravity.0
+  (same adapter patch). **Settings › Agent Connect** checks a start every
+  second (was every 5 seconds, still at most 120 seconds and without sending
+  it again) until the status reports the service running with a healthy
+  daemon; a healthy daemon alone no longer counts, so the "ready" notice and
+  the 服務狀態 row change on the same status read, and a start that fails
+  after the daemon first answered (for example `DAEMON_IDENTITY_UNSAFE`) is
+  not announced as ready. A failed start shows a plain reason with its code
+  (an unlisted code shows a general sentence with the code), and whenever the
+  status is failed the 服務狀態 row shows the reason too, also when no start
+  is being watched; an error older than the start in progress no longer ends
+  it. It also moves the Pi Web
+  adapters off the dependency versions that `npm audit` reports as high
+  (`es-toolkit` 1.53.1, `hast-util-raw` 9.2.2, `hast-util-from-html` 2.1.0,
+  `parse5` 8.1.1, `mammoth` 1.12.3). The four plugin patch scripts list
+  0.3.48-antigravity.0 and 0.3.49-antigravity.0 in both of their lists;
+  their anchors are unchanged.
+- **Upgrade from 0.2.22.** Rerun `./install.sh` from the 0.2.23 checkout with
+  the 0.2.23 Pi Web artifact (it carries the new combined adapter; the
+  installer refuses the 0.2.22 artifact, whose receipt names the old one).
+  Logins, sessions, settings and the Antigravity Runtime are kept; on a Mac
+  the stale link above is removed. Then stop and start Agent Connect once
+  (above), and restart Pi Web once so that it serves the new page.
+- **Way back.** Stop Agent Connect first, then reinstall from the v0.2.22 tag
+  with its own Pi Web artifact. Over a running daemon of the new revision
+  0.1.31 answers `DAEMON_RELEASE_UNAVAILABLE` and cannot stop it (files are
+  kept); install 0.2.23 again, run `pi-paseo stop`, then go back. It does not put a removed link back and does not
+  read anything 0.2.23 wrote; the dictation setting that 0.1.32 wrote stays
+  in Paseo's settings (`false` unless the owner changed it).
+
+### Before tagging 0.2.23
+
+The repository owner's acceptance sentence for 0.2.23 must be in
+[the review record](OWNED-DRAFT-AUTHORITY-REVIEW.md), with the
+classification `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and the review
+files frozen again. Until then the owned Ubuntu run and `release` refuse
+this source. Keep the existing review and CI requirements. The tag must
+have the same tree as the reviewed and tested pull request head.
+
+The Agent Connect commit `d622b8e` is in the history of pi-paseo-plugin's
+`main`. pi-omnigent-plugin #47 was squash-merged into `main` as `470f8f3`,
+whose tree is that of the reviewed head `446250b` (`74ae2258...`), so the
+archive bytes stay the same; `PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT` in
+`lib/pins.sh` and the plugin row's `sourceCommit` in
+`candidate-packages/manifest.json` name `470f8f3`, and the pin chain was
+recomputed. The shared runtime commit `1a1c177` and the official Runtime
+commits `8009ba9` and `e51849d` are in the history of
+pi-agent-shared-runtime's `main`. Before the tag, pack each again from the
+commit on `main` (`git archive`, `npm pack --ignore-scripts`, `umask 022`)
+and compare the sha256 with `candidate-packages/manifest.json` and
+`lib/pins.sh`.
+
 ## 0.2.22
 
 Changes from 0.2.21. AI agents wrote them and AI agents checked them; no

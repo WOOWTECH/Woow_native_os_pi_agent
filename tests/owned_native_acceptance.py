@@ -28,14 +28,14 @@ from owned_process_custody import Budget, CustodyError, EXIT_WAIT_LIMIT, OwnedDe
 
 BASE_COMMIT = '172522c8a4065f80e813d6d4710b26b13b6094c7'
 BASE_TREE = '4ebb37ac864d1a423eccfb6cdd838f1f94bbf21f'
-PLUGIN_SHA = 'b053d6393f782e7f6dce7b6077cae0577cd3b25118eeac88fe94461400910a11'
+PLUGIN_SHA = '881b259a311502d021e2e786906f189f72fbdba8742c1d9f2e6e3d09441fb2fd'
 SHARED_SHA = '103184cedd040cb7361300479ac623593fb1baa6789bbf45e43f3742ac4a6b61'
 MAX_FILE = 4 * 1024 * 1024
 MAX_PLUGIN_ENTRIES = 128
 MAX_PLUGIN_DEPTH = 32
 PLUGIN_SCAN_SECONDS = 10
 NOFOLLOW = os.O_NOFOLLOW
-SOURCE_LOCK_SHA = 'bf1c7908b66319789489ad9e6f27eb6fa054bd0e2f5a5e66c5088d18013a27fd'
+SOURCE_LOCK_SHA = '2ff10bf5fa22e2a05149990c11d54af0bdafe589cadd0f0ff30b1d10c4964c9f'
 INSTALL_STAGES = ('node', 'fetch', 'piweb', 'clis', 'shared', 'paseo', 'omnigent', 'wire')
 
 
@@ -933,7 +933,7 @@ def archive_bindings(run, source):
     lock = verify_source(source)
     for package, destination, expected in [
             ('woowtech-pi-agent-shared-runtime-0.1.7-antigravity.1.tgz', 'install/shared-runtime', SHARED_SHA),
-            ('woowtech-pi-omnigent-plugin-0.3.47-antigravity.0.tgz', 'install/plugins/pi-omnigent-plugin', PLUGIN_SHA)]:
+            ('woowtech-pi-omnigent-plugin-0.3.49-antigravity.0.tgz', 'install/plugins/pi-omnigent-plugin', PLUGIN_SHA)]:
         raw, _ = source_file(source, 'candidate-packages/' + package)
         require(digest(raw) == expected, 'ARCHIVE_DRIFT')
         import io
@@ -1209,8 +1209,8 @@ def installed_web(run, port):
     for route in ('/', '/api/home', '/omnigent'):
         endpoint.get(route)
     plugin = json.loads(endpoint.get('/api/omnigent'))
-    require(plugin.get('active') is True and plugin.get('version') == '0.3.47-antigravity.0', 'PLUGIN_HTTP_IDENTITY')
-    run.receipt['checks'].append('owned-http-plugin-0.3.47-antigravity.0')
+    require(plugin.get('active') is True and plugin.get('version') == '0.3.49-antigravity.0', 'PLUGIN_HTTP_IDENTITY')
+    run.receipt['checks'].append('owned-http-plugin-0.3.49-antigravity.0')
     return process
 
 

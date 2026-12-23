@@ -22,6 +22,36 @@ acceptance require separate host evidence.
 | **macOS** (Intel x86_64, 13.7 + 15.4 verified) | ✅ installs end to end with no compiler, Omnigent dependencies complete · since v0.2.5 · see [`docs/MACOS.md`](docs/MACOS.md#intel-macs-x86_64) |
 | **Windows (WSL2)** | ⏳ reuses the Linux path |
 
+**0.2.23 fixes small items left by 0.2.22.** `./install.sh shared-prune
+[--dry-run]` removes the Runtime copies that releases, rollbacks and
+recoveries keep (see [Upgrade, rollback, recovery](#upgrade-rollback-recovery)),
+never the live version or the rollback copy; `shared-recover` with nothing to
+recover exits with status 0; a refused `shared-rollback` that failed before
+anything moved leaves no `.shared-runtime-recovered-*` folder; the default
+(Antigravity) install keeps the Runtime's npm cache in the installation (or
+in `PI_AGENT_NPM_CACHE`), not in `~/.npm`. **On a Mac** a plain `./install.sh` (and `pi-agent-adopt-logins`)
+now removes the link to the user's `~/.claude/.credentials.json` that
+`pi-agent-adopt-logins` of 0.2.21 and earlier made, so this installation's
+Claude Code stops using the user's login: sign in once on Settings › AI 帳號 ›
+Claude Code. **Agent Connect** moves to `0.1.32-antigravity.0` and the
+Omnigent plugin to `0.3.49-antigravity.0` (built from the commits that
+`candidate-packages/manifest.json` names; not released separately): a start
+after a stop no longer stays at "starting", an owner file left with group
+permissions by an older release is narrowed to 0600 instead of blocking every
+start, and Settings › Agent Connect checks a start every second (was every 5
+seconds) until the plugin reports the service running, so the 服務狀態 row
+and the "ready" notice change together, and it shows a plain reason and its
+code whenever the service is in a failed state. Voice dictation is now off by default: the first start no
+longer downloads Paseo's speech models (about 630 MB); a value the owner set
+is kept, and models an earlier Agent Connect downloaded stay in
+`data/pi-paseo/daemon/models` until removed by hand. After the upgrade a running Agent Connect keeps serving and reports
+`RESTART_REQUIRED` once: stop and start it (Settings › Agent Connect, or
+`pi-paseo stop` then `pi-paseo start`) and it runs the new runtime revision
+`0.18.1-r1-650ff47586d4` with the same `PASEO_HOME`. Both Runtimes, Omnigent
+0.23.0, Paseo 0.18.1, Pi Web 0.10.0 and the AI 帳號 patch are unchanged from
+0.2.22. See the
+[release notes](docs/RELEASE-PREPARATION.md#0223).
+
 **0.2.22 adds the official shared Runtime commands and the Settings › AI 帳號 tab.**
 `./install.sh shared-release 0.1.6`, `shared-rollback` and `shared-recover`
 install, roll back and repair the official Runtime releases (the same bytes
@@ -136,21 +166,21 @@ defers the replacement by itself when its own room is not there).
 Check out the source that matches the release:
 
 ```bash
-git clone --branch v0.2.22 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.23 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
 ```
 
 Then run the command for your Mac. **Apple silicon (arm64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.22/piweb-0.10.0-macos-arm64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.23/piweb-0.10.0-macos-arm64.tar.gz \
   ./install.sh
 ```
 
 **Intel (x64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.22/piweb-0.10.0-macos-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.23/piweb-0.10.0-macos-x64.tar.gz \
   ./install.sh
 ```
 
@@ -171,9 +201,9 @@ full toolchain. Releases ship that tree prebuilt per platform, so no compiler is
 needed and the build disappears entirely.
 
 ```bash
-git clone --branch v0.2.22 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.23 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.22/piweb-0.10.0-linux-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.23/piweb-0.10.0-linux-x64.tar.gz \
   ./install.sh
 ```
 
@@ -320,26 +350,42 @@ update itself, including the half-installed version, is kept under
 `.shared-runtime-recovered-*`. Provider settings, account files, project files
 and the retained versions are kept. Restart this installation's own Pi Web to
 load the selected version. `shared-recover` with no unfinished update says so
-(`no unfinished shared runtime update to recover`) and changes nothing, and a
+(`no unfinished shared runtime update to recover`), changes nothing and exits
+with status 0 (status 1 up to 0.2.22), so a script can run it unconditionally; a
 `shared-rollback` with no previous version, or with a previous (or live)
-version that fails verification, is refused and leaves nothing.
+version that fails verification, is refused and leaves nothing. Since 0.2.23
+the same holds for a `shared-rollback` that passes those checks and then fails
+before anything moves (the probe of the previous version fails, the volume is
+too full, or an installed helper is not the reviewed one): up to 0.2.22 each
+such attempt left a `.shared-runtime-recovered-*` folder. If that folder holds
+anything an attempt does not make, it is kept and named for inspection.
 
-Disk space: nothing removes the versions kept along the way. Each release or
-rollback that retires a version keeps it, a full copy as installed (about
-112 MB for 0.1.5 or 0.1.6), under `.shared-runtime-retired-*`; each recovery
-keeps the unfinished update, again up to a full copy, under
+Disk space: no update removes the versions it keeps along the way. Each
+release or rollback that retires a version keeps it, a full copy as installed
+(about 112 MB for 0.1.5 or 0.1.6), under `.shared-runtime-retired-*`; each
+recovery keeps the unfinished update, again up to a full copy, under
 `.shared-runtime-recovered-*`; each release or rollback also leaves a small
 `.shared-runtime-completed-*` (about 68 KB). Once this installation's Pi Web
-works on the selected version and no installer is running, remove them by
-hand. npm leaves parts of them read-only, hence the `chmod`:
+works on the selected version, remove them with `shared-prune` (0.2.23):
 
 ```sh
-cd "$PI_AGENT_HOME" && for d in .shared-runtime-retired-* .shared-runtime-recovered-* .shared-runtime-completed-*; do
-  [ -d "$d" ] && chmod -R u+w "$d" && rm -rf "$d"; done
+./install.sh shared-prune --dry-run   # list what would go and its size; removes nothing
+./install.sh shared-prune             # remove those copies
 ```
 
-Keep `shared-runtime`, `.shared-runtime-previous` (the rollback copy),
-`.shared-runtime-update` and `.shared-helper-history`.
+It removes only folders directly in `PI_AGENT_HOME` whose names are exactly
+`.shared-runtime-retired-`, `-recovered-` or `-completed-` followed by the six
+characters an update gives them, that belong to this user and are not a
+symbolic link (such a link is reported, `prune-skipped`, and left with what it
+points at). It never touches `shared-runtime` (the live version),
+`.shared-runtime-previous` (the rollback copy), `.shared-runtime-update` or
+`.shared-helper-history`. Like the other shared commands it runs alone and is
+refused while an update is unfinished (`shared-recover` first); while it works
+it holds the update lock, so no release, rollback, recovery or `wire` runs at
+the same time. Each removed
+folder is a JSON line (`prune-removed`, with its size), then a summary
+(`pruned`). A recovered folder holds the unfinished update for inspection:
+look at it first if an update failed in a way you want to understand.
 
 `shared-recover` also finishes a `wire` (or any helper update) that was stopped,
 for example by Ctrl-C or a closed SSH session, on either kind of installation.
@@ -368,7 +414,10 @@ Offline: put the archive in a directory and set `PI_AGENT_ASSET_CACHE` to it
 `PI_AGENT_NPM_CACHE` to a prepared npm cache or `PI_OFFLINE=1` to use the
 installation's own cache. `PI_OFFLINE=1` only keeps the dependency install off
 the network (`npm ci --offline`); without `PI_AGENT_ASSET_CACHE` the archive is
-still downloaded.
+still downloaded. Since 0.2.23 the shared stage of a default installation (the
+bundled Antigravity Runtime) uses the same cache: `PI_AGENT_NPM_CACHE` if set
+(an absolute path), else `$PI_AGENT_HOME/tmp/npm-cache`, never `~/.npm` or an
+inherited `npm_config_cache`.
 
 ### Side by side with an Antigravity installation
 

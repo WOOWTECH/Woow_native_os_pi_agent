@@ -32,6 +32,13 @@
 # user's would name the wrong account next to its tokens. --undo leaves it too.
 #
 # Idempotent, reversible (--undo), and it never writes to the real home.
+#
+#   pi-agent-adopt-logins                     adopt (codex, pi; claude on Linux)
+#   pi-agent-adopt-logins --undo              remove what it adopted
+#   pi-agent-adopt-logins --retire-stale-only on a Mac, only remove the link to the user's
+#                                             ~/.claude/.credentials.json that a release before
+#                                             0.2.22 made (install.sh wire runs this on a Mac);
+#                                             adopts nothing, and does nothing on Linux
 set -euo pipefail
 
 SELF="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"
@@ -40,14 +47,42 @@ export PI_AGENT_HOME
 # shellcheck source=/dev/null
 . "${PI_AGENT_HOME}/bin/pi-agent-env.sh"      # sets HOME to the scoped home
 
+log() { printf '[adopt-logins] %s\n' "$*"; }
+undo=0; retire_only=0
+case "${1:-}" in
+  --undo) undo=1 ;;
+  --retire-stale-only) retire_only=1 ;;
+  '') ;;
+  *) log "unknown option ${1} (use --undo or --retire-stale-only)"; exit 2 ;;
+esac
+# --retire-stale-only with nothing to look at (not a Mac, or no link where the old one was) ends here, before the
+# account is looked up: install.sh wire runs it on every Mac install, an isolated one included (tests/macos-ci-isolation.sh).
+if [ "$retire_only" = 1 ] && { [ "$(uname -s)" != Darwin ] || [ ! -L "$HOME/.claude/.credentials.json" ]; }; then exit 0; fi
+
 REAL_HOME="$(eval echo "~$(id -un)")"
 SCOPED_HOME="$HOME"
 NODE="${PI_AGENT_HOME}/node/bin/node"
-log() { printf '[adopt-logins] %s\n' "$*"; }
 
 [ "$REAL_HOME" = "$SCOPED_HOME" ] && { log "scoped HOME is the real HOME; nothing to adopt"; exit 0; }
 
-undo=0; [ "${1:-}" = "--undo" ] && undo=1
+# --- a Mac: the link an older release made ------------------------------------
+# Up to 0.2.21 this script linked $HOME/.claude/.credentials.json of the install to the user's
+# ~/.claude/.credentials.json on a Mac too (when the user had that plaintext file). Since 0.2.22
+# that path is the plaintext fallback of the install's own Claude Code login, so the link would
+# hand the install, and Settings > AI 帳號, the user's login and refresh token. Only a link that
+# points exactly at the user's file is removed (the same test as --undo); a regular file (a login
+# made on the page) or a link anywhere else is left alone.
+retire_stale_claude_link() {
+  local target="$SCOPED_HOME/.claude/.credentials.json" source="$REAL_HOME/.claude/.credentials.json"
+  if [ -L "$target" ] && [ "$(readlink "$target")" = "$source" ]; then
+    rm -f "$target"
+    log "claude: removed the link to the user's ~/.claude/.credentials.json that an older pi-agent-adopt-logins made; sign in once on Settings > AI 帳號 > Claude Code"
+  fi
+}
+if [ "$retire_only" = 1 ]; then
+  if [ "$(uname -s)" = Darwin ]; then retire_stale_claude_link; fi
+  exit 0
+fi
 
 # --- file-based credentials: codex, pi ---------------------------------------
 # link_cred <path under the real home> <engine> [<where this install reads it>]
@@ -82,7 +117,7 @@ if [ "$(uname -s)" = Darwin ]; then
   # again, and the user's account block would name an account whose tokens the
   # install does not have. Neither is made, and --undo leaves the account block
   # of the install alone as well: it may belong to a login made on the page.
-  [ "$undo" = 1 ] && link_cred ".claude/.credentials.json" claude
+  if [ "$undo" = 1 ]; then link_cred ".claude/.credentials.json" claude; else retire_stale_claude_link; fi
   log "claude: not adopted on a Mac -- this install keeps its own Claude Code login in a keychain item of its own; sign in once on Settings > AI 帳號 > Claude Code"
   log "done."
   exit 0

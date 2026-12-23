@@ -8,18 +8,18 @@
       "sourceCommit": "1a1c1772c0b607856d6fb2d1576da01a3d2208ab"
     },
     {
-      "file": "woowtech-pi-paseo-0.1.31-antigravity.0.tgz",
-      "sha256": "42669e9cf44e5ec32ddbcb2f7bef563458aac8a9d76050788ce7985d50740af0",
+      "file": "woowtech-pi-paseo-0.1.32-antigravity.0.tgz",
+      "sha256": "c694b2db02e2d41bbbef1d985ce2427f8173a4c73961011b78e3e5d75f43cefa",
       "status": "Bundled with the native kit and built from the component commit named in sourceCommit. The commit must be in that repository's main history before the kit is tagged. AI-written and not reviewed by a person. Component not released separately.",
-      "sourceCommit": "860e7f51d2dbb6a958ef82a75017a63a1ec621a0",
-      "runtimeRevision": "0.18.1-r1-0eab31a359a7",
-      "runtimeLockSha256": "0eab31a359a7707f1162d2a328371876ba89346b39c1cc20c25e0c898d529c6a"
+      "sourceCommit": "d622b8e07092ba18c2bc1adc1a464d532c06bf79",
+      "runtimeRevision": "0.18.1-r1-650ff47586d4",
+      "runtimeLockSha256": "650ff47586d46437f4c838fbd43af5b9c1b262109b1123ef0905ca5d3c3509d3"
     },
     {
-      "file": "woowtech-pi-omnigent-plugin-0.3.47-antigravity.0.tgz",
-      "sha256": "b053d6393f782e7f6dce7b6077cae0577cd3b25118eeac88fe94461400910a11",
+      "file": "woowtech-pi-omnigent-plugin-0.3.49-antigravity.0.tgz",
+      "sha256": "881b259a311502d021e2e786906f189f72fbdba8742c1d9f2e6e3d09441fb2fd",
       "status": "Bundled with the native kit and built from the component commit named in sourceCommit. The commit must be in that repository's main history before the kit is tagged. AI-written and not reviewed by a person. Component not released separately.",
-      "sourceCommit": "93541880326fd62a89c0fd1eb9d9dec1d3bf1d44"
+      "sourceCommit": "470f8f30fbb8cf8267f2ed04c922038e564ad855"
     }
   ]
 }

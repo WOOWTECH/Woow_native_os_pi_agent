@@ -403,6 +403,81 @@ test('shared-release on an Antigravity installation names the separate home and 
   assert.deepEqual(curlCalls(), []);
 });
 
+// ---------------------------------------------------------------- prune ---
+
+// ./install.sh shared-prune (0.2.23): the copies kept by releases, rollbacks and recoveries go, and
+// nothing else: not the live version, the rollback copy, the helper history, a folder whose name mkdtemp did not make,
+// or what a link with such a name points at.
+test('shared-prune removes the kept Runtime copies and nothing else', () => {
+  const home = antigravityHome('prune');
+  const tree = dir => {
+    const out = [];
+    const visit = (file, rel) => {
+      const st = fs.lstatSync(file);
+      out.push(rel + ' ' + (st.isSymbolicLink() ? 'link:' + fs.readlinkSync(file) : st.isDirectory() ? 'dir' : digest(file)));
+      if (st.isDirectory()) for (const name of fs.readdirSync(file).sort()) visit(path.join(file, name), rel + '/' + name);
+    };
+    visit(dir, '.');
+    return out;
+  };
+  const put = (rel, text = 'x') => { fs.mkdirSync(path.dirname(path.join(home, rel)), { recursive: true }); fs.writeFileSync(path.join(home, rel), text); };
+  put('.shared-runtime-previous/package.json', '{"version":"0.0.1"}');
+  put('.shared-helper-history/change-aaaaaa/before-pi-agent-share-state.mjs', 'old helper');
+  put('.shared-runtime-retired-Ab12Cd/package.json', '{"version":"0.1.5"}');
+  put('.shared-runtime-retired-Ab12Cd/node_modules/dep/index.js', 'module.exports = 1;');
+  fs.chmodSync(path.join(home, '.shared-runtime-retired-Ab12Cd/node_modules/dep'), 0o555); // npm leaves such folders
+  put('.shared-runtime-retired-Ef34Gh/update/owner.sqlite', '');
+  fs.mkdirSync(path.join(home, '.shared-runtime-retired-Ij56Kl'));
+  put('.shared-runtime-completed-Mn78Op/update/owner.sqlite', '');
+  put('.shared-runtime-completed-Qr90St/update/rollback-space', '{}');
+  put('.shared-runtime-recovered-Uv12Wx/update/staged/package.json', '{}');
+  put('.shared-runtime-retired-TooLong7/package.json', 'not made by mkdtemp');
+  const outside = path.join(tmp, 'prune-outside');
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, 'keep.txt'), 'the user\'s file');
+  fs.symlinkSync(outside, path.join(home, '.shared-runtime-retired-LnkLnk'));
+  const removable = ['.shared-runtime-completed-Mn78Op', '.shared-runtime-completed-Qr90St', '.shared-runtime-recovered-Uv12Wx',
+    '.shared-runtime-retired-Ab12Cd', '.shared-runtime-retired-Ef34Gh', '.shared-runtime-retired-Ij56Kl'];
+  const kept = ['shared-runtime', '.shared-runtime-previous', '.shared-helper-history', '.shared-runtime-retired-TooLong7'];
+  const keptBefore = kept.map(name => tree(path.join(home, name)));
+  const outsideBefore = tree(outside);
+
+  const dry = ok(run(home, ['shared-prune', '--dry-run']), 'dry run');
+  assert.deepEqual(dry.events.filter(e => e.phase === 'prune-would-remove').map(e => e.folder).sort(), removable);
+  assert.deepEqual(dry.events.filter(e => e.phase === 'prune-skipped').map(e => e.folder), ['.shared-runtime-retired-LnkLnk']);
+  assert.equal(dry.events.at(-1).phase, 'pruned');
+  assert.equal(dry.events.at(-1).dryRun, true);
+  for (const name of removable) assert.ok(fs.existsSync(path.join(home, name)), 'the dry run removed ' + name);
+  assert.equal(dry.events.at(-1).folders, 6);
+  assert.ok(dry.events.at(-1).bytes > 0);
+
+  // Refused while an update is unfinished, and refused when it is not alone.
+  const marker = path.join(home, '.shared-runtime-update');
+  fs.mkdirSync(marker, { mode: 0o700 });
+  const busy = run(home, ['shared-prune']);
+  assert.equal(busy.status, 1);
+  assert.match(busy.stderr, /unfinished shared runtime update/);
+  for (const name of removable) assert.ok(fs.existsSync(path.join(home, name)), 'a busy prune removed ' + name);
+  fs.rmdirSync(marker);
+  assert.match(run(home, ['wire', 'shared-prune']).stderr, /shared maintenance must run alone/);
+  assert.match(run(home, ['shared-prune', '--all']).stderr, /usage: install.sh shared-prune \[--dry-run\]/);
+
+  const pruned = ok(run(home, ['shared-prune']), 'prune');
+  assert.deepEqual(pruned.events.filter(e => e.phase === 'prune-removed').map(e => e.folder).sort(), removable);
+  assert.deepEqual(pruned.events.filter(e => e.phase === 'prune-skipped').map(e => e.folder), ['.shared-runtime-retired-LnkLnk']);
+  for (const name of removable) assert.ok(!fs.existsSync(path.join(home, name)), name + ' is still there');
+  assert.deepEqual(kept.map(name => tree(path.join(home, name))), keptBefore, 'a folder that is not a kept copy changed');
+  assert.deepEqual(tree(outside), outsideBefore, 'what the link points at changed');
+  assert.equal(fs.readlinkSync(path.join(home, '.shared-runtime-retired-LnkLnk')), outside);
+  assert.ok(!fs.existsSync(marker), 'the update marker was left');
+  assert.equal(liveVersion(home), '0.1.7-antigravity.1');
+  // Nothing left to do: a success that removes nothing.
+  const again = ok(run(home, ['shared-prune']), 'second prune');
+  assert.deepEqual([again.events.at(-1).phase, again.events.at(-1).folders], ['pruned', 0]);
+  assert.deepEqual(sharedEntries(home), ['.shared-helper-history', '.shared-runtime-previous', '.shared-runtime-retired-LnkLnk',
+    '.shared-runtime-retired-TooLong7']);
+});
+
 // ------------------------------------------------------------- release ---
 
 const state = {};
@@ -492,7 +567,12 @@ fs.renameSync=function(a,b){const value=move(a,b);if(b.endsWith('/.shared-runtim
   assert.match(blocked.stderr, /unfinished shared runtime update/);
   expectProbes(ok(run(home, ['shared-recover']), 'recover'), '0.1.5', ['recovery', 'restored']);
   assert.equal(fs.statSync(path.join(home, 'shared-runtime')).ino, original);
-  assert.equal(run(home, ['shared-recover']).status, 1);
+  // Nothing left to recover: a success that says so (exit status 1 until 0.2.23) and changes nothing.
+  const entries0 = sharedEntries(home);
+  const nothing = run(home, ['shared-recover']);
+  assert.equal(nothing.status, 0, nothing.stderr);
+  assert.match(nothing.stderr, /no unfinished shared runtime update to recover/);
+  assert.deepEqual(sharedEntries(home), entries0);
   expectProbes(ok(run(home, ['shared-release', '0.1.6']), 'release 0.1.6'), '0.1.6', ['staged', 'active']);
   // A cache whose manifest disagrees with the checkout is refused.
   const wrong = path.join(tmp, 'wrong-cache');
@@ -637,6 +717,55 @@ test('shared-recover undoes a release stopped after its switch', { skip: missing
   assert.equal(programs(home)[1], original[0]);
 });
 
+// A rollback that passes its checks and then fails before anything public changes: the probe of the previous version
+// fails, the volume is found full (when the space record is written, or after the probe), or an installed helper is not
+// the reviewed one. Up to 0.2.22 each attempt left a .shared-runtime-recovered-* folder (the lock file, the space record
+// and the probe's scratch home); now it leaves nothing and changes nothing (0.2.23).
+const failHook = path.join(tmp, 'fail-rollback.cjs');
+fs.writeFileSync(failHook, `if ((process.argv[1] || '').endsWith('/lib/shared-runtime.mjs')) {
+const fs=require('node:fs'),cp=require('node:child_process');const statfs=fs.statfsSync,spawn=cp.spawnSync;
+const probeAt=Number(process.env.FAIL_PROBE||0),statfsAt=Number(process.env.FAIL_STATFS||0);let probes=0,calls=0;
+fs.statfsSync=function(){const r=statfs.apply(this,arguments);if(statfsAt&&++calls===statfsAt)r.bavail=0n;return r;};
+cp.spawnSync=function(cmd,args,opts){
+  if(probeAt&&String(args&&args[0]).endsWith('/shared-probe.mjs')&&++probes===probeAt)return {status:1,stdout:'',stderr:'injected'};
+  return spawn.apply(this,arguments);};
+}\n`);
+
+test('a shared-rollback that fails before anything moves leaves no folder behind', { skip: missing }, () => {
+  const home = state.switchHome;
+  assert.ok(home, 'needs the rollback test home');
+  const original = programs(home);
+  const before = sharedEntries(home);
+  const helper = path.join(home, 'bin/pi-agent-share-state.mjs');
+  const reviewed = fs.existsSync(helper) ? fs.readFileSync(helper) : null;
+  const hooked = ((process.env.NODE_OPTIONS || '') + ' --require ' + failHook).trim();
+  for (const [label, extra, expected] of [
+    ['the probe of the previous version fails', { FAIL_PROBE: '1' }, /shared runtime staged load failed/],
+    ['the volume is full when the space record is written', { FAIL_STATFS: '2' }, /SHARED_SPACE_LOW/],
+    ['the volume is full after the probe', { FAIL_STATFS: '3' }, /SHARED_SPACE_LOW/],
+    ['an installed helper is not the reviewed one', { EDIT_HELPER: '1' }, /unrecognized installed shared helper/],
+  ]) {
+    if (extra.EDIT_HELPER) {
+      fs.mkdirSync(path.dirname(helper), { recursive: true });
+      fs.appendFileSync(helper, '// local edit\n');
+    }
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const r = run(home, ['shared-rollback'], { NODE_OPTIONS: hooked, ...extra });
+      assert.equal(r.status, 1, label + ': ' + r.stderr.slice(-800));
+      assert.match(r.stderr, expected, label);
+      assert.deepEqual(sharedEntries(home), before, label + ', attempt ' + attempt + ' left a folder behind');
+      assert.deepEqual(programs(home), original, label + ': a program moved');
+    }
+    if (extra.EDIT_HELPER) {
+      if (reviewed) fs.writeFileSync(helper, reviewed);
+      else fs.rmSync(helper);
+    }
+  }
+  // The rollback itself still works afterwards.
+  expectProbes(ok(run(home, ['shared-rollback']), 'rollback'), original[1].split(' ')[1], ['staged', 'active']);
+  assert.deepEqual(programs(home), [original[1], original[0]]);
+});
+
 test('shared-recover takes back a first release stopped after its switch', { skip: missing }, () => {
   const home = makeHome('switch-new');
   const stopped = stopSwitch(home, ['shared-release', '0.1.6'], { STOP_RENAME: '/shared-runtime' });
@@ -652,9 +781,10 @@ test('shared-recover takes back a first release stopped after its switch', { ski
 test('shared-recover finishes an owner file left empty and names the manual steps', () => {
   const home = antigravityHome('recover-empty-owner');
   const none = run(home, ['shared-recover']);
-  assert.equal(none.status, 1);
+  assert.equal(none.status, 0, 'nothing to recover is a success: ' + none.stderr);
   assert.match(none.stderr, /no unfinished shared runtime update to recover/);
-  assert.doesNotMatch(none.stderr, /ENOENT/);
+  assert.doesNotMatch(none.stderr, /ENOENT|README/);
+  assert.deepEqual(sharedEntries(home), []);
   placeHelpers(home, { 'pi-agent-share-state.mjs': fixture('v0.2.21/pi-agent-share-state.mjs') });
   const marker = path.join(home, '.shared-runtime-update');
   fs.mkdirSync(marker, { mode: 0o700 });

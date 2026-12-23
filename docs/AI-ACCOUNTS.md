@@ -89,7 +89,9 @@ acceptance, finding K1). The owner chose keychain support with isolation (round 
   one side's entry.
 - **`pi-agent-adopt-logins`** adopts no Claude Code login on a Mac any more (no link to `~/.claude/.credentials.json`,
   which would be the install's plaintext fallback, and no account block from `~/.claude.json`); it says to sign in on
-  this page. On Linux it merges the user's account block only while the install's `.claude/.credentials.json` is not
+  this page. Since 0.2.23 it removes the link to the user's file that it made up to 0.2.21, and `install.sh` runs it
+  with `--retire-stale-only` (that removal and nothing else) on a Mac, so an upgraded install no longer uses the user's
+  login through that link. On Linux it merges the user's account block only while the install's `.claude/.credentials.json` is not
   a regular file holding a login of its own, so a login made on this page keeps naming its own account (`--undo` leaves
   it too; `tests/adopt-logins.sh`).
 

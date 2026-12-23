@@ -1,5 +1,109 @@
 # Testing / QA
 
+## 0.2.23 with the Omnigent plugin commit on `main`
+
+pi-omnigent-plugin #47 was squash-merged into `main` as `470f8f3`
+(`470f8f30fbb8cf8267f2ed04c922038e564ad855`). Only the source commit that
+`lib/pins.sh`, `candidate-packages/manifest.json` and the review page name
+changed, and the pin chain was recomputed; no bundled byte changed.
+
+| What | Result |
+|---|---|
+| The tree of `470f8f3` and of the reviewed head `446250b` | the same, `74ae2258904e28ac15fc713eadade89f61d62f34` |
+| The plugin archive packed again from `470f8f3` (`git archive`, `npm pack --ignore-scripts`, `umask 022`, npm 10.9.9, every `npm_config_*` unset, its own `HOME` and cache) | `881b259a...`, the bytes in `candidate-packages/` |
+| Agent Connect packed again from `d622b8e` the same way | `c694b2db...`, the bytes in `candidate-packages/` |
+| Each component commit against its repository's `main` (GitHub compare) | `470f8f3` and `d622b8e` are the heads of `main`; the shared runtime `1a1c177` and the official Runtime `8009ba9` and `e51849d` are behind `main` (in its history) |
+
+## 0.2.23 with Omnigent plugin 0.3.49-antigravity.0 (the Agent Connect page fix)
+
+On one Linux x64 host, at `2239896` (the new plugin archive and its pin
+chain; the commit after it adds this record, the review-page text and the
+way back, and refreezes the review files). Same guard and scratch rules as
+below.
+
+| What | Result |
+|---|---|
+| pi-omnigent-plugin #47 (`446250b`, from `main` `0df8d2d`): Settings › Agent Connect in the combined Pi Web adapter | `components/PaseoPluginPanel.behavior.test.mjs` 53 passed; its 4 new tests fail on the 0.3.48 panel (4 of 53); the combined-ui list of the plugin's CI 172 passed (was 168) and `tsc --noEmit` clean; the plugin's own CI on `446250b` green |
+| The plugin archive packed from `446250b` (`git archive`, `npm pack --ignore-scripts`, `umask 022`, npm 10.9.9) | `881b259a...`, the bytes in `candidate-packages/`; the same method gives `96b8bbae...` for 0.3.48-antigravity.0 at `0df8d2d`; the combined patch inside is `aa14ae60...` |
+| The 46 installed Linux plugin members (the script reproduces the 46 rows of 0.3.48-antigravity.0 first) | six members changed (`package.json`, `CHANGELOG.md`, `README.md`, three files of `integrations/pi-web`) |
+| `tests/artifact-manifest.test.mjs`; `tests/plugin-patch-coverage.mjs` with history and `--pinned-only`; `omnigent-pin-consistency.sh`; `test_local_resume.py`; `test_release_packages.py` | 40; 87 and 63 passed; 13 passed; 38; 7 |
+| `tests/test_owned_ci_authority.py`; `tests/test_owned_native_acceptance.py` | 80 run, only the review-page test fails (no owner sentence yet), as designed; 46 |
+| `host-name.sh`, `model-options-hook.sh`, AI 帳號 suites, `adopt-logins.sh`, `installer-rerun.sh`, `cli-wrappers.sh`, `disk-preflight.sh`, `antigravity-installer.sh` | all exit 0 |
+| The isolated acceptance harness (copy), with the artifact of the manual `release` run of `2239896` (`313be7f0...`, nothing published) and an offline npm cache, including the upgrade groups from v0.2.21 and v0.2.22 | `END []`: prepare 16/0, distribution 3/0, session 13/0, sync-only 2/0, Antigravity session 2 skipped (as before), agy helper 13/0, shared release 22/0; 538 s, no guard stop, nothing left running |
+| A real upgrade on this host: v0.2.22 from its release (all stages but preflight, its own `PI_AGENT_HOME` and `HOME`), Pi Web and Agent Connect started; then every stage of this commit with the linux-x64 Pi Web artifact of a manual `release` run of `2239896` (`313be7f0...`, nothing published) while that daemon ran | every stage exit 0; nine files compared by sha256 just before and just after the upgrade (the Claude Code and Codex logins, `.claude.json`, a session, `mcp.json`, `settings.json`, Paseo's `server-id`, key pair and settings) are unchanged; the page says `需要重新啟動；請先停止 Agent Connect 服務，再按「啟動服務」。`; after a stop and a start the daemon runs `0.18.1-r1-650ff47586d4` |
+| The time from a real click on 啟動服務 (headless Chromium) to the 服務狀態 row reading 服務已啟動, each after a stop and 3 s | 0.2.22 page: 16.9, 15.0, 19.5 s. This page: 14.2, 14.2, 14.1, 13.1, 13.4, 14.2 s (median 14.15 s); `Agent Connect 服務已確認就緒` appears on the same status read every time; the plugin's status says `running` after 12.8 s |
+| A start that fails: the daemon's settings file made invalid | after 3.2 s `啟動服務回報失敗：Paseo 設定檔已損壞，外掛不會覆寫它。（代碼 CONFIG_CORRUPT）`, and the row says `需要處理：` with the same reason |
+| An owner file made readable by others (0604): the daemon answers before the plugin refuses it | never announced as ready; after 14.2 s `啟動服務回報失敗：背景服務的身分檔（.pi-paseo-owner.json）權限太寬…（代碼 DAEMON_IDENTITY_UNSAFE）`, the row the same; with 0600 back the next two starts reached 服務已啟動 after 13.2 and 13.2 s |
+| Going back with the daemon of the new revision still running: every stage of v0.2.22 with its own artifact | every stage exit 0 and eleven files unchanged (the nine above, Paseo's state file and the owner file), but Agent Connect 0.1.31 reports `DAEMON_RELEASE_UNAVAILABLE` and its stop fails; the daemon keeps running. Every stage of this commit again, then `pi-paseo stop`: stopped. Then v0.2.22 again: `pi-paseo start` runs `0.18.1-r1-0eab31a359a7`, dictation still `false` |
+
+Not covered here: a Mac, a real login, the owned Ubuntu target (it refuses
+draft authority), a failure that comes after the page announced the
+service ready on a real host (a fixture test covers it).
+
+## 0.2.23 bundled Agent Connect and Omnigent plugin
+
+On one Linux x64 host, at `3ee3730` (the code and pin chain of the new
+components; the commit after it adds this record and two sentences of the
+release notes, and refreezes the review files). Same guard and scratch rules
+as below.
+
+| What | Result |
+|---|---|
+| The two archives packed again from `d622b8e` (pi-paseo-plugin `main`) and `0df8d2d` (pi-omnigent-plugin `main`): `git archive`, `npm pack --ignore-scripts`, `umask 022`, npm 10.9.9 | `c694b2db...` and `96b8bbae...`, the bytes in `candidate-packages/`; the combined patch inside is `a52afaeb...`, the runtime lock `650ff475...` |
+| The 46 installed Linux plugin members: the archive with the three Linux overlays applied, by a script that reproduces the 46 rows of 0.3.47-antigravity.0 at v0.2.22 exactly | eight members changed (`package.json`, `CHANGELOG.md`, `README.md`, five files of `integrations/pi-web`) |
+| `tests/artifact-manifest.test.mjs`; `tests/plugin-patch-coverage.mjs` (with the kit's history; 0.3.47-antigravity.0 read from v0.2.21) and `--pinned-only` | 40 passed; 87 passed, 0 failed |
+| `tests/test_owned_ci_authority.py`; `tests/test_owned_native_acceptance.py`; `tests/omnigent-pin-consistency.sh`; `test_local_resume.py`; `host-name.sh`; `model-options-hook.sh` | 80 run, only the review-page test fails (no owner sentence yet), as designed; 46; passed; 38; 197 passed, 1 skipped; 66 |
+| AI 帳號 suites, `adopt-logins.sh`, `antigravity-installer.sh`, `installer-rerun.sh`, `cli-wrappers.sh`, `disk-preflight.sh`, `test_release_packages.py` | 48, 39, passed, 30, 37, 141, 7 |
+| The isolated acceptance harness (copy), with the linux-x64 Pi Web artifact of a manual `release` run of `3ee3730` (no publication) and an offline npm cache, plus an upgrade group from v0.2.22 (shared and wire of v0.2.22, user files written, then shared and wire of this commit, twice more) | `END []`: prepare 16/0 (both upgrade groups: user files, Runtime and helper history unchanged, reruns add nothing), distribution 3/0, session 13/0, sync-only 2/0, agy helper 13/0, shared release 22/0; 549 s |
+| A real upgrade on this host: v0.2.22 installed from its release (all stages but preflight, its own `PI_AGENT_HOME` and `HOME`), Pi Web started, Agent Connect started; then every stage of this commit with the artifact above while that daemon ran, and a new Pi Web | every stage exit 0; sentinel logins and sessions unchanged; the page says `需要重新啟動；請先停止 Agent Connect 服務，再按「啟動服務」。` (`RESTART_REQUIRED`); after a stop and a start the daemon runs `0.18.1-r1-650ff47586d4`; `features.dictation.enabled` is `false` in the daemon's settings (0.2.22 had downloaded 631 MB of speech models at its first start) |
+| The time from a real click on 啟動服務 (headless Chromium) to the page showing the service started, each after a stop and 3 s | 0.2.22 page (polls every 5 s): 17.8, 15.4, 15.3 s. This page: `Agent Connect 服務已確認就緒` with `連線正常` after 12.4, 12.0, 12.1, 12.3, 12.1, 12.1 s (median 12.1 s); the 服務狀態 row reads 服務已啟動 only after 18.3, 17.9, 18.2, 18.2, 18.0, 18.2 s (median 18.1 s): the plugin's status says `running` after about 12.9 s, and once the page has confirmed the start it reads the status every 5 s again |
+| A start that fails: the daemon's settings file made invalid | after 3.2 s `啟動服務回報失敗：Paseo 設定檔已損壞，外掛不會覆寫它。（代碼 CONFIG_CORRUPT）`; with the file put back the next start is ready after 12.2 s |
+| An owner file made readable by others (0604) | refused as before (`DAEMON_IDENTITY_UNSAFE` in the state), but only after the page had confirmed the start: the row then says 需要處理 and the page shows no reason |
+
+With the archives of v0.2.22 and the new tests, the paired-archive test of
+`tests/artifact-manifest.test.mjs` fails (39 passed, 1 failed); with the
+patch scripts of v0.2.22 and the new plugin, `tests/plugin-patch-coverage.mjs`
+fails on all eight version lists. Locally the clone has no older history, so
+`tests/native-maintenance-consumers.test.py` (which reads a commit of 0.2.19)
+runs in CI only. Not covered here: a Mac, a real login, the owned Ubuntu
+target (it refuses draft authority) and the way back to v0.2.22 with a daemon
+of the new revision still running.
+
+## 0.2.23 checks
+
+On one Linux x64 host, at `c45f5ff` (the checks of the code; the commit after it
+only adds this record and refreezes the review files). Every command ran under a
+resource guard (RSS, wall time, process and file-size limits) in scratch
+folders, with `TMPDIR` inside them, a `TMPDIR` without the setgid bit and
+`umask 022`.
+
+| What | Result |
+|---|---|
+| `tests/shared-release.test.mjs` with the official 0.1.5/0.1.6 archives and a Pi Web tree (`PA_TEST_REQUIRE_REAL=1`), and without them | 22/22; 13 passed, 9 skipped |
+| `tests/adopt-logins.sh` (simulated Mac and Linux), `tests/antigravity-installer.sh`, `tests/macos-ci-isolation.sh` | 39/0; passed; passed |
+| `tests/agy-session-helper.test.mjs` | 13/13 |
+| `tests/test_owned_ci_authority.py` | 80 run, 79 passed; the review-page test fails until the owner's acceptance is recorded, as designed |
+| `tests/test_owned_native_acceptance.py`; owned custody, `test_owned_custody_*`, process lifecycle, suite reaper | 46; 45, 66, 21, 23 passed |
+| `tests/artifact-manifest.test.mjs`, the five AI 帳號 suites | 40, 48 passed |
+| `installer-rerun.sh`, `cli-wrappers.sh`, `claude-keychain-item.sh`, `pi-wrapper-session-home.sh`, `agy-wrapper-argv0.sh`, `disk-preflight.sh`, `omnigent-pin-consistency.sh`, `test_release_packages.py` | 30, 37, passed, passed, passed, 141, 13, 7 |
+| The isolated acceptance harness of 0.2.22 (copy), with the linux-x64 Pi Web artifact of a manual `release` run of this branch and an offline npm cache, given to the default install's shared stage with `PI_AGENT_NPM_CACHE`: prepare (official 0.1.5/0.1.6 cycle, where an empty `shared-recover` now exits 0; refused channels; the default Antigravity candidate; v0.2.21 → 0.2.23 upgrade of a default installation with six user files), then `shared-distribution`, `shared-session`, `shared-sync-only`, `antigravity-session`, `agy-session-helper`, `shared-release` | prepare 16/0; 3/0, 13/0, 2/0, 2 skipped (as before), 13/0, 22/0; `END []`, no guard stop, no process left. The `shared-release` group (22 tests) got 600 s instead of 420 |
+| A copy of this commit with the owner's acceptance written in (local only, never pushed) | only the five review files changed; `owned-ubuntu-acceptance-ci.py release` answers `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY`; the authority suite 80/80 |
+| The owned build step's checks (packager checksum line, `check_artifact_manifest`) on the linux-x64 Pi Web artifact of a manual `release` run of this branch (no publication) | pass; manifest version 0.2.23, AI 帳號 patch hash unchanged |
+
+Each fix was shown failing first: with the code of v0.2.22 and the new tests,
+`adopt-logins.sh` 32 passed and 7 failed, `antigravity-installer.sh` failed on
+the npm cache, the controller test failed, and `shared-release.test.mjs` failed
+the prune test, the empty recovery (status 1), the release cycle's recovery
+check and the refused-rollback test; the old assertion of the agy test failed
+3 of 3 times with `AGY_LINGER_MS=300`; the `PI_AGENT_NPM_CACHE` case failed on
+the commit before it. The first CI run of the branch found that an isolated
+Mac `wire` (`PI_AGENT_LINK_KEYCHAIN=0`) now looked up the account through
+`pi-agent-adopt-logins`; `tests/macos-ci-isolation.sh` failed there and passes
+since `7a6c941`.
+
+Not covered here: a Mac (the macOS workflow covers it), a real Claude Code or
+Codex login, and the owned Ubuntu target, which refuses draft authority.
+
 ## 0.2.22 integration checks
 
 The merged tree of `work/runtime-parity` (`20303ef`) and `work/ai-accounts`

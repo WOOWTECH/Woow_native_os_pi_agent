@@ -9,6 +9,7 @@
 #   ./install.sh shared-release VERSION  # verify and activate an official archive
 #   ./install.sh shared-rollback         # activate the previous verified version
 #   ./install.sh shared-recover          # resume an interrupted shared update
+#   ./install.sh shared-prune [--dry-run] # remove the Runtime copies kept by earlier updates
 #   PI_AGENT_SHARED_CHANNEL=official ./install.sh  # new home on the official Runtime
 #   PI_AGENT_HOME=/custom ./install.sh
 #
@@ -402,6 +403,19 @@ shared_verify_or_release() {
   esac
 }
 
+# The npm cache of the shared stage: a prepared one named by PI_AGENT_NPM_CACHE (absolute), as for the official
+# channel, else the installation's own. Any inherited npm_config_cache spelling is dropped first.
+shared_npm_ci() {
+  local name cache="${PI_AGENT_NPM_CACHE:-$PA_TMP_DIR/npm-cache}"
+  case "$cache" in /*) ;; *) die "PI_AGENT_NPM_CACHE must be an absolute path" ;; esac
+  mkdir -p "$cache"
+  (
+    for name in $(env | sed -n 's/^\([Nn][Pp][Mm]_[Cc][Oo][Nn][Ff][Ii][Gg]_[Cc][Aa][Cc][Hh][Ee]\)=.*/\1/p'); do unset "$name"; done
+    export npm_config_cache="$cache" npm_config_update_notifier=false
+    PA_NPM ci --prefix "$1" --omit=dev --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+  )
+}
+
 stage_shared() {
   local archive="$PA_TMP_DIR/shared-runtime.tgz" staged="$PI_AGENT_HOME/.shared-runtime-new" previous="$PI_AGENT_HOME/.shared-runtime-old"
   local marker="$PI_AGENT_HOME/.shared-runtime-update" channel="${PI_AGENT_SHARED_CHANNEL:-}"
@@ -442,7 +456,9 @@ stage_shared() {
   fetch_verify "$PIN_SHARED_RUNTIME_TGZ" "$PIN_SHARED_RUNTIME_SHA256" "$archive"
   tar xzf "$archive" --strip-components=1 -C "$staged"
   PA_NODE -e 'const p=require(process.argv[1]); if(p.name!=="@woowtech/pi-agent-shared-runtime"||p.version!==process.argv[2]) throw Error("unexpected shared runtime")' "$staged/package.json" "$PIN_SHARED_RUNTIME_VERSION"
-  PA_NPM ci --prefix "$staged" --omit=dev --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+  # The installation's own npm cache, as for the official channel (lib/shared-runtime.mjs): never the
+  # user's ~/.npm, and not an npm_config_cache inherited from the caller's environment either.
+  shared_npm_ci "$staged"
   [ -f "$staged/src/distribution.mjs" ] || die "shared distribution adapter missing"
   # Provider launchers can filter the environment. Keep SDK discovery local to
   # this install even when PI_SHARED_SDK_ROOT is not inherited by an MCP child.
@@ -941,6 +957,19 @@ wire_shared_helpers() {
   done
 }
 
+# macOS: since 0.2.22 the install keeps its own Claude Code login, and its plaintext fallback is
+# $PA_HOME_DIR/.claude/.credentials.json. pi-agent-adopt-logins of a release before 0.2.22 linked that
+# path to the user's ~/.claude/.credentials.json, which would hand the install the user's login again.
+# The installed script removes only that exact link (--retire-stale-only adopts nothing). Never fatal.
+wire_retire_stale_logins() {
+  [ "$OS" = macos ] || return 0
+  # Only a link can be that leftover: a new or isolated install (no link) never runs the script, which looks up the account.
+  [ -L "$PA_HOME_DIR/.claude/.credentials.json" ] || return 0
+  [ -x "$PA_BIN_DIR/pi-agent-adopt-logins" ] || return 0
+  PI_AGENT_HOME="$PI_AGENT_HOME" "$PA_BIN_DIR/pi-agent-adopt-logins" --retire-stale-only >&2 \
+    || warn "pi-agent-adopt-logins --retire-stale-only failed; run $PA_BIN_DIR/pi-agent-adopt-logins --undo once (docs/MACOS.md)"
+}
+
 stage_wire() {
   log "stage wire — install scripts + symlinks"
   mkdirs
@@ -981,6 +1010,7 @@ stage_wire() {
   # Never on Linux: util-linux's flock is the real thing there, and a shim first
   # on PATH would shadow it for every agent shell too.
   if [ "$OS" = macos ]; then
+    wire_retire_stale_logins
     install -m 0755 "$HERE/rootfs/bin/flock" "$PA_BIN_DIR/flock"
     # What bin/claude puts ahead of the /usr/bin/git stub on a Mac without the Command Line Tools.
     mkdir -p "$PA_BIN_DIR/no-dev-tools"
@@ -1276,9 +1306,13 @@ main() {
       [ "$#" -eq 1 ] || die "usage: install.sh shared-recover"
       shared_installer recover ""
       return ;;
+    shared-prune)
+      { [ "$#" -eq 1 ] || { [ "$#" -eq 2 ] && [ "$2" = --dry-run ]; }; } || die "usage: install.sh shared-prune [--dry-run]"
+      shared_installer prune "${2:-}"
+      return ;;
   esac
   for s in "$@"; do
-    case "$s" in shared-release|shared-rollback|shared-recover) die "shared maintenance must run alone" ;; esac
+    case "$s" in shared-release|shared-rollback|shared-recover|shared-prune) die "shared maintenance must run alone" ;; esac
   done
   case "$setting" in auto|install|skip) ;; *) die "PI_AGENT_ANTIGRAVITY must be auto, install, or skip" ;; esac
   if [ "${#stages[@]}" -eq 0 ]; then
