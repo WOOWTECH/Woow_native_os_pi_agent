@@ -1,5 +1,40 @@
 # Testing / QA
 
+## 0.2.23 checks
+
+On one Linux x64 host, at `c45f5ff` (the checks of the code; the commit after it
+only adds this record and refreezes the review files). Every command ran under a
+resource guard (RSS, wall time, process and file-size limits) in scratch
+folders, with `TMPDIR` inside them, a `TMPDIR` without the setgid bit and
+`umask 022`.
+
+| What | Result |
+|---|---|
+| `tests/shared-release.test.mjs` with the official 0.1.5/0.1.6 archives and a Pi Web tree (`PA_TEST_REQUIRE_REAL=1`), and without them | 22/22; 13 passed, 9 skipped |
+| `tests/adopt-logins.sh` (simulated Mac and Linux), `tests/antigravity-installer.sh`, `tests/macos-ci-isolation.sh` | 39/0; passed; passed |
+| `tests/agy-session-helper.test.mjs` | 13/13 |
+| `tests/test_owned_ci_authority.py` | 80 run, 79 passed; the review-page test fails until the owner's acceptance is recorded, as designed |
+| `tests/test_owned_native_acceptance.py`; owned custody, `test_owned_custody_*`, process lifecycle, suite reaper | 46; 45, 66, 21, 23 passed |
+| `tests/artifact-manifest.test.mjs`, the five AI 帳號 suites | 40, 48 passed |
+| `installer-rerun.sh`, `cli-wrappers.sh`, `claude-keychain-item.sh`, `pi-wrapper-session-home.sh`, `agy-wrapper-argv0.sh`, `disk-preflight.sh`, `omnigent-pin-consistency.sh`, `test_release_packages.py` | 30, 37, passed, passed, passed, 141, 13, 7 |
+| The isolated acceptance harness of 0.2.22 (copy), with the linux-x64 Pi Web artifact of a manual `release` run of this branch and an offline npm cache, given to the default install's shared stage with `PI_AGENT_NPM_CACHE`: prepare (official 0.1.5/0.1.6 cycle, where an empty `shared-recover` now exits 0; refused channels; the default Antigravity candidate; v0.2.21 → 0.2.23 upgrade of a default installation with six user files), then `shared-distribution`, `shared-session`, `shared-sync-only`, `antigravity-session`, `agy-session-helper`, `shared-release` | prepare 16/0; 3/0, 13/0, 2/0, 2 skipped (as before), 13/0, 22/0; `END []`, no guard stop, no process left. The `shared-release` group (22 tests) got 600 s instead of 420 |
+| A copy of this commit with the owner's acceptance written in (local only, never pushed) | only the five review files changed; `owned-ubuntu-acceptance-ci.py release` answers `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY`; the authority suite 80/80 |
+| The owned build step's checks (packager checksum line, `check_artifact_manifest`) on the linux-x64 Pi Web artifact of a manual `release` run of this branch (no publication) | pass; manifest version 0.2.23, AI 帳號 patch hash unchanged |
+
+Each fix was shown failing first: with the code of v0.2.22 and the new tests,
+`adopt-logins.sh` 32 passed and 7 failed, `antigravity-installer.sh` failed on
+the npm cache, the controller test failed, and `shared-release.test.mjs` failed
+the prune test, the empty recovery (status 1), the release cycle's recovery
+check and the refused-rollback test; the old assertion of the agy test failed
+3 of 3 times with `AGY_LINGER_MS=300`; the `PI_AGENT_NPM_CACHE` case failed on
+the commit before it. The first CI run of the branch found that an isolated
+Mac `wire` (`PI_AGENT_LINK_KEYCHAIN=0`) now looked up the account through
+`pi-agent-adopt-logins`; `tests/macos-ci-isolation.sh` failed there and passes
+since `7a6c941`.
+
+Not covered here: a Mac (the macOS workflow covers it), a real Claude Code or
+Codex login, and the owned Ubuntu target, which refuses draft authority.
+
 ## 0.2.22 integration checks
 
 The merged tree of `work/runtime-parity` (`20303ef`) and `work/ai-accounts`
