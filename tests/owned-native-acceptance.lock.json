@@ -39,10 +39,10 @@
     },
     {
       "path": "install.sh",
-      "bytes": 84442,
+      "bytes": 84629,
       "mode": 493,
-      "sha256": "f087a8244f859c7b4a64fb18bcbe9976b38650734718fe129c98047fd19816da",
-      "gitBlob": "4ace56b6b3a7cfb9da88e54d4082f51c2e5eca19"
+      "sha256": "c0c470b1a15debca899c46fa248a19c5b433dcb0116a2f8ff75b70044096f025",
+      "gitBlob": "a2d39713ed3f500f348b07d2675e8667504ffec3"
     },
     {
       "path": "lib/artifact-manifest.mjs",
@@ -277,10 +277,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent-adopt-logins",
-      "bytes": 9573,
+      "bytes": 9938,
       "mode": 493,
-      "sha256": "682253b5546e2c72b0c3e22b3c348d28550fd48c6dd7fb8f1c9648ae73ce7010",
-      "gitBlob": "ceaa57fcc2fa7603034a37288976f17f57ff2411"
+      "sha256": "df16b09f865a81c19840294db794538814b26988bc16acb4a064615399152e37",
+      "gitBlob": "f5997ace84285e49c29fe8780b08547a028ba6fe"
     },
     {
       "path": "rootfs/bin/pi-agent-agy-session.mjs",
