@@ -47,13 +47,7 @@ export PI_AGENT_HOME
 # shellcheck source=/dev/null
 . "${PI_AGENT_HOME}/bin/pi-agent-env.sh"      # sets HOME to the scoped home
 
-REAL_HOME="$(eval echo "~$(id -un)")"
-SCOPED_HOME="$HOME"
-NODE="${PI_AGENT_HOME}/node/bin/node"
 log() { printf '[adopt-logins] %s\n' "$*"; }
-
-[ "$REAL_HOME" = "$SCOPED_HOME" ] && { log "scoped HOME is the real HOME; nothing to adopt"; exit 0; }
-
 undo=0; retire_only=0
 case "${1:-}" in
   --undo) undo=1 ;;
@@ -61,6 +55,15 @@ case "${1:-}" in
   '') ;;
   *) log "unknown option ${1} (use --undo or --retire-stale-only)"; exit 2 ;;
 esac
+# --retire-stale-only with nothing to look at (not a Mac, or no link where the old one was) ends here, before the
+# account is looked up: install.sh wire runs it on every Mac install, an isolated one included (tests/macos-ci-isolation.sh).
+if [ "$retire_only" = 1 ] && { [ "$(uname -s)" != Darwin ] || [ ! -L "$HOME/.claude/.credentials.json" ]; }; then exit 0; fi
+
+REAL_HOME="$(eval echo "~$(id -un)")"
+SCOPED_HOME="$HOME"
+NODE="${PI_AGENT_HOME}/node/bin/node"
+
+[ "$REAL_HOME" = "$SCOPED_HOME" ] && { log "scoped HOME is the real HOME; nothing to adopt"; exit 0; }
 
 # --- a Mac: the link an older release made ------------------------------------
 # Up to 0.2.21 this script linked $HOME/.claude/.credentials.json of the install to the user's

@@ -69,8 +69,9 @@ installed `pi-agent-adopt-logins --retire-stale-only`, which removes
 `<PI_AGENT_HOME>/home/.claude/.credentials.json` only when it is a
 symbolic link whose target is exactly the user's
 `~/.claude/.credentials.json`, and adopts nothing; a normal run of the
-script on a Mac does the same before its other steps. A failure there is a
-warning, not a stop.
+script on a Mac does the same before its other steps. Without such a link
+(a new or isolated install) neither looks up the account
+(`tests/macos-ci-isolation.sh`). A failure there is a warning, not a stop.
 
 **Controller.** `build()` checks the Pi Web artifact manifest through
 `check_artifact_manifest`: `strict_json` (a duplicated key is refused) and

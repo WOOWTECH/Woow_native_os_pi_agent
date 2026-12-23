@@ -963,6 +963,8 @@ wire_shared_helpers() {
 # The installed script removes only that exact link (--retire-stale-only adopts nothing). Never fatal.
 wire_retire_stale_logins() {
   [ "$OS" = macos ] || return 0
+  # Only a link can be that leftover: a new or isolated install (no link) never runs the script, which looks up the account.
+  [ -L "$PA_HOME_DIR/.claude/.credentials.json" ] || return 0
   [ -x "$PA_BIN_DIR/pi-agent-adopt-logins" ] || return 0
   PI_AGENT_HOME="$PI_AGENT_HOME" "$PA_BIN_DIR/pi-agent-adopt-logins" --retire-stale-only >&2 \
     || warn "pi-agent-adopt-logins --retire-stale-only failed; run $PA_BIN_DIR/pi-agent-adopt-logins --undo once (docs/MACOS.md)"
