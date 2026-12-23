@@ -2,11 +2,12 @@
 
 ## 0.2.23
 
-Changes from 0.2.22: small items its acceptance left for later. AI agents
-wrote them and AI agents checked them; no person has read them. Agent
-Connect, the Omnigent plugin, the bundled Antigravity Runtime, the official
-Runtime catalog, Omnigent 0.23.0, Paseo 0.18.1, Pi Web 0.10.0 and the AI 帳號
-patch are unchanged.
+Changes from 0.2.22: small items its acceptance left for later, and the
+Agent Connect start fixes with a new bundled Agent Connect and Omnigent
+plugin. AI agents wrote them and AI agents checked them; no person has read
+them. The bundled Antigravity Runtime, the official Runtime catalog,
+Omnigent 0.23.0, Paseo 0.18.1, Pi Web 0.10.0 and the AI 帳號 patch are
+unchanged.
 
 - **`./install.sh shared-prune [--dry-run]`.** Removes the Runtime copies
   that releases, rollbacks and recoveries keep
@@ -54,18 +55,60 @@ patch are unchanged.
   the shared key set and the controller's strict JSON parser, which refuses a
   duplicated key (the two LOW notes of the non-author review of the 0.2.22
   controller fix).
-- **Not in this release.** The Agent Connect start fixes of round 2 (a start
-  that never begins after an old "off" mark, the owner-file mode, the error
-  code in the status) and a faster, plain-language start status on the Agent
-  Connect page: that page is part of the bundled Omnigent plugin's combined
-  Pi Web adapter, and the bundled plugin and Agent Connect stay at their
-  0.2.22 versions here.
+- **Agent Connect `0.1.31-antigravity.0` -> `0.1.32-antigravity.0`**
+  (pi-paseo-plugin #35, squash-merged into `main` as
+  `d622b8e07092ba18c2bc1adc1a464d532c06bf79`; archive
+  `woowtech-pi-paseo-0.1.32-antigravity.0.tgz`, sha256
+  `c694b2db02e2d41bbbef1d985ce2427f8173a4c73961011b78e3e5d75f43cefa`, built
+  with `git archive` and `npm pack --ignore-scripts` under `umask 022`; no
+  GitHub Release). It carries the start fixes of the stable Agent Connect
+  0.1.29: a start after a stop no longer stays at "starting" when the state
+  file still holds an old "off" mark from Agent Connect 0.1.4-0.1.23; an
+  owner file, runtime lock or daemon-instance file that an older release
+  left at 0660 (setgid folder, `umask 002`) is narrowed to 0600 when its
+  folder is private and nobody else can read or write it, instead of
+  refusing every start (`DAEMON_IDENTITY_UNSAFE`); a failed start writes a
+  safe error code to the state and `status().errorCode`; and voice
+  dictation is off by default: Paseo 0.18.1 turns it on and downloads about
+  630 MB of speech models at the first start, so Agent Connect writes
+  `features.dictation.enabled: false` when the owner has set no value (a
+  value already set, true or false, is kept, and `PASEO_DICTATION_ENABLED`
+  in the daemon's environment still wins). Its `host/adapter.patch` is
+  unchanged (`f8149bce...`).
+  - **Paseo runtime.** The revision moves from `0.18.1-r1-0eab31a359a7` to
+    `0.18.1-r1-650ff47586d4` (Paseo itself stays 0.18.1). A running daemon
+    keeps serving and reports `RESTART_REQUIRED` once; stop and start Agent
+    Connect (Settings › Agent Connect, or `pi-paseo stop` then `pi-paseo
+    start`) and the same `PASEO_HOME` runs under the new revision, with its
+    server identity, pairing, workspaces and settings.
+- **Omnigent plugin `0.3.47-antigravity.0` -> `0.3.48-antigravity.0`**
+  (pi-omnigent-plugin #45, squash-merged into `main` as
+  `0df8d2dc79a114fd84de3476b23ec4eeb060eb43`; archive sha256
+  `96b8bbae8ac321e3c514643f7c457a43ebcd2e4de539801db3094ccb87069ffe`, built
+  the same way; no GitHub Release). Its plugin source is that of
+  0.3.47-antigravity.0; only the Pi Web adapters, their metadata and its
+  documents changed. The combined adapter (`PIN_OMNIGENT_UI_SHA256`
+  `a52afaebc3ede7a4196572640e5792bbaac66d59fc14485b9548dc438d1b125b`) pairs
+  Agent Connect 0.1.32-antigravity.0 and still accepts 0.1.31-antigravity.0
+  (same adapter patch). **Settings › Agent Connect** checks a start every
+  second (was every 5 seconds, still at most 120 seconds and without sending
+  it again), and a failed start shows a plain reason with its code (an
+  unlisted code shows a general sentence with the code); an error older
+  than the start in progress no longer ends it. It also moves the Pi Web
+  adapters off the dependency versions that `npm audit` reports as high
+  (`es-toolkit` 1.53.1, `hast-util-raw` 9.2.2, `hast-util-from-html` 2.1.0,
+  `parse5` 8.1.1, `mammoth` 1.12.3). The four plugin patch scripts list
+  0.3.48-antigravity.0 in both of their lists; their anchors are unchanged.
 - **Upgrade from 0.2.22.** Rerun `./install.sh` from the 0.2.23 checkout with
-  the 0.2.23 Pi Web artifact. Nothing is migrated; on a Mac the stale link
-  above is removed.
-- **Way back.** Reinstall from the v0.2.22 tag with its own Pi Web artifact.
-  It does not put a removed link back and does not read anything 0.2.23
-  wrote.
+  the 0.2.23 Pi Web artifact (it carries the new combined adapter; the
+  installer refuses the 0.2.22 artifact, whose receipt names the old one).
+  Logins, sessions, settings and the Antigravity Runtime are kept; on a Mac
+  the stale link above is removed. Then stop and start Agent Connect once
+  (above), and restart Pi Web once so that it serves the new page.
+- **Way back.** Stop Agent Connect, then reinstall from the v0.2.22 tag with
+  its own Pi Web artifact. It does not put a removed link back and does not
+  read anything 0.2.23 wrote; the dictation setting that 0.1.32 wrote stays
+  in Paseo's settings (`false` unless the owner changed it).
 
 ### Before tagging 0.2.23
 
@@ -75,6 +118,12 @@ classification `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and the review
 files frozen again. Until then the owned Ubuntu run and `release` refuse
 this source. Keep the existing review and CI requirements. The tag must
 have the same tree as the reviewed and tested pull request head.
+
+The two bundled component commits (`d622b8e` of pi-paseo-plugin and
+`0df8d2d` of pi-omnigent-plugin) are in the history of their repositories'
+`main`. Before the tag, pack each again from that commit (`git archive`,
+`npm pack --ignore-scripts`, `umask 022`) and compare the sha256 with
+`candidate-packages/manifest.json` and `lib/pins.sh`.
 
 ## 0.2.22
 

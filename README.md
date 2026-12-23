@@ -33,8 +33,20 @@ in `PI_AGENT_NPM_CACHE`), not in `~/.npm`. **On a Mac** a plain `./install.sh` (
 now removes the link to the user's `~/.claude/.credentials.json` that
 `pi-agent-adopt-logins` of 0.2.21 and earlier made, so this installation's
 Claude Code stops using the user's login: sign in once on Settings › AI 帳號 ›
-Claude Code. Agent Connect, the Omnigent plugin, both Runtimes, Omnigent
-0.23.0, Paseo 0.18.1, Pi Web 0.10.0 and its patches are unchanged from
+Claude Code. **Agent Connect** moves to `0.1.32-antigravity.0` and the
+Omnigent plugin to `0.3.48-antigravity.0` (built from the commits that
+`candidate-packages/manifest.json` names, on their repositories' `main`; not
+released separately): a start after a stop no longer stays at "starting", an
+owner file left with group permissions by an older release is narrowed to
+0600 instead of blocking every start, and Settings › Agent Connect checks a
+start every second (was every 5 seconds) and shows a plain reason and its code
+when it fails. Voice dictation is now off by default: the first start no
+longer downloads Paseo's speech models (about 630 MB); a value the owner set
+is kept. After the upgrade a running Agent Connect keeps serving and reports
+`RESTART_REQUIRED` once: stop and start it (Settings › Agent Connect, or
+`pi-paseo stop` then `pi-paseo start`) and it runs the new runtime revision
+`0.18.1-r1-650ff47586d4` with the same `PASEO_HOME`. Both Runtimes, Omnigent
+0.23.0, Paseo 0.18.1, Pi Web 0.10.0 and the AI 帳號 patch are unchanged from
 0.2.22. See the
 [release notes](docs/RELEASE-PREPARATION.md#0223).
 
