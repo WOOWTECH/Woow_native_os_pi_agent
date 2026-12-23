@@ -13,8 +13,8 @@
       "path": "candidate-packages/manifest.json",
       "bytes": 1906,
       "mode": 420,
-      "sha256": "32cea23b922a4e1348119cfeec19ff45dd347197269f242e319c9b248f3f3a42",
-      "gitBlob": "5e1d88f1acf79476ff42b5ff5fecd673069470b8"
+      "sha256": "012bd059eba656a2e6bf8bde2f1c56b1fd50ec2c519696c76c5c51f50447a06f",
+      "gitBlob": "d3d8bd5e30778b2fbbd64cb4288f8665c1e4e793"
     },
     {
       "path": "candidate-packages/woowtech-pi-agent-shared-runtime-0.1.7-antigravity.1.tgz",
@@ -69,8 +69,8 @@
       "path": "lib/pins.sh",
       "bytes": 7982,
       "mode": 420,
-      "sha256": "157de01b8e5d0c09002efd4d96150d256ccaacb5c8bf3f18575cafa1a1bc6272",
-      "gitBlob": "5086cf3e488943d08fb4c0faed451d5e35a44d0c"
+      "sha256": "7675e6bb18c14136d3664c062feab3888cfd361cdbca2c4cb855d1d1a80aadaa",
+      "gitBlob": "3f6ea1f120f549f5c2dbc7f5099fb27aa60cf9a7"
     },
     {
       "path": "lib/shared-helpers.mjs",
