@@ -1,5 +1,31 @@
 # Testing / QA
 
+## 0.2.23 with Omnigent plugin 0.3.49-antigravity.0 (the Agent Connect page fix)
+
+On one Linux x64 host, at `2239896` (the new plugin archive and its pin
+chain; the commit after it adds this record, the review-page text and the
+way back, and refreezes the review files). Same guard and scratch rules as
+below.
+
+| What | Result |
+|---|---|
+| pi-omnigent-plugin #47 (`446250b`, from `main` `0df8d2d`): Settings › Agent Connect in the combined Pi Web adapter | `components/PaseoPluginPanel.behavior.test.mjs` 53 passed; its 4 new tests fail on the 0.3.48 panel (4 of 53); the combined-ui list of the plugin's CI 172 passed (was 168) and `tsc --noEmit` clean; the plugin's own CI on `446250b` green |
+| The plugin archive packed from `446250b` (`git archive`, `npm pack --ignore-scripts`, `umask 022`, npm 10.9.9) | `881b259a...`, the bytes in `candidate-packages/`; the same method gives `96b8bbae...` for 0.3.48-antigravity.0 at `0df8d2d`; the combined patch inside is `aa14ae60...` |
+| The 46 installed Linux plugin members (the script reproduces the 46 rows of 0.3.48-antigravity.0 first) | six members changed (`package.json`, `CHANGELOG.md`, `README.md`, three files of `integrations/pi-web`) |
+| `tests/artifact-manifest.test.mjs`; `tests/plugin-patch-coverage.mjs` with history and `--pinned-only`; `omnigent-pin-consistency.sh`; `test_local_resume.py`; `test_release_packages.py` | 40; 87 and 63 passed; 13 passed; 38; 7 |
+| `tests/test_owned_ci_authority.py`; `tests/test_owned_native_acceptance.py` | 80 run, only the review-page test fails (no owner sentence yet), as designed; 46 |
+| `host-name.sh`, `model-options-hook.sh`, AI 帳號 suites, `adopt-logins.sh`, `installer-rerun.sh`, `cli-wrappers.sh`, `disk-preflight.sh`, `antigravity-installer.sh` | all exit 0 |
+| The isolated acceptance harness (copy), with the artifact of the manual `release` run of `2239896` (`313be7f0...`, nothing published) and an offline npm cache, including the upgrade groups from v0.2.21 and v0.2.22 | `END []`: prepare 16/0, distribution 3/0, session 13/0, sync-only 2/0, Antigravity session 2 skipped (as before), agy helper 13/0, shared release 22/0; 538 s, no guard stop, nothing left running |
+| A real upgrade on this host: v0.2.22 from its release (all stages but preflight, its own `PI_AGENT_HOME` and `HOME`), Pi Web and Agent Connect started; then every stage of this commit with the linux-x64 Pi Web artifact of a manual `release` run of `2239896` (`313be7f0...`, nothing published) while that daemon ran | every stage exit 0; nine files compared by sha256 just before and just after the upgrade (the Claude Code and Codex logins, `.claude.json`, a session, `mcp.json`, `settings.json`, Paseo's `server-id`, key pair and settings) are unchanged; the page says `需要重新啟動；請先停止 Agent Connect 服務，再按「啟動服務」。`; after a stop and a start the daemon runs `0.18.1-r1-650ff47586d4` |
+| The time from a real click on 啟動服務 (headless Chromium) to the 服務狀態 row reading 服務已啟動, each after a stop and 3 s | 0.2.22 page: 16.9, 15.0, 19.5 s. This page: 14.2, 14.2, 14.1, 13.1, 13.4, 14.2 s (median 14.15 s); `Agent Connect 服務已確認就緒` appears on the same status read every time; the plugin's status says `running` after 12.8 s |
+| A start that fails: the daemon's settings file made invalid | after 3.2 s `啟動服務回報失敗：Paseo 設定檔已損壞，外掛不會覆寫它。（代碼 CONFIG_CORRUPT）`, and the row says `需要處理：` with the same reason |
+| An owner file made readable by others (0604): the daemon answers before the plugin refuses it | never announced as ready; after 14.2 s `啟動服務回報失敗：背景服務的身分檔（.pi-paseo-owner.json）權限太寬…（代碼 DAEMON_IDENTITY_UNSAFE）`, the row the same; with 0600 back the next two starts reached 服務已啟動 after 13.2 and 13.2 s |
+| Going back with the daemon of the new revision still running: every stage of v0.2.22 with its own artifact | every stage exit 0 and eleven files unchanged (the nine above, Paseo's state file and the owner file), but Agent Connect 0.1.31 reports `DAEMON_RELEASE_UNAVAILABLE` and its stop fails; the daemon keeps running. Every stage of this commit again, then `pi-paseo stop`: stopped. Then v0.2.22 again: `pi-paseo start` runs `0.18.1-r1-0eab31a359a7`, dictation still `false` |
+
+Not covered here: a Mac, a real login, the owned Ubuntu target (it refuses
+draft authority), a failure that comes after the page announced the
+service ready on a real host (a fixture test covers it).
+
 ## 0.2.23 bundled Agent Connect and Omnigent plugin
 
 On one Linux x64 host, at `3ee3730` (the code and pin chain of the new

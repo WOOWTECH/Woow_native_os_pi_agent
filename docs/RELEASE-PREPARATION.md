@@ -117,8 +117,10 @@ unchanged.
   Logins, sessions, settings and the Antigravity Runtime are kept; on a Mac
   the stale link above is removed. Then stop and start Agent Connect once
   (above), and restart Pi Web once so that it serves the new page.
-- **Way back.** Stop Agent Connect, then reinstall from the v0.2.22 tag with
-  its own Pi Web artifact. It does not put a removed link back and does not
+- **Way back.** Stop Agent Connect first, then reinstall from the v0.2.22 tag
+  with its own Pi Web artifact. Over a running daemon of the new revision
+  0.1.31 answers `DAEMON_RELEASE_UNAVAILABLE` and cannot stop it (files are
+  kept); install 0.2.23 again, run `pi-paseo stop`, then go back. It does not put a removed link back and does not
   read anything 0.2.23 wrote; the dictation setting that 0.1.32 wrote stays
   in Paseo's settings (`false` unless the owner changed it).
 

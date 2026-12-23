@@ -94,9 +94,10 @@ tests). See `docs/TESTING.md` for the checks of this tree.
 
 **Bundled Agent Connect and Omnigent plugin.** Agent Connect
 `0.1.32-antigravity.0` (pi-paseo-plugin `main`, `d622b8e`) and the Omnigent
-plugin `0.3.48-antigravity.0` (pi-omnigent-plugin `main`, `0df8d2d`) replace
-0.1.31-antigravity.0 and 0.3.47-antigravity.0. Both archives were packed
-again from those commits with `git archive` and `npm pack
+plugin `0.3.49-antigravity.0` (draft pi-omnigent-plugin #47, `446250b`, not
+yet on `main`; it is 0.3.48-antigravity.0 of `main` `0df8d2d` plus a fix of
+the Agent Connect page) replace 0.1.31-antigravity.0 and
+0.3.47-antigravity.0. Both archives were packed again from those commits with `git archive` and `npm pack
 --ignore-scripts` under `umask 022` (npm 10.9.9) and match the sha256
 below byte for byte. Agent Connect: a start after a stop is no longer held
 by an old "off" mark, a group-readable owner file of an older release is
@@ -106,9 +107,13 @@ dictation is off unless the owner set it. Its runtime revision moves to
 `0.18.1-r1-650ff47586d4` (lock `650ff475...`), so a running daemon reports
 `RESTART_REQUIRED` once until a stop and start. The plugin's own source is
 that of 0.3.47-antigravity.0; its combined Pi Web adapter
-(`a52afaeb...`) pairs the new Agent Connect (and still accepts
-0.1.31-antigravity.0), and its Agent Connect page polls a start every
-second and shows a plain reason with the code on failure. The four plugin
+(`aa14ae60...`) pairs the new Agent Connect (and still accepts
+0.1.31-antigravity.0). Its Agent Connect page polls a start every second
+until the status reports the service running with a healthy daemon (health
+alone no longer counts), so the "ready" notice and the 服務狀態 row change
+together, and a start that fails after the daemon first answered is not
+announced as ready; a failed status shows a plain reason with the code, in
+the notice of a watched start and in the 服務狀態 row. The four plugin
 patch scripts list the new version (their anchors are unchanged), and
 `tests/plugin-patch-coverage.mjs` reads 0.3.47-antigravity.0 from the kit
 release v0.2.21 as an older plugin. The component pull requests were
@@ -119,7 +124,7 @@ reviewed by AI agents that did not write them; no person did.
 | Component | Version | Source commit | Archive SHA-256 |
 |---|---|---|---|
 | Agent Connect | 0.1.32-antigravity.0 | `d622b8e07092ba18c2bc1adc1a464d532c06bf79` | `c694b2db02e2d41bbbef1d985ce2427f8173a4c73961011b78e3e5d75f43cefa` |
-| Omnigent plugin | 0.3.48-antigravity.0 | `0df8d2dc79a114fd84de3476b23ec4eeb060eb43` | `96b8bbae8ac321e3c514643f7c457a43ebcd2e4de539801db3094ccb87069ffe` |
+| Omnigent plugin | 0.3.49-antigravity.0 | `446250b3bd979b4d45dc41ee9939ea1d44530de1` (PR #47, not yet on `main`) | `881b259a311502d021e2e786906f189f72fbdba8742c1d9f2e6e3d09441fb2fd` |
 | Shared runtime | 0.1.7-antigravity.1 | `1a1c1772c0b607856d6fb2d1576da01a3d2208ab` | `103184cedd040cb7361300479ac623593fb1baa6789bbf45e43f3742ac4a6b61` |
 
 The shared runtime is unchanged from 0.2.22. The official Runtime
@@ -166,15 +171,18 @@ session home is on. No real Claude Code or Codex account was signed in.
 
 Agent Connect: the move to the new runtime revision needs one stop and
 start of a running daemon (`RESTART_REQUIRED` until then). Going back to
-v0.2.22 (Agent Connect 0.1.31-antigravity.0) with a daemon still running
-the new revision was not exercised; stop Agent Connect first. The
-dictation default was checked on one Linux install upgraded from v0.2.22
-(the setting written, no new download), not on a Mac. Two gaps of the
-bundled plugin's Agent Connect page remain (`docs/TESTING.md`): after it
-confirms a start it reads the status every 5 seconds again, so its 服務狀態
-row says 正在啟動 for about 6 seconds after the page has said the service is
-ready; and a failure that comes after that confirmation (for example an
-owner file that others can read) shows 需要處理 without its reason.
+v0.2.22 (Agent Connect 0.1.31-antigravity.0) needs Agent Connect stopped
+first: installing v0.2.22 over a running daemon of the new revision keeps
+every file, but 0.1.31 reports `DAEMON_RELEASE_UNAVAILABLE` and cannot stop
+that daemon (tried once, `docs/TESTING.md`); installing 0.2.23 again, `pi-paseo
+stop`, and then v0.2.22 recovers. The dictation default was checked on one
+Linux install upgraded from v0.2.22 (the setting written, no new download),
+not on a Mac. The page's start time was measured on one Linux host only
+(median 14.15 s from the click to 服務已啟動). A failure that comes after
+the page has announced the service ready is replaced by its reason in a
+fixture test only; on the host the two failures tried came before.
+The bundled Omnigent plugin commit must be merged into its `main` before the
+tag (`docs/RELEASE-PREPARATION.md`).
 
 There was no acceptance on a user's Mac, Windows or WSL2, no reboot
 exercise and no production admission. The other limitations recorded in
@@ -182,7 +190,7 @@ the section “Known limits” of this page at tag v0.2.22 continue to apply,
 except those this release removes (the stale Mac link, the agy test's
 ordering, the default install's npm cache, the folder a refused rollback
 kept, the copies only removable by hand, the Agent Connect start that
-stayed at "starting" and its page without a reason). That record can be read with
+stayed at "starting", and a failed start shown without its reason). That record can be read with
 `git show v0.2.22:docs/OWNED-DRAFT-AUTHORITY-REVIEW.md`.
 
 ## For a person who reviews it later
