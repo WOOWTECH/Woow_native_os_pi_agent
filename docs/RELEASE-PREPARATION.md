@@ -1,5 +1,81 @@
 # Native release preparation
 
+## 0.2.23
+
+Changes from 0.2.22: small items its acceptance left for later. AI agents
+wrote them and AI agents checked them; no person has read them. Agent
+Connect, the Omnigent plugin, the bundled Antigravity Runtime, the official
+Runtime catalog, Omnigent 0.23.0, Paseo 0.18.1, Pi Web 0.10.0 and the AI 帳號
+patch are unchanged.
+
+- **`./install.sh shared-prune [--dry-run]`.** Removes the Runtime copies
+  that releases, rollbacks and recoveries keep
+  (`.shared-runtime-retired-*`, about 112 MB each, `-recovered-*` and
+  `-completed-*`), which the README of 0.2.22 told users to remove by hand.
+  Only folders directly in `PI_AGENT_HOME` with exactly those names and the
+  six characters an update gives them, owned by the user and not a link;
+  never `shared-runtime`, `.shared-runtime-previous`, `.shared-runtime-update`
+  or `.shared-helper-history`. It holds the update lock while it works and is
+  refused while an update is unfinished. `--dry-run` lists and sizes and
+  removes nothing. README, section "Upgrade, rollback, recovery".
+- **`shared-recover` with nothing to recover exits with status 0** (1 up to
+  0.2.22), with the same message, `no unfinished shared runtime update to
+  recover`, and changes nothing.
+- **A refused rollback leaves nothing.** A `shared-rollback` that passed its
+  checks and then failed before anything public changed (the probe of the
+  previous version, the space check, an installed helper that is not the
+  reviewed one) kept a `.shared-runtime-recovered-*` folder at every attempt.
+  It now removes what the attempt made, by name, and keeps the folder (and
+  names it) only when it holds anything else.
+- **npm cache of the default install.** The shared stage of a default
+  (Antigravity) install ran `npm ci` with whatever cache npm chose, normally
+  the user's `~/.npm`. It now uses `PI_AGENT_NPM_CACHE` (absolute) when set,
+  else `$PI_AGENT_HOME/tmp/npm-cache`, as the official channel does, and
+  ignores an `npm_config_cache` inherited from the caller (a prepared cache
+  given that way before now has to be named with `PI_AGENT_NPM_CACHE`).
+- **macOS: the stale Claude Code link of an older `pi-agent-adopt-logins`.**
+  Up to 0.2.21 that script linked the install's `.claude/.credentials.json`
+  to the user's `~/.claude/.credentials.json` on a Mac (when the user had that
+  plaintext file). Since 0.2.22 that path is the plaintext fallback of the
+  install's own login, so the link kept the install, and Settings › AI 帳號,
+  on the user's login and refresh token; neither the upgrade nor a normal run
+  removed it. A normal run now removes exactly that link (only one that
+  points at the user's file), `--retire-stale-only` does only that, and
+  `install.sh` runs it on a Mac in the `wire` stage. Such an install is signed
+  out of Claude Code after the upgrade: sign in once on the page.
+  `docs/MACOS.md`, `docs/AI-ACCOUNTS.md`.
+- **Tests.** `tests/agy-session-helper.test.mjs` 'where they are shared
+  already, agy does not wait for the refresh' asserted that agy's line was
+  the last one logged, which the background refresh can break on a loaded
+  host (it failed once in the 0.2.22 acceptance harness). It now asserts that
+  agy came before the slow steps, and a stand-in agy that lingers
+  (`AGY_LINGER_MS`) makes the old assertion fail every time. The owned build
+  step checks the Pi Web artifact manifest through `check_artifact_manifest`:
+  the shared key set and the controller's strict JSON parser, which refuses a
+  duplicated key (the two LOW notes of the non-author review of the 0.2.22
+  controller fix).
+- **Not in this release.** The Agent Connect start fixes of round 2 (a start
+  that never begins after an old "off" mark, the owner-file mode, the error
+  code in the status) and a faster, plain-language start status on the Agent
+  Connect page: that page is part of the bundled Omnigent plugin's combined
+  Pi Web adapter, and the bundled plugin and Agent Connect stay at their
+  0.2.22 versions here.
+- **Upgrade from 0.2.22.** Rerun `./install.sh` from the 0.2.23 checkout with
+  the 0.2.23 Pi Web artifact. Nothing is migrated; on a Mac the stale link
+  above is removed.
+- **Way back.** Reinstall from the v0.2.22 tag with its own Pi Web artifact.
+  It does not put a removed link back and does not read anything 0.2.23
+  wrote.
+
+### Before tagging 0.2.23
+
+The repository owner's acceptance sentence for 0.2.23 must be in
+[the review record](OWNED-DRAFT-AUTHORITY-REVIEW.md), with the
+classification `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and the review
+files frozen again. Until then the owned Ubuntu run and `release` refuse
+this source. Keep the existing review and CI requirements. The tag must
+have the same tree as the reviewed and tested pull request head.
+
 ## 0.2.22
 
 Changes from 0.2.21. AI agents wrote them and AI agents checked them; no

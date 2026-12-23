@@ -6,8 +6,8 @@
       "path": "VERSION",
       "bytes": 7,
       "mode": 420,
-      "sha256": "1c26b6827d8350fcc391724bf4e71440a594c6580edb5e88687febdab34f8a70",
-      "gitBlob": "109a20f1d131361ae83c94d7f75fe447dc3d5bae"
+      "sha256": "13b377964e3a32083a6f53e6c4a9c0e4d81594f31035faed41aba7c4cb340e0f",
+      "gitBlob": "521eb3d6e6c3a3d85c9b5fed7107eeef99c2407d"
     },
     {
       "path": "candidate-packages/manifest.json",
@@ -39,10 +39,10 @@
     },
     {
       "path": "install.sh",
-      "bytes": 82523,
+      "bytes": 84442,
       "mode": 493,
-      "sha256": "670fbdbe9f273ee4bddb305a5aa5ce7173627c1060b2b2b60c4a955b50227288",
-      "gitBlob": "51e067ec64bad75d4a72bc50a98700abd1e6adb4"
+      "sha256": "f087a8244f859c7b4a64fb18bcbe9976b38650734718fe129c98047fd19816da",
+      "gitBlob": "4ace56b6b3a7cfb9da88e54d4082f51c2e5eca19"
     },
     {
       "path": "lib/artifact-manifest.mjs",
@@ -102,10 +102,10 @@
     },
     {
       "path": "lib/shared-runtime.mjs",
-      "bytes": 36927,
+      "bytes": 42297,
       "mode": 420,
-      "sha256": "300d08a34b8f803d768bb2e72bb93f0aa0d089f22d28674e7cc869fa8731bca0",
-      "gitBlob": "a105053f1a1fad6e89e5c2e99b9548cfda390f8d"
+      "sha256": "c18df2585364b7e9c1bfac7d1e16f618915b1be2a7a62423a37bc0cd6fa9c01a",
+      "gitBlob": "937dc069134171a48abd9db67b6eea29ffd8b6de"
     },
     {
       "path": "lib/shared-source.mjs",
@@ -277,10 +277,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent-adopt-logins",
-      "bytes": 7724,
+      "bytes": 9573,
       "mode": 493,
-      "sha256": "f6265016c866972384f28fc514071c2c76e2d5e995cd975b913ec6bae7be60c6",
-      "gitBlob": "2ba0cccd579b36aa15f61d64fd5ac59daca24fc9"
+      "sha256": "682253b5546e2c72b0c3e22b3c348d28550fd48c6dd7fb8f1c9648ae73ce7010",
+      "gitBlob": "ceaa57fcc2fa7603034a37288976f17f57ff2411"
     },
     {
       "path": "rootfs/bin/pi-agent-agy-session.mjs",
