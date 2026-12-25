@@ -1,5 +1,66 @@
 # Native release preparation
 
+## 0.2.24
+
+Changes from 0.2.23: one opt-in command for the speech models that earlier
+Agent Connect releases downloaded, and a hint for it in `pi-agent doctor`.
+AI agents wrote them and AI agents checked them; no person has read them.
+The bundled Agent Connect `0.1.32-antigravity.0`, Omnigent plugin
+`0.3.49-antigravity.0`, Antigravity Runtime, the official Runtime catalog,
+Omnigent 0.23.0, Paseo 0.18.1, Pi Web 0.10.0 and the AI 帳號 patch are
+unchanged, so the Pi Web artifact of 0.2.24 has the same adapter and patch
+as that of 0.2.23 (the installer still checks the receipt's version).
+
+- **`pi-agent prune-speech-models [--dry-run] [--yes]`** (also
+  `pi-agent-doctor prune-speech-models`; mode `prune-speech-models` of
+  `rootfs/bin/pi-agent-doctor.mjs`). Removes
+  `$PI_AGENT_HOME/data/pi-paseo/daemon/models/local-speech` (631 MB in a
+  test install of 0.2.22: what Agent Connect 0.1.31-antigravity.0 and earlier
+  downloaded with Paseo's dictation on by default), only when the owner runs
+  it, and nothing else. It refuses, removing nothing, unless voice dictation
+  is off by what Paseo 0.18.1 reads (`PASEO_DICTATION_ENABLED` in the
+  environment first, then `features.dictation.enabled` of
+  `data/pi-paseo/daemon/config.json`; only Paseo's off words count, and no
+  value or no `config.json` is on), when an explicit
+  `PASEO_VOICE_MODE_ENABLED` or `features.voiceMode.enabled` turns voice mode
+  on, when `config.json` cannot be read, when any of `pi-paseo`, `daemon`,
+  `models`, `local-speech` is a link, not a folder, or not the user's, and
+  when anything inside belongs to someone else or is on another file
+  system. It shows the folder, its size and number of files first and
+  removes only after the owner types `yes` (`--yes`: without asking;
+  `--dry-run`: only shows); it looks again right before it removes; a link
+  inside is removed as a link (Node's `rmSync`), never followed. Exit 0:
+  removed, nothing there, or only shown; 1: refused or not confirmed; 2:
+  wrong usage. No release removes the models by itself.
+- **`pi-agent doctor`** gives a NOTE when that folder is there and
+  dictation is off, with its size and the command (`speechModels` in
+  `--json`). It reads `config.json` for that (only the two switches); its
+  checks stay read-only and its exit status does not change.
+- **Docs.** README (0.2.24 paragraph, Control, new section 語音聽寫 (voice
+  dictation)), `docs/OPERATIONS-GOTCHAS.md` section 29.
+- **Tests.** `tests/pi-agent-doctor.test.mjs`: seven new cases (the hint,
+  no hint, size first and no removal without `yes`, removal of exactly that
+  folder, every refusal, links on the way and inside, usage and the
+  `pi-agent` entry); the usage line of `pi-agent` lists the command.
+- **Upgrade from 0.2.23.** Rerun `./install.sh` from the 0.2.24 checkout with
+  the 0.2.24 Pi Web artifact. Nothing of Agent Connect or Omnigent moves, so
+  no stop and start of Agent Connect and no restart of the Omnigent host is
+  needed for this release. From 0.2.22 or earlier, read 0.2.23 below as well.
+- **Way back.** Reinstall from the v0.2.23 tag with its own Pi Web artifact.
+  A folder that the command removed stays removed; turning dictation on
+  downloads the model again.
+
+### Before tagging 0.2.24
+
+The repository owner's acceptance sentence for 0.2.24 must be in
+[the review record](OWNED-DRAFT-AUTHORITY-REVIEW.md), with the
+classification `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and the review
+files frozen again. Until then the owned Ubuntu run and `release` refuse
+this source. Keep the existing review and CI requirements. The tag must
+have the same tree as the reviewed and tested pull request head. The
+component commits are those of 0.2.23 (all in the history of their
+repositories' `main`).
+
 ## 0.2.23
 
 Changes from 0.2.22: small items its acceptance left for later, and the

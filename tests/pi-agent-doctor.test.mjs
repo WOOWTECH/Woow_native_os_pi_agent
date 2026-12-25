@@ -124,7 +124,7 @@ describe('usage', () => {
     assert.match(direct.stdout, /pi-agent doctor: Omnigent conversation folders/);
     const usage = spawnSync('bash', [path.join(BIN, 'pi-agent'), 'nonsense'], { env, encoding: 'utf8', timeout: 30_000 });
     assert.equal(usage.status, 1);
-    assert.match(usage.stdout, /\|doctor\}/);
+    assert.match(usage.stdout, /\|doctor\|prune-speech-models\}/);
   });
   it('is installed by the wire stage of install.sh, next to the other commands', () => {
     const installSh = fs.readFileSync(path.join(HERE, '..', 'install.sh'), 'utf8');
@@ -873,5 +873,185 @@ describe('the Omnigent patches of this kit: in place, and written before the hos
     assert.ok(has(doctor(near.pa, [], { [PROC_ROOT]: near.root }), 'PASS', /^the host started after the Omnigent patches were written$/));
     const past = make(0, (btime + 6) * 1000);
     assert.ok(has(doctor(past.pa, [], { [PROC_ROOT]: past.root }), 'WARN', /before the Omnigent patches were last written/));
+  });
+});
+
+// 0.2.24: `pi-agent prune-speech-models` and the doctor's hint. A stand-in PASEO_HOME (<data>/pi-paseo/daemon) with the
+// files Paseo keeps next to the models, and a stand-in models folder as an earlier Agent Connect left it.
+describe('leftover speech models: the doctor\'s hint and `pi-agent prune-speech-models` (0.2.24)', () => {
+  const MODEL_BYTES = 300_000 + 200_000 + 1234;
+  function paseo(o = {}) {
+    const { pa } = install();
+    const daemon = path.join(pa, 'data', 'pi-paseo', 'daemon');
+    fs.mkdirSync(daemon, { recursive: true, mode: 0o700 });
+    if (o.config !== undefined) fs.writeFileSync(path.join(daemon, 'config.json'), typeof o.config === 'string' ? o.config : JSON.stringify(o.config), { mode: 0o600 });
+    for (const keep of ['server-id', 'daemon-keypair.json', 'daemon.log']) fs.writeFileSync(path.join(daemon, keep), `keep ${keep}\n`, { mode: 0o600 });
+    const models = path.join(daemon, 'models');
+    fs.mkdirSync(models);
+    fs.writeFileSync(path.join(models, 'other-file'), 'not a speech model folder\n');
+    const speech = path.join(models, 'local-speech');
+    if (o.models !== false) {
+      fs.mkdirSync(path.join(speech, '.downloads'), { recursive: true });
+      fs.mkdirSync(path.join(speech, 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8'));
+      fs.writeFileSync(path.join(speech, '.downloads', 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2'), Buffer.alloc(300_000, 1));
+      fs.writeFileSync(path.join(speech, 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8', 'encoder.int8.onnx'), Buffer.alloc(200_000, 2));
+      fs.writeFileSync(path.join(speech, 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8', 'tokens.txt'), Buffer.alloc(1234, 3));
+    }
+    return { pa, daemon, models, speech };
+  }
+  const OFF = { features: { dictation: { enabled: false } } };
+  function prune(pa, args = [], o = {}) {
+    const r = spawnSync(process.execPath, [DOCTOR, 'prune-speech-models', ...args], { env: { PATH: process.env.PATH, PI_AGENT_HOME: pa, ...(o.env || {}) }, input: o.input ?? '', encoding: 'utf8', timeout: 30_000 });
+    assert.equal(r.signal, null, `the command did not finish (${r.signal})`);
+    return r;
+  }
+  // everything of the stand-in PASEO_HOME except the speech folder, with its bytes: none of it may change
+  function others(daemon) {
+    const seen = {};
+    const walk = dir => {
+      for (const name of fs.readdirSync(dir)) {
+        const p = path.join(dir, name);
+        if (p === path.join(daemon, 'models', 'local-speech')) continue;
+        const st = fs.lstatSync(p);
+        if (st.isDirectory()) walk(p);
+        else seen[path.relative(daemon, p)] = st.isSymbolicLink() ? `link:${fs.readlinkSync(p)}` : fs.readFileSync(p, 'utf8');
+      }
+    };
+    walk(daemon);
+    return seen;
+  }
+
+  it('dictation off and the folder there: the doctor gives a NOTE with the size and the command, and exits as before', () => {
+    const { pa } = paseo({ config: OFF });
+    const r = doctor(pa);
+    assert.equal(r.status, 0, r.stdout);
+    assert.ok(has(r, 'NOTE', /local-speech holds 501\.2 kB of Paseo speech models that an earlier Agent Connect downloaded; voice dictation is off, so nothing reads them\. To free the space, run `pi-agent prune-speech-models`/), r.stdout);
+    const j = JSON.parse(doctor(pa, ['--no-host', '--json']).stdout);
+    assert.equal(j.speechModels.bytes, MODEL_BYTES);
+    assert.equal(j.speechModels.dictationOff, true);
+  });
+  it('no hint when dictation is on, not set, or the folder is not there', () => {
+    for (const config of [{ features: { dictation: { enabled: true } } }, {}, undefined]) {
+      const { pa } = paseo({ config });
+      const r = doctor(pa);
+      assert.ok(!has(r, 'NOTE', /speech models/), JSON.stringify(config) + r.stdout);
+    }
+    const { pa } = paseo({ config: OFF, models: false });
+    assert.ok(!has(doctor(pa), 'NOTE', /speech models/));
+  });
+  it('shows the size first; --dry-run, no answer and any answer but "yes" remove nothing', () => {
+    const { pa, daemon, speech } = paseo({ config: OFF });
+    const before = others(daemon);
+    const dry = prune(pa, ['--dry-run']);
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.match(dry.stdout, /501\.2 kB \(501234 bytes\) in 3 files: Paseo speech models/);
+    assert.match(dry.stdout, /--dry-run: nothing removed\./);
+    for (const input of ['', 'no\n', 'y\n', 'YES please\n']) {
+      const r = prune(pa, [], { input });
+      assert.equal(r.status, 1, JSON.stringify(input));
+      assert.match(r.stdout, /501\.2 kB[\s\S]*Type yes to remove this folder: [\s\S]*Not confirmed; nothing removed\./);
+      assert.ok(fs.existsSync(path.join(speech, '.downloads', 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2')));
+    }
+    assert.deepEqual(others(daemon), before);
+  });
+  it('"yes" removes the folder and nothing else; --yes does without asking; then there is nothing to remove', () => {
+    for (const how of [{ input: 'yes\n' }, { args: ['--yes'] }]) {
+      const { pa, daemon, models, speech } = paseo({ config: OFF });
+      const before = others(daemon);
+      const r = prune(pa, how.args || [], { input: how.input });
+      assert.equal(r.status, 0, r.stderr + r.stdout);
+      assert.match(r.stdout, /Removed .*local-speech \(501\.2 kB\)\./);
+      assert.equal(fs.existsSync(speech), false);
+      assert.ok(fs.statSync(models).isDirectory(), 'models/ itself stays');
+      assert.deepEqual(others(daemon), before, 'config.json, the identity files, the log and models/other-file are unchanged');
+      const again = prune(pa, ['--yes']);
+      assert.equal(again.status, 0);
+      assert.match(again.stdout, /^Nothing to remove: there is no .*local-speech\.\n$/);
+      assert.ok(!has(doctor(pa), 'NOTE', /speech models/));
+    }
+  });
+  it('refuses, and removes nothing, when dictation is on or cannot be shown to be off', () => {
+    const cases = [
+      [{ features: { dictation: { enabled: true } } }, {}, /voice dictation is on \(features\.dictation\.enabled is true/],
+      [{ features: { dictation: { enabled: 'on' } } }, {}, /voice dictation is on/],
+      [{ features: { dictation: { enabled: 'maybe' } } }, {}, /not a value Paseo reads as off/],
+      [{ features: {} }, {}, /not set in Paseo's settings, and Paseo's default is dictation on/],
+      [undefined, {}, /there is no .*config\.json yet, and Paseo's default is dictation on/],
+      ['{ not json', {}, /cannot be read as Paseo's settings/],
+      [OFF, { PASEO_DICTATION_ENABLED: 'true' }, /PASEO_DICTATION_ENABLED is set to on/],
+      [OFF, { PASEO_DICTATION_ENABLED: 'later' }, /PASEO_DICTATION_ENABLED is set to a value Paseo does not read as off/],
+      [{ features: { dictation: { enabled: false }, voiceMode: { enabled: true } } }, {}, /voice mode is turned on/],
+      [OFF, { PASEO_VOICE_MODE_ENABLED: '1' }, /voice mode is turned on/],
+    ];
+    for (const [config, env, why] of cases) {
+      const { pa, daemon, speech } = paseo({ config });
+      const before = others(daemon);
+      const r = prune(pa, ['--yes'], { env });
+      assert.equal(r.status, 1, `${JSON.stringify(config)} ${JSON.stringify(env)}: ${r.stdout}`);
+      assert.match(r.stderr, /refused, nothing removed/);
+      assert.match(r.stderr, why);
+      assert.equal(fs.readdirSync(speech).length, 2, 'the models are all still there');
+      assert.deepEqual(others(daemon), before);
+    }
+    // what Paseo reads first decides: the environment turning it off wins over the file, as in Paseo
+    const { pa, speech } = paseo({ config: { features: { dictation: { enabled: true } } } });
+    const r = prune(pa, ['--yes'], { env: { PASEO_DICTATION_ENABLED: '0' } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(fs.existsSync(speech), false);
+  });
+  it('never goes through a link: a link on the way is refused, a link inside is removed as a link and its target stays', () => {
+    const outside = path.join(TMP, `outside-${++counter}`);
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(outside, 'precious'), 'keep me\n');
+    // local-speech itself a link
+    const a = paseo({ config: OFF, models: false });
+    fs.symlinkSync(outside, a.speech);
+    const ra = prune(a.pa, ['--yes']);
+    assert.equal(ra.status, 1);
+    assert.match(ra.stderr, /local-speech is a link; nothing below a link is removed/);
+    assert.ok(!has(doctor(a.pa), 'NOTE', /speech models/));
+    // models a link
+    const b = paseo({ config: OFF, models: false });
+    fs.rmSync(b.models, { recursive: true });
+    fs.mkdirSync(path.join(outside, 'local-speech'));
+    fs.symlinkSync(outside, b.models);
+    const rb = prune(b.pa, ['--yes']);
+    assert.equal(rb.status, 1);
+    assert.match(rb.stderr, /models is a link/);
+    assert.ok(fs.existsSync(path.join(outside, 'local-speech')));
+    // links inside the folder: to a folder and to a file outside
+    const c = paseo({ config: OFF });
+    fs.symlinkSync(outside, path.join(c.speech, 'to-outside-dir'));
+    fs.symlinkSync(path.join(outside, 'precious'), path.join(c.speech, 'to-outside-file'));
+    const rc = prune(c.pa, ['--yes']);
+    assert.equal(rc.status, 0, rc.stderr);
+    assert.equal(fs.existsSync(c.speech), false);
+    assert.equal(fs.readFileSync(path.join(outside, 'precious'), 'utf8'), 'keep me\n');
+    assert.ok(fs.existsSync(path.join(outside, 'local-speech')));
+  });
+  it('a folder of another kind in its place is refused; a wrong argument is a usage error; it is reachable as `pi-agent prune-speech-models`', () => {
+    const f = paseo({ config: OFF, models: false });
+    fs.writeFileSync(f.speech, 'a file, not the folder');
+    const rf = prune(f.pa, ['--yes']);
+    assert.equal(rf.status, 1);
+    assert.match(rf.stderr, /local-speech is a file, not a directory/);
+    assert.equal(fs.readFileSync(f.speech, 'utf8'), 'a file, not the folder');
+    const bad = prune(f.pa, ['--force']);
+    assert.equal(bad.status, 2);
+    assert.match(bad.stderr, /usage: pi-agent prune-speech-models \[--dry-run\] \[--yes\]/);
+    const none = spawnSync(process.execPath, [DOCTOR, 'prune-speech-models'], { env: { PATH: process.env.PATH }, encoding: 'utf8', timeout: 30_000 });
+    assert.equal(none.status, 2);
+    const { pa, speech } = paseo({ config: OFF });
+    const env = { PATH: process.env.PATH, PI_AGENT_HOME: pa };
+    const help = spawnSync('bash', [path.join(BIN, 'pi-agent'), 'prune-speech-models', '--help'], { env, encoding: 'utf8', timeout: 30_000 });
+    assert.equal(help.status, 0, help.stderr);
+    assert.match(help.stdout, /usage: pi-agent prune-speech-models/);
+    const dry = spawnSync('bash', [path.join(BIN, 'pi-agent'), 'prune-speech-models', '--dry-run'], { env, encoding: 'utf8', timeout: 30_000 });
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.match(dry.stdout, /nothing removed/);
+    assert.ok(fs.existsSync(speech));
+    const yes = spawnSync('bash', [path.join(BIN, 'pi-agent-doctor'), 'prune-speech-models', '--yes'], { env, encoding: 'utf8', timeout: 30_000 });
+    assert.equal(yes.status, 0, yes.stderr);
+    assert.equal(fs.existsSync(speech), false);
   });
 });

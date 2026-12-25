@@ -1,5 +1,24 @@
 # Testing / QA
 
+## 0.2.24: `pi-agent prune-speech-models` and the doctor's hint
+
+On one Linux x64 host (Node 22, `umask 022`, a `TMPDIR` that is not setgid),
+each suite alone under a memory, time and output guard, on the tree of this
+change with the pin chain recomputed (`DRAFT_SOURCE_ONLY`).
+
+| What | Result |
+|---|---|
+| `node --test tests/pi-agent-doctor.test.mjs` | 49 pass (42 before; 7 new cases in the last suite) |
+| The new test file against `rootfs/bin` of v0.2.23 | 8 fail: the 7 new cases' suite and the usage line of `pi-agent` (and the documentation check, which has no docs in that copy) |
+| `python3 -B tests/test_owned_ci_authority.py` | 80 run, 1 fail: the review page has no owner acceptance yet (expected until the owner's sentence) |
+| `python3 -B tests/test_owned_native_acceptance.py` | 46 OK |
+| `tests/model-options-hook.sh` (wire installs `pi-agent-doctor` and its script) · `cli-wrappers.sh` · `installer-rerun.sh` · `disk-preflight.sh` · `macos-ci-isolation.sh` | pass · 37 passed · 30 passed · pass · "PASS (portable fixture only)" |
+| `omnigent-pin-consistency.sh` · `artifact-manifest.test.mjs` · `test_release_packages.py` · `plugin-patch-coverage.sh` · `host-name.sh` · `adopt-logins.sh` · `test_local_resume.py` | pass · 40 pass · 7 OK · pass · 197 passed · 39 passed · 38 OK |
+| Staged layout: the three installed files of this tree (`pi-agent`, `pi-agent-doctor`, `pi-agent-doctor.mjs`) in a temporary `PI_AGENT_HOME` with its own `HOME`, a Paseo `config.json` with dictation off, a 631,321,553-byte sparse stand-in of the parakeet archive and model | `pi-agent doctor --no-host`: NOTE "... holds 631.3 MB of Paseo speech models ..."; `--dry-run` shows the size and removes nothing (exit 0); `no` removes nothing (exit 1); with dictation set to `true` `--yes` is refused (exit 1); `yes` removes `local-speech` only (`models/`, `config.json`, `server-id` stay), exit 0; the doctor then gives no such NOTE |
+
+Not run here: a full install, a Mac, WSL2, a real Paseo daemon (the command
+does not talk to it).
+
 ## 0.2.23 with the Omnigent plugin commit on `main`
 
 pi-omnigent-plugin #47 was squash-merged into `main` as `470f8f3`

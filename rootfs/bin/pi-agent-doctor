@@ -2,6 +2,8 @@
 # `pi-agent-doctor` (also: `pi-agent doctor`) -- is this install's Omnigent host able to give its Codex, Pi and
 # Antigravity conversations their tools? Read-only. What it checks, what it reads and why it never opens
 # tool_relay.json is in pi-agent-doctor.mjs; what to do about a failure is docs/OPERATIONS-GOTCHAS.md section 28.
+# `pi-agent-doctor prune-speech-models` (also: `pi-agent prune-speech-models`) is the one opt-in mode that removes
+# something: leftover Paseo speech models (pi-agent-doctor.mjs, "leftover speech models"; OPERATIONS-GOTCHAS 29).
 #
 # Only PI_AGENT_HOME is needed, and it is deliberately NOT pi-agent-env.sh that supplies it: that script would also
 # export the LiteLLM credentials and scope HOME, neither of which this command uses -- and it must not be able to

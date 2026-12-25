@@ -1680,3 +1680,44 @@ upgraded.
 
 **Written and checked by AI.** The changes of 0.2.19 were written by AI agents and checked by AI agents; no person has
 read them. What was run is in `docs/TESTING.md`.
+
+## 29. 631 MB of speech models stay after the upgrade: `pi-agent prune-speech-models`
+
+Agent Connect 0.1.31-antigravity.0 and earlier (native 0.2.22 and earlier)
+ran Paseo 0.18.1 with voice dictation on, Paseo's default, and its first
+start downloaded the local speech model into
+`$PI_AGENT_HOME/data/pi-paseo/daemon/models/local-speech` (631 MB in a test
+install of 0.2.22: the `.tar.bz2` under `.downloads/` and, where `bzip2` was
+there, the unpacked model). Since 0.2.23 Agent Connect writes
+`features.dictation.enabled: false` when the owner set no value, so nothing
+reads that folder any more, but no release removes it: a removal that nobody
+asked for could take a model that somebody still uses (dictation turned on
+again, a value in the daemon's environment).
+
+**What to do.** Run `pi-agent prune-speech-models --dry-run` to see the
+folder and its size, then `pi-agent prune-speech-models` and type `yes`
+(`--yes` for a script). `pi-agent doctor` gives a NOTE with the size when
+the folder is there and dictation is off.
+
+**What it decides from.** What Paseo 0.18.1 reads, in its order:
+`PASEO_DICTATION_ENABLED` in the environment of the command (a native
+install's daemon gets none from the kit; set it the same way in your shell
+if you set it for the daemon), then `features.dictation.enabled` of
+`data/pi-paseo/daemon/config.json`. Only Paseo's own off words (`false`,
+`0`, `no`, `n`, `off`) count as off; no value, or no `config.json` yet,
+means on (Paseo's default), and the command refuses. An explicit
+`PASEO_VOICE_MODE_ENABLED` or `features.voiceMode.enabled` that turns voice
+mode on refuses as well (voice mode uses the same models).
+
+**What it touches.** That one folder and what is in it. Not `models/`
+itself, not `config.json`, the server identity, the pairing or the log, and
+not a folder that `PASEO_LOCAL_MODELS_DIR` or `providers.local.modelsDir`
+names. Each of `pi-paseo`, `daemon`, `models` and `local-speech` must be a
+real folder of the user (a link anywhere on the way refuses); everything
+inside must belong to the user and be on the same file system; a link inside
+is removed as a link and its target is left alone. It looks again right
+before it removes, and changes nothing when the folder or the setting moved
+in between.
+
+**Turning dictation on again later** downloads the model again (about
+630 MB) at the next start of Agent Connect.
