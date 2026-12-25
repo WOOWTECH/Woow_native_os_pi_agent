@@ -6,8 +6,8 @@
       "path": "VERSION",
       "bytes": 7,
       "mode": 420,
-      "sha256": "13b377964e3a32083a6f53e6c4a9c0e4d81594f31035faed41aba7c4cb340e0f",
-      "gitBlob": "521eb3d6e6c3a3d85c9b5fed7107eeef99c2407d"
+      "sha256": "4ce70733152daba047916c32d0f6671601a34c45272c34a50c886235652d9c25",
+      "gitBlob": "ac16615536e11c0e04b1c9b5129c1874256d693a"
     },
     {
       "path": "candidate-packages/manifest.json",
@@ -270,10 +270,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent",
-      "bytes": 2471,
+      "bytes": 2799,
       "mode": 493,
-      "sha256": "5d59c374de8e7f6841d74c6ad6125462d41c3e7685bd8bd6ed72e55884b0ea31",
-      "gitBlob": "f258538ae0f5960168be94c04c280960f404b4d9"
+      "sha256": "fd7bd38d9c9e0dc2d5b5416835dc71241dc390bddbf4d573b2df8d57237b9e75",
+      "gitBlob": "869dce2f8747235b38d3b05db7898900d58bce80"
     },
     {
       "path": "rootfs/bin/pi-agent-adopt-logins",
@@ -291,17 +291,17 @@
     },
     {
       "path": "rootfs/bin/pi-agent-doctor",
-      "bytes": 1105,
+      "bytes": 1334,
       "mode": 493,
-      "sha256": "6f6676ff190eae0fd2783080e7fde845b9405b59fea8943c80c767de2857ff6a",
-      "gitBlob": "e152f628ac72dce7a187cb2ab22c1842980bb088"
+      "sha256": "d7d1df9e29d401a70108a7ed32957fd1ff45d9e838d75eb2a30cfbbdb39ebc6f",
+      "gitBlob": "a65c46c97b5e8c41fd5b306381544c3685760006"
     },
     {
       "path": "rootfs/bin/pi-agent-doctor.mjs",
-      "bytes": 37020,
+      "bytes": 49952,
       "mode": 493,
-      "sha256": "0bc2ccee0a30789d13c5a92dcac9af52029e7ab0332696d3c57bca7c77a56772",
-      "gitBlob": "c5e104cabb7322436594493035cf3017bfa179bc"
+      "sha256": "f6517bd8fcd29ba6ec34f33fee3da89a1bdb5f33503e9b8dbd7a016386f6d428",
+      "gitBlob": "1ef3b549b6ac8768e73645e5bd6743f5b055ed43"
     },
     {
       "path": "rootfs/bin/pi-agent-env.sh",

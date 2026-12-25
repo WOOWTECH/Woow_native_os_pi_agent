@@ -22,6 +22,21 @@ acceptance require separate host evidence.
 | **macOS** (Intel x86_64, 13.7 + 15.4 verified) | ✅ installs end to end with no compiler, Omnigent dependencies complete · since v0.2.5 · see [`docs/MACOS.md`](docs/MACOS.md#intel-macs-x86_64) |
 | **Windows (WSL2)** | ⏳ reuses the Linux path |
 
+**0.2.24 adds `pi-agent prune-speech-models`, an opt-in way to remove the
+Paseo speech models that Agent Connect 0.1.31 and earlier downloaded.**
+Installations that ran 0.2.22 or earlier with voice dictation on (it was on by
+default then) keep about 631 MB of models in
+`data/pi-paseo/daemon/models/local-speech`, which nothing reads once dictation
+is off (the default since 0.2.23). Nothing is removed automatically: run
+`pi-agent prune-speech-models` yourself. It removes only that folder, and only
+when voice dictation is off; it shows the size first and asks you to type
+`yes` (`--yes` does not ask, `--dry-run` only shows). `pi-agent doctor` gives a
+NOTE with the size and the command when the folder is there and dictation is
+off. Everything else is unchanged from 0.2.23 (same Agent Connect, Omnigent
+plugin, Runtimes, Omnigent 0.23.0, Paseo 0.18.1, Pi Web 0.10.0 and AI 帳號
+patch). See [語音聽寫](#語音聽寫-voice-dictation) and the
+[release notes](docs/RELEASE-PREPARATION.md#0224).
+
 **0.2.23 fixes small items left by 0.2.22.** `./install.sh shared-prune
 [--dry-run]` removes the Runtime copies that releases, rollbacks and
 recoveries keep (see [Upgrade, rollback, recovery](#upgrade-rollback-recovery)),
@@ -462,11 +477,42 @@ commands above.
 
 ```bash
 pi-agent start | stop | restart | status | logs | open | url
+pi-agent doctor [--json]                 # read-only: Omnigent host, conversation folders, leftover speech models
+pi-agent prune-speech-models [--dry-run] [--yes]   # opt-in: remove leftover Paseo speech models (dictation off only)
 pi-agent-host-name check | set NAME     # the name this install's Omnigent host registers under
 ```
 
 pi-web serves on `http://127.0.0.1:30141` (localhost only by default; it already
 satisfies pi-web's Host/Origin trust guard, so there is no nginx shim).
+
+### 語音聽寫 (voice dictation)
+
+Voice dictation in Agent Connect (Paseo) is off by default since 0.2.23
+(Agent Connect writes `features.dictation.enabled: false` into
+`data/pi-paseo/daemon/config.json` when no value is set; a value you set is
+kept). To use it, set `features.dictation.enabled` to `true` there (or
+`PASEO_DICTATION_ENABLED=1` in the daemon's environment) and stop and start
+Agent Connect; Paseo then downloads its speech model (about 630 MB) into
+`data/pi-paseo/daemon/models/local-speech` at the first start.
+
+Installations that ran 0.2.22 or earlier with dictation on still hold those
+models after the upgrade. To get the space back:
+
+```bash
+pi-agent prune-speech-models --dry-run   # shows the folder and its size, removes nothing
+pi-agent prune-speech-models             # shows the size, then asks you to type yes
+```
+
+It removes `data/pi-paseo/daemon/models/local-speech` and nothing else (not
+`models/` itself, not Paseo's settings, identity or pairing), and refuses,
+removing nothing, when dictation is on, when it cannot tell that it is off
+(no `config.json` yet, a value Paseo does not read as off, an unreadable file,
+`PASEO_DICTATION_ENABLED` set to anything but an off word), when Paseo's voice
+mode is explicitly turned on (it uses the same models), or when a folder on the
+way is a link or does not belong to you. It never follows a link. If you turn
+dictation on again later, Paseo downloads the model again. `pi-agent doctor`
+names the folder and its size in a NOTE when it is there and dictation is off.
+See [docs/OPERATIONS-GOTCHAS.md](docs/OPERATIONS-GOTCHAS.md), section 29.
 
 ## Layout
 

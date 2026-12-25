@@ -1,28 +1,26 @@
-# Source authority of 0.2.23: review of the small items left by the acceptance of the release before, and of the new bundled Agent Connect and Omnigent plugin
+# Source authority of 0.2.24: review of the opt-in removal of leftover speech models (`pi-agent prune-speech-models`) and its hint in `pi-agent doctor`
 
 **No person has reviewed the source changes in this release.**
 
 ## Review record
 
-Last reviewed commit: `a7952272154e38032be5dce954f9da40008ca243`
+Not complete at this commit: the recorded classification is still `DRAFT_SOURCE_ONLY`.
 
-Accepted by the repository owner on 2026-12-23 for native 0.2.23 only,
-on the basis of the non-author AI reviews of the source named above in
-pull request 36, knowing that no person reviewed the source. The owner
-gave this acceptance in writing on 2026-12-23: at about 10:25 and again
-at 16:16 (Taipei) by authorizing the maintaining agent (line f1008c33)
-to merge, tag and publish once every check passed and a non-author
-review accepted the final head, and at about 22:30 by approving, in the
-same session, that this agent writes this exact sentence. The agent
-wrote it on the owner's behalf. The owner authorized merge and
-publication only if existing policy permits them and every necessary
-check passes.
+## Owner acceptance: placeholder
 
-The source classification is `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY`.
+**OWNER ACCEPTANCE REQUIRED BEFORE TAG.** This section is a placeholder
+written by the integrator. It is not an acceptance and no one has accepted
+0.2.24. After the non-author reviews of the final pull request head, the
+repository owner, or someone the owner names in writing, replaces the
+review record above with the last reviewed commit and the owner's
+acceptance sentence for native 0.2.24, sets the classification to
+`AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and freezes again (below). Until
+then the owned Ubuntu target and `release` refuse this source, and the
+authority test of the review page fails on purpose.
 
 ## Scope and release requirements
 
-The starting point is v0.2.22. The following requirements are carried
+The starting point is v0.2.23. The following requirements are carried
 forward verbatim from that tag. All three apply to this release.
 
 1. AI reviewers that did not write the change review the whole difference from `main`. Every confirmed finding is fixed,
@@ -36,19 +34,13 @@ forward verbatim from that tag. All three apply to this release.
 No acceptance for a previous release transfers. The tests described
 below are limited to isolated processes and temporary installs.
 
-The source lock covers the same 68 installer inputs as 0.2.22; the rows of
-`VERSION`, `install.sh`, `lib/shared-runtime.mjs`, `lib/pins.sh`,
-`candidate-packages/manifest.json`, `rootfs/bin/pi-agent-adopt-logins` and
-the four `rootfs/bin/omnigent-plugin-*-patch.mjs` moved with their bytes,
-and the rows of the two replaced archives name the new files. Its plugin
-identity (`pluginSha256`) and the 46 expected installed Linux plugin
-members follow the new Omnigent plugin archive (eight members changed: its
-`package.json`, `CHANGELOG.md`, `README.md` and the five files of
-`integrations/pi-web` that are not licenses). The component freeze still
-covers 38 files; its rows for the controller, the driver (the lock's new
-identity and plugin identity), the authority suite, the Antigravity
-installer suite, the owned acceptance suite, the artifact manifest suite,
-the workflow `deployment-ci.yml` and the documents moved with their
+The source lock covers the same 68 installer inputs as 0.2.23; the rows of
+`VERSION`, `rootfs/bin/pi-agent`, `rootfs/bin/pi-agent-doctor` and
+`rootfs/bin/pi-agent-doctor.mjs` moved with their bytes. Its plugin
+identity and the expected installed Linux plugin members are unchanged (no
+bundled archive changed). The component freeze still covers 38 files; its
+rows for the controller and the driver (the lock's new identity), this page,
+`docs/OWNED-UBUNTU-GENUINE-CI.md` and `docs/TESTING.md` moved with their
 bytes. Any change after the last review, outside this page and the four
 generated review files allowed by the controller, requires another review.
 The controller rejects draft authority before running the owned target or
@@ -56,71 +48,53 @@ building a tag.
 
 ## Changes and evidence
 
-**Shared Runtime maintenance.** `./install.sh shared-prune [--dry-run]`
-(mode `prune` of `lib/shared-runtime.mjs`) removes the Runtime copies that
-releases, rollbacks and recoveries keep: only directories directly in
-`PI_AGENT_HOME` whose names match
-`^\.shared-runtime-(retired|recovered|completed)-[A-Za-z0-9]{6}$`, owned
-by the user, found with `lstat` and never through a link, and never the
-live version or the rollback copy (compared by device and inode as well).
-It is refused while an update is unfinished and holds the update marker
-and its lock while it works. `shared-recover` with no unfinished update
-returns status 0 with the message it printed before. A `shared-rollback`
-that fails after its checks but before anything public changed (no
-program moved, no helper replaced, no switch journal begun) removes what
-its attempt made, by name and never recursively, and keeps the
-`.shared-runtime-recovered-*` folder only when anything else is in it.
+**`pi-agent prune-speech-models [--dry-run] [--yes]`** (mode
+`prune-speech-models` of `rootfs/bin/pi-agent-doctor.mjs`, reached through
+`rootfs/bin/pi-agent` and `rootfs/bin/pi-agent-doctor`). The only mode of
+that file that writes. It removes
+`<PI_AGENT_DATA_DIR or PI_AGENT_HOME/data>/pi-paseo/daemon/models/local-speech`
+and nothing else, after it has shown the folder, its size and its number of
+files and the owner typed `yes` on standard input (`--yes` skips the
+question, `--dry-run` removes nothing). It refuses, removing nothing:
 
-**Installer.** The shared stage of a default install runs `npm ci` with
-`npm_config_cache` set to `PI_AGENT_NPM_CACHE` (refused unless absolute)
-or else `$PI_AGENT_HOME/tmp/npm-cache`, with every inherited
-`npm_config_cache` spelling removed. On a Mac, `wire` runs the
-installed `pi-agent-adopt-logins --retire-stale-only`, which removes
-`<PI_AGENT_HOME>/home/.claude/.credentials.json` only when it is a
-symbolic link whose target is exactly the user's
-`~/.claude/.credentials.json`, and adopts nothing; a normal run of the
-script on a Mac does the same before its other steps. Without such a link
-(a new or isolated install) neither looks up the account
-(`tests/macos-ci-isolation.sh`). A failure there is a warning, not a stop.
+- unless voice dictation is off by what Paseo 0.18.1 reads
+  (`speech-config-resolver.js`): `PASEO_DICTATION_ENABLED` of the command's
+  own environment first, then `features.dictation.enabled` of
+  `pi-paseo/daemon/config.json`; only Paseo's off words count as off, and no
+  value, an unknown word or no `config.json` count as on (Paseo's default);
+- when an explicit `PASEO_VOICE_MODE_ENABLED` or `features.voiceMode.enabled`
+  turns voice mode on (it uses the same models), and when `config.json` is
+  not a regular file or not JSON;
+- when any of `pi-paseo`, `daemon`, `models`, `local-speech` is found by
+  `lstat` to be a link, not a folder, or not owned by the user, and when
+  anything inside is owned by someone else or is on another device.
 
-**Controller.** `build()` checks the Pi Web artifact manifest through
-`check_artifact_manifest`: `strict_json` (a duplicated key is refused) and
-exactly `ARTIFACT_MANIFEST_KEYS`. The authority suite checks that `build()`
-calls it and exercises it with one key more, one key less and a duplicated
-key.
+It scans and reads the setting a second time right before it removes and
+stops when either changed. The removal is `fs.rmSync(folder, {recursive:
+true})`, which removes a link inside as a link. `models/` itself, Paseo's
+settings, identity, pairing and log are never touched.
 
-Each change has a test that fails on the code of v0.2.22 (the old
-assertion of the agy test with a lingering stand-in agy, the old
-`adopt-logins`, installer, controller and shared Runtime with the new
-tests). See `docs/TESTING.md` for the checks of this tree.
+**`pi-agent doctor`.** When that folder is there (and passes the same path
+checks) and dictation is off, a NOTE names the folder, its size and the
+command, and `--json` gets `speechModels` (path, bytes, files,
+dictationOff). Notes do not change the exit status; the checks still write
+nothing.
 
-**Bundled Agent Connect and Omnigent plugin.** Agent Connect
-`0.1.32-antigravity.0` (pi-paseo-plugin `main`, `d622b8e`) and the Omnigent
-plugin `0.3.49-antigravity.0` (pi-omnigent-plugin #47, squash-merged into
-`main` as `470f8f3` with the tree of its reviewed head `446250b`; it is
-0.3.48-antigravity.0 of `main` `0df8d2d` plus a fix of the Agent Connect
-page) replace 0.1.31-antigravity.0 and
-0.3.47-antigravity.0. Both archives were packed again from those commits with `git archive` and `npm pack
---ignore-scripts` under `umask 022` (npm 10.9.9) and match the sha256
-below byte for byte. Agent Connect: a start after a stop is no longer held
-by an old "off" mark, a group-readable owner file of an older release is
-narrowed to 0600 under conditions the plugin checks (otherwise still
-refused), a failed start leaves a safe error code in its status, and
-dictation is off unless the owner set it. Its runtime revision moves to
-`0.18.1-r1-650ff47586d4` (lock `650ff475...`), so a running daemon reports
-`RESTART_REQUIRED` once until a stop and start. The plugin's own source is
-that of 0.3.47-antigravity.0; its combined Pi Web adapter
-(`aa14ae60...`) pairs the new Agent Connect (and still accepts
-0.1.31-antigravity.0). Its Agent Connect page polls a start every second
-until the status reports the service running with a healthy daemon (health
-alone no longer counts), so the "ready" notice and the 服務狀態 row change
-together, and a start that fails after the daemon first answered is not
-announced as ready; a failed status shows a plain reason with the code, in
-the notice of a watched start and in the 服務狀態 row. The four plugin
-patch scripts list the new version (their anchors are unchanged), and
-`tests/plugin-patch-coverage.mjs` reads 0.3.47-antigravity.0 from the kit
-release v0.2.21 as an older plugin. The component pull requests were
-reviewed by AI agents that did not write them; no person did.
+**Tests.** `tests/pi-agent-doctor.test.mjs` adds seven cases on stand-in
+installs: the hint and its JSON; no hint with dictation on, unset or no
+config, or no folder; the size first and no removal on `--dry-run`, no
+answer, `no`, `y` and `YES please`; removal after `yes` and with `--yes`
+with every other file of the stand-in `PASEO_HOME` (settings, identity
+files, log, `models/other-file`) byte for byte unchanged; ten refusals
+(dictation on, `"on"`, an unknown word, not set, no `config.json`, broken
+JSON, `PASEO_DICTATION_ENABLED` on or unknown, voice mode on in the file or
+the environment) and the environment turning dictation off winning over the
+file; a link as `local-speech` or as `models` refused with the target left
+alone, and links inside removed as links with their targets left alone; a
+file in the place of the folder, a wrong argument, no `PI_AGENT_HOME`, and
+the entries `pi-agent prune-speech-models` and `pi-agent-doctor
+prune-speech-models`. The usage line of `pi-agent` lists the command. See
+`docs/TESTING.md` for the checks of this tree.
 
 ### Bundled components
 
@@ -130,7 +104,7 @@ reviewed by AI agents that did not write them; no person did.
 | Omnigent plugin | 0.3.49-antigravity.0 | `470f8f30fbb8cf8267f2ed04c922038e564ad855` (PR #47, squash-merged) | `881b259a311502d021e2e786906f189f72fbdba8742c1d9f2e6e3d09441fb2fd` |
 | Shared runtime | 0.1.7-antigravity.1 | `1a1c1772c0b607856d6fb2d1576da01a3d2208ab` | `103184cedd040cb7361300479ac623593fb1baa6789bbf45e43f3742ac4a6b61` |
 
-The shared runtime is unchanged from 0.2.22. The official Runtime
+All three are unchanged from 0.2.23. The official Runtime
 releases are not bundled; `lib/shared-releases.json` names them:
 
 | Official Runtime | Source commit | Archive SHA-256 |
@@ -140,61 +114,22 @@ releases are not bundled; `lib/shared-releases.json` names them:
 
 ## Known limits
 
-Official Runtime: eight stop points while stock v0.2.21 helpers are being
-replaced, before any version moves, are still refused by `shared-recover`;
-the README's manual way out recovers them. An update that fails and whose
-own undo is then interrupted while the helpers are put back is refused.
-A stopped switch that retires a version leaves an empty
-`.shared-runtime-retired-*` folder, which `shared-prune` removes. No
-update removes the versions it keeps; `shared-prune` does, when someone
-runs it. A rollback that fails after anything public changed, and a
-release that fails after its checks, still keep that attempt under
-`.shared-runtime-recovered-*` for inspection. The catalog records
-dependency digests for linux-x64 only, and the online dependency install
-was checked on linux-x64 only. The default install's npm cache moved into
-the installation (or `PI_AGENT_NPM_CACHE`); `PI_OFFLINE` still applies
-only to the official channel, and a prepared cache that a caller gave the
-default install through `npm_config_cache` is no longer used.
+The command reads only its own environment: a `PASEO_DICTATION_ENABLED`
+given to the daemon in another way (a native install's kit sets none) is not
+seen unless the owner sets it in the shell as well. Voice mode left at
+Paseo's default (no value) does not refuse; with dictation off no model was
+downloaded at a start in the tests of 0.2.23. The command was exercised on
+stand-in folders on Linux (the same suite runs on the macOS runners), and
+on a staged layout of the three installed files of this tree with a sparse
+631 MB stand-in (`docs/TESTING.md`); not in a full install, on a user's
+machine, a Mac or WSL2. The two refusals that need another user or a mount
+point (a file of another uid inside, another device) are covered by code
+reading only. Space is given as the sum of file sizes, not of allocated
+blocks.
 
-AI 帳號 on macOS: the install's item lives in the user's login keychain;
-Claude Code's per-user item `Claude Code-device-keys` (not a login) is
-shared with the user's Claude Code, as the binary names it after no folder
-(read, not exercised), and the two do not take the same write lock for it,
-so writes made at the same moment by both could lose one side's entry; a
-Mac install that used the user's login is signed out after the upgrade
-until someone signs in once on the page; a session-home session keeps the
-user's own login. The account block that an older `pi-agent-adopt-logins`
-copied into the install's `.claude.json` is still left there (it holds no
-tokens). The removal of the stale link was exercised on Linux with a
-simulated `uname`, and the macOS jobs run the same suite with the system
-bash; never on a user's Mac. On macOS the page server calls
-`/usr/bin/security` synchronously inside the Pi Web process. The page
-does not say that its switch does not reach Omnigent conversations when
-session home is on. No real Claude Code or Codex account was signed in.
-
-Agent Connect: the move to the new runtime revision needs one stop and
-start of a running daemon (`RESTART_REQUIRED` until then). Going back to
-v0.2.22 (Agent Connect 0.1.31-antigravity.0) needs Agent Connect stopped
-first: installing v0.2.22 over a running daemon of the new revision keeps
-every file, but 0.1.31 reports `DAEMON_RELEASE_UNAVAILABLE` and cannot stop
-that daemon (tried once, `docs/TESTING.md`); installing 0.2.23 again, `pi-paseo
-stop`, and then v0.2.22 recovers. The dictation default was checked on one
-Linux install upgraded from v0.2.22 (the setting written, no new download),
-not on a Mac. The page's start time was measured on one Linux host only
-(median 14.15 s from the click to 服務已啟動). A failure that comes after
-the page has announced the service ready is replaced by its reason in a
-fixture test only; on the host the two failures tried came before.
-The bundled Omnigent plugin commit must be merged into its `main` before the
-tag (`docs/RELEASE-PREPARATION.md`).
-
-There was no acceptance on a user's Mac, Windows or WSL2, no reboot
-exercise and no production admission. The other limitations recorded in
-the section “Known limits” of this page at tag v0.2.22 continue to apply,
-except those this release removes (the stale Mac link, the agy test's
-ordering, the default install's npm cache, the folder a refused rollback
-kept, the copies only removable by hand, the Agent Connect start that
-stayed at "starting", and a failed start shown without its reason). That record can be read with
-`git show v0.2.22:docs/OWNED-DRAFT-AUTHORITY-REVIEW.md`.
+The limitations recorded in the section “Known limits” of this page at tag
+v0.2.23 continue to apply. That record can be read with
+`git show v0.2.23:docs/OWNED-DRAFT-AUTHORITY-REVIEW.md`.
 
 ## For a person who reviews it later
 

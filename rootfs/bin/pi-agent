@@ -42,5 +42,8 @@ case "${1:-}" in
   # Read-only check that the Omnigent host builds its conversation folders in a real directory and that the newest
   # Codex, Pi and Antigravity conversation has its tool relay (pi-agent-doctor.mjs; docs/OPERATIONS-GOTCHAS.md section 28).
   doctor) shift; exec "$SELF/pi-agent-doctor" "$@" ;;
-  *) echo "usage: pi-agent {start|stop|restart|status|logs|open|url|doctor}"; exit 1 ;;
+  # Opt-in: remove the Paseo speech models an earlier Agent Connect downloaded, only while voice dictation is off; shows
+  # the size and asks first (pi-agent-doctor.mjs, "leftover speech models"; README "語音聽寫").
+  prune-speech-models) shift; exec "$SELF/pi-agent-doctor" prune-speech-models "$@" ;;
+  *) echo "usage: pi-agent {start|stop|restart|status|logs|open|url|doctor|prune-speech-models}"; exit 1 ;;
 esac

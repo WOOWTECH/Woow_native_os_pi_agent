@@ -16,7 +16,8 @@
 // This command checks that this is so, on the running host, and that a conversation opened since then has what it
 // needs. It is the check that docs/OPERATIONS-GOTCHAS.md section 28 asks for after the one restart of each host.
 //
-// WHAT IT READS. Read-only throughout; it stops and writes nothing. It starts two programs: the patch step of this kit
+// WHAT IT READS. The checks are read-only throughout; they stop and write nothing (the separate, opt-in mode
+// `prune-speech-models` is the only part of this file that removes anything; see USAGE). It starts two programs: the patch step of this kit
 // with --check, which writes nothing either (see "the patches of this kit" below), and `getconf CLK_TCK`.
 //   - whether the Omnigent patches of this kit are in place (asked of omnigent-apply-patches.py --check under the
 //     Omnigent tool's own interpreter), and the newest time at which one of them wrote a file of that Omnigent,
@@ -51,7 +52,13 @@
 //   - tool_relay.json is NEVER OPENED. It holds a bearer token. Existence, kind, permissions, size and time are all
 //     this command says about it (tests/pi-agent-doctor.test.mjs plants a token in one and watches for any open).
 //
+//   - (0.2.24) whether <data>/pi-paseo/daemon/models/local-speech is there while voice dictation is off: a NOTE that
+//     names its size and `pi-agent prune-speech-models`. Paseo's config.json is read for that (only its dictation and
+//     voice mode switches are used); nothing is removed by the checks.
+//
 // USAGE  pi-agent doctor [--json] [--data-dir DIR] [--no-host]
+//        pi-agent prune-speech-models [--dry-run] [--yes]   (pi-agent-doctor.mjs prune-speech-models ...): the ONLY mode
+//                       of this file that writes; it removes that one folder, see "leftover speech models" below
 //   --data-dir D   check this folder instead of the host's OMNIGENT_DATA_DIR (and do not look for the host)
 //   --no-host      do not look for the host process; check the install's own folder
 //   --recent N     accepted, so that a command line written for kit 0.2.19 still runs, and ignored (a NOTE says so):
@@ -273,7 +280,7 @@ function ownerOf(dir) {
 }
 
 // ---------------------------------------------------------------- the checks -----------------------------------
-export function diagnose({ piHome, dataRoot, opts, now = Date.now(), procRoot = DEFAULT_PROC_ROOT }) {
+export function diagnose({ piHome, dataRoot, opts, now = Date.now(), procRoot = DEFAULT_PROC_ROOT, env = process.env }) {
   const checks = [];
   const add = (level, id, text) => checks.push({ level, id, text });
   const uid = typeof process.getuid === 'function' ? process.getuid() : null;
@@ -480,8 +487,175 @@ export function diagnose({ piHome, dataRoot, opts, now = Date.now(), procRoot = 
     }
   }
 
+  // --- speech models that an earlier Agent Connect downloaded and nothing reads now (a hint, never removed here)
+  const speech = scanSpeechModels(dataRoot);
+  if (speech.exists && !speech.problem) {
+    const state = dictationState(path.join(dataRoot, 'pi-paseo', 'daemon'), env);
+    report.speechModels = { path: speech.path, bytes: speech.bytes, files: speech.files, dictationOff: state.off };
+    if (state.off && !state.voiceOn) add('note', 'speech-models', `${speech.path} holds ${bytesText(speech.bytes)} of Paseo speech models that an earlier Agent Connect downloaded; voice dictation is off, so nothing reads them. To free the space, run \`pi-agent prune-speech-models\` (it shows the size and asks first; README "語音聽寫").`);
+  }
+
   report.ok = !checks.some(c => c.level === 'fail');
   return report;
+}
+
+// ---------------------------------------------------------------- leftover speech models (0.2.24) ---------------
+// Paseo 0.18.1 turns voice dictation on unless told otherwise and its first start downloads the local speech model
+// (about 630 MB) into <PASEO_HOME>/models/local-speech; PASEO_HOME is <data>/pi-paseo/daemon. Agent Connect
+// 0.1.32-antigravity.0 (native 0.2.23) writes features.dictation.enabled=false when the owner set no value, but it
+// does not remove models that an earlier Agent Connect downloaded. `pi-agent prune-speech-models` removes that one
+// folder, only when the owner asks, and only when dictation is off; the doctor's checks above stay read-only and
+// only point to it (a NOTE, when the folder is there and dictation is off).
+//
+// What decides "off" is what Paseo itself reads (speech-config-resolver.js of 0.18.1): PASEO_DICTATION_ENABLED in the
+// environment first, then features.dictation.enabled of <PASEO_HOME>/config.json; a value that is not one of its
+// boolean words, or no value at all, means ON (Paseo's default). The environment looked at is this command's own (the
+// daemon of a native install gets no such variable from the kit). Voice mode reads the same models: an explicit
+// PASEO_VOICE_MODE_ENABLED or features.voiceMode.enabled that turns it on refuses as well.
+//
+// What it touches: <data>/pi-paseo/daemon/models/local-speech and what is in it, nothing else (not models/ itself,
+// not a folder that PASEO_LOCAL_MODELS_DIR or providers.local.modelsDir names). Every folder on the way from <data>
+// must be a real folder of this user, not a link; everything inside must belong to this user and be on the same file
+// system; a link inside is removed as a link, never followed. It shows the size first and removes only after the
+// owner types "yes" (or gave --yes); --dry-run shows and removes nothing.
+const SPEECH_PARTS = ['pi-paseo', 'daemon', 'models', 'local-speech'];
+const PASEO_TRUE = new Set(['1', 'true', 'yes', 'y', 'on']);     // OptionalBooleanFlagSchema of Paseo 0.18.1
+const PASEO_FALSE = new Set(['0', 'false', 'no', 'n', 'off']);
+const PRUNE_USAGE = 'usage: pi-agent prune-speech-models [--dry-run] [--yes]';
+const paseoFlag = value => {
+  if (typeof value === 'boolean') return value;
+  if (typeof value !== 'string') return undefined;
+  const v = value.trim().toLowerCase();
+  return PASEO_TRUE.has(v) ? true : PASEO_FALSE.has(v) ? false : undefined;
+};
+const defined = value => value !== undefined && value !== null;
+export const bytesText = n => n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n >= 1e3 ? `${(n / 1e3).toFixed(1)} kB` : `${n} B`;
+
+// Is dictation off for this install's Paseo? { off: boolean, why: string, voiceOn: boolean }
+export function dictationState(paseoHome, env = process.env) {
+  const file = path.join(paseoHome, 'config.json');
+  let config = null;
+  const st = lstatOrNull(file);
+  if (st && !st.error && st.isFile()) {
+    try { config = st.size <= 4_000_000 ? JSON.parse(fs.readFileSync(file, 'utf8')) : null; } catch { config = null; }
+    if (!config || typeof config !== 'object' || Array.isArray(config)) return { off: false, why: `${file} cannot be read as Paseo's settings, so whether dictation is off cannot be told` };
+  } else if (st !== null) return { off: false, why: `${file} is not a regular file, so whether dictation is off cannot be told` };
+  const features = config && typeof config.features === 'object' && config.features ? config.features : {};
+  const voiceEnv = env.PASEO_VOICE_MODE_ENABLED;
+  const voiceValue = defined(voiceEnv) ? voiceEnv : features.voiceMode?.enabled;
+  const voiceOn = paseoFlag(voiceValue) === true;
+  const envValue = env.PASEO_DICTATION_ENABLED;
+  if (defined(envValue)) {
+    const flag = paseoFlag(envValue);
+    if (flag === false) return { off: true, why: 'PASEO_DICTATION_ENABLED turns voice dictation off', voiceOn };
+    return { off: false, why: `PASEO_DICTATION_ENABLED is set${flag === true ? ' to on' : ' to a value Paseo does not read as off'}, so voice dictation is on`, voiceOn };
+  }
+  if (!config) return { off: false, why: `there is no ${file} yet, and Paseo's default is dictation on (start Agent Connect once: it writes features.dictation.enabled=false when no value is set)`, voiceOn };
+  const value = features.dictation?.enabled;
+  const flag = paseoFlag(value);
+  if (flag === false) return { off: true, why: 'features.dictation.enabled is false in Paseo\'s settings', voiceOn };
+  if (flag === true) return { off: false, why: 'voice dictation is on (features.dictation.enabled is true in Paseo\'s settings): the models are in use', voiceOn };
+  return { off: false, why: `features.dictation.enabled is ${defined(value) ? 'not a value Paseo reads as off' : 'not set'} in Paseo's settings, and Paseo's default is dictation on`, voiceOn };
+}
+
+// The folder and what is in it. { path, exists, problem, files, bytes, dirs }
+export function scanSpeechModels(dataRoot) {
+  const uid = typeof process.getuid === 'function' ? process.getuid() : null;
+  const target = path.join(dataRoot, ...SPEECH_PARTS);
+  const result = { path: target, exists: false, problem: '', files: 0, dirs: 0, bytes: 0 };
+  let ds;
+  try { ds = fs.statSync(dataRoot); } catch (error) { if (error.code === 'ENOENT') return result; result.problem = `${dataRoot} cannot be examined (${error.code})`; return result; }
+  if (!ds.isDirectory()) { result.problem = `${dataRoot} is not a directory`; return result; }
+  let at = dataRoot;
+  let rootStat = null;
+  for (const part of SPEECH_PARTS) {
+    at = path.join(at, part);
+    const st = lstatOrNull(at);
+    if (st === null) return result;                                  // not there: nothing to remove
+    if (st.error) { result.problem = `${at} cannot be examined (${st.error})`; return result; }
+    if (st.isSymbolicLink()) { result.problem = `${at} is a link; nothing below a link is removed`; result.exists = true; return result; }
+    if (!st.isDirectory()) { result.problem = `${at} is a ${kindOf(st)}, not a directory`; result.exists = part === 'local-speech'; return result; }
+    if (uid !== null && st.uid !== uid) { result.problem = `${at} belongs to uid ${st.uid}, not to this user`; result.exists = part === 'local-speech'; return result; }
+    rootStat = st;
+  }
+  result.exists = true;
+  const stack = [target];
+  while (stack.length) {
+    const dir = stack.pop();
+    let names;
+    try { names = fs.readdirSync(dir); } catch (error) { result.problem = `${dir} cannot be listed (${error.code})`; return result; }
+    for (const name of names) {
+      const p = path.join(dir, name);
+      const st = lstatOrNull(p);
+      if (st === null) continue;
+      if (st.error) { result.problem = `${p} cannot be examined (${st.error})`; return result; }
+      if (uid !== null && st.uid !== uid) { result.problem = `${p} belongs to uid ${st.uid}, not to this user`; return result; }
+      if (st.dev !== rootStat.dev) { result.problem = `${p} is on another file system (a mount point)`; return result; }
+      if (st.isDirectory()) { result.dirs++; stack.push(p); }
+      else { result.files++; result.bytes += st.isSymbolicLink() ? 0 : st.size; }
+    }
+  }
+  return result;
+}
+
+function readConfirmation() {
+  const buf = Buffer.alloc(256);
+  let text = '';
+  for (;;) {
+    let n;
+    try { n = fs.readSync(0, buf, 0, buf.length, null); }
+    catch (error) {
+      if (error.code === 'EAGAIN') { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); continue; }
+      if (error.code === 'EOF') return text;
+      return null;
+    }
+    if (n === 0) return text;
+    text += buf.toString('utf8', 0, n);
+    if (text.includes('\n') || text.length > 64) return text;
+  }
+}
+
+export function pruneSpeechModels(argv, env = process.env, out = process.stdout, err = process.stderr, confirm = readConfirmation) {
+  const opts = { dryRun: false, yes: false };
+  for (const a of argv) {
+    if (a === '--dry-run') opts.dryRun = true;
+    else if (a === '--yes' || a === '-y') opts.yes = true;
+    else if (a === '-h' || a === '--help') {
+      out.write(`${PRUNE_USAGE}\n`
+        + 'Removes the Paseo speech models that an earlier Agent Connect downloaded ($PI_AGENT_HOME/data/pi-paseo/daemon/models/local-speech),\n'
+        + 'and nothing else, when voice dictation is off. It shows the size first and asks you to type yes (--yes: do not ask;\n'
+        + '--dry-run: only show). Turning dictation on again later downloads them again. Exit 0: removed, nothing to remove or\n'
+        + 'only shown; 1: refused or not confirmed; 2: wrong usage.\n');
+      return 0;
+    } else { err.write(`pi-agent prune-speech-models: unknown argument: ${a}\n${PRUNE_USAGE}\n`); return 2; }
+  }
+  if (!env.PI_AGENT_HOME || !fs.existsSync(env.PI_AGENT_HOME)) { err.write('pi-agent prune-speech-models: PI_AGENT_HOME is not set or does not exist (run it as `pi-agent prune-speech-models`)\n'); return 2; }
+  const dataRoot = env.PI_AGENT_DATA_DIR || path.join(env.PI_AGENT_HOME, 'data');
+  const scan = scanSpeechModels(dataRoot);
+  if (!scan.exists && !scan.problem) { out.write(`Nothing to remove: there is no ${scan.path}.\n`); return 0; }
+  if (scan.problem) { err.write(`pi-agent prune-speech-models: refused, nothing removed: ${scan.problem}.\n`); return 1; }
+  const state = dictationState(path.join(dataRoot, 'pi-paseo', 'daemon'), env);
+  if (!state.off) { err.write(`pi-agent prune-speech-models: refused, nothing removed: ${state.why}. Turn voice dictation off first if you want the space back.\n`); return 1; }
+  if (state.voiceOn) { err.write('pi-agent prune-speech-models: refused, nothing removed: Paseo\'s voice mode is turned on (PASEO_VOICE_MODE_ENABLED or features.voiceMode.enabled) and uses the same models.\n'); return 1; }
+  out.write(`${scan.path}\n  ${bytesText(scan.bytes)} (${scan.bytes} bytes) in ${scan.files} file${scan.files === 1 ? '' : 's'}: Paseo speech models that an earlier Agent Connect downloaded.\n`
+    + `  Voice dictation is off (${state.why}), so nothing reads them. If you turn it on again, Paseo downloads them again (about 630 MB).\n`);
+  if (opts.dryRun) { out.write('--dry-run: nothing removed.\n'); return 0; }
+  if (!opts.yes) {
+    out.write('Type yes to remove this folder: ');
+    const answer = confirm();
+    let tty = false;
+    try { tty = fs.isatty(0); } catch {}
+    if (!tty) out.write('\n');                     // a terminal has echoed the Enter already; a pipe has not
+    if (answer === null || answer.trim() !== 'yes') { out.write('Not confirmed; nothing removed.\n'); return 1; }
+  }
+  // look again right before: the same folder, still ours, still off
+  const again = scanSpeechModels(dataRoot);
+  const stillOff = dictationState(path.join(dataRoot, 'pi-paseo', 'daemon'), env);
+  if (!again.exists || again.problem || !stillOff.off || stillOff.voiceOn) { err.write(`pi-agent prune-speech-models: refused, nothing removed: the folder or the dictation setting changed while waiting${again.problem ? ` (${again.problem})` : ''}.\n`); return 1; }
+  try { fs.rmSync(again.path, { recursive: true }); }
+  catch (error) { err.write(`pi-agent prune-speech-models: removing ${again.path} failed part way (${error.code || error.message}); run it again.\n`); return 1; }
+  out.write(`Removed ${again.path} (${bytesText(again.bytes)}).\n`);
+  return 0;
 }
 
 const GLYPH = { pass: 'PASS', warn: 'WARN', fail: 'FAIL', note: 'NOTE' };
@@ -501,6 +675,7 @@ export function render(report) {
 }
 
 export function main(argv = process.argv.slice(2), env = process.env, out = process.stdout, err = process.stderr) {
+  if (argv[0] === 'prune-speech-models') return pruneSpeechModels(argv.slice(1), env, out, err);   // the one mode that writes
   let opts;
   try { opts = parseArgs(argv); }
   catch (error) { err.write(`pi-agent-doctor: ${error.message}\n${USAGE}\n`); return 2; }
@@ -515,7 +690,7 @@ export function main(argv = process.argv.slice(2), env = process.env, out = proc
   const piHome = env.PI_AGENT_HOME;
   const dataRoot = env.PI_AGENT_DATA_DIR || path.join(piHome, 'data');
   const procRoot = env[PROC_ROOT_ENV] ? path.resolve(env[PROC_ROOT_ENV]) : DEFAULT_PROC_ROOT;
-  const report = diagnose({ piHome, dataRoot, opts, procRoot });
+  const report = diagnose({ piHome, dataRoot, opts, procRoot, env });
   out.write(opts.json ? JSON.stringify(report, null, 2) + '\n' : render(report));
   return report.ok ? 0 : 1;
 }
