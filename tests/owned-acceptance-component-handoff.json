@@ -1,11 +1,11 @@
 {
   "archive": {
-    "bytes": 343500,
+    "bytes": 343562,
     "memberCount": 38,
-    "sha256": "f256c6444cb45ee206a3b25d4f7c557dc7fc947b1330cdf2e1f68ae7fba1d49f",
-    "sourceRowsSha256": "36261b64c67a169e24452b1dffd0523837d1a022a4c93b7613f5c6fe4be73910"
+    "sha256": "2a72e9f34fa83242a37d80b0be39ce6fd041690c1c6d48b9958c58469ee977e5",
+    "sourceRowsSha256": "214e625287abb8d18afe7edbe1570a007a42039141b33f3f9154fd599d80b2a1"
   },
-  "classification": "DRAFT_SOURCE_ONLY",
+  "classification": "AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY",
   "closure": [
     ".github/workflows/deployment-ci.yml",
     ".github/workflows/macos-installer.yml",
@@ -46,7 +46,7 @@
     "tests/test_owned_proc_lifecycle.py",
     "tests/test_owned_process_custody.py"
   ],
-  "freezeSha256": "cb1ffa642787f2b13162240c0521af094bdd99a31e8b324cd487bf55932f8724",
+  "freezeSha256": "4de29e045ed679020e965465627820f64dd3a52e5be57f14f6446ebfbdc9f1f2",
   "invocation": {
     "argv": [
       "{python}",

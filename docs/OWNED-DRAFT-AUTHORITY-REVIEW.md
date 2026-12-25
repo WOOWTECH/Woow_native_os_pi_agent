@@ -4,19 +4,21 @@
 
 ## Review record
 
-Not complete at this commit: the recorded classification is still `DRAFT_SOURCE_ONLY`.
+Last reviewed commit: `465cc32e4d0912ef248d5608964c5a0990dc3ba5`
 
-## Owner acceptance: placeholder
+Accepted by the repository owner on 2026-12-25 for native 0.2.24 only,
+on the basis of the non-author AI reviews of the source named above in
+pull request 37, knowing that no person reviewed the source. The owner
+gave this acceptance in writing on 2026-12-25 (Taipei): by choosing that
+leftover speech models get an opt-in cleanup and that a new release
+follows once every check passes and a non-author review accepts the
+final head, and by approving, in the same session, that the maintaining
+agent (line f1008c33) writes the owner acceptance sentence for the new
+native release. The agent wrote it on the owner's behalf. The owner
+authorized merge and publication only if existing policy permits them
+and every necessary check passes.
 
-**OWNER ACCEPTANCE REQUIRED BEFORE TAG.** This section is a placeholder
-written by the integrator. It is not an acceptance and no one has accepted
-0.2.24. After the non-author reviews of the final pull request head, the
-repository owner, or someone the owner names in writing, replaces the
-review record above with the last reviewed commit and the owner's
-acceptance sentence for native 0.2.24, sets the classification to
-`AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and freezes again (below). Until
-then the owned Ubuntu target and `release` refuse this source, and the
-authority test of the review page fails on purpose.
+The source classification is `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY`.
 
 ## Scope and release requirements
 

@@ -1,5 +1,5 @@
 {
-  "classification": "DRAFT_SOURCE_ONLY",
+  "classification": "AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY",
   "files": [
     {
       "bytes": 16406,
@@ -42,12 +42,12 @@
       "sha256": "5f7a7f123557346ae2e375e30838af73a3dc04b1c7ca756bf8a190550ff79f77"
     },
     {
-      "bytes": 9069,
-      "gitBlob": "f3229452b340e3fe4e6aedebb71852cb707b059d",
+      "bytes": 9203,
+      "gitBlob": "8939e98cc709877a1d33032b66983a6eb48a61e1",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/OWNED-DRAFT-AUTHORITY-REVIEW.md",
-      "sha256": "1075bcb58c7a5f3e4c4d379e8424aa775845afa662ddea67ff82c201044106db"
+      "sha256": "06aebfd333df63a8ae25fbc17c87ae1c8a3db944c3407caa4fdcc3394d0943a9"
     },
     {
       "bytes": 36825,
@@ -370,5 +370,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "36261b64c67a169e24452b1dffd0523837d1a022a4c93b7613f5c6fe4be73910"
+  "sourceRowsSha256": "214e625287abb8d18afe7edbe1570a007a42039141b33f3f9154fd599d80b2a1"
 }
