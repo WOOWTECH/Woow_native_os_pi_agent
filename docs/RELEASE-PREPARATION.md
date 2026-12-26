@@ -16,9 +16,11 @@ checked it; no person has read it. Pi Web 0.25.0 (`167d493f`), the combined adap
 - **`pi-agent port [N]`**: 1024-65535 and not one of the Fetch standard's bad ports (upstream's `port.swift` list).
   Saved in `$PI_AGENT_HOME/pi-web-port` (new `rootfs/bin/pi-agent-settings.sh`, the one reader of the settings, sourced
   by `pi-agent`, `pi-web-start.sh`, `pi-agent-session-home(-macos)` and `install.sh`) and written into this install's
-  unit or plist. The service stage of `install.sh` takes `PI_WEB_PORT`, else the saved port, else the existing unit's or
-  plist's, else 30141, and saves it: **a reinstall or an upgrade keeps the port** (before, the unit was written from
-  `PI_WEB_PORT:-30141`, so an upgrade without `PI_WEB_PORT` put it back to 30141). A port that another program holds
+  unit or plist. The service stage of `install.sh` keeps the saved port, else the existing unit's or plist's, else
+  30141, and saves it: **a reinstall or an upgrade keeps the port** (before, the unit was written from
+  `PI_WEB_PORT:-30141`, so an upgrade without `PI_WEB_PORT` put it back to 30141). `PI_WEB_PORT` replaces it only when
+  it differs from this install's unit or plist and the installer is not inside Pi Agent: a Pi Web terminal inherits the
+  old port after `pi-agent port N`, and an installer run there keeps the saved port with a WARN. A port that another program holds
   is refused, with a free one suggested; a bad `PI_WEB_PORT` stops `./install.sh` before the first stage.
 - **Busy port at start**: `pi-web-start.sh` checks the port before the preview-mode rotation, waits up to 15 s, then
   logs "port N is already used by another program" (or "a Pi Web of this install already runs") and exits 75; the unit
@@ -33,13 +35,17 @@ checked it; no person has read it. Pi Web 0.25.0 (`167d493f`), the combined adap
   Omnigent host (`127.0.0.1` listeners in Omnigent 0.23.0) stay on localhost. `pi-agent-session-home(-macos)` send the
   password to curl on stdin when it is on.
 - **`pi-agent update-check [--json]`**: GitHub's `releases/latest` of this repository against `$PI_AGENT_HOME/VERSION`
-  (written by the wire stage from now on), and the steps to update; downloads and installs nothing.
+  (written by the wire stage from now on), and the steps to update; downloads and installs nothing. On a Mac it says that
+  a signed `.pkg`, when there is one, comes separately from the maintainers (releases carry none). `remote status` only
+  reads (no probe file in the tree).
 - **`pi-agent open`**: after `xdg-open` (and `open` on macOS only; on Linux `open` is openvt), `wslview`,
   `explorer.exe`, `cmd.exe /c start`. `pi-agent log` is a name for `pi-agent logs`.
 - **Linux desktop**: the service stage writes `~/.local/share/applications/pi-agent.desktop` (`Exec=` this install's
   `pi-agent open`, the new icon `rootfs/share/pi-agent/pi-agent.svg`, marked `X-Pi-Agent-Home=`) only in a desktop
   session (`PI_AGENT_DESKTOP=install|skip` overrides); `pi-agent desktop install|remove|status`; `pi-agent autostart
-  on|off|status` = `systemctl --user enable|disable pi-web.service` plus the linger state. No XDG autostart entry, so no
+  on|off|status` = `systemctl --user enable|disable pi-web.service` plus the linger state; the first install enables
+  the unit, a reinstall or an upgrade keeps it disabled when autostart was turned off. A `%` in the path is `%%` in
+  `Exec=`. No XDG autostart entry, so no
   browser opens at login. The kit has no uninstaller: the removal steps in DESKTOP-CONTROLS.md start with `pi-agent
   desktop remove`.
 - **Installer inputs**: 70 (was 68): `rootfs/bin/pi-agent-settings.sh` and `rootfs/share/pi-agent/pi-agent.svg` added.

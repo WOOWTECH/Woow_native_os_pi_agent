@@ -19,7 +19,8 @@ Mac menu-bar app and the Windows tray come in later releases and will call these
 - `pi-agent update-check`：看有沒有新版 Pi Agent，告訴你怎麼更新；它**不會自己下載或安裝**任何東西。
 - `pi-agent open`：在瀏覽器打開 Pi Web；WSL2 上也會用 Windows 的瀏覽器開。
 - Ubuntu 桌面：安裝時偵測到桌面環境，會在應用程式選單放一個「Pi Agent」圖示（點了就是 `pi-agent open`）。
-  `pi-agent autostart on|off` 決定 Pi Web 服務要不要自己啟動（不會在登入時自動開瀏覽器）。
+  `pi-agent autostart on|off` 決定 Pi Web 服務要不要自己啟動（不會在登入時自動開瀏覽器）。關掉之後，重裝或升級
+  也會維持關閉（第一次安裝才會預設打開）。
 - 換 port、開關遠端連線都要**重新啟動 Pi Web** 才生效；重新啟動會中斷正在進行的對話，請在那台電腦的終端機執行，
   不要在 Pi Web 或 Omnigent 的對話裡執行。指令會先問你，或加 `--restart` 直接重啟、`--no-restart` 先不重啟。
 
@@ -54,10 +55,15 @@ All under `$PI_AGENT_HOME` (default `~/.local/share/pi-agent`), next to `bin/`, 
 | `remote-access-password` | the password, mode 0600, no line end | `pi-agent remote password` |
 | `VERSION` | the release of this install | the wire stage (read by `update-check`) |
 
-**The port.** The service stage of `install.sh` takes `PI_WEB_PORT` when it is set (and saves it), else the saved
-port, else the `PI_WEB_PORT` of this install's existing unit or plist (an install from before 0.2.26 kept it only there),
-else 30141, and writes the unit (`Environment=PI_WEB_PORT=`) or the plist from it. So a reinstall or an upgrade without
-`PI_WEB_PORT` keeps a port chosen earlier (`tests/desktop-controls.sh`, "upgrade keeps the port"). `pi-agent port N`
+**The port.** The service stage of `install.sh` keeps the saved port, else the `PI_WEB_PORT` of this install's existing
+unit or plist (an install from before 0.2.26 kept it only there), else 30141, and writes the unit
+(`Environment=PI_WEB_PORT=`) or the plist from it. So a reinstall or an upgrade without `PI_WEB_PORT` keeps a port chosen
+earlier (`tests/desktop-controls.sh`, "upgrade keeps the port"). A `PI_WEB_PORT` in the installer's environment replaces
+that port (and is saved) only when it differs from the port of this install's unit or plist (a first install has none)
+and the installer does not run inside Pi Agent (`PI_CODING_AGENT_DIR` unset). Pi Web's own terminal and conversations
+inherit the `PI_WEB_PORT` Pi Web was started with; after `pi-agent port N` there that is the old port, and the installer
+run from the same terminal would otherwise put it back. There the saved port stays and the installer logs a WARN
+(`pi-agent port N` changes the port from anywhere). `pi-agent port N`
 changes the file and this install's unit or plist (never another install's: it compares `PI_AGENT_HOME`) and reloads
 systemd. `pi-web-start.sh`, `pi-agent open`/`url` and `pi-agent-session-home(-macos)` read the saved port; an explicit
 `PI_WEB_PORT` in the environment wins for that one run, as before. A port must be 1024-65535 and not one of the Fetch
@@ -124,14 +130,16 @@ this machine as you.
 `pi-agent update-check` asks `https://api.github.com/repos/WOOWTECH/Woow_native_os_pi_agent/releases/latest` (one
 request; `PI_AGENT_UPDATE_URL` replaces it for tests), compares the tag with `$PI_AGENT_HOME/VERSION`, and prints the
 release page and the commands to update (`git clone --branch <tag>`, `./install.sh` with that release's Pi Web artifact
-for this platform, then a restart from a terminal). It downloads and installs nothing. `--json` gives
+for this platform, then a restart from a terminal). On a Mac it adds that a signed installer package (`.pkg`), when there
+is one, is provided separately by the maintainers: the release page carries none (`release.yml` builds an unsigned one
+only when run by hand, and it stays in Actions). It downloads and installs nothing. `--json` gives
 `{"installed","latest","updateAvailable","url"}` for a menu or a tray. Upstream's own updater is not used: it would
 replace the kit's patched Pi Web with upstream's (`PI_WEB_SKIP_VERSION_CHECK=1` and the refused `pi-web update` of 0.2.25
 stay).
 
 ## Open, logs
 
-`pi-agent open` tries `xdg-open`, then (macOS) `open`, then the WSL openers `wslview`, `explorer.exe` (which exits 1 even
+`pi-agent open` tries `open` on macOS, else `xdg-open`, then the WSL openers `wslview`, `explorer.exe` (which exits 1 even
 when it opened the page, so it is the last one tried when it is there) and `cmd.exe /c start`, and prints the address when
 none works. `pi-agent logs` (or `log`) follows `journalctl --user -u pi-web`, or the log file.
 
@@ -146,7 +154,10 @@ desktop install`. No autostart entry is written: nothing opens a browser at logi
 
 `pi-agent autostart on|off` is `systemctl --user enable|disable pi-web.service` (off does not stop a running Pi Web), and
 `status` also shows linger: with linger on (the installer turns it on) the service starts at boot, before anyone logs in;
-with it off, at login.
+with it off, at login. The first install enables the unit; a reinstall or an upgrade keeps autostart off when it was
+turned off (the unit is there and disabled): it starts Pi Web now without enabling it (`tests/desktop-controls.sh`, H).
+`pi-agent remote status` only reads: it checks that `.next` and `.next/server` are writable from their permissions, without
+the probe file that `remote on` and the start create and remove.
 
 ## Removing Pi Agent
 

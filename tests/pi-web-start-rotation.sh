@@ -136,10 +136,15 @@ exec "$PA/node/bin/node" "$PKG/bin/pi-web.js" "\$@"
 EOF
   chmod 755 "$PA/home/.local/bin/pi-web"
 }
+# A free port of this machine for every start (PI_WEB_PORT), not 30141: since 0.2.26 an installed start script checks the
+# port first and exits 75 when another program holds it, as a machine that runs its own Pi Agent or the Pi Web desktop
+# app does with 30141. Nothing listens on it here: the fake Pi Web only records and exits.
+TEST_PORT="$("$REAL_NODE" -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
+case "$TEST_PORT" in ''|*[!0-9]*) echo "could not find a free port"; exit 2 ;; esac
 # run_start [VAR=value ...]: the start script under env -i (plus the given variables); sets rc and out (and keeps the output in $OUTF)
 run_start() {
   rm -f "$SEEN" "$SEEN.runs" "$SEEN.shim"; : > "$NODE_LOG"
-  out="$(env -i HOME="$W/realhome" PATH=/usr/bin:/bin PI_AGENT_HOME="$PA" FAKE_SEEN="$SEEN" FAKE_BUILD="$BUILD" "$@" /bin/bash "$PA/bin/pi-web-start.sh" 2>&1)"; rc=$?
+  out="$(env -i HOME="$W/realhome" PATH=/usr/bin:/bin PI_AGENT_HOME="$PA" PI_WEB_PORT="$TEST_PORT" FAKE_SEEN="$SEEN" FAKE_BUILD="$BUILD" "$@" /bin/bash "$PA/bin/pi-web-start.sh" 2>&1)"; rc=$?
   printf '%s\n' "$out" > "$OUTF"
 }
 seen() { "$REAL_NODE" "$W/probe.js" seen "$SEEN" "$1" 2>/dev/null || echo "no-record"; }

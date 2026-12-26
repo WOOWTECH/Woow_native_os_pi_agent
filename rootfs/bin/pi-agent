@@ -171,6 +171,7 @@ ask_password() {
   printf '%s\n' "$a" | pa_set_save_password
 }
 
+# Only reads: no setting, no probe file in the Pi Web tree (pa_set_remote_blockers ... look).
 remote_status() {
   local root blockers a found=""
   root="$(piweb_root || true)"
@@ -178,7 +179,7 @@ remote_status() {
   else say "access from other devices: off (the default; only this machine can open Pi Web)"; fi
   if [ -z "$(pa_set_password_problem)" ]; then say "password: set ($(pa_set_password_file), mode $(pa_set_mode "$(pa_set_password_file)"))"
   else say "password: $(pa_set_password_problem)"; fi
-  blockers="$(pa_set_remote_blockers "${root:-$PI_AGENT_HOME/piweb/missing}")"
+  blockers="$(pa_set_remote_blockers "${root:-$PI_AGENT_HOME/piweb/missing}" "" look)"
   if [ -n "$blockers" ]; then
     printf '%s\n' "$blockers" | while IFS= read -r a; do say "not possible here: $a"; done
   elif pa_set_remote_configured; then
@@ -279,7 +280,8 @@ cmd_update_check() {
   if [ "$newer" = 0 ]; then say "this install is up to date"; return 0; fi
   say "Pi Agent ${latest#v} is available. Read what changed first: ${url/#-/$RELEASES_URL}"
   say "this command does not download or install anything. To update, on this machine:"
-  if is_mac; then echo "  with the installer package: download the .pkg of $latest from the release page and open it; or"; fi
+  # The release page carries no .pkg (release.yml builds one only when a maintainer runs it by hand), so none is promised.
+  if is_mac; then echo "  on a Mac, a signed installer package (.pkg), when there is one, is provided separately by the maintainers; otherwise rerun install.sh from the new tag:"; fi
   echo "    git clone --branch $latest --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent"
   echo "    cd Woow_native_os_pi_agent"
   if [ -n "$asset" ] && [ "$asset" != "-" ]; then
@@ -288,17 +290,21 @@ cmd_update_check() {
     echo "    ./install.sh        (that release has no prebuilt Pi Web for $plat: the installer builds it, about 15 minutes)"
   fi
   echo "  then restart Pi Web from a terminal on this machine (it ends running conversations): pi-agent restart"
-  echo "  The installer keeps your data, the port (pi-agent port) and the remote-access setting (pi-agent remote)."
+  echo "  The installer keeps your data, the port (pi-agent port), the remote-access setting (pi-agent remote) and, on Linux, an autostart you turned off (pi-agent autostart off)."
 }
 
 # ------------------------------------------------------------------------------------------------------ desktop ---
 DESKTOP_DIR="${XDG_DATA_HOME:-${HOME:-}/.local/share}/applications"
 DESKTOP_FILE="$DESKTOP_DIR/pi-agent.desktop"
-desktop_escape_exec() {   # a path as one Exec= argument (Desktop Entry spec: quoting, then the string escapes)
-  case "$1" in
+# A path as one Exec= argument (Desktop Entry spec): a literal % is written %% (a single % starts a field code such as %u,
+# quoted or not), then the quoting and the string escapes.
+desktop_escape_exec() {
+  local v
+  v="$(printf '%s' "$1" | sed -e 's/%/%%/g')"
+  case "$v" in
     *[[:space:]\"\'\\\$\`\<\>\~\|\&\;\*\?\#\(\)]*)
-      printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\\\\\/g' -e 's/"/\\\\"/g' -e 's/`/\\\\`/g' -e 's/\$/\\\\$/g')" ;;
-    *) printf '%s' "$1" ;;
+      printf '"%s"' "$(printf '%s' "$v" | sed -e 's/\\/\\\\\\\\/g' -e 's/"/\\\\"/g' -e 's/`/\\\\`/g' -e 's/\$/\\\\$/g')" ;;
+    *) printf '%s' "$v" ;;
   esac
 }
 desktop_is_ours() { [ -f "$DESKTOP_FILE" ] && grep -qxF "X-Pi-Agent-Home=$PI_AGENT_HOME" "$DESKTOP_FILE"; }

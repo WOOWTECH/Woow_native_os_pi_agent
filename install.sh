@@ -1156,28 +1156,47 @@ WRAP
 }
 
 # ------------------------------------------------------------------ service ---
-# The port of the service, kept across reinstalls and upgrades (docs/DESKTOP-CONTROLS.md): PI_WEB_PORT when it is set (and
-# then saved), else the port saved by `pi-agent port` or an earlier install, else the PI_WEB_PORT of this install's
-# existing unit or plist (an install from before 0.2.26, which kept it only there), else 30141. Always saved, so every
-# reader -- pi-web-start.sh, pi-agent open/url, pi-agent-session-home -- finds the same value.
+# The PI_WEB_PORT of this install's existing unit or plist (never another install's), or nothing.
+service_unit_port() {
+  local f p=""
+  case "$OS" in
+    linux|wsl) f="$HOME/.config/systemd/user/pi-web.service"
+      if [ -f "$f" ] && grep -qxF "Environment=$(pa_unit_env PI_AGENT_HOME "$PI_AGENT_HOME")" "$f"; then
+        p="$(sed -n 's/^Environment=PI_WEB_PORT=//p' "$f" | head -n 1)"
+      fi ;;
+    macos) f="$HOME/Library/LaunchAgents/${PI_AGENT_LAUNCHD_LABEL:-io.woowtech.pi-agent}.plist"
+      if [ -f "$f" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:PI_AGENT_HOME' "$f" 2>/dev/null)" = "$PI_AGENT_HOME" ]; then
+        p="$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:PI_WEB_PORT' "$f" 2>/dev/null || true)"
+      fi ;;
+  esac
+  if pa_set_port_check "$p"; then printf '%s\n' "$p"; fi
+}
+
+# The port of the service, kept across reinstalls and upgrades (docs/DESKTOP-CONTROLS.md). The kept port is the one saved
+# by `pi-agent port` or an earlier install, else the PI_WEB_PORT of this install's existing unit or plist (an install from
+# before 0.2.26, which kept it only there), else 30141. PI_WEB_PORT from the environment replaces it only when it differs
+# from the port of this install's unit or plist (none yet counts as different) AND the installer does not run inside Pi
+# Agent: Pi Web's own terminal and conversations inherit the PI_WEB_PORT Pi Web was started with, which after a
+# `pi-agent port N` there is the old port, so taking it would undo that change without a word; there the kept port stays
+# and a WARN says so (pi-agent port N changes it). Always saved, so every reader -- pi-web-start.sh, pi-agent open/url,
+# pi-agent-session-home -- finds the same value.
 service_port() {
-  local p="" f
-  if [ -n "${PI_WEB_PORT:-}" ]; then p="$PI_WEB_PORT"
-  elif p="$(pa_set_saved_port)"; then :
+  local p="" unit_p kept
+  unit_p="$(service_unit_port)"
+  if kept="$(pa_set_saved_port)"; then :
   else
-    p=""
     if [ -e "$(pa_set_port_file)" ]; then warn "$(pa_set_port_file) holds no port Pi Web can use; it is replaced"; fi
-    case "$OS" in
-      linux|wsl) f="$HOME/.config/systemd/user/pi-web.service"
-        if [ -f "$f" ] && grep -qxF "Environment=$(pa_unit_env PI_AGENT_HOME "$PI_AGENT_HOME")" "$f"; then
-          p="$(sed -n 's/^Environment=PI_WEB_PORT=//p' "$f" | head -n 1)"
-        fi ;;
-      macos) f="$HOME/Library/LaunchAgents/${PI_AGENT_LAUNCHD_LABEL:-io.woowtech.pi-agent}.plist"
-        if [ -f "$f" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:PI_AGENT_HOME' "$f" 2>/dev/null)" = "$PI_AGENT_HOME" ]; then
-          p="$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:PI_WEB_PORT' "$f" 2>/dev/null || true)"
-        fi ;;
-    esac
-    pa_set_port_check "$p" || p="$PA_SET_DEFAULT_PORT"
+    kept="${unit_p:-$PA_SET_DEFAULT_PORT}"
+  fi
+  p="$kept"
+  if [ -n "${PI_WEB_PORT:-}" ] && [ "$PI_WEB_PORT" != "$kept" ]; then
+    if [ -n "${PI_CODING_AGENT_DIR:-}" ]; then
+      warn "PI_WEB_PORT=$PI_WEB_PORT is not used: this installer runs inside Pi Agent (PI_CODING_AGENT_DIR is set), whose terminals inherit the port Pi Web was started with; the saved port $kept stays. To change it: pi-agent port <N>"
+    elif [ -n "$unit_p" ] && [ "$PI_WEB_PORT" = "$unit_p" ]; then
+      log "PI_WEB_PORT=$PI_WEB_PORT is the port already in this install's service file; the saved port $kept stays (pi-agent port <N> changes it)"
+    else
+      p="$PI_WEB_PORT"
+    fi
   fi
   pa_set_port_check "$p" || die "$(pa_set_port_problem "$p") (PI_WEB_PORT)"
   pa_set_save_port "$p" || die "could not save the port in $(pa_set_port_file)"
@@ -1212,6 +1231,10 @@ stage_service() {
           die "$PA_BIN_DIR/pi-web-start.sh is the start script of an older kit (it has no --omnigent-patches), which the service of this installer needs: run ./install.sh wire service"
         fi
         local unitdir="$HOME/.config/systemd/user"; mkdir -p "$unitdir"
+        # Autostart (pi-agent autostart): turned on by the first install; a reinstall or an upgrade keeps a choice of off
+        # (the unit was there and is disabled), and then only starts Pi Web now, without enabling it.
+        local had_unit="" autostart_off=""
+        if [ -f "$unitdir/pi-web.service" ]; then had_unit=1; fi
         # ExecStartPre= runs the step that patches Omnigent, and ExecStart= the rest of the start without it
         # (pi-web-start.sh, "--omnigent-patches" and "--no-omnigent-patches"): systemd counts a Type=simple service as
         # started as soon as its ExecStart= is forked, and woow-native-connection.service, which starts the host, is
@@ -1262,11 +1285,19 @@ EOF
           warn "port $PIN_PI_WEB_PORT is already used by another program (for example the Pi Web desktop app, which also uses 30141): Pi Web will not start until it is free. Give Pi Agent another port with: $PA_BIN_DIR/pi-agent port <N> --restart"
         fi
         systemctl --user daemon-reload
+        if [ -n "$had_unit" ] && [ "$(systemctl --user is-enabled pi-web.service 2>/dev/null || true)" = disabled ]; then autostart_off=1; fi
         systemctl --user enable woow-native-connection.service
-        systemctl --user enable --now pi-web.service
+        if [ -n "$autostart_off" ]; then
+          systemctl --user start pi-web.service
+          log "autostart stays off, as it was chosen (pi-agent autostart off): pi-web.service is not enabled; pi-agent autostart on turns it on"
+        else
+          systemctl --user enable --now pi-web.service
+        fi
         systemctl --user start --no-block woow-native-connection.service
         command -v loginctl >/dev/null 2>&1 && loginctl enable-linger "$USER" >/dev/null 2>&1 || true
-        if [ -z "$running" ]; then log "systemd --user service enabled + started"
+        if [ -z "$running" ]; then
+          if [ -n "$autostart_off" ]; then log "systemd --user service started (not enabled: autostart is off)"
+          else log "systemd --user service enabled + started"; fi
         else
           # Not from here: the installer may have been started from a conversation that runs inside pi-web.
           warn "pi-web was running already and still runs the version from before. Restart it from a terminal on this machine, not from a conversation in Pi Web or Omnigent, which the restart ends: systemctl --user restart pi-web.service"

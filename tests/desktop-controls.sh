@@ -8,17 +8,23 @@
 #      holds is refused with a free one suggested; no restart without --restart, and none from inside Pi Agent
 #   B  the service stage: PI_WEB_PORT is saved; a reinstall or an upgrade without it keeps the saved port ("upgrade keeps
 #      the port"), an install from before 0.2.26 keeps the port of its unit; a bad PI_WEB_PORT stops before anything is
-#      written; the unit does not restart a start refused for a busy port (RestartPreventExitStatus=75)
+#      written; the unit does not restart a start refused for a busy port (RestartPreventExitStatus=75); a PI_WEB_PORT is
+#      taken only when it differs from the unit's port and the installer is not inside Pi Agent (a Pi Web terminal
+#      inherits the old port: it must not undo `pi-agent port N`)
 #   C  remote: the password only from stdin or a terminal, at least 8 characters, in a 0600 file and nowhere else; `on`
-#      refused without a password, on Pi Web older than 0.25.0, on an unwritable .next or .next/server, on WSL2
+#      refused without a password, on Pi Web older than 0.25.0 (a pre-release of 0.25.0 too), on an unwritable .next or
+#      .next/server, on WSL2; `remote status` writes nothing (no probe file in the tree)
 #   D  pi-web-start.sh: off -> 127.0.0.1 (a non-loopback PI_WEB_HOSTNAME from outside is replaced), no password from the
 #      file; on -> 0.0.0.0 with the file's password; on but not possible -> 127.0.0.1 and a WARN; the saved port; a port
 #      another program holds -> exit 75 with a plain message, before the preview-mode secrets are touched
-#   E  update-check: reads the newest release, compares with VERSION, prints the steps, downloads nothing
+#   E  update-check: reads the newest release, compares with VERSION, prints the steps, downloads nothing; on a Mac it
+#      promises no .pkg on the release page
 #   F  open: xdg-open, then wslview, explorer.exe, cmd.exe /c start
 #   G  desktop: the applications-menu entry (desktop-file-validate when it is installed), installed by the service stage
-#      only in a desktop session, removed by `pi-agent desktop remove`, another install's left alone
-#   H  autostart: systemctl --user enable/disable pi-web.service and the linger state
+#      only in a desktop session, removed by `pi-agent desktop remove`, another install's left alone; a % in the path is
+#      %% in Exec= (not a field code)
+#   H  autostart: systemctl --user enable/disable pi-web.service and the linger state; a reinstall keeps autostart off,
+#      a first install enables it
 #   I  session-home's curl gets the password on stdin, never on its command line
 #
 #   tests/desktop-controls.sh
@@ -76,7 +82,7 @@ echo "\$*" >> "$CALLS"
 case "\$*" in
   *is-active*) [ -e "$W/pi-web-runs" ] ;;
   *is-enabled*) cat "$W/enabled" 2>/dev/null || echo disabled ;;
-  *" enable pi-web.service"*) echo enabled > "$W/enabled" ;;
+  *" enable pi-web.service"*|*" enable --now pi-web.service"*) echo enabled > "$W/enabled" ;;
   *" disable pi-web.service"*) echo disabled > "$W/enabled" ;;
   *) exit 0 ;;
 esac
@@ -162,6 +168,19 @@ P6="$(free_port)"
 pa port "$P6" --no-restart > /dev/null 2>&1
 run_service after-port; rc=$?
 WHY="rc=$rc saved=$(saved) unit=$(unit_port)"; check "upgrade keeps the port that pi-agent port chose ($P6)" test "$rc" = 0 -a "$(saved)" = "$P6" -a "$(unit_port)" = "$P6"
+# The terminal inside Pi Web still carries the PI_WEB_PORT Pi Web was started with ($P5, from before `pi-agent port $P6`):
+# an installer run from there must not put the old port back.
+run_service inside-old-port PI_WEB_PORT="$P5" PI_CODING_AGENT_DIR="$PA/data"; rc=$?
+WHY="rc=$rc saved=$(saved) unit=$(unit_port) $(grep -e WARN -e PI_WEB_PORT "$W/inside-old-port.log" | head -2)"; check "inside Pi Agent, an inherited PI_WEB_PORT=$P5 does not undo pi-agent port $P6: saved and unit keep $P6" test "$rc" = 0 -a "$(saved)" = "$P6" -a "$(unit_port)" = "$P6"
+WHY="$(cat "$W/inside-old-port.log")"; check "...and a WARN says that PI_WEB_PORT was not used and how to change the port" grep -q "WARN.*PI_WEB_PORT=$P5 is not used: this installer runs inside Pi Agent.*pi-agent port" "$W/inside-old-port.log"
+P7="$(free_port)"; printf '%s\n' "$P7" > "$PA/pi-web-port"
+run_service same-as-unit PI_WEB_PORT="$P6"; rc=$?
+WHY="rc=$rc saved=$(saved) unit=$(unit_port)"; check "a PI_WEB_PORT equal to the unit's old port ($P6) does not replace the saved port ($P7), and the log says so" bash -c '[ "$1" = 0 ] && [ "$2" = "$4" ] && [ "$3" = "$4" ] && grep -q "PI_WEB_PORT=$5 is the port already in this install.s service file" "$6"' _ "$rc" "$(saved)" "$(unit_port)" "$P7" "$P6" "$W/same-as-unit.log"
+P8="$(free_port)"
+run_service explicit PI_WEB_PORT="$P8"; rc=$?
+WHY="rc=$rc saved=$(saved) unit=$(unit_port)"; check "outside Pi Agent, a PI_WEB_PORT that differs from the unit's ($P8) is still taken and saved" test "$rc" = 0 -a "$(saved)" = "$P8" -a "$(unit_port)" = "$P8"
+run_service back-to-p6 PI_WEB_PORT="$P6" > /dev/null 2>&1
+WHY="saved=$(saved) unit=$(unit_port)"; check "...(and back to $P6 the same way)" test "$(saved)" = "$P6" -a "$(unit_port)" = "$P6"
 # An install from before 0.2.26: the port only in its unit.
 rm -f "$PA/pi-web-port"; write_unit "$PA" 30222
 run_service legacy; rc=$?
@@ -210,6 +229,23 @@ out="$(pa remote on --no-restart 2>&1)"; rc=$?
 WHY="rc=$rc $out"; check "remote on: saved, with the warning about the network and plain HTTP, no restart" bash -c '[ "$1" = 0 ] && [ "$(cat "$2")" = on ] && printf "%s" "$3" | grep -q "plain HTTP" && ! grep -q -e " stop" -e " start" "$4"' _ "$rc" "$PA/remote-access" "$out" "$CALLS"
 out="$(pa remote status 2>&1)"
 WHY="$out"; check "remote status says ON and that the password is set (mode 600), not the password" bash -c 'printf "%s" "$1" | grep -q "ON in the settings" && printf "%s" "$1" | grep -q "mode 600" && ! printf "%s" "$1" | grep -qF throwaway' _ "$out"
+# remote status only reads: no probe file is created (and removed) in .next or .next/server, so their mtimes stay.
+mt() { stat -c %y "$@" 2>/dev/null || stat -f %Fm "$@"; }
+sleep 0.05; m_before="$(mt "$TREE/.next" "$TREE/.next/server" | tr '\n' ' ')"; snap_before="$(cd "$PA" && find . | LC_ALL=C sort | tr '\n' ' ')"
+pa remote status > /dev/null 2>&1
+m_after="$(mt "$TREE/.next" "$TREE/.next/server" | tr '\n' ' ')"; snap_after="$(cd "$PA" && find . | LC_ALL=C sort | tr '\n' ' ')"
+WHY="before=$m_before after=$m_after"; check "remote status writes nothing: .next and .next/server keep their mtimes (no probe file), the install tree its entries" test "$m_before" = "$m_after" -a "$snap_before" = "$snap_after"
+env -i PATH="$BASE_PATH" PI_AGENT_HOME="$PA" bash -c '. "$1"; pa_set_can_write "$2/.next/server" preview-props.json' _ "$PA/bin/pi-agent-settings.sh" "$TREE"
+m_probe="$(mt "$TREE/.next" "$TREE/.next/server" | tr '\n' ' ')"
+WHY="after=$m_after probe=$m_probe"; check "...(the probing check of remote on and the start does change them: the comparison would see a probe)" test "$m_after" != "$m_probe"
+chmod 555 "$TREE/.next/server"
+out="$(pa remote status 2>&1)"
+WHY="$out"; check "...and remote status still names an unwritable .next/server, from its permissions" bash -c 'printf "%s" "$1" | grep -q "not possible here: Pi Web cannot rewrite .*/.next/server"' _ "$out"
+chmod 755 "$TREE/.next/server"
+vge() { env -i PATH="$BASE_PATH" PI_AGENT_HOME="$PA" bash -c '. "$1"; pa_set_version_ge "$2" "$3"' _ "$PA/bin/pi-agent-settings.sh" "$1" "$2"; }
+vrc() { vge "$1" "$2"; echo $?; }
+got="$(vrc 0.25.0-rc.1 0.25.0)$(vrc 0.25.0 0.25.0)$(vrc 0.25.1-rc.1 0.25.0)$(vrc 0.25.0+build.1 0.25.0)$(vrc 0.24.9 0.25.0)"
+WHY="exit codes $got (want 10001)"; check "version compare: 0.25.0-rc.1 < 0.25.0 (a pre-release comes before its release); 0.25.0 and 0.25.1-rc.1 >= 0.25.0; build metadata ignored; 0.24.9 < 0.25.0" test "$got" = 10001
 WHY="$(grep -rlF 'throwaway-Pw' "$H" "$PA" 2>/dev/null | tr '\n' ' ')"; check "the password is in no file but remote-access-password (not the unit, not an env file)" test "$(grep -rlF 'throwaway-Pw' "$H" "$PA" 2>/dev/null)" = "$PA/remote-access-password"
 P_BUSY_REMOTE="$BUSY"
 out="$(pa port "$P_BUSY_REMOTE" --no-restart 2>&1)"; rc=$?
@@ -277,6 +313,11 @@ fi
 WHY="$(cat "$W/curl.urls" 2>/dev/null)"; check "...and nothing is downloaded: one request, to the release feed" test "$(cat "$W/curl.urls" 2>/dev/null)" = "file://$REL"
 out="$(EXTRA_ENV="PI_AGENT_UPDATE_URL=file://$REL" pa update-check --json 2>&1)"
 WHY="$out"; check "--json for a menu or a tray" bash -c 'printf "%s" "$1" | "$2" -e "let d=\"\";process.stdin.on(\"data\",c=>d+=c).on(\"end\",()=>{const j=JSON.parse(d);process.exit(j.installed===\"0.2.26\"&&j.latest===\"0.2.99\"&&j.updateAvailable===true?0:1)})"' _ "$out" "$REAL_NODE"
+# On a Mac (uname says Darwin): no .pkg is promised from the release page, which carries none.
+MACSIM="$W/macsim"; mkdir -p "$MACSIM"
+printf '#!/bin/bash\n[ "${1:-}" = -s ] && { echo Darwin; exit 0; }\nexec %s "$@"\n' "$(command -v uname)" > "$MACSIM/uname"; chmod 755 "$MACSIM/uname"
+out="$(PATH_OVERRIDE="$MACSIM:$BASE_PATH" EXTRA_ENV="PI_AGENT_UPDATE_URL=file://$REL" pa update-check 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "on a Mac: a signed .pkg is said to come separately from the maintainers, never 'download the .pkg from the release page'; the install.sh steps follow" bash -c '[ "$1" = 0 ] && printf "%s" "$2" | grep -q "provided separately by the maintainers; otherwise rerun install.sh from the new tag" && ! printf "%s" "$2" | grep -qi "download the .pkg" && printf "%s" "$2" | grep -q "git clone --branch v0.2.99"' _ "$rc" "$out"
 sed -i 's/v0.2.99/v0.2.26/' "$REL"
 out="$(EXTRA_ENV="PI_AGENT_UPDATE_URL=file://$REL" pa update-check 2>&1)"
 WHY="$out"; check "the same release: up to date" bash -c 'printf "%s" "$1" | grep -q "up to date"' _ "$out"
@@ -340,6 +381,20 @@ if command -v desktop-file-validate >/dev/null 2>&1; then
   WHY="rc=$rc $out"; check "...and desktop-file-validate accepts that too" test "$rc" = 0 -a -z "$out"
 fi
 rm -f "$DF"
+# A % in the path: Exec= has %% (a single % would start a field code such as %u), quoted or not.
+for name in 'pa%dir' 'pa 100%u'; do
+  PPA="$W/$name"; mkdir -p "$PPA/bin" "$PPA/share/pi-agent"
+  cp "$PA/bin/pi-agent" "$PA/bin/pi-agent-settings.sh" "$PPA/bin/"; cp "$PA/share/pi-agent/pi-agent.svg" "$PPA/share/pi-agent/"
+  env -i HOME="$H" PATH="$BASE_PATH" PI_AGENT_HOME="$PPA" /bin/bash "$PPA/bin/pi-agent" desktop install > /dev/null 2>&1
+  esc="$(printf '%s' "$PPA/bin/pi-agent" | sed 's/%/%%/g')"
+  case "$name" in *' '*) want="Exec=\"$esc\" open" ;; *) want="Exec=$esc open" ;; esac
+  WHY="$(grep ^Exec= "$DF" 2>/dev/null) (want $want)"; check "a % in the path ('$name') is written %% in Exec=" grep -qxF "$want" "$DF"
+  if command -v desktop-file-validate >/dev/null 2>&1; then
+    out="$(desktop-file-validate "$DF" 2>&1)"; rc=$?
+    WHY="rc=$rc $out"; check "...and desktop-file-validate accepts it" test "$rc" = 0 -a -z "$out"
+  fi
+  rm -f "$DF"
+done
 
 echo "== H. pi-agent autostart"
 : > "$CALLS"; echo yes > "$W/linger"
@@ -352,6 +407,20 @@ out="$(pa autostart off 2>&1)"; rc=$?
 WHY="rc=$rc $(tr '\n' '|' < "$CALLS") $out"; check "autostart off: disable (no stop: Pi Web keeps running), and linger no explained" bash -c '[ "$1" = 0 ] && grep -q -- "--user disable pi-web.service" "$2" && ! grep -q -- " stop" "$2" && printf "%s" "$3" | grep -q "linger: no"' _ "$rc" "$CALLS" "$out"
 out="$(pa autostart status 2>&1)"
 WHY="$out"; check "autostart status: off" bash -c 'printf "%s" "$1" | grep -q "autostart: off"' _ "$out"
+# A reinstall or an upgrade keeps that choice: the unit is there and disabled, so the service stage starts Pi Web without
+# enabling it. (pi-web-runs absent: Pi Web does not run.)
+rm -f "$W/pi-web-runs"
+run_service reinstall-autostart-off; rc=$?
+WHY="rc=$rc $(tr '\n' '|' < "$CALLS")"; check "reinstall with autostart off: pi-web.service is started, never enabled" bash -c '[ "$1" = 0 ] && grep -q -- "--user start pi-web.service" "$2" && ! grep -q -e "enable --now pi-web.service" -e "enable pi-web.service" "$2"' _ "$rc" "$CALLS"
+WHY="$(cat "$W/enabled" 2>/dev/null) $(grep -i autostart "$W/reinstall-autostart-off.log")"; check "...autostart is still off, and the log says it stays off and how to turn it on" bash -c '[ "$(cat "$1")" = disabled ] && grep -q "autostart stays off.*pi-agent autostart on" "$2"' _ "$W/enabled" "$W/reinstall-autostart-off.log"
+out="$(pa autostart status 2>&1)"
+WHY="$out"; check "...and pi-agent autostart status still says off" bash -c 'printf "%s" "$1" | grep -q "autostart: off"' _ "$out"
+pa autostart on > /dev/null 2>&1
+run_service reinstall-autostart-on; rc=$?
+WHY="rc=$rc $(tr '\n' '|' < "$CALLS")"; check "reinstall with autostart on: enabled and started as before (enable --now)" bash -c '[ "$1" = 0 ] && grep -q -- "--user enable --now pi-web.service" "$2" && [ "$(cat "$3")" = enabled ]' _ "$rc" "$CALLS" "$W/enabled"
+rm -f "$H/.config/systemd/user/pi-web.service"; echo disabled > "$W/enabled"
+run_service first-install; rc=$?
+WHY="rc=$rc $(tr '\n' '|' < "$CALLS")"; check "a first install (no unit yet) enables it, whatever systemd says before the unit exists" bash -c '[ "$1" = 0 ] && grep -q -- "--user enable --now pi-web.service" "$2" && [ "$(cat "$3")" = enabled ] && grep -q "enabled + started" "$4"' _ "$rc" "$CALLS" "$W/enabled" "$W/first-install.log"
 
 echo "== I. the password reaches curl on stdin only"
 printf '#!/bin/bash\nprintf "%%s\\n" "$*" > %s/curl.args\ncat > %s/curl.stdin\n' "$W" "$W" > "$FAKE/curl"; chmod 755 "$FAKE/curl"

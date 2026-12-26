@@ -120,10 +120,14 @@ pa_set_save_password() {
   mv -f "$t" "$f"
 }
 
-# pa_set_version_ge A B: dotted versions, numeric parts only (a pre-release suffix is ignored).
+# pa_set_version_ge A B: dotted versions, numeric parts first; with those equal, a pre-release (0.25.0-rc.1) comes before
+# its release (0.25.0), as in SemVer. Build metadata (+...) is ignored; two pre-releases of one version count as equal.
 pa_set_version_ge() {
-  local a b i x y
-  a="${1%%[-+]*}"; b="${2%%[-+]*}"
+  local a b i x y apre="" bpre=""
+  a="${1%%+*}"; b="${2%%+*}"
+  case "$a" in *-*) apre=1 ;; esac
+  case "$b" in *-*) bpre=1 ;; esac
+  a="${a%%-*}"; b="${b%%-*}"
   for i in 1 2 3; do
     x="$(printf '%s' "$a" | cut -d. -f"$i")"; y="$(printf '%s' "$b" | cut -d. -f"$i")"
     case "$x" in ''|*[!0-9]*) x=0 ;; esac
@@ -131,6 +135,7 @@ pa_set_version_ge() {
     [ "$x" -gt "$y" ] && return 0
     [ "$x" -lt "$y" ] && return 1
   done
+  if [ -n "$apre" ] && [ -z "$bpre" ]; then return 1; fi
   return 0
 }
 
@@ -146,26 +151,36 @@ pa_set_os() {
   esac
 }
 
-# pa_set_can_write DIR [FILE...]: what upstream's app checks before it lets other devices in (canWrite): a file can be
-# created in DIR, and each FILE that exists can be written. Pi Web rewrites its preview-mode secrets there at every start;
-# a tree it cannot rewrite keeps the published secret, which skips the password.
+# pa_set_can_write [--look] DIR [FILE...]: what upstream's app checks before it lets other devices in (canWrite): a file
+# can be created in DIR, and each FILE that exists can be written. Pi Web rewrites its preview-mode secrets there at every
+# start; a tree it cannot rewrite keeps the published secret, which skips the password. Without --look a probe file is
+# created and removed (what `pi-agent remote on` and the start rely on); with --look nothing is written and the
+# directory's own write and search permissions decide (`pi-agent remote status`, which only reads).
 pa_set_can_write() {
-  local d="$1" p f
+  local look="" d p f
+  if [ "${1:-}" = --look ]; then look=1; shift; fi
+  d="$1"
   shift
   [ -d "$d" ] || return 1
-  p="$d/.pi-agent-write-probe-$$"
-  ( : > "$p" ) 2>/dev/null || return 1
-  rm -f "$p"
+  if [ -n "$look" ]; then
+    [ -w "$d" ] && [ -x "$d" ] || return 1
+  else
+    p="$d/.pi-agent-write-probe-$$"
+    ( : > "$p" ) 2>/dev/null || return 1
+    rm -f "$p"
+  fi
   for f in "$@"; do
     if [ -e "$d/$f" ] && [ ! -w "$d/$f" ]; then return 1; fi
   done
   return 0
 }
 
-# pa_set_remote_blockers PIWEB_ROOT [OS]: why other devices may not connect here, one reason per line; nothing means
-# they may. Checked by `pi-agent remote on` before it saves anything, and again by pi-web-start.sh at every start.
+# pa_set_remote_blockers PIWEB_ROOT [OS] [look]: why other devices may not connect here, one reason per line; nothing
+# means they may. Checked by `pi-agent remote on` before it saves anything, and again by pi-web-start.sh at every start;
+# "look" (pi-agent remote status) checks the same without writing anything (pa_set_can_write --look).
 pa_set_remote_blockers() {
-  local root="$1" os="${2:-$(pa_set_os)}" v p
+  local root="$1" os="${2:-$(pa_set_os)}" look="" v p
+  [ "${3:-}" != look ] || look=--look
   if [ "$os" = wsl ]; then
     echo "this is WSL2: the first version of remote access in Pi Agent is localhost only on WSL2 (opening it to the network needs Windows administrator rights and mirrored networking or a port proxy, which are not supported yet)"
   fi
@@ -175,9 +190,9 @@ pa_set_remote_blockers() {
   elif ! pa_set_version_ge "$v" "$PA_SET_REMOTE_MIN_PIWEB"; then
     echo "this install runs Pi Web $v; access from other devices needs Pi Web $PA_SET_REMOTE_MIN_PIWEB or later (Pi Agent 0.2.25 or later)"
   fi
-  if ! pa_set_can_write "$root/.next" prerender-manifest.json; then
+  if ! pa_set_can_write $look "$root/.next" prerender-manifest.json; then
     echo "Pi Web cannot rewrite $root/.next, so it cannot replace its published preview-mode secret (which skips the password)"
-  elif ! pa_set_can_write "$root/.next/server" preview-props.json; then
+  elif ! pa_set_can_write $look "$root/.next/server" preview-props.json; then
     echo "Pi Web cannot rewrite $root/.next/server, so it cannot replace its published preview-mode secret (which skips the password)"
   fi
   p="$(pa_set_password_problem)"

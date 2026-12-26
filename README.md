@@ -52,6 +52,12 @@ Pi Web itself (0.25.0), the plugins and the AI 帳號 patch are those of 0.2.25.
 See [`docs/DESKTOP-CONTROLS.md`](docs/DESKTOP-CONTROLS.md) and the
 [release notes](docs/RELEASE-PREPARATION.md#0226).
 
+白話摘要：
+
+- `pi-agent port` 換 Pi Web 的 port，重裝或升級都會保留；`pi-agent remote on` 讓同網路的其他裝置用密碼連進來（預設關閉，WSL2 還不能用）。
+- `pi-agent update-check` 只告訴你有沒有新版、怎麼更新，不會自己下載；Ubuntu 桌面會多一個「Pi Agent」選單圖示，`pi-agent autostart off` 關掉之後重裝也會維持關閉。
+- 換 port 或開關遠端連線都要重新啟動 Pi Web 才生效，重啟會中斷正在進行的對話，請在那台電腦的終端機執行。
+
 **0.2.25 moves Pi Web from 0.10.0 to 0.25.0** (upstream `167d493`, Next.js
 16.5.1, Pi SDK 1.11.0), on macOS, Ubuntu/Linux and WSL2, with the Omnigent
 plugin `0.3.50-antigravity.0` and Agent Connect `0.1.33-antigravity.0`, whose
