@@ -4,19 +4,26 @@
 
 ## Review record
 
-Not complete at this commit: the recorded classification is still `DRAFT_SOURCE_ONLY`.
+Last reviewed commit: `9e1ae8f560b2725f2272061394f25a4cca294494`
 
-## Owner acceptance: placeholder
+Accepted by the repository owner on 2026-12-26 for native 0.2.25 only,
+on the basis of the non-author AI reviews of the source named above in
+pull request 38, knowing that no person reviewed the source. The owner
+gave this acceptance in writing on 2026-12-26 (Taipei): by deciding that
+the native kit moves to the new Pi Web and that the maintaining agent's
+line (f1008c33) does the work and publishes the release once every check
+passes and a non-author review accepts the final head, and, after those
+reviews had passed, by answering in the same session "I accept 0.2.25,
+and authorize you to write the acceptance on my behalf and publish it".
+The agent wrote this sentence on the owner's behalf; an AI agent wrote
+it and no person reviewed it. The acceptance before the tag is the
+genuine owned Ubuntu CI run on the pull request head in place of a
+throwaway Ubuntu host; the hosts of the upgrade list and the signed Mac
+pkg (on the signing Mac) follow the release (see Before tagging in
+docs/RELEASE-PREPARATION.md). The owner authorized merge and publication
+only if existing policy permits them and every necessary check passes.
 
-**OWNER ACCEPTANCE REQUIRED BEFORE TAG.** This section is a placeholder
-written by the integrator. It is not an acceptance and no one has accepted
-0.2.25. After the non-author reviews of the final pull request head, the
-repository owner, or someone the owner names in writing, replaces the
-review record above with the last reviewed commit and the owner's
-acceptance sentence for native 0.2.25, sets the classification to
-`AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and freezes again (below). Until
-then the owned Ubuntu target and `release` refuse this source, and the
-authority test of the review page fails on purpose.
+The source classification is `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY`.
 
 ## Scope and release requirements
 
@@ -119,8 +126,8 @@ an Omnigent conversation on the Pi engine with SDK 1.11
 the AI 帳號 tab in a browser on this host (the CI job does it with the runner's
 Chrome). A launcher that frames Pi Web from another origin
 (`PI_WEB_FRAME_ANCESTORS`) would see the AI 帳號 tab blank: its page server
-allows only `'self'`. The Omnigent and Agent Connect heads are drafts not yet
-on their `main`.
+allows only `'self'`. The Omnigent and Agent Connect builds are from the
+squash-merged commits on their `main` (above).
 
 The limitations recorded in the section “Known limits” of this page at tag
 v0.2.24 continue to apply. That record can be read with
