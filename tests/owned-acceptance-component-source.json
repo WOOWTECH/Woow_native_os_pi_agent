@@ -1,21 +1,21 @@
 {
-  "classification": "AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY",
+  "classification": "DRAFT_SOURCE_ONLY",
   "files": [
     {
-      "bytes": 16406,
-      "gitBlob": "ec173ece271fc4a5ec877a98dffff6f13aed9d30",
+      "bytes": 16709,
+      "gitBlob": "0c4123c79509c7ee7cc61f66502c620a74b4206b",
       "gitMode": "100644",
       "mode": 420,
       "path": ".github/workflows/deployment-ci.yml",
-      "sha256": "2387b7e077ff0c0fe33aa90b959d59860da4bca46be7b15a775769024e09fc57"
+      "sha256": "ec1e29bb5b7871017a3cd00dffbfa067f37e9a51cbeae919c67b15001e33f3db"
     },
     {
-      "bytes": 8307,
-      "gitBlob": "6dbeaba6ce5db5c16b3f95244a02b33b8f3bb705",
+      "bytes": 8490,
+      "gitBlob": "37095b235bfa9cf9cc0a7f00908f6cdab0b37a50",
       "gitMode": "100644",
       "mode": 420,
       "path": ".github/workflows/macos-installer.yml",
-      "sha256": "d97386fe92c194f1743708cb48647dc1edc845623f6ad536265df343f45067b2"
+      "sha256": "186a86367ab93355d47f843bb7b997dc1e76495c517a8abffeaf81e438f419ed"
     },
     {
       "bytes": 3768,
@@ -42,12 +42,12 @@
       "sha256": "5f7a7f123557346ae2e375e30838af73a3dc04b1c7ca756bf8a190550ff79f77"
     },
     {
-      "bytes": 9203,
-      "gitBlob": "8939e98cc709877a1d33032b66983a6eb48a61e1",
+      "bytes": 8662,
+      "gitBlob": "09d4eef290b9d544b1cae933208fd14a0ca4d855",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/OWNED-DRAFT-AUTHORITY-REVIEW.md",
-      "sha256": "06aebfd333df63a8ae25fbc17c87ae1c8a3db944c3407caa4fdcc3394d0943a9"
+      "sha256": "aaae5ee5bc6eb1c8da838e4e37c824021d925a1b2604b9c428bf0198e6e3a716"
     },
     {
       "bytes": 36825,
@@ -58,12 +58,12 @@
       "sha256": "8a224f8b7ff7cb41b23f68796b0a46be7e11a98c366a0872d10ebce4a108997b"
     },
     {
-      "bytes": 12559,
-      "gitBlob": "83171f20b93e053ea577ab03a5981a01d19fc7b5",
+      "bytes": 12638,
+      "gitBlob": "8a137230cf9a4062269e95aa9621ebd6c322681e",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/OWNED-UBUNTU-GENUINE-CI.md",
-      "sha256": "b4c600694eb5943536f7e1f41655a7ab6abe181992b427647be89a60b7bd9672"
+      "sha256": "9245abb72ffa411e99a76d063c981747824626bb70373afb2adf3bb2d156cb8e"
     },
     {
       "bytes": 409699,
@@ -99,11 +99,11 @@
     },
     {
       "bytes": 45130,
-      "gitBlob": "26e6e847d661de9e5d619ba38a69072b2374644d",
+      "gitBlob": "856565a88b3b39aa37a5f471cc317dcfe2da696f",
       "gitMode": "100644",
       "mode": 420,
       "path": "scripts/owned-ubuntu-acceptance-ci.py",
-      "sha256": "287b1f9540dfeed2e80798ae127db24e6efa7e28bb4d1a57323930c7c763f1f6"
+      "sha256": "a0e29a9dd5da278f66ea4311ca2e914ac3dd8b281fef752d035ec87aee998718"
     },
     {
       "bytes": 21273,
@@ -123,11 +123,11 @@
     },
     {
       "bytes": 21989,
-      "gitBlob": "05c69a4bee2c0e71ffde88c89cd33c7117f5613f",
+      "gitBlob": "f4fc4d806055098608d7ad48d28f2f91b5e807cc",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/artifact-manifest.test.mjs",
-      "sha256": "5f6356ac95b16bdb352cfd5962a6403df385fc4655a55238a324db11cbe55527"
+      "sha256": "4a000f16bf2400e213efbd0336b37edd3dc3f4ea4b4033360ff817c9ad3150b1"
     },
     {
       "bytes": 8279,
@@ -138,12 +138,12 @@
       "sha256": "13c55a2114771d03cb2de00291ff22ccf6bba2f094496dc15044e65327d517d4"
     },
     {
-      "bytes": 12468,
-      "gitBlob": "030321f2ac6f9671702860db76f899cd6728305c",
+      "bytes": 15338,
+      "gitBlob": "5ec501877ef7bf79f6583e423af2d13569150d8b",
       "gitMode": "100755",
       "mode": 493,
       "path": "tests/cli-wrappers.sh",
-      "sha256": "324c3486b1f8e632719a5327972078c15cdf3a05d9a45dfa282705a5da5b1004"
+      "sha256": "950396218731417eb0d1991a95860bc5d3395aef4fee93810f489882219f3e85"
     },
     {
       "bytes": 2974,
@@ -203,11 +203,11 @@
     },
     {
       "bytes": 67428,
-      "gitBlob": "ad1ebf372b8db81189012520f4a923eac7ee4add",
+      "gitBlob": "c077ed525e1c71d0c7e901ca902118247309c4ad",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/owned_native_acceptance.py",
-      "sha256": "3eb8d2d23c0380ff7615489b0f3a7a013adfe9e65a531796a2c268e709f4ec50"
+      "sha256": "48aee594d5a38077d69caeb5366eaadca71fb83f20ccb67bd416322ea2dde917"
     },
     {
       "bytes": 47284,
@@ -226,12 +226,12 @@
       "sha256": "53a076722b5c2712ccbc77fb1cd19d5e918aead42e9d1331c122d4bdac2cce6a"
     },
     {
-      "bytes": 22900,
-      "gitBlob": "613caad1afde69aa83110bb6d3df8cfc64c998c0",
+      "bytes": 27238,
+      "gitBlob": "8eaf698baebf0437c3d4ad72b022dce072c91b39",
       "gitMode": "100755",
       "mode": 493,
       "path": "tests/pi-web-preview-live.mjs",
-      "sha256": "b38ec67b604f3449f24211841c095a74bfdf0a770649adeac1239f4d52c6c1dd"
+      "sha256": "e0bf86a1dd59b5450f30fd7f1c68322b46a26a3d2221cb98994fae69a4c5a6aa"
     },
     {
       "bytes": 3357,
@@ -251,11 +251,11 @@
     },
     {
       "bytes": 92695,
-      "gitBlob": "3af8de20844c0f16b79fe87f0a1797b0d3b225da",
+      "gitBlob": "351b4ec64d97fea85babf9d0135423d9881985a3",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/test_owned_ci_authority.py",
-      "sha256": "38672343b66588ae822cfa21fd4f1c4fcaa63da2ad23fcc6cb1f933d1590367f"
+      "sha256": "30b11342d6063a37c3e62c455b8adbb38b7b75ea5449b7ab73e43f180392356b"
     },
     {
       "bytes": 82780,
@@ -283,11 +283,11 @@
     },
     {
       "bytes": 65994,
-      "gitBlob": "b22885118c75159b3c13bc497231e370d1422969",
+      "gitBlob": "455b222540483d9104f1205d8523f5b6bf051600",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/test_owned_native_acceptance.py",
-      "sha256": "2eb13072bda12857c45e5a452587899c8f17727626c8964802be5b14dfeab0be"
+      "sha256": "e3a50172f31e299760547739ca3ec12ed1f7e222ba2d737e7c6f9f59851890be"
     },
     {
       "bytes": 19689,
@@ -370,5 +370,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "214e625287abb8d18afe7edbe1570a007a42039141b33f3f9154fd599d80b2a1"
+  "sourceRowsSha256": "a43090b558650949ac4129d8da959f8925bf80800330a8f96f55541911316015"
 }
