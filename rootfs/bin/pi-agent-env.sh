@@ -19,6 +19,11 @@ export HOME="${PI_AGENT_HOME}/home"
 
 export PI_TELEMETRY="${PI_TELEMETRY:-0}"
 export PI_SKIP_VERSION_CHECK="${PI_SKIP_VERSION_CHECK:-1}"
+# Pi Web's own "a newer version is available" notice (app/api/app-update/route.ts reads PI_WEB_SKIP_VERSION_CHECK; the
+# variable above is the Pi CLI's). Its link says `npm install -g @agegr/pi-web@latest`, which does not update this
+# install: Pi Web is built and pinned by the installer and updated with a Pi Agent release (the pi-web wrapper refuses
+# `pi-web update` for the same reason). An explicit value wins, as above.
+export PI_WEB_SKIP_VERSION_CHECK="${PI_WEB_SKIP_VERSION_CHECK:-1}"
 
 # Claude Code's auto-updater, off. In long-lived interactive sessions (the ones
 # Omnigent's claude-native harness keeps open) it ran

@@ -29,7 +29,7 @@ import time
 
 SOURCE = Path(__file__).resolve().parent.parent
 PATH = '/usr/bin:/bin'
-ARTIFACT = 'piweb-0.10.0-linux-x64.tar.gz'
+ARTIFACT = 'piweb-0.25.0-linux-x64.tar.gz'
 LOCK = 'scripts/owned-ubuntu-acceptance-ci.lock.json'
 FREEZE = 'tests/owned-acceptance-component-source.json'
 HANDOFF = 'tests/owned-acceptance-component-handoff.json'
@@ -37,7 +37,7 @@ HANDOFF = 'tests/owned-acceptance-component-handoff.json'
 REVIEW = 'docs/OWNED-DRAFT-AUTHORITY-REVIEW.md'
 REVIEW_FILES = {REVIEW, LOCK, FREEZE, HANDOFF, 'tests/owned-acceptance-component-source.tar.gz'}
 INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': 'd788f7588f0ab279dbb5f8168e9e7956b0b133d940c4145a09b65c790af4136d', 'count': 68, 'bytes': 24849}
-PLUGIN_SHA = '881b259a311502d021e2e786906f189f72fbdba8742c1d9f2e6e3d09441fb2fd'
+PLUGIN_SHA = 'd83203175727e4a476c41e2a049c8bab55c3023f814b20436cba3cc29f8d6daf'
 PACKAGER = {'path': 'scripts/build-piweb-artifact.sh',
             'sha256': '157eae7044a6dcb641f60306fb60cf1e2d024be9c64130ca714a170648ad0263',
             'bytes': 2416, 'mode': 0o755}

@@ -134,7 +134,7 @@ jobs:
         env:
           AI_ACCOUNTS_REAL_KEYCHAIN: '1'
         run: node --test --test-timeout=120000 tests/ai-accounts.test.mjs tests/ai-accounts-disabled.test.mjs tests/ai-accounts-contain.test.mjs tests/ai-accounts-keychain.test.mjs tests/ai-accounts-native.test.mjs
-      - name: Pi Web 0.10.0 with the combined adapter and the AI accounts patch, as the piweb stage builds it
+      - name: Pi Web 0.25.0 with the combined adapter and the AI accounts patch, as the piweb stage builds it
         timeout-minutes: 25
         run: |
           . lib/pins.sh
@@ -152,6 +152,8 @@ jobs:
           cd "$src"
           npm ci --include=dev --no-audit --no-fund
           NEXT_TELEMETRY_DISABLED=1 npm run build
+          # Pi SDK 1.11 on APFS: a U+3000 name is written and read as written (the fix the kit used to patch in).
+          node "$GITHUB_WORKSPACE/tests/pi-sdk-cjk-paths.mjs" "$src"
       - name: Settings › AI 帳號 in that build over HTTP (Claude Code tokens in a temporary keychain)
         timeout-minutes: 10
         run: PIWEB_TREE="$RUNNER_TEMP/pi-web" node --test --test-timeout=240000 tests/ai-accounts-piweb-live.mjs

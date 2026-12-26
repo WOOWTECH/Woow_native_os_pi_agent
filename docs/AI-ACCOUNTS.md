@@ -23,6 +23,20 @@ call in `instrumentation-node.ts` that starts the page server **inside the Pi We
 Pi Web (a login CLI in progress is stopped with it), and Pi Web never fails to start because of it (a failure is
 logged as `AI accounts: page unavailable (<code>)`, and the tab answers `503 AI_ACCOUNTS_UNAVAILABLE`).
 
+**Pi Web 0.25.0 (native 0.2.25).** The patch was made again on top of the combined adapter of Omnigent plugin
+0.3.50-antigravity.0: the four new files are unchanged; the tab's icon moved to `components/SettingsSectionIcon.tsx`
+(where Pi Web 0.25.0 keeps the icons), and the hunks of `SettingsPanel.tsx`, `lib/settings-navigation.ts`,
+`instrumentation-node.ts`, `app/settings.css` and the `proxy.ts` matcher follow the new files. Pi Web 0.25.0 also
+sets `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN` on every page answer of
+`proxy.ts` (upstream #1827), and a header set there replaces the route's header of the same name: the page server's
+own, stricter policy (`default-src 'none'; script-src 'self'; ...; frame-ancestors 'self'`) was replaced by
+`frame-ancestors 'self'` alone (found by `tests/ai-accounts-piweb-live.mjs` on the first 0.25.0 build). So the patch's
+`proxy.ts` hunk leaves the framing headers off for a request to `/ai-accounts` or `/ai-accounts/*` that goes on to the
+route (the page keeps its own policy, which already says `frame-ancestors 'self'`), and keeps them on its refusals
+and redirects. The tab is a same-origin iframe, so it is not affected by the framing rule; a launcher that frames Pi
+Web from another origin (`PI_WEB_FRAME_ANCESTORS`) would see the tab blank, because the page server allows only
+`'self'` (not tried).
+
 A second Pi Web of the same install does not take over a live socket (`SOCKET_IN_USE`); a socket file left behind
 is replaced at the next start, which also removes the private folder of a login that was cut off. Such a file is
 left by a Pi Web that was killed, and also after a normal stop through the launcher (SIGTERM to `pi-web-start.sh`

@@ -1386,7 +1386,7 @@ class WorkflowTests(unittest.TestCase):
                 git = lambda *args: subprocess.run(['/usr/bin/git', '-C', tmp, '-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', '-c',
                     'commit.gpgsign=false', *args], env=controller.MINIMAL, check=True, capture_output=True, text=True).stdout.strip()
                 git('init', '-q'), git('add', 'VERSION'), git('commit', '-q', '-m', 'fixture')
-                trees = ['piweb-0.10.0-' + platform for platform in ('linux-x64', 'macos-arm64', 'macos-x64')]
+                trees = ['piweb-0.25.0-' + platform for platform in ('linux-x64', 'macos-arm64', 'macos-x64')]
                 for name in (*trees, 'tools-macos-arm64', 'tools-macos-x64'):
                     (dist / (name + '.tar.gz')).write_text(name)
                     (dist / (name + '.tar.gz.sha256')).write_text(digest(name.encode()) + '\n')
@@ -1416,11 +1416,11 @@ class WorkflowTests(unittest.TestCase):
                 ('bind', dict(bound={'GITHUB_SHA': 'a' * 40})),
                 ('bind', dict(bound={'GITHUB_REF_NAME': 'v0.0.8'})),
                 ('bind', dict(bound={'GITHUB_RUN_ID': '41'})),
-                ('bind', dict(at='record', meddle=remove('piweb-0.10.0-macos-x64.tar.gz'))),
-                ('bind', dict(at='record', meddle=remove('piweb-0.10.0-linux-x64.tar.gz.sha256'))),
-                ('bind', dict(at='record', meddle=rewrite('piweb-0.11.0-linux-x64.tar.gz'))),
-                ('bind', dict(at='bind', meddle=rewrite('piweb-0.10.0-macos-arm64.tar.gz'))),
-                ('bind', dict(at='bind', meddle=rewrite('piweb-0.10.0-macos-arm64.tar.gz.sha256'))),
+                ('bind', dict(at='record', meddle=remove('piweb-0.25.0-macos-x64.tar.gz'))),
+                ('bind', dict(at='record', meddle=remove('piweb-0.25.0-linux-x64.tar.gz.sha256'))),
+                ('bind', dict(at='record', meddle=rewrite('piweb-0.26.0-linux-x64.tar.gz'))),
+                ('bind', dict(at='bind', meddle=rewrite('piweb-0.25.0-macos-arm64.tar.gz'))),
+                ('bind', dict(at='bind', meddle=rewrite('piweb-0.25.0-macos-arm64.tar.gz.sha256'))),
                 ('bind', dict(at='bind', meddle=rewrite('three.tgz'))),
                 ('bind', dict(at='bind', meddle=remove('three.tgz'))),
                 ('bind', dict(at='bind', meddle=rewrite('late.tar.gz')))):

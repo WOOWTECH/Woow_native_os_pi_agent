@@ -175,10 +175,14 @@ fi
 # Fresh preview-mode secrets for the Pi Web tree (docs/OPERATIONS-GOTCHAS.md section 23).
 # A request with `x-prerender-revalidate: <previewModeId>` skips ALL of pi-web's middleware -- the
 # password gate and the Host/Origin checks -- and the id is baked into every published pi-web
-# tree, this install's included (Next 16.4 reads it from .next/server/preview-props.json, which
-# pi-web 0.10.0 never rotates). So the id is replaced before EVERY start, on both launch paths
-# below: the Omnigent launcher shim and the direct start serve the same tree, the one found
-# here. The artifact itself is a pinned, hash-bound build and stays as it is.
+# tree, this install's included (Next >= 16.4 reads it from .next/server/preview-props.json).
+# So the id is replaced before EVERY start, on both launch paths below: the Omnigent launcher
+# shim and the direct start serve the same tree, the one found here. The artifact itself is a
+# pinned, hash-bound build and stays as it is. Pi Web 0.25.0 (bundled since native 0.2.25)
+# rotates the same two files itself, in bin/pi-web.js right before it starts Next (upstream
+# 0f36ef55), and refuses to start when it cannot. This helper is kept as a second, independent
+# guard for this release: it runs first, then Pi Web's own rotation replaces the values again;
+# each accepts the other's files (tests/pi-web-preview-live.mjs, section D).
 #
 # Fail closed, with no switch to turn it off: a server that came up with the published id
 # would be an open door, so when the secrets cannot be rotated nothing is started. Success

@@ -1,5 +1,143 @@
 # Native release preparation
 
+## 0.2.25
+
+Changes from 0.2.24: Pi Web moves from 0.10.0 (`6fcd7d44`) to 0.25.0
+(`167d493f94a52682f70fe63bbc918cd8792886b7`, Next.js 16.5.1, Pi SDK 1.11.0) on
+macOS, Ubuntu/Linux and WSL2 (WSL2 through the Linux artifact), with the two
+plugins whose Pi Web adapters were made again for it and the AI 帳號 patch made
+again on top of them. The repository owner chose this on 2026-12-26 (to 0.25.0
+directly, not to 0.12.0 first; the plugins' patches in this line of work). AI
+agents wrote it and AI agents checked it; no person has read it. The bundled
+Antigravity Runtime `0.1.7-antigravity.1`, the official Runtime catalog,
+Omnigent 0.23.0, Paseo 0.18.1 and Node 22.23.4 (Pi Web 0.25.0 needs >= 22.19.0)
+are unchanged.
+
+- **What users get from upstream** (0.11.0 to 0.25.0, 827 commits; see the
+  upstream release notes): the redesigned sidebar (every project as a folding
+  group, pin, archive, fork from the sidebar), side chat (`/side`), file tree
+  management (rename, delete, new folder, move, undo) and editing text files in
+  place, several terminal tabs per folder, Web cards, stopping a subagent,
+  Korean, Russian and Arabic, and security fixes: pages may only be framed by
+  Pi Web's own origin (`frame-ancestors 'self'`, #1827; `PI_WEB_FRAME_ANCESTORS`
+  names more), `PI_WEB_PASSWORD` no longer reaches the agent's programs and
+  terminals (#1676, #1686, #1693, #1732, #2175), concurrent failed logins are
+  throttled (#1694), and Pi Web rotates its own preview-mode secrets before
+  every start (`cf3ebfb`, `0f36ef55`). **Tool presets are remembered per
+  project** since upstream 0.24.0 (#2206): users choose their tools once more
+  in each project after the upgrade.
+- **Omnigent plugin `0.3.49-antigravity.0` -> `0.3.50-antigravity.0`**
+  (pi-omnigent-plugin #48, draft, head
+  `de9cee994275d04676da3dc1393ec8b2e6469365`; archive
+  `woowtech-pi-omnigent-plugin-0.3.50-antigravity.0.tgz`, sha256
+  `d83203175727e4a476c41e2a049c8bab55c3023f814b20436cba3cc29f8d6daf`, built
+  with `git archive` and `npm pack --ignore-scripts` under `umask 022`, npm
+  10.9.9; the same method gives `881b259a...` for 0.3.49-antigravity.0 at
+  `470f8f3`). Its combined Pi Web adapter is made again on Pi Web 0.25.0
+  (`PIN_OMNIGENT_UI_SHA256` `56e35da1da5404eb0202e449c43d6d892651d2a3e52f93d4c680c5c81db12078`,
+  55 files; it keeps semver 7.8.6 for Pi Web and the SDK and the `npm audit`
+  overrides, drops what upstream fixed, such as its own JSON gzip). Of the
+  plugin source only `bin/install-ui.mjs` and `src/ui-retention.mjs` changed
+  (the Pi Web version they name; the kit calls neither), so the four plugin
+  patch scripts list 0.3.50-antigravity.0 with the same anchors.
+- **Agent Connect `0.1.32-antigravity.0` -> `0.1.33-antigravity.0`**
+  (pi-paseo-plugin #36, draft, frozen head
+  `cad9dfec8048f7066e47bae652f632a0be9166c1`; archive
+  `woowtech-pi-paseo-0.1.33-antigravity.0.tgz`, sha256
+  `d7d8009d42aebdc4d994ee8644be0440c44261101a30daa9e7297e08f9dc12da`, built
+  the same way). Its `host/adapter.patch` (`32bc3ffd...`) is made again on Pi
+  Web 0.25.0, and `/paseo/setup` opens Settings › Plugins once. Its runtime
+  lock and revision `0.18.1-r1-650ff47586d4` are unchanged, so a running
+  daemon is not asked to restart.
+- **AI 帳號 patch** (`rootfs/pi-web/native-ai-accounts.patch`,
+  `PIN_AI_ACCOUNTS_PATCH_SHA256`
+  `d798b730a088b07b2edb112afa86ea05425b915052a10459f1f977ccc1b95dcd`, was
+  `2c00d92b...`). Made again on the new combined adapter: the four new files are
+  unchanged, the tab's icon moved to `components/SettingsSectionIcon.tsx`, the
+  other hunks follow the new files. One change beyond the reviewed draft
+  (`6f03f429...`): Pi Web 0.25.0's `proxy.ts` sets `frame-ancestors 'self'` on
+  every page answer, which replaced the AI page server's own, stricter
+  Content-Security-Policy; the patch leaves the framing headers off for a
+  request that goes on to the `/ai-accounts` routes and keeps them on their
+  refusals and redirects (docs/AI-ACCOUNTS.md).
+- **Installer.**
+  - CJK path patch: Pi SDK 1.11.0 keeps U+3000 and the other Unicode spaces
+    as written and reads the written path first. `fix-unicode-space-paths.mjs`
+    recognises that `path-utils.js`, leaves it alone and says `upstream already
+    fixed`; the `piweb` stage logs that and **stops on any failure of the
+    patcher** (up to 0.2.24 a failure was not noticed: `... && log` under
+    `set -e`, and the patcher would have failed silently on SDK 1.11).
+  - `rootfs/bin/pi-agent-env.sh` sets `PI_WEB_SKIP_VERSION_CHECK=1` (Pi Web's
+    "new version" notice, which pointed at npm; an explicit value wins).
+  - The `pi-web` wrapper of the `wire` stage refuses `pi-web update` (new in Pi
+    Web 0.25.0; it would install an unpatched Pi Web from npm) with the kit's
+    way to update, and passes every other command through.
+  - Preview-mode secrets: Pi Web 0.25.0 rotates both files itself and fails
+    closed. `pi-web-rotate-preview.mjs` stays as a second guard for this
+    release and runs first; the two accept each other's files and both refuse
+    a file they cannot use (docs/OPERATIONS-GOTCHAS.md section 23).
+  - Build checks: Next 16.5 keeps the `.next/server/app/**` layout of 16.4
+    (checked on the build of this release). Both the source build and the
+    prebuilt route now also require `.next/server/app/api/omnigent/route.js`
+    (the prebuilt route did not), `.next/server/preview-props.json` (Pi Web
+    0.25.0 does not start without it) and `.next/prerender-manifest.json`.
+  - Disk plan (`lib/common.sh`): the Pi Web tree is 779 MiB (713 before), the
+    linux-x64 archive 200 MiB (about 300 before); a fresh install is counted
+    at 5839 MiB with Antigravity, 5206 without, an update over 0.2.18 at
+    4103 MiB, a re-run with a source build at 2229 MiB.
+- **Tests and CI.** New `tests/pi-sdk-cjk-paths.mjs` (the SDK's own write,
+    read and edit tools on U+3000 names, the read fallback, and the patcher's
+    "upstream already fixed" on the SDK's file; run in deployment-ci on the Pi
+    Web + combined tree and on both Mac runners); `tests/cli-wrappers.sh`
+    section F (`PI_WEB_SKIP_VERSION_CHECK=1` reaches Pi Web, the wrapper from
+    `install.sh` refuses `update` and passes the rest);
+    `tests/pi-web-preview-live.mjs` section D (the two rotations one after the
+    other on a real tree); `tests/ai-accounts-piweb-live.mjs` checks that a
+    refusal on `/ai-accounts` carries the framing headers while the page keeps
+    its own policy. The fixtures that named 0.10.0, `6fcd7d44` or the old
+    plugin and Agent Connect follow; the CI steps say Pi Web 0.25.0.
+- **Upgrade from 0.2.24.** Rerun `./install.sh` from the 0.2.25 checkout with
+  the 0.2.25 Pi Web artifact (`piweb-0.25.0-<platform>.tar.gz`; the installer
+  refuses the 0.2.24 artifact, whose receipt names another Pi Web and other
+  packages). Logins, sessions, settings and the Antigravity Runtime are kept.
+  Then **restart Pi Web once** (`pi-agent restart`, from a terminal on that
+  machine): the restart ends the conversations running at that moment.
+  Nothing of Agent Connect or the Omnigent host has to be restarted for the
+  plugins themselves. Keep a copy of `$PI_AGENT_HOME/data` from before.
+- **Way back.** Reinstall from the v0.2.24 tag with its own Pi Web artifact
+  (`piweb-0.10.0-*`) and restart Pi Web once. Pi Web 0.25.0 leaves
+  `data/pi-web-run/` and `data/pi-web-session-state.json` behind (0.10.0 does
+  not read them) and has rewritten some keys of `data/settings.json`
+  (`steeringMode`, `followUpMode`, `httpProxy`, `notices.*`,
+  `showCacheMissNotices`); whether 0.10.0 reads them without trouble was not
+  tried, so put the copy of `data/` back if anything looks wrong.
+
+### Before tagging 0.2.25
+
+- pi-omnigent-plugin #48 and pi-paseo-plugin #36 must be merged into their
+  `main`. If either is squash-merged, the commit on `main` replaces the head
+  named above in `PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT` (`lib/pins.sh`), in the
+  `sourceCommit` of its row in `candidate-packages/manifest.json`, and, for
+  Agent Connect, in the combined adapter's `draftProvenance` (a new plugin
+  build if that changes); pack each again from the commit on `main` (`git
+  archive`, `npm pack --ignore-scripts`, `umask 022`) and compare the sha256
+  with `candidate-packages/manifest.json` and `lib/pins.sh`; recompute the pin
+  chain after any change.
+- The repository owner's acceptance sentence for 0.2.25 must be in
+  [the review record](OWNED-DRAFT-AUTHORITY-REVIEW.md), with the classification
+  `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and the review files frozen again.
+  Until then the owned Ubuntu run and `release` refuse this source. Keep the
+  existing review and CI requirements. The tag must have the same tree as the
+  reviewed and tested pull request head.
+- The release workflow builds the three Pi Web artifacts again
+  (`piweb-0.25.0-{linux-x64,macos-arm64,macos-x64}`) and runs
+  `tests/pi-web-preview-live.mjs` on each. The Mac trees carry more Mach-O
+  files than 0.10.0 (`@next/safe-image-optimization-darwin-*`, sharp 0.35.6):
+  sign them again on the signing Mac before a pkg.
+- Real-host acceptance: a throwaway Ubuntu x64 first, then the hosts of the
+  upgrade list one at a time, and a Mac; WSL2 has no real-host evidence
+  (`realWSL2Acceptance` stays false).
+
 ## 0.2.24
 
 Changes from 0.2.23: one opt-in command for the speech models that earlier

@@ -13,6 +13,9 @@
 #      Omnigent host it launches and the Paseo daemon inherit; a value the caller set wins
 #
 #   E  the sync fails: the CLI (here also pi) starts all the same, also where nobody can read the message about it
+#   F  Pi Web 0.25.0 (native 0.2.25): pi-web-start.sh hands Pi Web PI_WEB_SKIP_VERSION_CHECK=1 (an explicit value wins), and
+#      the pi-web wrapper that install.sh writes refuses `pi-web update` (exit 1, the kit's update path, Pi Web not
+#      started) and hands every other command to Pi Web unchanged
 #
 #   tests/cli-wrappers.sh
 #   PI_TEST_CLAUDE=... PI_TEST_CODEX=... PI_TEST_PI=... PI_TEST_ENV=... tests/cli-wrappers.sh   older copies: expect failures, that is the check
@@ -52,7 +55,7 @@ cat > "$PA/node/bin/node" <<EOF
 #!/bin/bash
 printf '%s\n' "\$1" >> "$NODE_LOG"
 case "\$1" in
-  */pi-web.js) echo "pi-web DISABLE_AUTOUPDATER=\${DISABLE_AUTOUPDATER-unset}"; echo "pi-web PI_PASEO_BLOCK_LEGACY_PI_INSTALL=\${PI_PASEO_BLOCK_LEGACY_PI_INSTALL-unset}"; echo "AGY=\$(command -v agy || :)"; echo "SESSION_HOME=\${PI_AGENT_SESSION_HOME-unset}" ;;
+  */pi-web.js) echo "pi-web DISABLE_AUTOUPDATER=\${DISABLE_AUTOUPDATER-unset}"; echo "pi-web PI_PASEO_BLOCK_LEGACY_PI_INSTALL=\${PI_PASEO_BLOCK_LEGACY_PI_INSTALL-unset}"; echo "pi-web PI_WEB_SKIP_VERSION_CHECK=\${PI_WEB_SKIP_VERSION_CHECK-unset}"; shift; echo "pi-web ARGS=\$*"; echo "AGY=\$(command -v agy || :)"; echo "SESSION_HOME=\${PI_AGENT_SESSION_HOME-unset}" ;;
   */cli.mjs) echo "pi-paseo PI_PASEO_BLOCK_LEGACY_PI_INSTALL=\${PI_PASEO_BLOCK_LEGACY_PI_INSTALL-unset}" ;;
   */pi-agent-share-state.mjs|*/pi-agent-shared-session.mjs) [ ! -e "$W/sync-fails" ] || exit 1 ;;
   */pi-coding-agent/dist/cli.js) shift; echo "ARGS=\$*"; echo "DISABLE_AUTOUPDATER=\${DISABLE_AUTOUPDATER-unset}" ;;
@@ -142,6 +145,38 @@ rm "$PA/bin/agy"
 out="$(env -i HOME="$REAL_HOME" PATH=/usr/bin:/bin TMPDIR="$W" PI_AGENT_HOME="$PA" PI_AGENT_SESSION_HOME="$REAL_HOME" /bin/bash "$PA/bin/pi-web-start.sh" 2>&1)"
 [ "$(field "$out" AGY)" = "$PA/home/.local/bin/agy" ] && ok "without managed agy the scoped command remains usable" || no "scoped agy fallback" "$out"
 [ -x "$REAL_HOME/.local/bin/agy" ] && ok "the real HOME command is preserved" || no "real HOME command was changed"
+
+echo "== F. Pi Web 0.25.0: its update notice is off, and \`pi-web update\` is refused by the installed wrapper"
+mv "$PA/home/.local/bin/pi-web" "$W/shim-of-D" # the direct launch, where the fake node sees Pi Web's environment
+out="$(env -i HOME="$REAL_HOME" PATH=/usr/bin:/bin TMPDIR="$W" PI_AGENT_HOME="$PA" /bin/bash "$PA/bin/pi-web-start.sh" 2>&1)"
+case "$out" in *"pi-web PI_WEB_SKIP_VERSION_CHECK=1"*) ok "pi-web-start.sh starts Pi Web with PI_WEB_SKIP_VERSION_CHECK=1 (no npm update notice)" ;; *) no "PI_WEB_SKIP_VERSION_CHECK=1 reaches Pi Web" "$out" ;; esac
+out="$(env -i HOME="$REAL_HOME" PATH=/usr/bin:/bin TMPDIR="$W" PI_AGENT_HOME="$PA" PI_WEB_SKIP_VERSION_CHECK=0 /bin/bash "$PA/bin/pi-web-start.sh" 2>&1)"
+case "$out" in *"pi-web PI_WEB_SKIP_VERSION_CHECK=0"*) ok "an explicit PI_WEB_SKIP_VERSION_CHECK wins" ;; *) no "an explicit PI_WEB_SKIP_VERSION_CHECK wins" "$out" ;; esac
+# The wrapper exactly as install.sh (stage wire) writes it.
+INSTALLER="${PI_TEST_INSTALLER:-$HERE/install.sh}"
+sed -n "/^    cat > \"\$PA_BIN_DIR\/pi-web\" <<'WRAP'\$/,/^WRAP\$/p" "$INSTALLER" | sed '1d;$d' > "$PA/bin/pi-web"
+chmod 755 "$PA/bin/pi-web"
+if grep -q 'pi-web.js' "$PA/bin/pi-web"; then ok "the pi-web wrapper is found in install.sh"; else no "the pi-web wrapper is found in install.sh" "$INSTALLER"; fi
+for args in "update" "update --check" "update -h"; do
+  : > "$NODE_LOG"
+  # shellcheck disable=SC2086
+  out="$(env -i HOME="$REAL_HOME" PATH=/usr/bin:/bin PI_AGENT_HOME="$PA" "$PA/bin/pi-web" $args 2>"$W/stderr")"; rc=$?
+  if [ "$rc" = 1 ] && [ -z "$out" ] && [ ! -s "$NODE_LOG" ] && grep -q 'pi-web update is turned off in Pi Agent' "$W/stderr" && grep -q 'install.sh' "$W/stderr"; then
+    ok "pi-web $args: refused with exit 1 and the kit's update path on stderr; Pi Web is not started"
+  else
+    no "pi-web $args: refused" "rc=$rc out='$out' node='$(cat "$NODE_LOG")' stderr='$(cat "$W/stderr")'"
+  fi
+done
+for args in "" "status" "stop --port 30141" "version"; do
+  : > "$NODE_LOG"
+  # shellcheck disable=SC2086
+  out="$(env -i HOME="$REAL_HOME" PATH=/usr/bin:/bin PI_AGENT_HOME="$PA" "$PA/bin/pi-web" $args 2>&1)"; rc=$?
+  if [ "$rc" = 0 ] && grep -q '/pi-web.js$' "$NODE_LOG" && case "$out" in *"pi-web ARGS=$args"*) true ;; *) false ;; esac; then
+    ok "pi-web ${args:-(no arguments)}: handed to Pi Web unchanged"
+  else
+    no "pi-web ${args:-(no arguments)}: handed to Pi Web" "rc=$rc out='$out' node='$(cat "$NODE_LOG")'"
+  fi
+done
 
 echo "== E. the CLI starts although the sync fails"
 cp "$PI_W" "$PA/bin/pi"; : > "$PA/bin/pi-agent-shared-session.mjs"

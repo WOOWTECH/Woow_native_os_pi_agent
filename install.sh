@@ -484,16 +484,26 @@ piweb_postbuild() {
   local w="$PA_PIWEB_DIR/lib/node_modules/@agegr/pi-web"
   # CJK path patch against the installed pi-coding-agent tool layer. Idempotent:
   # the patcher marks what it edits and skips anything already marked, so
-  # running it over an artifact that was patched at build time is safe.
+  # running it over an artifact that was patched at build time is safe. Pi SDK
+  # 1.11 (Pi Web 0.25.0) has the fix itself: the patcher recognises that file,
+  # leaves it as it is and says so in one line ("upstream already fixed").
+  # Up to 0.2.24 a failure of the patcher was not noticed (`... && log` under
+  # set -e); an unrecognised shape now stops the stage, as the patcher's own
+  # header always meant: a refactor upstream must not drop the fix silently.
   if [ -f "$HERE/rootfs/bin/fix-unicode-space-paths.mjs" ]; then
     # No mapfile here: macOS ships bash 3.2, which does not have it. find | xargs
     # carries the same NUL-delimited list to the patcher on both platforms.
-    local found
+    local found cjk_out cjk_rc=0
     found="$(find "$w" -path '*@earendil-works/*/dist/*/tools/path-utils.js' -print 2>/dev/null | wc -l | tr -d ' ')"
     if [ "${found:-0}" -ge 1 ]; then
-      find "$w" -path '*@earendil-works/*/dist/*/tools/path-utils.js' -print0 2>/dev/null \
-        | xargs -0 "$PA_NODE_DIR/bin/node" "$HERE/rootfs/bin/fix-unicode-space-paths.mjs" \
-        && log "CJK path patch applied ($found file(s))"
+      cjk_out="$(find "$w" -path '*@earendil-works/*/dist/*/tools/path-utils.js' -print0 2>/dev/null \
+        | xargs -0 "$PA_NODE_DIR/bin/node" "$HERE/rootfs/bin/fix-unicode-space-paths.mjs" 2>&1)" || cjk_rc=$?
+      printf '%s\n' "$cjk_out" | while IFS= read -r line; do log "$line"; done
+      [ "$cjk_rc" -eq 0 ] || die "CJK path patch failed on $found file(s) (exit $cjk_rc): an SDK path-utils.js has a shape the patcher does not know; re-verify the fix (rootfs/bin/fix-unicode-space-paths.mjs) before installing this tree"
+      case "$cjk_out" in
+        *"upstream already fixed"*) log "CJK path patch: the installed Pi SDK already keeps U+3000 and other Unicode spaces as written ($found file(s) checked)" ;;
+        *) log "CJK path patch applied ($found file(s))" ;;
+      esac
     else
       warn "CJK path-utils.js not found; skipping CJK patch (upstream layout may have changed)"
     fi
@@ -563,9 +573,12 @@ piweb_from_artifact() {
   [ "$tarball" = "$PA_TMP_DIR/piweb-artifact.tar.gz" ] && rm -f "$tarball"
 
   # The same assertion the source build makes: the settings routes must exist,
-  # or the Omnigent/Paseo tabs silently will not be there.
+  # or the Omnigent/Paseo tabs silently will not be there. Next 16.5 (Pi Web
+  # 0.25.0) keeps the .next/server/app/** layout of 16.4 (checked on the 0.2.25
+  # build). server/preview-props.json must be there too: Pi Web 0.25.0 refuses
+  # to start without it (bin/rotate-preview-secrets.js).
   local w="$PA_PIWEB_DIR/lib/node_modules/@agegr/pi-web"
-  for f in .next/BUILD_ID .next/server/app/omnigent/page.js .next/server/app/paseo/setup/page.js .next/server/app/ai-accounts/route.js .next/server/app/api/ai-accounts/route.js; do
+  for f in .next/BUILD_ID .next/server/app/omnigent/page.js .next/server/app/paseo/setup/page.js .next/server/app/api/omnigent/route.js .next/server/app/ai-accounts/route.js .next/server/app/api/ai-accounts/route.js .next/server/preview-props.json .next/prerender-manifest.json; do
     [ -e "$w/$f" ] || die "prebuilt pi-web is missing $f — rebuild the artifact"
   done
   log "prebuilt pi-web installed"
@@ -612,7 +625,10 @@ stage_piweb() {
     log "npm run build (Next.js) — $workers worker(s), ${heap}MiB heap cap (host has $(pa_ram_mib)MiB RAM)"
     NEXT_TELEMETRY_DISABLED=1 CIRCLE_NODE_TOTAL="$workers" \
       NODE_OPTIONS="--max-old-space-size=$heap" PA_NPM run build
-    for f in .next/BUILD_ID .next/server/app/omnigent/page.js .next/server/app/paseo/setup/page.js .next/server/app/api/omnigent/route.js .next/server/app/ai-accounts/route.js .next/server/app/api/ai-accounts/route.js; do
+    # Next 16.5 (Pi Web 0.25.0) keeps the .next/server/app/** layout of 16.4. The two preview-mode files are
+    # what Pi Web's own rotation and pi-web-rotate-preview.mjs rewrite at every start; Pi Web refuses to start
+    # without server/preview-props.json, so a build without it is stopped here and not at the first start.
+    for f in .next/BUILD_ID .next/server/app/omnigent/page.js .next/server/app/paseo/setup/page.js .next/server/app/api/omnigent/route.js .next/server/app/ai-accounts/route.js .next/server/app/api/ai-accounts/route.js .next/server/preview-props.json .next/prerender-manifest.json; do
       [ -e "$f" ] || die "expected built artifact missing: $f (settings routes did not compile)"
     done
     log "settings routes compiled (omnigent + paseo pages present)"
@@ -1085,10 +1101,20 @@ stage_wire() {
   # engine actually get models + pass verification. Mirrors the container's
   # /usr/local/bin/pi-web.
   if [ -d "$PA_PIWEB_DIR" ]; then
+    # Pi Web 0.25.0 has `pi-web update`, which installs the newest @agegr/pi-web from npm. This tree is not that
+    # package: it is built from a pinned commit with the Omnigent, Agent Connect and AI 帳號 patches, and bound to this
+    # release. Upstream's update refuses a tree that is not a global npm install but then tells the user to run
+    # `npm install -g @agegr/pi-web@latest`, which would put an unpatched Pi Web next to this one. The wrapper refuses
+    # `update` itself and names the kit's way (README, "Install"). Every other command and a bare
+    # start (the Omnigent launcher's realWeb) go to Pi Web unchanged.
     cat > "$PA_BIN_DIR/pi-web" <<'WRAP'
 #!/bin/bash
 SELF="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"
 : "${PI_AGENT_HOME:=$(dirname "$SELF")}"
+if [ "${1:-}" = update ]; then
+  echo "pi-web update is turned off in Pi Agent: this Pi Web is built and pinned by the Pi Agent installer (with the Omnigent, Agent Connect and AI accounts patches), and npm's @agegr/pi-web would replace none of it. To update Pi Agent, run ./install.sh from the checkout of a newer Pi Agent release with its own Pi Web artifact (README, \"Install\")." >&2
+  exit 1
+fi
 exec "$PI_AGENT_HOME/node/bin/node" "$PI_AGENT_HOME/piweb/lib/node_modules/@agegr/pi-web/bin/pi-web.js" "$@"
 WRAP
     chmod +x "$PA_BIN_DIR/pi-web"

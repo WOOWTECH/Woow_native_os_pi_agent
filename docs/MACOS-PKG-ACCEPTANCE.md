@@ -6,6 +6,12 @@ fixes. Feature branch: `feat/installer-macos-20261114`. Candidate version is
 passed as `PI_AGENT_VERSION=0.3.0-rc.8`; no VERSION change, tag, release workflow
 or public upload is part of this work.
 
+> **Native 0.2.25 (Pi Web 0.25.0).** This page is the record of the 0.3.0-rc.8 handoff and keeps its
+> 0.10.0 names and hashes. From 0.2.25 the Mac assets are `piweb-0.25.0-macos-{arm64,x64}.tar.gz` (ref
+> `167d493f94a52682f70fe63bbc918cd8792886b7`), and their Mach-O inventory is larger: Next 16.5 brings the optional
+> `@next/safe-image-optimization-darwin-*` packages and sharp moves to 0.35.6. The signing helper signs every
+> Mach-O it finds, so nothing in it is pinned to a count; the signed 0.25.0 trees have not been made or checked yet.
+
 ## Build on each native architecture
 
 The tmux builder runs its output, so use a native arm64 Mac for arm64 and an

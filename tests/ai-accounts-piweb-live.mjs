@@ -1,4 +1,4 @@
-// Settings › AI 帳號 in a real Pi Web 0.10.0 built with the combined adapter and rootfs/pi-web/native-ai-accounts.patch.
+// Settings › AI 帳號 in a real Pi Web 0.25.0 built with the combined adapter and rootfs/pi-web/native-ai-accounts.patch.
 //   PIWEB_TREE=<built @agegr/pi-web package folder> node --test tests/ai-accounts-piweb-live.mjs
 // Each test starts that build on a free loopback port with an install folder of its own (tests/ai-accounts-piweb-harness.mjs)
 // and stops it again. Without PIWEB_TREE the run fails: CI builds the tree first (deployment-ci, job ai-accounts).
@@ -35,7 +35,13 @@ test('page and API through Pi Web: Host, Origin and token are checked; logins sa
   for (const file of ['app.js', 'style.css']) assert.equal((await get(f.port, `/ai-accounts/${file}`)).status, 200, file);
   assert.equal((await get(f.port, '/ai-accounts/index.html')).status, 404);
   // A name that is not loopback, an IP or configured: refused by proxy.ts before anything is forwarded.
-  assert.equal((await get(f.port, '/ai-accounts', { headers: { host: 'attacker.example' } })).status, 403);
+  const refused = await get(f.port, '/ai-accounts', { headers: { host: 'attacker.example' } });
+  assert.equal(refused.status, 403);
+  // Pi Web >= 0.19 frames its page answers (proxy.ts, lib/frame-ancestors.ts). A refusal still gets that; the page
+  // itself (above) keeps the page server's own, stricter policy, which a header set by proxy.ts would replace.
+  assert.equal(refused.headers['content-security-policy'], "frame-ancestors 'self'");
+  assert.equal(refused.headers['x-frame-options'], 'SAMEORIGIN');
+  assert.equal(page.headers['x-frame-options'], undefined);
   assert.equal((await get(f.port, '/api/ai-accounts', { headers: { host: 'attacker.example' } })).status, 403);
   // No token: 403 from the page server. Cross-site: 403 from Pi Web.
   const bare = await get(f.port, '/api/ai-accounts');

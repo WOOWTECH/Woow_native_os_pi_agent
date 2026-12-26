@@ -310,12 +310,16 @@ pa_disk_stage() {
     fetch:new:*)             echo "7 15 the two plugins" ;;
     fetch:again:*)           echo "0 15 the two plugins" ;;
     # Source build: dependencies with the dev ones, then .next/cache, before they are dropped (about 1.6 GB at
-    # most); the finished tree is 713 and npm keeps about 190 of what it downloaded. Prebuilt: the archive (300)
-    # next to the unpacked tree (713), over an existing install the old tree stays until the new one is in.
-    piweb:new:source)        echo "900 900 Pi Web (built from source)" ;;
-    piweb:again:source)      echo "100 1500 Pi Web (built next to the old one)" ;;
-    piweb:new:artifact)      echo "713 300 Pi Web (prebuilt)" ;;
-    piweb:again:artifact)    echo "0 1013 Pi Web (prebuilt, next to the old one)" ;;
+    # most); the finished tree is 779 and npm keeps about 190 of what it downloaded. Prebuilt: the archive (200 for
+    # linux-x64; 300 is kept for the Mac archives, which were not measured) next to the unpacked tree (779), over an
+    # existing install the old tree stays until the new one is in.
+    # Measured for Pi Web 0.25.0 with the combined adapter on linux-x64 (native 0.2.25): node_modules with the dev
+    # dependencies 1055 MiB, .next/cache 472, the pruned tree 779 (node_modules 704, .next 46), the archive 200;
+    # Pi Web 0.10.0 had 713 and an archive of about 300 (macOS sizes of 0.25.0 not measured).
+    piweb:new:source)        echo "970 900 Pi Web (built from source)" ;;
+    piweb:again:source)      echo "170 1600 Pi Web (built next to the old one)" ;;
+    piweb:new:artifact)      echo "780 300 Pi Web (prebuilt)" ;;
+    piweb:again:artifact)    echo "70 1080 Pi Web (prebuilt, next to the old one)" ;;
     # claude 292 + codex 401, and npm's cache (about 210). Over an install npm swaps one package tree at a time.
     clis:new:*)              echo "900 0 Claude Code and Codex" ;;
     clis:again:*)            echo "100 300 Claude Code and Codex" ;;
