@@ -22,6 +22,42 @@ acceptance require separate host evidence.
 | **macOS** (Intel x86_64, 13.7 + 15.4 verified) | ✅ installs end to end with no compiler, Omnigent dependencies complete · since v0.2.5 · see [`docs/MACOS.md`](docs/MACOS.md#intel-macs-x86_64) |
 | **Windows (WSL2)** | ⏳ reuses the Linux path |
 
+**0.2.26 adds the controls of upstream Pi Web's desktop app to Pi Agent's own
+service, on macOS, Ubuntu and WSL2** (the Mac menu-bar app and the Windows tray
+come later and will use them). `pi-agent port 30142` changes Pi Web's port and
+keeps it: a reinstall or an upgrade no longer puts it back to 30141, and a port
+that another program holds (for example upstream's Pi Web desktop app, which
+also uses 30141) is refused with a free one suggested, and makes the service
+stop with a plain message instead of restarting every few seconds.
+`pi-agent remote on` lets other devices on your network (a phone, a tablet,
+another computer) open Pi Web, behind a password you set with `pi-agent remote
+password`; **it is off by default**, the password is kept in a file only you
+can read, every browser then signs in (this machine's too), and the connection
+is plain HTTP, so turn it on only on a network you trust or over a VPN: whoever
+has the password can run commands on this machine. It needs Pi Web 0.25 (Pi
+Agent 0.2.25 or later) and is **not available on WSL2 yet** (localhost only).
+`pi-agent update-check` tells you whether a newer Pi Agent is out and how to
+update; it never downloads or installs anything itself (upstream's
+self-updater would replace the patched Pi Web). `pi-agent open` also opens the
+Windows browser from WSL2. On an Ubuntu desktop the installer adds **Pi Agent**
+to the applications menu (it opens Pi Web in the browser), and `pi-agent
+autostart on|off` chooses whether the Pi Web service starts by itself (no
+browser opens at login). A new port or a change of remote access takes effect
+when Pi Web restarts, which ends the conversations that are running in it: the
+commands ask first (or take `--restart` / `--no-restart`) and never restart
+from inside Pi Agent; run the restart from a terminal on that machine. Upgrade
+from 0.2.25: run `./install.sh` from the 0.2.26 checkout with the 0.2.26 Pi
+Web artifact, then restart Pi Web once from a terminal (`pi-agent restart`).
+Pi Web itself (0.25.0), the plugins and the AI 帳號 patch are those of 0.2.25.
+See [`docs/DESKTOP-CONTROLS.md`](docs/DESKTOP-CONTROLS.md) and the
+[release notes](docs/RELEASE-PREPARATION.md#0226).
+
+白話摘要：
+
+- `pi-agent port` 換 Pi Web 的 port，重裝或升級都會保留；`pi-agent remote on` 讓同網路的其他裝置用密碼連進來（預設關閉，WSL2 還不能用）。
+- `pi-agent update-check` 只告訴你有沒有新版、怎麼更新，不會自己下載；Ubuntu 桌面會多一個「Pi Agent」選單圖示，`pi-agent autostart off` 關掉之後重裝也會維持關閉。
+- 換 port 或開關遠端連線都要重新啟動 Pi Web 才生效，重啟會中斷正在進行的對話，請在那台電腦的終端機執行。
+
 **0.2.25 moves Pi Web from 0.10.0 to 0.25.0** (upstream `167d493`, Next.js
 16.5.1, Pi SDK 1.11.0), on macOS, Ubuntu/Linux and WSL2, with the Omnigent
 plugin `0.3.50-antigravity.0` and Agent Connect `0.1.33-antigravity.0`, whose
@@ -223,21 +259,21 @@ defers the replacement by itself when its own room is not there).
 Check out the source that matches the release:
 
 ```bash
-git clone --branch v0.2.25 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.26 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
 ```
 
 Then run the command for your Mac. **Apple silicon (arm64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.25/piweb-0.25.0-macos-arm64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.26/piweb-0.25.0-macos-arm64.tar.gz \
   ./install.sh
 ```
 
 **Intel (x64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.25/piweb-0.25.0-macos-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.26/piweb-0.25.0-macos-x64.tar.gz \
   ./install.sh
 ```
 
@@ -258,9 +294,9 @@ full toolchain. Releases ship that tree prebuilt per platform, so no compiler is
 needed and the build disappears entirely.
 
 ```bash
-git clone --branch v0.2.25 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.26 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.25/piweb-0.25.0-linux-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.26/piweb-0.25.0-linux-x64.tar.gz \
   ./install.sh
 ```
 
@@ -283,7 +319,10 @@ of 0.25.0 have not been measured, those of 0.10.0 were 136 MB). A local file pat
 works too.
 
 - **Port 30141 already taken** — for example by an earlier pi-agent you want to
-  keep running while you try this one: prefix `PI_WEB_PORT=30142`.
+  keep running while you try this one, or by upstream's Pi Web desktop app:
+  prefix `PI_WEB_PORT=30142`, or change it later with `pi-agent port 30142`.
+  The port is saved in `$PI_AGENT_HOME/pi-web-port` and kept by every later
+  install and upgrade.
 - **Replacing a pi-agent your Omnigent conversations already use** — they expect
   your own MCP servers, plugins, git identity and keys; see
   [`docs/SESSION-HOME.md`](docs/SESSION-HOME.md) and, for the host name that
@@ -523,13 +562,20 @@ commands above.
 
 ```bash
 pi-agent start | stop | restart | status | logs | open | url
+pi-agent port [<1024-65535>] [--restart|--no-restart]   # show or change Pi Web's port (kept across installs)
+pi-agent remote status | password [--stdin] | on | off  # access from other devices: off by default, password, not on WSL2
+pi-agent update-check [--json]           # is there a newer Pi Agent, and how to update (downloads nothing)
+pi-agent desktop install | remove | status   # Linux desktops: Pi Agent in the applications menu
+pi-agent autostart on | off | status     # Linux/WSL2: whether the Pi Web service starts by itself
 pi-agent doctor [--json]                 # read-only: Omnigent host, conversation folders, leftover speech models
 pi-agent prune-speech-models [--dry-run] [--yes]   # opt-in: remove leftover Paseo speech models (dictation off only)
 pi-agent-host-name check | set NAME     # the name this install's Omnigent host registers under
 ```
 
 pi-web serves on `http://127.0.0.1:30141` (localhost only by default; it already
-satisfies pi-web's Host/Origin trust guard, so there is no nginx shim).
+satisfies pi-web's Host/Origin trust guard, so there is no nginx shim). The port
+and access from other devices are described in
+[`docs/DESKTOP-CONTROLS.md`](docs/DESKTOP-CONTROLS.md).
 
 ### 語音聽寫 (voice dictation)
 

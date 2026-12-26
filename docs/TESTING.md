@@ -1,5 +1,42 @@
 # Testing / QA
 
+## 0.2.26: desktop controls (port, access from other devices, update check) and the Linux applications-menu entry
+
+On one Linux x64 host (a container on a shared machine: Node 22, `umask 022`, a `TMPDIR` that is not setgid, no `xz`,
+no `desktop-file-validate`, no `systemctl`, and a program of the machine already listening on 127.0.0.1:30141), every
+build, server and suite alone under a memory, time, process and file-size guard (6 GiB, 50 minutes, 384 processes,
+300 MiB per file), on the change and its pin chain (`DRAFT_SOURCE_ONLY`; the commit after it adds this record and
+refreezes the review files). Listeners on a non-loopback address only on random high ports, with throwaway passwords,
+for seconds.
+
+| What | Result |
+|---|---|
+| `tests/desktop-controls.sh` (new; stand-in systemctl, loginctl, openers and Pi Web; real node for the port probe and the preview helper) | 101 passed (sections A-I) after the review fixes, 1 SKIP (`desktop-file-validate` not installed here; CI installs it and sets `DESKTOP_FILE_VALIDATE_REQUIRED=1`) |
+| the same test against the code of the first review round (`f87c3dc`: its `install.sh` and `rootfs/bin`, this round's tests) | 11 fail, each a review finding: a reinstall re-enabled autostart that was off (3), an inherited `PI_WEB_PORT` inside Pi Agent undid `pi-agent port` (3), `remote status` created a probe file in `.next` (1), `%` not written `%%` in `Exec=` (2), the Mac update text named a `.pkg` the release page does not carry (1), `0.25.0-rc.1` counted as 0.25.0 (1) |
+| the same test against the installer of v0.2.25 (its `install.sh` and `lib/pins.sh` in a copy of this tree) | 20 fail, among them "upgrade keeps the port", the saved `PI_WEB_PORT`, the port of a unit from before 0.2.26, `RestartPreventExitStatus=75`, the early refusal of a bad `PI_WEB_PORT` |
+| `tests/remote-access-live.mjs` (new) on the Pi Web 0.25.0 tree of the v0.2.25 release artifact | 3 of 3: remote on (listening only on `0.0.0.0`; the network address and 127.0.0.1 answer 307 to `/login`; login 401 wrong, 200 right; the session opens `/`, `/ai-accounts`; `/api/ai-accounts` and `/api/home` 401 without it, Basic `pi:` 200; the password in no log line), remote off (only `127.0.0.1`, the network address refused, a port saved with `pi-agent port N --no-restart` taken at the next start, the old one refused), a held port (exit 75, the message) |
+| End to end in a temporary `HOME`/`PI_AGENT_HOME`: `./install.sh node fetch piweb shared` from the v0.2.25 tag with the released `piweb-0.25.0-linux-x64.tar.gz`, its own `wire service` with `PI_WEB_PORT` (stand-in systemctl), then this tree's `wire service` without `PI_WEB_PORT`, then real starts of `pi-web-start.sh` (through the Omnigent launcher; Agent Connect and Omnigent activation skipped) | the upgrade kept the port of the v0.2.25 unit (saved and in the new unit); `pi-agent port N` changed file and unit, Pi Web answered on N and not on the old port; a second start on the same port exit 75 "a Pi Web of this install already runs"; `pi-agent port 6000` exit 2; `remote password --stdin` mode 600; `remote on`: listening `0.0.0.0` only, network address 307 `/login`, `/ai-accounts` 307 `/login?next=...`, `/api/home` 401, login 401/200, cookie `/` and `/ai-accounts` 200, Basic 200; the password 0 times in the server log and the unit; `PI_WEB_PASSWORD` only in the launcher, `cli.mjs launch-web`, `pi-web.js` and `next-server`; `remote off`: `127.0.0.1` only, the network address refused (curl exit 7), loopback 200; `update-check` against GitHub: 0.2.25 up to date (`--json` too); `desktop install`/`remove` in the temporary home; every server's process group stopped and checked empty |
+| `installer-rerun.sh` · `pi-web-start-rotation.sh` | 30/30 and 99/99 here, with 127.0.0.1:30141 taken on this machine: since the review fixes both give the service stage and the start a random free `PI_WEB_PORT` (before: 29/30 and 98/99, the busy-port warning and exit 75 on 30141) |
+| `cli-wrappers.sh` · `omnigent-fresh-install.sh` · `pi-wrapper-session-home.sh` · `macos-launch.py` · `session-home-macos.sh` · `test_local_resume.py` · `disk-preflight.sh` · `pi-web-rotate-preview.test.mjs` · `pi-agent-doctor.test.mjs` · `artifact-manifest.test.mjs` | 47 · 29 · 12 · OK · SKIP (macOS only) · 38 OK · 141 · 56 · 49 · 40 |
+| `python3 -B tests/test_owned_ci_authority.py` | 80 run: 1 fail on purpose (the review page has no owner acceptance for 0.2.26) and 1 error from the guard (`test_artifact_512_mib_cap_rejects_sparse_oversize_before_read`, `EFBIG` under the 300 MiB file limit), as for 0.2.25 |
+| `python3 -B tests/test_owned_native_acceptance.py` · custody · `test_owned_custody_*` · lifecycle · reaper | 46 OK · 45 OK · 66 OK · 21 OK · 23 OK |
+| `host-name.sh` · `model-options-hook.sh` · `adopt-logins.sh` · `intel-mac.sh` · `omnigent-upgrade-report.sh` · `node-sha256.sh` · `claude-keychain-item.sh` · `ai-accounts*.test.mjs` | 201 · 66 · 39 · 27 · 44 · pass · 14 · 48 |
+| `omnigent-agy-onboarding-patch.sh` · `omnigent-agy-model-switch-patch.sh` · `omnigent-agy-rpc-port-patch.sh` · `test_omnigent_model_options_patch.py` · `agy-session-helper.test.mjs` · `agy-wrapper-argv0.sh` · `native-maintenance-consumers.test.py` · `test_unshare_omnigent.py` · `macos-artifact-signing.py` · `test_release_packages.py` · `omnigent-pin-consistency.sh` · `plugin-patch-coverage.sh` | 82 · 89 · 119 · 50 OK (4 skipped) · 13 · 10 · 9 OK · 19 OK · 10 OK · 7 OK · pass · pass |
+| `omnigent-agy-instructions-patch.sh` · `omnigent-apply-patches.sh` · `omnigent-patch-composition.sh` | fail here, **line for line the same failures on a worktree of v0.2.25** (no real Omnigent 0.23.0 environment on this host; CI builds it) |
+| `resume-no-proc.sh` | not run: no Python with `httpx` and `yaml` here (CI installs them) |
+
+**The owned-acceptance pin chain.** Refreshed with the tools of the integrator and never by hand (`regen.py installer
+--add rootfs/bin/pi-agent-settings.sh --add rootfs/share/pi-agent/pi-agent.svg --write`, which moves the constants
+`INSTALLER` and `SOURCE_LOCK_SHA`, then `regen.py chain --classification DRAFT_SOURCE_ONLY --write`, then check mode).
+`members.py` was not needed: no bundled archive changed, so the plugin identity and the 46 installed plugin members stay.
+70 installer rows (2 added, 7 changed: `VERSION`, `install.sh`, `lib/pins.sh`, `rootfs/bin/pi-agent`,
+`rootfs/bin/pi-agent-session-home`, `rootfs/bin/pi-agent-session-home-macos`, `rootfs/bin/pi-web-start.sh`); 38 component
+rows. Check mode finds nothing to change. The identities after the last refresh are in the report of this round: a hash
+binds this file.
+
+Not run here: a Mac, WSL2, an Ubuntu desktop session, a real `systemctl --user`, another device on a real network, an
+Omnigent host or Agent Connect daemon while remote access is on.
+
 ## 0.2.25: Pi Web 0.25.0, Omnigent plugin 0.3.50-antigravity.0, Agent Connect 0.1.33-antigravity.0
 
 On one Linux x64 host (Node 22, `umask 022`, a `TMPDIR` that is not setgid,

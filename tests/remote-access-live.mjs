@@ -1,0 +1,195 @@
+#!/usr/bin/env node
+// Access from other devices and the saved port, with the real Pi Web (native 0.2.26, docs/DESKTOP-CONTROLS.md).
+//
+//   PIWEB_TREE=<built Pi Web tree, the folder of bin/pi-web.js> node --test --test-timeout=240000 tests/remote-access-live.mjs
+//
+// A temporary install around that tree (rootfs/bin's start script, settings and preview helper; the AI 帳號 page files),
+// started the way the service starts it (pi-web-start.sh, no PI_WEB_HOSTNAME, no PI_WEB_PASSWORD, the port from the
+// saved file), then asked over HTTP:
+//   remote on   every interface; this machine's network address answers 307 to /login, the login answers 401 to a
+//               wrong password and 200 to the right one, the session cookie opens the page, /ai-accounts and the API,
+//               Basic auth (user pi) opens the API, 127.0.0.1 needs the login too; the password is in no log line
+//   remote off  127.0.0.1 only: the network address refuses the connection; 127.0.0.1 answers without a password; a
+//               port saved with `pi-agent port N --no-restart` is the one Pi Web takes at its next start
+//   busy port   another program on the saved port: pi-web-start.sh exits 75 with a plain message
+// The server listens on every interface only in the first test: a random high port, a throwaway password, for
+// seconds. Every process is started in its own process group and killed with it. Linux and macOS; the check of the
+// listening address reads /proc/net/tcp and runs on Linux only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const tree = process.env.PIWEB_TREE ? path.resolve(process.env.PIWEB_TREE) : '';
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const lan = Object.values(os.networkInterfaces()).flat().find(a => a && a.family === 'IPv4' && !a.internal)?.address;
+
+if (!tree || !fs.existsSync(path.join(tree, 'bin/pi-web.js'))) {
+  test('PIWEB_TREE names a built Pi Web tree', { skip: process.env.CI ? false : 'PIWEB_TREE is not set' }, () => {
+    assert.fail('PIWEB_TREE must name a built Pi Web tree (the folder of bin/pi-web.js)');
+  });
+} else {
+  const freePort = () => new Promise((resolve, reject) => {
+    const s = net.createServer(); s.once('error', reject);
+    s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+  });
+
+  function request(host, port, pathName, { method = 'GET', headers = {}, body } = {}) {
+    return new Promise((resolve, reject) => {
+      const req = http.request({ host, port, path: pathName, method, headers, timeout: 15000 }, res => {
+        let text = ''; res.setEncoding('utf8');
+        res.on('data', c => { if (text.length < 400000) text += c; });
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text }));
+      });
+      req.once('timeout', () => req.destroy(new Error('timeout')));
+      req.once('error', reject);
+      if (body) req.write(body);
+      req.end();
+    });
+  }
+
+  function makeInstall(t) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-remote-live-'));
+    const pa = path.join(root, 'pa');
+    for (const dir of ['bin', 'node/bin', 'data', 'home', 'logs', 'piweb/lib/node_modules/@agegr', 'lib', 'share']) fs.mkdirSync(path.join(pa, dir), { recursive: true });
+    for (const f of ['pi-web-start.sh', 'pi-agent-env.sh', 'pi-agent-settings.sh', 'pi-web-rotate-preview.mjs', 'pi-agent']) {
+      fs.copyFileSync(path.join(repo, 'rootfs/bin', f), path.join(pa, 'bin', f)); fs.chmodSync(path.join(pa, 'bin', f), 0o755);
+    }
+    fs.writeFileSync(path.join(pa, 'bin/pi-agent-share-state.mjs'), '');
+    fs.cpSync(path.join(repo, 'rootfs/lib/pi-ai-accounts'), path.join(pa, 'lib/pi-ai-accounts'), { recursive: true });
+    fs.cpSync(path.join(repo, 'rootfs/share/pi-ai-accounts'), path.join(pa, 'share/pi-ai-accounts'), { recursive: true });
+    fs.symlinkSync(process.execPath, path.join(pa, 'node/bin/node'));
+    fs.symlinkSync(tree, path.join(pa, 'piweb/lib/node_modules/@agegr/pi-web'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    return { root, pa };
+  }
+
+  const servers = new Set();
+  process.on('exit', () => { for (const s of servers) { try { process.kill(-s.child.pid, 'SIGKILL'); } catch {} } });
+
+  async function start(inst, port, extra = {}) {
+    const env = { HOME: path.join(inst.root, 'realhome'), PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, PI_AGENT_HOME: inst.pa,
+      PI_PASEO_SKIP_STARTUP: '1', NEXT_TELEMETRY_DISABLED: '1', TMPDIR: inst.root, LANG: 'C.UTF-8', ...extra };
+    const child = spawn('/bin/bash', [path.join(inst.pa, 'bin/pi-web-start.sh')], { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const s = { child, output: '', exited: null };
+    servers.add(s);
+    child.stdout.on('data', c => { s.output += c; });
+    child.stderr.on('data', c => { s.output += c; });
+    s.done = new Promise(resolve => child.once('exit', (code, signal) => { s.exited = { code, signal }; resolve(s.exited); }));
+    if (extra.__expectExit) return s;
+    const begun = Date.now();
+    for (;;) {
+      if (s.exited) throw new Error(`pi-web-start.sh exited early (${JSON.stringify(s.exited)}):\n${s.output.slice(-3000)}`);
+      try { const r = await request('127.0.0.1', port, '/login'); if (r.status < 500) break; } catch {}
+      if (Date.now() - begun > 90000) throw new Error(`Pi Web did not answer on ${port}:\n${s.output.slice(-3000)}`);
+      await sleep(250);
+    }
+    return s;
+  }
+
+  async function stop(s) {
+    if (!s.exited) {
+      try { process.kill(-s.child.pid, 'SIGTERM'); } catch {}
+      const t = setTimeout(() => { try { process.kill(-s.child.pid, 'SIGKILL'); } catch {} }, 8000);
+      await s.done; clearTimeout(t);
+    }
+    try { process.kill(-s.child.pid, 'SIGKILL'); } catch {}
+    servers.delete(s);
+  }
+
+  // Linux: the local addresses that listen on PORT, from /proc/net/tcp (00000000 is every interface, 0100007F 127.0.0.1).
+  const listening = port => {
+    if (process.platform !== 'linux') return null;
+    const hex = port.toString(16).toUpperCase().padStart(4, '0');
+    return fs.readFileSync('/proc/net/tcp', 'utf8').split('\n').slice(1).map(l => l.trim().split(/\s+/))
+      .filter(f => f[3] === '0A' && f[1]?.endsWith(`:${hex}`)).map(f => f[1].split(':')[0]);
+  };
+
+  const writeSettings = (inst, { port, remote, password }) => {
+    if (port) fs.writeFileSync(path.join(inst.pa, 'pi-web-port'), `${port}\n`);
+    const remoteFile = path.join(inst.pa, 'remote-access');
+    if (remote) fs.writeFileSync(remoteFile, 'on\n'); else fs.rmSync(remoteFile, { force: true });
+    if (password) {
+      const file = path.join(inst.pa, 'remote-access-password');
+      fs.writeFileSync(file, password, { mode: 0o600 }); fs.chmodSync(file, 0o600);
+    }
+  };
+
+  test('remote on: every interface, and every browser needs the password', { skip: lan ? false : 'no network address on this machine' }, async t => {
+    const inst = makeInstall(t);
+    const port = await freePort();
+    const password = `throwaway-${crypto.randomBytes(9).toString('hex')}`;
+    writeSettings(inst, { port, remote: true, password });
+    const s = await start(inst, port);
+    t.after(() => stop(s));
+    assert.match(s.output, /access from other devices is on: listening on every interface/);
+    const addrs = listening(port);
+    if (addrs) assert.deepEqual(addrs, ['00000000'], 'Pi Web listens on 0.0.0.0 only');
+    const url = `http://${lan}:${port}`;
+    const page = await request(lan, port, '/');
+    assert.equal(page.status, 307, 'the network address asks for the password');
+    assert.match(page.headers.location, /\/login/);
+    const local = await request('127.0.0.1', port, '/');
+    assert.equal(local.status, 307, 'so does 127.0.0.1');
+    const login = pw => request(lan, port, '/api/web-auth', { method: 'POST', body: JSON.stringify({ password: pw }),
+      headers: { 'content-type': 'application/json', origin: url, 'sec-fetch-site': 'same-origin' } });
+    assert.equal((await login('wrong-password-123')).status, 401, 'a wrong password: 401');
+    await sleep(2000);   // as upstream's smoke test: the throttle of the login after a wrong guess
+    const right = await login(password);
+    assert.equal(right.status, 200, 'the right password: 200');
+    const cookie = String(right.headers['set-cookie']).split(';')[0];
+    assert.equal((await request(lan, port, '/', { headers: { cookie } })).status, 200, 'signed in, the page opens from the network');
+    const ai = await request(lan, port, '/ai-accounts?embedded=1');
+    assert.equal(ai.status, 307, 'Settings › AI 帳號 asks for the login from the network too');
+    assert.match(ai.headers.location, /\/login/);
+    assert.equal((await request(lan, port, '/ai-accounts?embedded=1', { headers: { cookie } })).status, 200, 'and opens with the session');
+    assert.equal((await request(lan, port, '/api/ai-accounts')).status, 401, 'its API answers 401 without the login');
+    assert.equal((await request(lan, port, '/api/home')).status, 401, 'an API call without the password: 401');
+    const basic = `Basic ${Buffer.from(`pi:${password}`).toString('base64')}`;
+    assert.equal((await request(lan, port, '/api/home', { headers: { authorization: basic } })).status, 200, 'Basic auth as pi: 200');
+    assert.ok(!s.output.includes(password), 'the password is in no log line');
+  });
+
+  test('remote off: 127.0.0.1 only, no password; a port saved by pi-agent port is used at the next start', async t => {
+    const inst = makeInstall(t);
+    const first = await freePort();
+    writeSettings(inst, { port: first, remote: false, password: 'throwaway-unused-1' });
+    let s = await start(inst, first);
+    const addrs = listening(first);
+    if (addrs) assert.deepEqual(addrs, ['0100007F'], 'Pi Web listens on 127.0.0.1 only');
+    assert.equal((await request('127.0.0.1', first, '/')).status, 200, 'no password on this machine');
+    if (lan) await assert.rejects(request(lan, first, '/'), /ECONNREFUSED/, 'the network address is refused');
+    // pi-agent port N saves the port (this install has no unit or plist); the next start takes it.
+    const second = await freePort();
+    const set = spawnSync('/bin/bash', [path.join(inst.pa, 'bin/pi-agent'), 'port', String(second), '--no-restart'],
+      { env: { HOME: path.join(inst.root, 'realhome'), PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, PI_AGENT_HOME: inst.pa }, encoding: 'utf8' });
+    assert.equal(set.status, 0, set.stdout + set.stderr);
+    assert.equal(fs.readFileSync(path.join(inst.pa, 'pi-web-port'), 'utf8').trim(), String(second));
+    await stop(s);
+    s = await start(inst, second);
+    t.after(() => stop(s));
+    assert.equal((await request('127.0.0.1', second, '/')).status, 200, 'Pi Web answers on the new port');
+    await assert.rejects(request('127.0.0.1', first, '/'), /ECONNREFUSED/, 'and no longer on the old one');
+  });
+
+  test('a port another program holds: pi-web-start.sh says so and exits 75 (the unit does not restart it)', async t => {
+    const inst = makeInstall(t);
+    const port = await freePort();
+    const holder = net.createServer();
+    await new Promise(resolve => holder.listen(port, '127.0.0.1', resolve));
+    t.after(() => holder.close());
+    writeSettings(inst, { port, remote: false });
+    const s = await start(inst, port, { PI_AGENT_PORT_WAIT_S: '1', __expectExit: '1' });
+    const killer = setTimeout(() => { try { process.kill(-s.child.pid, 'SIGKILL'); } catch {} }, 60000);
+    const exited = await s.done; clearTimeout(killer); servers.delete(s);
+    assert.equal(exited.code, 75, s.output.slice(-2000));
+    assert.match(s.output, new RegExp(`refusing to start: port ${port} is already used by another program`));
+  });
+}

@@ -182,17 +182,29 @@ restart_once() {
 
 # Healthy = pi-web answers, our host runs with the HOME the configuration asks
 # for, and the plugin reports the host connected to its server.
+# The port and, with access from other devices on, the password: pi-agent-settings.sh (native 0.2.26) reads the port
+# that `pi-agent port` and the installer save, and sends the password to curl on stdin. Without it (an older bin/),
+# the unit's PI_WEB_PORT and a plain curl, as before.
+web_port() {
+  local port=""
+  if [ -f "$SELF/pi-agent-settings.sh" ]; then port="$(. "$SELF/pi-agent-settings.sh" && pa_set_saved_port || true)"; fi
+  [ -n "$port" ] || port="$(systemctl --user show -p Environment pi-web.service | tr ' ' '\n' | sed -n 's/^PI_WEB_PORT=//p' | head -1)"
+  printf '%s\n' "${port:-30141}"
+}
+web_curl() {
+  if [ -f "$SELF/pi-agent-settings.sh" ]; then ( . "$SELF/pi-agent-settings.sh" && pa_set_web_curl "$@" )
+  else curl "$@"; fi
+}
 healthy() {
   local want="$1" port i p code
-  port="$(systemctl --user show -p Environment pi-web.service | tr ' ' '\n' | sed -n 's/^PI_WEB_PORT=//p' | head -1)"
-  port="${port:-30141}"
+  port="$(web_port)"
   for i in $(seq 1 36); do
     sleep 5
-    code="$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$port/api/home" || true)"
+    code="$(web_curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$port/api/home" || true)"
     if [ "$code" != 200 ]; then continue; fi
     p="$(our_host)" || continue
     if [ "$(proc_env "$p" HOME)" != "$want" ]; then continue; fi
-    if curl -s -m 15 "http://127.0.0.1:$port/api/omnigent" | "$PI_AGENT_HOME/node/bin/node" -e \
+    if web_curl -s -m 15 "http://127.0.0.1:$port/api/omnigent" | "$PI_AGENT_HOME/node/bin/node" -e \
          'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{process.exit(JSON.parse(d).host?.connected===true?0:1)}catch{process.exit(1)}})'; then
       log "healthy: pi-web on $port, host pid $p with HOME=$want, connected"
       return 0

@@ -6,8 +6,8 @@
       "path": "VERSION",
       "bytes": 7,
       "mode": 420,
-      "sha256": "575319fa2b37e219385d7c031940542506ddc44da5421e9ea749b7b66e4d5822",
-      "gitBlob": "8cf7c24c6b080716d49d7ccd2dfd83da02087cb0"
+      "sha256": "11a14e9a0376a16d1c8c9a8f53dcdc43f441589ec789807e1a112df4949c3630",
+      "gitBlob": "770cb090ebce95e126aa60b998337a0e23d1a97d"
     },
     {
       "path": "candidate-packages/manifest.json",
@@ -39,10 +39,10 @@
     },
     {
       "path": "install.sh",
-      "bytes": 87468,
+      "bytes": 93581,
       "mode": 493,
-      "sha256": "708d1af1edabeb755d6a0348badfd0f5f57a312e4a94094ac38b844bb77ea09f",
-      "gitBlob": "6e4b08d34a0a03faed9c3618af7635dd273f545f"
+      "sha256": "817e7de43a17e0f45f30f326fb0b9323192346cc369b0ac37a001b713dde5f5f",
+      "gitBlob": "b2f1f353f6c4c946dc9709dce40c72db6746f2bd"
     },
     {
       "path": "lib/artifact-manifest.mjs",
@@ -67,10 +67,10 @@
     },
     {
       "path": "lib/pins.sh",
-      "bytes": 8097,
+      "bytes": 8318,
       "mode": 420,
-      "sha256": "3c48364c9798fff972858aef38612bee28826564377553b809b85d12a7dfb1a3",
-      "gitBlob": "ceb3e4d4f9c08c261075151f5310bfbd01c95810"
+      "sha256": "df3f9e3505a6a17b3954f24b3046561a5dad899f0ca758da8010daedfd37adc6",
+      "gitBlob": "62745e4cc2269a74ac885a8be0cfcd1c9f6bd349"
     },
     {
       "path": "lib/shared-helpers.mjs",
@@ -270,10 +270,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent",
-      "bytes": 2799,
+      "bytes": 24342,
       "mode": 493,
-      "sha256": "fd7bd38d9c9e0dc2d5b5416835dc71241dc390bddbf4d573b2df8d57237b9e75",
-      "gitBlob": "869dce2f8747235b38d3b05db7898900d58bce80"
+      "sha256": "03775f92f551992d3fc0f26464962939838e14ac882166b326f30de44f22d8a7",
+      "gitBlob": "67c6862ee42f1d5af1a0c08302c18bbc2b794abb"
     },
     {
       "path": "rootfs/bin/pi-agent-adopt-logins",
@@ -340,17 +340,24 @@
     },
     {
       "path": "rootfs/bin/pi-agent-session-home",
-      "bytes": 11210,
+      "bytes": 11847,
       "mode": 493,
-      "sha256": "64eb0e2d6a84f54e21db74c9ccea5c52ee95c648261d207450a6b054887b94ac",
-      "gitBlob": "2e5f89a8ea8ac15de53a0c6de17c194ab97cf1ce"
+      "sha256": "de8d38accfd4ec35365abcdd5d824951b5c6c61d56c1495ab0282e1f9e4359f4",
+      "gitBlob": "d0465a9915c7290b10fe9436d9e11ce5dcae65f8"
     },
     {
       "path": "rootfs/bin/pi-agent-session-home-macos",
-      "bytes": 68607,
+      "bytes": 69102,
       "mode": 493,
-      "sha256": "0bd63271654f97931ca57299f1b0e0dfd5a4c84d831e5b5929b3d2742e8e22bf",
-      "gitBlob": "28ecdd8179dcffad5e5906d6c5dd9651b03a5e0e"
+      "sha256": "1b500b2ce1334a15b54c5f5a2e3bb71e40f8bb0e11bca6eb9ea6f617236770c3",
+      "gitBlob": "478ae5c60b8c6f1f84dade002388764e1553025e"
+    },
+    {
+      "path": "rootfs/bin/pi-agent-settings.sh",
+      "bytes": 13169,
+      "mode": 420,
+      "sha256": "3d02527dad4e7c29e5332a2d72d87c3012a998e5e8052c488522c728f546deac",
+      "gitBlob": "91bc020128cae97661d37271c5412b34fe029004"
     },
     {
       "path": "rootfs/bin/pi-agent-share-state.mjs",
@@ -396,10 +403,10 @@
     },
     {
       "path": "rootfs/bin/pi-web-start.sh",
-      "bytes": 13527,
+      "bytes": 17764,
       "mode": 493,
-      "sha256": "d9196d06f74a6be2a03749395588554fcf6898845a3b57006655dd98b9addc6e",
-      "gitBlob": "566e5423d98d415fd8b9e06ea70e573f771d6ff7"
+      "sha256": "5ad8f744a5db375d9e4c90966c4950b0b0c8b82459779a52909d8258927bd5ef",
+      "gitBlob": "66e046d34a8619ab4bed2cfdb2193fc1a53401ab"
     },
     {
       "path": "rootfs/lib/pi-ai-accounts/disabled.mjs",
@@ -449,6 +456,13 @@
       "mode": 420,
       "sha256": "d798b730a088b07b2edb112afa86ea05425b915052a10459f1f977ccc1b95dcd",
       "gitBlob": "aa2c07d4eab1fb8f649646f0d2836a54deac67be"
+    },
+    {
+      "path": "rootfs/share/pi-agent/pi-agent.svg",
+      "bytes": 621,
+      "mode": 420,
+      "sha256": "887942360ab06ba078061d9d05fab0136a8478b5a01c6ed4d4d1aea029126749",
+      "gitBlob": "440131f291396295e633156ff0ec0aa2a5ad13a5"
     },
     {
       "path": "rootfs/share/pi-ai-accounts/app.js",

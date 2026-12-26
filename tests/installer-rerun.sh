@@ -167,15 +167,23 @@ fi
 echo "== the service stage on Linux, over a pi-web that runs already: an upgrade takes effect at its next start, and says so"
 # systemctl and loginctl are stand-ins that note what they are asked; the real ones are never called.
 SVC="$W/svc"; mkdir -p "$SVC"
+# A free port of this machine for the stage (PI_WEB_PORT), not 30141: a machine that runs its own Pi Agent or the Pi Web
+# desktop app holds that one, and the stage then (rightly) warns that the port is taken.
+free_port() {
+  python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()' 2>/dev/null \
+    || node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})' 2>/dev/null
+}
+SVC_PORT="$(free_port)"
+case "$SVC_PORT" in ''|*[!0-9]*) SVC_PORT=$(( 40000 + RANDOM % 20000 )) ;; esac
 printf '#!/bin/bash\necho "$*" >> %s/systemctl.calls\ncase "$*" in *is-active*) [ -e %s/pi-web-runs ] ;; esac\n' "$W" "$W" > "$SVC/systemctl"
 printf '#!/bin/bash\nexit 0\n' > "$SVC/loginctl"; chmod 755 "$SVC/systemctl" "$SVC/loginctl"
 run_service() {   # run_service LABEL -> exit status of the service stage
   : > "$W/systemctl.calls"
-  env -i HOME="$W/home" USER=nobody PATH="$SVC:/usr/bin:/bin" PI_AGENT_HOME="$PA" \
+  env -i HOME="$W/home" USER=nobody PATH="$SVC:/usr/bin:/bin" PI_AGENT_HOME="$PA" PI_WEB_PORT="$SVC_PORT" \
     /bin/bash -c 'source "$1/install.sh"; OS=linux; stage_service' _ "$HERE" > "$W/$1.log" 2>&1
 }
 restart='systemctl --user restart pi-web.service'
-if run_service fresh && grep -q 'enabled + started' "$W/fresh.log" && ! grep -q WARN "$W/fresh.log"; then ok "not running: started, and nothing to add"; else no "not running: started, and nothing to add" "$(tail -3 "$W/fresh.log" | cut -c1-200)"; fi
+if run_service fresh && grep -q 'enabled + started' "$W/fresh.log" && ! grep -q WARN "$W/fresh.log"; then ok "not running: started, and nothing to add (on a free port, $SVC_PORT)"; else no "not running: started, and nothing to add (on a free port, $SVC_PORT)" "$(tail -3 "$W/fresh.log" | cut -c1-200)"; fi
 touch "$W/pi-web-runs"
 if run_service running && grep -q "WARN.*still runs the version from before.*$restart" "$W/running.log" && ! grep -q 'enabled + started' "$W/running.log"; then ok "running: the log names the restart that is still to be done"; else no "running: the log names the restart that is still to be done" "$(tail -3 "$W/running.log" | cut -c1-200)"; fi
 if grep -q 'enable --now pi-web.service' "$W/systemctl.calls" && ! grep -q restart "$W/systemctl.calls"; then ok "...and the installer does not restart it: it may run inside that service"; else no "...and the installer does not restart it: it may run inside that service" "$(tr '\n' '|' < "$W/systemctl.calls" | cut -c1-200)"; fi
