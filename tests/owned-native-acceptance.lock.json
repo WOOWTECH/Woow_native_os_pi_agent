@@ -11,10 +11,10 @@
     },
     {
       "path": "candidate-packages/manifest.json",
-      "bytes": 2113,
+      "bytes": 2110,
       "mode": 420,
-      "sha256": "753bf7f4338ce1607707660d73c1d29f41f76cad80983052870e6502e9b63e0f",
-      "gitBlob": "8ca08cfe34265f71ab1b23b515c381c58d656ef7"
+      "sha256": "1400d3256e509e7fad0b50b29069cab0bf231b5eff8b8fb46409ac3af786a715",
+      "gitBlob": "85016777dacf7ef9c8dd88a236687047bf0c637f"
     },
     {
       "path": "candidate-packages/woowtech-pi-agent-shared-runtime-0.1.7-antigravity.1.tgz",
@@ -25,10 +25,10 @@
     },
     {
       "path": "candidate-packages/woowtech-pi-omnigent-plugin-0.3.50-antigravity.0.tgz",
-      "bytes": 355142,
+      "bytes": 355332,
       "mode": 420,
-      "sha256": "d83203175727e4a476c41e2a049c8bab55c3023f814b20436cba3cc29f8d6daf",
-      "gitBlob": "94b3cd9846acc910941deced03408fec844b2bfe"
+      "sha256": "1af7651640c725545c8a4e543176a3b7fe1470a13fe44cbbd8eba3e85a09b6e8",
+      "gitBlob": "f9803721d9fb9754f6242145442aea4d677f7cad"
     },
     {
       "path": "candidate-packages/woowtech-pi-paseo-0.1.33-antigravity.0.tgz",
@@ -69,8 +69,8 @@
       "path": "lib/pins.sh",
       "bytes": 8097,
       "mode": 420,
-      "sha256": "7041ba484e94554287aa3b389c6eb517d5ebfe1d7fd11e3cf798e9de986d0e2d",
-      "gitBlob": "c7d9073240f03424edb46e77976b03491187ee3a"
+      "sha256": "3c48364c9798fff972858aef38612bee28826564377553b809b85d12a7dfb1a3",
+      "gitBlob": "ceb3e4d4f9c08c261075151f5310bfbd01c95810"
     },
     {
       "path": "lib/shared-helpers.mjs",
@@ -481,8 +481,8 @@
   ],
   "installedLinuxPluginMembers": {
     "CHANGELOG.md": {
-      "sha256": "e0fded734395766fbb1bc330ac7d61f9b1b8647791d7f710e7649c4c43c1e999",
-      "bytes": 58300,
+      "sha256": "1bed9e4fd038ecc06e2862a5041ef4957482768e5ff4343231aa5ac38a9bb87c",
+      "bytes": 58730,
       "mode": 420
     },
     "LICENSE": {
@@ -556,8 +556,8 @@
       "mode": 420
     },
     "integrations/pi-web/combined.adapter-meta.json": {
-      "sha256": "d15c4b876064d63381f82ad6c7977ddc0c8ee30999978d65466d519d8083ab54",
-      "bytes": 1429,
+      "sha256": "7c9aded07f353b27ac4c266e9b4be8076d3f8103d4ba5ec0a8155f58c4be450e",
+      "bytes": 1488,
       "mode": 420
     },
     "integrations/pi-web/combined.adapter.patch": {
@@ -711,7 +711,7 @@
       "mode": 420
     }
   },
-  "pluginSha256": "d83203175727e4a476c41e2a049c8bab55c3023f814b20436cba3cc29f8d6daf",
+  "pluginSha256": "1af7651640c725545c8a4e543176a3b7fe1470a13fe44cbbd8eba3e85a09b6e8",
   "schema": 1,
   "sharedSha256": "103184cedd040cb7361300479ac623593fb1baa6789bbf45e43f3742ac4a6b61"
 }

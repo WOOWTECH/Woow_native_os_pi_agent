@@ -27,13 +27,18 @@ are unchanged.
   project** since upstream 0.24.0 (#2206): users choose their tools once more
   in each project after the upgrade.
 - **Omnigent plugin `0.3.49-antigravity.0` -> `0.3.50-antigravity.0`**
-  (pi-omnigent-plugin #48, draft, head
-  `de9cee994275d04676da3dc1393ec8b2e6469365`; archive
+  (pi-omnigent-plugin #48, squash-merged into `main` as
+  `3f4dfb36460f77c32f3a1f2231968a526f874f29`; archive
   `woowtech-pi-omnigent-plugin-0.3.50-antigravity.0.tgz`, sha256
-  `d83203175727e4a476c41e2a049c8bab55c3023f814b20436cba3cc29f8d6daf`, built
-  with `git archive` and `npm pack --ignore-scripts` under `umask 022`, npm
-  10.9.9; the same method gives `881b259a...` for 0.3.49-antigravity.0 at
-  `470f8f3`). Its combined Pi Web adapter is made again on Pi Web 0.25.0
+  `1af7651640c725545c8a4e543176a3b7fe1470a13fe44cbbd8eba3e85a09b6e8`, built
+  from that commit with `git archive` and `npm pack --ignore-scripts` under
+  `umask 022`, npm 10.9.9; the same method gives `881b259a...` for
+  0.3.49-antigravity.0 at `470f8f3` and `d8320317...` for the reviewed draft
+  head `de9cee9`). The commit on `main` differs from `de9cee9` only in the
+  `draftProvenance` of `integrations/pi-web/combined.adapter-meta.json` (Agent
+  Connect's commit on `main`, status merged), a CHANGELOG line and its CI
+  workflow; of the archive only those two packaged files differ. Its combined
+  Pi Web adapter is made again on Pi Web 0.25.0
   (`PIN_OMNIGENT_UI_SHA256` `56e35da1da5404eb0202e449c43d6d892651d2a3e52f93d4c680c5c81db12078`,
   55 files; it keeps semver 7.8.6 for Pi Web and the SDK and the `npm audit`
   overrides, drops what upstream fixed, such as its own JSON gzip). Of the
@@ -41,11 +46,13 @@ are unchanged.
   (the Pi Web version they name; the kit calls neither), so the four plugin
   patch scripts list 0.3.50-antigravity.0 with the same anchors.
 - **Agent Connect `0.1.32-antigravity.0` -> `0.1.33-antigravity.0`**
-  (pi-paseo-plugin #36, draft, frozen head
-  `cad9dfec8048f7066e47bae652f632a0be9166c1`; archive
-  `woowtech-pi-paseo-0.1.33-antigravity.0.tgz`, sha256
+  (pi-paseo-plugin #36, squash-merged into `main` as
+  `77f08b6ee04058b509edf1e74715d8db6b44c0a9`, the same tree as the reviewed
+  head `cad9dfe`; archive `woowtech-pi-paseo-0.1.33-antigravity.0.tgz`,
+  sha256
   `d7d8009d42aebdc4d994ee8644be0440c44261101a30daa9e7297e08f9dc12da`, built
-  the same way). Its `host/adapter.patch` (`32bc3ffd...`) is made again on Pi
+  the same way from that commit: the same bytes as from `cad9dfe`). Its
+  `host/adapter.patch` (`32bc3ffd...`) is made again on Pi
   Web 0.25.0, and `/paseo/setup` opens Settings › Plugins once. Its runtime
   lock and revision `0.18.1-r1-650ff47586d4` are unchanged, so a running
   daemon is not asked to restart.
@@ -124,14 +131,17 @@ are unchanged.
 ### Before tagging 0.2.25
 
 - pi-omnigent-plugin #48 and pi-paseo-plugin #36 must be merged into their
-  `main`. If either is squash-merged, the commit on `main` replaces the head
-  named above in `PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT` (`lib/pins.sh`), in the
-  `sourceCommit` of its row in `candidate-packages/manifest.json`, and, for
-  Agent Connect, in the combined adapter's `draftProvenance` (a new plugin
-  build if that changes); pack each again from the commit on `main` (`git
-  archive`, `npm pack --ignore-scripts`, `umask 022`) and compare the sha256
-  with `candidate-packages/manifest.json` and `lib/pins.sh`; recompute the pin
-  chain after any change.
+  `main`. Done: both repositories' `main` requires a linear history and a pull
+  request, so both were squash-merged (pi-paseo-plugin `77f08b6`,
+  pi-omnigent-plugin `3f4dfb3`). The commit on `main` replaced the draft head
+  in `PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT` (`lib/pins.sh`), in the
+  `sourceCommit` of each row of `candidate-packages/manifest.json`, and, for
+  Agent Connect, in the combined adapter's `draftProvenance` (pi-omnigent-plugin
+  `3f4dfb3`, hence a new Omnigent plugin build); both archives were packed
+  again from the commits on `main` (`git archive`, `npm pack
+  --ignore-scripts`, `umask 022`): Agent Connect gives the same
+  `d7d8009d...`, the Omnigent plugin `1af76516...` (was `d8320317...`), and
+  the pin chain was recomputed.
 - The repository owner's acceptance sentence for 0.2.25 must be in
   [the review record](OWNED-DRAFT-AUTHORITY-REVIEW.md), with the classification
   `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and the review files frozen again.
@@ -143,9 +153,16 @@ are unchanged.
   `tests/pi-web-preview-live.mjs` on each. The Mac trees carry more Mach-O
   files than 0.10.0 (`@next/safe-image-optimization-darwin-*`, sharp 0.35.6):
   sign them again on the signing Mac before a pkg.
-- Real-host acceptance: a throwaway Ubuntu x64 first, then the hosts of the
-  upgrade list one at a time, and a Mac; WSL2 has no real-host evidence
-  (`realWSL2Acceptance` stays false).
+- The throwaway-Ubuntu acceptance before the tag is the genuine owned Ubuntu
+  CI run (`owned-ubuntu-acceptance` / `genuine-owned-ubuntu`,
+  docs/OWNED-UBUNTU-GENUINE-CI.md) on the pull request head once the owner's
+  acceptance is in place: it builds Pi Web and installs and tears down this
+  source on a disposable GitHub-hosted Ubuntu 24.04 x64 runner. No real host
+  is upgraded before the tag.
+- After the release, not before the tag: the hosts of the upgrade list one at
+  a time, and the Mac signed pkg, built, signed, notarized and checked on the
+  signing Mac (elmomac) as for 0.2.21 (the signing keys stay on that Mac);
+  WSL2 has no real-host evidence (`realWSL2Acceptance` stays false).
 
 ## 0.2.24
 

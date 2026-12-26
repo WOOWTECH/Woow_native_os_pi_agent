@@ -17,11 +17,11 @@ PIN_PI_WEB_REF=167d493f94a52682f70fe63bbc918cd8792886b7
 PIN_PI_WEB_REPO=https://github.com/agegr/pi-web.git
 
 PIN_OMNIGENT_PLUGIN_VERSION=0.3.50-antigravity.0
-PIN_OMNIGENT_PLUGIN_SHA256=d83203175727e4a476c41e2a049c8bab55c3023f814b20436cba3cc29f8d6daf
+PIN_OMNIGENT_PLUGIN_SHA256=1af7651640c725545c8a4e543176a3b7fe1470a13fe44cbbd8eba3e85a09b6e8
 # The commit of the plugin's repository that the package above was built from. candidate-packages/manifest.json names the
 # same one, and tests/artifact-manifest.test.mjs fails when the two differ: a plugin build is vendored again by changing the
 # version, the sha256 and this commit here and the file, sha256 and sourceCommit of its row in that manifest, together.
-PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT=de9cee994275d04676da3dc1393ec8b2e6469365
+PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT=3f4dfb36460f77c32f3a1f2231968a526f874f29
 PIN_OMNIGENT_UI_SHA256=56e35da1da5404eb0202e449c43d6d892651d2a3e52f93d4c680c5c81db12078
 # Native's own Pi Web patch, applied after the combined adapter above: Settings › AI 帳號 (rootfs/pi-web/
 # native-ai-accounts.patch; docs/AI-ACCOUNTS.md). install.sh refuses a patch with another sha256, and the prebuilt

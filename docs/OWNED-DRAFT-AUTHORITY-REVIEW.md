@@ -60,16 +60,20 @@ commit, `git apply` of the combined adapter (`PIN_OMNIGENT_UI_SHA256`
 `next build`, prune. Node stays 22.23.4.
 
 **Bundled Omnigent plugin and Agent Connect.** Omnigent plugin
-`0.3.50-antigravity.0` (pi-omnigent-plugin #48, draft head `de9cee9`) and Agent
-Connect `0.1.33-antigravity.0` (pi-paseo-plugin #36, draft frozen head
+`0.3.50-antigravity.0` (pi-omnigent-plugin #48, squash-merged into `main` as
+`3f4dfb3`) and Agent Connect `0.1.33-antigravity.0` (pi-paseo-plugin #36,
+squash-merged into `main` as `77f08b6`, the same tree as its reviewed head
 `cad9dfe`) replace 0.3.49-antigravity.0 and 0.1.32-antigravity.0. Both archives
-were packed from those commits with `git archive` and `npm pack
+were packed from those commits on `main` with `git archive` and `npm pack
 --ignore-scripts` under `umask 022` (npm 10.9.9); the same method gives the
 0.3.49-antigravity.0 bytes from `470f8f3`. Only their Pi Web adapters, metadata,
 tests and documents changed, and in the Omnigent plugin `bin/install-ui.mjs` and
 `src/ui-retention.mjs` (the Pi Web version they name). Agent Connect's runtime
-lock is unchanged. **Both heads are not on their `main` yet**: they must be
-merged, and the source commits renamed if squash-merged, before the tag
+lock is unchanged. Agent Connect's archive is the same as from `cad9dfe`; the
+Omnigent plugin's commit on `main` differs from its reviewed head `de9cee9` only
+in the combined adapter's `draftProvenance` (Agent Connect's commit on `main`),
+a CHANGELOG line and its CI workflow, so its archive is new (`1af76516...`, was
+`d8320317...`) with the same combined adapter `56e35da1...`
 (docs/RELEASE-PREPARATION.md, Before tagging 0.2.25).
 
 **AI 帳號 patch** made again on the new combined adapter, with one change
@@ -94,8 +98,8 @@ components. See `docs/TESTING.md` for the checks of this tree.
 
 | Component | Version | Source commit | Archive SHA-256 |
 |---|---|---|---|
-| Agent Connect | 0.1.33-antigravity.0 | `cad9dfec8048f7066e47bae652f632a0be9166c1` (PR #36, draft, not on `main`) | `d7d8009d42aebdc4d994ee8644be0440c44261101a30daa9e7297e08f9dc12da` |
-| Omnigent plugin | 0.3.50-antigravity.0 | `de9cee994275d04676da3dc1393ec8b2e6469365` (PR #48, draft, not on `main`) | `d83203175727e4a476c41e2a049c8bab55c3023f814b20436cba3cc29f8d6daf` |
+| Agent Connect | 0.1.33-antigravity.0 | `77f08b6ee04058b509edf1e74715d8db6b44c0a9` (PR #36, squash-merged) | `d7d8009d42aebdc4d994ee8644be0440c44261101a30daa9e7297e08f9dc12da` |
+| Omnigent plugin | 0.3.50-antigravity.0 | `3f4dfb36460f77c32f3a1f2231968a526f874f29` (PR #48, squash-merged) | `1af7651640c725545c8a4e543176a3b7fe1470a13fe44cbbd8eba3e85a09b6e8` |
 | Shared runtime | 0.1.7-antigravity.1 | `1a1c1772c0b607856d6fb2d1576da01a3d2208ab` | `103184cedd040cb7361300479ac623593fb1baa6789bbf45e43f3742ac4a6b61` |
 
 The shared runtime is unchanged from 0.2.24. The official Runtime

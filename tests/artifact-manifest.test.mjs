@@ -225,7 +225,7 @@ test('paired archives bind exact source and runtime provenance', () => {
   const paseo = rows.find(x => x.file === paseoFile);
   assert.equal(paseo.sha256, pins.paseoSha256);
   const omni = rows.find(x => x.file === pluginFile);
-  assert.equal(paseo.sourceCommit, 'cad9dfec8048f7066e47bae652f632a0be9166c1');
+  assert.equal(paseo.sourceCommit, '77f08b6ee04058b509edf1e74715d8db6b44c0a9');
   assert.equal(paseo.runtimeRevision, '0.18.1-r1-650ff47586d4');
   assert.equal(paseo.runtimeLockSha256, '650ff47586d46437f4c838fbd43af5b9c1b262109b1123ef0905ca5d3c3509d3');
   assert.equal(omni.sourceCommit, pins.pluginCommit);
