@@ -49,10 +49,15 @@ artifact, then **restart Pi Web once** (`pi-agent restart`, or `systemctl
 from a conversation running on it); the restart ends the conversations that are
 running at that moment (on a Mac the Omnigent host can outlive it, as before).
 Logins, sessions, settings and the Antigravity Runtime are kept; Agent Connect's
-runtime revision is unchanged. Way back: reinstall from the v0.2.24 tag with
-its own `piweb-0.10.0-*` artifact and restart Pi Web once; keep a copy of
-`$PI_AGENT_HOME/data` from before the upgrade, because Pi Web 0.25.0 adds files
-there and rewrites some keys of `settings.json`. See the
+runtime revision is unchanged. Before the upgrade, keep a copy of
+`$PI_AGENT_HOME/data/settings.json` and, if it exists, of
+`$PI_AGENT_HOME/data/models-store.json`: Pi SDK 1.11 rewrites some keys of the
+first and migrates saved image models in the second. Way back: reinstall from
+the v0.2.24 tag with its own `piweb-0.10.0-*` artifact, then stop Pi Web
+(`pi-agent stop`) and Agent Connect (`pi-paseo stop`), put those two files back
+one by one, and start Pi Web again (`pi-agent start`). Do not put back the whole
+`data/` folder: that would also undo the sessions, logins and AI 帳號 saved
+since the upgrade. See the
 [release notes](docs/RELEASE-PREPARATION.md#0225) and
 [`docs/OPERATIONS-GOTCHAS.md`](docs/OPERATIONS-GOTCHAS.md) §30.
 

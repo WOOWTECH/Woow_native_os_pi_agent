@@ -640,10 +640,11 @@ stage_piweb() {
     # and halves the prebuilt artifact built from it.
     rm -rf .next/cache .next/trace
   )
-  # install the built tree as @agegr/pi-web under piweb/lib/node_modules
-  rm -rf "$PA_PIWEB_DIR"; mkdir -p "$PA_PIWEB_DIR/lib/node_modules/@agegr" "$PA_PIWEB_DIR/bin"
+  # install the built tree as @agegr/pi-web under piweb/lib/node_modules. No piweb/bin/pi-web link to pi-web.js
+  # any more (up to 0.2.24 there was one, used by nothing): it was a way to Pi Web 0.25.0's `pi-web update` around
+  # the wrapper of the wire stage ($PA_BIN_DIR/pi-web), which refuses it.
+  rm -rf "$PA_PIWEB_DIR"; mkdir -p "$PA_PIWEB_DIR/lib/node_modules/@agegr"
   mv "$src" "$PA_PIWEB_DIR/lib/node_modules/@agegr/pi-web"
-  ln -sf "../lib/node_modules/@agegr/pi-web/bin/pi-web.js" "$PA_PIWEB_DIR/bin/pi-web"
   local artifact_os="$OS"; [ "$artifact_os" = wsl ] && artifact_os=linux
   PA_NODE "$HERE/lib/artifact-manifest.mjs" write "$PA_PIWEB_DIR" "$HERE" "$artifact_os" "$ARCH" \
     "$PIN_PI_WEB_VERSION" "$PIN_PI_WEB_REF" "$PIN_OMNIGENT_UI_SHA256"

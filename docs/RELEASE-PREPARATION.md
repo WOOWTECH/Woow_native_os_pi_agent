@@ -103,14 +103,21 @@ are unchanged.
   Then **restart Pi Web once** (`pi-agent restart`, from a terminal on that
   machine): the restart ends the conversations running at that moment.
   Nothing of Agent Connect or the Omnigent host has to be restarted for the
-  plugins themselves. Keep a copy of `$PI_AGENT_HOME/data` from before.
+  plugins themselves. Before it, keep a copy of `data/settings.json` and, if
+  it exists, `data/models-store.json` (both in `$PI_AGENT_HOME`).
 - **Way back.** Reinstall from the v0.2.24 tag with its own Pi Web artifact
-  (`piweb-0.10.0-*`) and restart Pi Web once. Pi Web 0.25.0 leaves
-  `data/pi-web-run/` and `data/pi-web-session-state.json` behind (0.10.0 does
-  not read them) and has rewritten some keys of `data/settings.json`
-  (`steeringMode`, `followUpMode`, `httpProxy`, `notices.*`,
-  `showCacheMissNotices`); whether 0.10.0 reads them without trouble was not
-  tried, so put the copy of `data/` back if anything looks wrong.
+  (`piweb-0.10.0-*`); then stop Pi Web (`pi-agent stop`) and Agent Connect
+  (`pi-paseo stop`), put back the two copies one file at a time, and start Pi
+  Web again (`pi-agent start`; this takes the place of the restart). Pi Web
+  0.25.0 and Pi SDK 1.11 have rewritten some keys of `data/settings.json`
+  (`steeringMode`, `followUpMode`, `httpProxy`, `notices.*`, which replace
+  `showCacheMissNotices`) and, on load, the saved image models of
+  `data/models-store.json` (`openrouter-images` becomes
+  `openrouter-chat-images`); whether Pi SDK 1.4 of 0.2.24 reads them without
+  trouble was not tried. Do not put back a copy of the whole `data/` folder:
+  it would also undo the sessions, logins, AI 帳號 and settings saved since
+  the upgrade. `data/pi-web-run/` and `data/pi-web-session-state.json` stay
+  behind unused (0.10.0 does not read them).
 
 ### Before tagging 0.2.25
 
