@@ -200,6 +200,7 @@ class RecoveryTests(ResumeFixture):
 # real runtime.prepare() in a scratch home: the install step was replaced by one that fails, one that throws, and one
 # that reports the maintenance guard's refusal, and for the busy answer another process held initialize.lock.flock.
 # `startup` is the status() that boot() reads after the failed prepare(); it never carries a reason.
+# Plugin 0.3.51-antigravity.0 changes no plugin source from 0.3.50-antigravity.0 (only the Agent Connect pairing and documents).
 # Plugin 0.3.50-antigravity.0 changes bin/install-ui.mjs and src/ui-retention.mjs only (the Pi Web 0.25.0 they name); src/web.mjs
 # and src/runtime.mjs as in 0.3.49-antigravity.0.
 # Plugin 0.3.49-antigravity.0 changes only the combined Pi Web adapter; plugin source as in 0.3.48-antigravity.0.

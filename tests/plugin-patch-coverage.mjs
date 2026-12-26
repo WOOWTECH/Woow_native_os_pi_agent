@@ -60,6 +60,7 @@ const KIT_0219 = 'ac3c0345c992203a04c09c7ebc56b6d1d0b25a89';
 const KIT_0220 = '2bb25736546c6fac5c1ab95a812b3eb5244a909b';
 const KIT_0221 = '615cab77932f1669be8c0599e5b41a8f3925c81b';
 const KIT_0224 = '3a55a8c10ff761af72bf2a033732cf9882eeb0ef';
+const KIT_0226 = 'fe7811baeffdb60e83adb101085b833dd9eaebf8';
 const HISTORY = [
   ['0.3.34', 'e9e80783881f8a036cbf922d2f50fad860dac3bd23e170dda768ab3c56107945', KIT_0219],
   ['0.3.43', 'a6a30b4f1180ab9f4efae91bda63a2d94cda0ee60e2714e8422addef3478e420', KIT_0219],
@@ -68,6 +69,7 @@ const HISTORY = [
   ['0.3.46-antigravity.0', 'a31b10f0cea355ee4dc8bf93d6529b01c5e448d11f1e162e59bb5367aad2671f', KIT_0220],
   ['0.3.47-antigravity.0', 'b053d6393f782e7f6dce7b6077cae0577cd3b25118eeac88fe94461400910a11', KIT_0221],
   ['0.3.49-antigravity.0', '881b259a311502d021e2e786906f189f72fbdba8742c1d9f2e6e3d09441fb2fd', KIT_0224],
+  ['0.3.50-antigravity.0', '1af7651640c725545c8a4e543176a3b7fe1470a13fe44cbbd8eba3e85a09b6e8', KIT_0226],
 ];
 
 // What a patch writes into a maintenance-aware plugin (0.3.35 and later), by script.

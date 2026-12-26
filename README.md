@@ -22,6 +22,33 @@ acceptance require separate host evidence.
 | **macOS** (Intel x86_64, 13.7 + 15.4 verified) | ✅ installs end to end with no compiler, Omnigent dependencies complete · since v0.2.5 · see [`docs/MACOS.md`](docs/MACOS.md#intel-macs-x86_64) |
 | **Windows (WSL2)** | ⏳ reuses the Linux path |
 
+**0.2.27 removes the warning that Pi Web showed in every new conversation**:
+"Host-provided extension packages must be declared in peerDependencies with a
+"*" range, not dependencies: @earendil-works/pi-coding-agent. Installed copies
+can bypass the extension loader and create duplicate runtime modules." Pi SDK
+1.11 (in Pi Web 0.25) says this about any extension package that lists the Pi
+SDK as its own dependency, and Agent Connect `0.1.33-antigravity.0` did. Agent
+Connect `0.1.34-antigravity.0` declares the SDK as a peer that the host provides
+(Pi Web's own copy, as before: the kit links the plugins to Pi Web's
+`node_modules`), and the Omnigent plugin `0.3.51-antigravity.0` only pairs it
+(the same plugin source and the same combined adapter `56e35da1...`, so the AI
+帳號 patch is unchanged). Both are built from the commits on their `main` that
+`candidate-packages/manifest.json` names and are not released separately.
+Nothing else changes: Pi Web 0.25.0, the AI 帳號 patch, the desktop controls of
+0.2.26 and Agent Connect's runtime revision (`0.18.1-r1-650ff47586d4`) are those
+of 0.2.26. Upgrade from 0.2.26: run `./install.sh` from the 0.2.27 checkout with
+the 0.2.27 Pi Web artifact, then restart Pi Web once from a terminal on that
+machine (`pi-agent restart`), which ends the conversations that are running.
+Way back: reinstall from the v0.2.26 tag with its own artifact (the warning
+comes back); the two plugins go back together. See the
+[release notes](docs/RELEASE-PREPARATION.md#0227).
+
+白話摘要：
+
+- 0.2.27 修掉 Pi Web 每開一個新對話就跳出的「Host-provided extension packages…」警告：Agent Connect 不再自帶 Pi SDK，改用 Pi Web 提供的那一份。
+- 只換了 Agent Connect 和 Omnigent 外掛兩個套件；Pi Web 0.25.0、AI 帳號、0.2.26 的桌面控制都沒變。
+- 升級後要在那台電腦的終端機重新啟動 Pi Web 一次（`pi-agent restart`），重啟會中斷正在進行的對話。
+
 **0.2.26 adds the controls of upstream Pi Web's desktop app to Pi Agent's own
 service, on macOS, Ubuntu and WSL2** (the Mac menu-bar app and the Windows tray
 come later and will use them). `pi-agent port 30142` changes Pi Web's port and
@@ -259,21 +286,21 @@ defers the replacement by itself when its own room is not there).
 Check out the source that matches the release:
 
 ```bash
-git clone --branch v0.2.26 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.27 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
 ```
 
 Then run the command for your Mac. **Apple silicon (arm64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.26/piweb-0.25.0-macos-arm64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.27/piweb-0.25.0-macos-arm64.tar.gz \
   ./install.sh
 ```
 
 **Intel (x64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.26/piweb-0.25.0-macos-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.27/piweb-0.25.0-macos-x64.tar.gz \
   ./install.sh
 ```
 
@@ -294,9 +321,9 @@ full toolchain. Releases ship that tree prebuilt per platform, so no compiler is
 needed and the build disappears entirely.
 
 ```bash
-git clone --branch v0.2.26 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.27 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.26/piweb-0.25.0-linux-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.27/piweb-0.25.0-linux-x64.tar.gz \
   ./install.sh
 ```
 
