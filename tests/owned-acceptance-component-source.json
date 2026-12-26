@@ -1,13 +1,13 @@
 {
-  "classification": "AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY",
+  "classification": "DRAFT_SOURCE_ONLY",
   "files": [
     {
       "bytes": 17479,
-      "gitBlob": "1656cd1974a0ccc24a71e83dddbee2d263352e1c",
+      "gitBlob": "d4d696cf10e80addd108e0e5f2018e367aabf24e",
       "gitMode": "100644",
       "mode": 420,
       "path": ".github/workflows/deployment-ci.yml",
-      "sha256": "f06f40c463b591c3623d75dc9cd071bc06a31f67bec2f374aed99049ec1bb879"
+      "sha256": "694e183a638bc1bd57da024c91173cbcc487918dad77bc9be9aa8342b71dd3d3"
     },
     {
       "bytes": 8490,
@@ -42,12 +42,12 @@
       "sha256": "5f7a7f123557346ae2e375e30838af73a3dc04b1c7ca756bf8a190550ff79f77"
     },
     {
-      "bytes": 8607,
-      "gitBlob": "eb82d0683d410024ca402ba3cc600802ee2e099c",
+      "bytes": 7375,
+      "gitBlob": "a038eb754950dc891dffc72191bc34abc331a22e",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/OWNED-DRAFT-AUTHORITY-REVIEW.md",
-      "sha256": "f9692e27a1877f08a1a6a733623a42b65dc355aa4f84bf3e27f9ef466406ebf6"
+      "sha256": "af5f39ab669a3b857ffd3ac88231a23fa5e40f69e8b2e014d4fe7b3b5f4c5510"
     },
     {
       "bytes": 36825,
@@ -58,12 +58,12 @@
       "sha256": "8a224f8b7ff7cb41b23f68796b0a46be7e11a98c366a0872d10ebce4a108997b"
     },
     {
-      "bytes": 12638,
-      "gitBlob": "716244be1789f8415a5fb5cd1baee4ca92844335",
+      "bytes": 12690,
+      "gitBlob": "c1af4b08423e3452b6176bd3ab147b777b6c9e0b",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/OWNED-UBUNTU-GENUINE-CI.md",
-      "sha256": "02a4275ace22448edc97900c3eae6287e18d08d25712ccd9babae96ebece0c07"
+      "sha256": "1c783b5a64e9161eff9f012f2522fec08b067301be888f4900d9d4590fc4e9cb"
     },
     {
       "bytes": 423981,
@@ -99,11 +99,11 @@
     },
     {
       "bytes": 45130,
-      "gitBlob": "6c430b06441d6a8d57f0b3547224923afb5d880e",
+      "gitBlob": "74164b7e19beea254fa06c8e08883e1678e63621",
       "gitMode": "100644",
       "mode": 420,
       "path": "scripts/owned-ubuntu-acceptance-ci.py",
-      "sha256": "46caf3b10583623ce20ac533bc023c8ad70b15e2418c97c5729abccd9798e7db"
+      "sha256": "683e6e129ccf816072071672455d5de3b6769d9df31b7c443a3844c52dcb3981"
     },
     {
       "bytes": 21273,
@@ -122,12 +122,12 @@
       "sha256": "3d154089b5d866e6cd49a047ad5f1c3575f3f1b87b7b49513297606c2ccfaadc"
     },
     {
-      "bytes": 21989,
-      "gitBlob": "4908248ea58ddfea937a68cc83c4eb6d49d46d0f",
+      "bytes": 25360,
+      "gitBlob": "5d2bbc9aca3d1fdf8deefe6c6b3984adc7b9a2e2",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/artifact-manifest.test.mjs",
-      "sha256": "4338ef68bee0d7e1aa2071f93d1cd901325be80dba7d063b31ce08005d9f9949"
+      "sha256": "c073696d553fa02952bd2f665041abc419c6f786eee7160306b77c0ffd6d6e47"
     },
     {
       "bytes": 8279,
@@ -203,11 +203,11 @@
     },
     {
       "bytes": 67428,
-      "gitBlob": "be09496d8bd363e4f83d3762c3a5ded220b36e5c",
+      "gitBlob": "faa743ad07024c6a71638187ceaf2f2412706d6c",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/owned_native_acceptance.py",
-      "sha256": "09c7445908c9831398393b52191880a48899b60925da7b35693ae274b454419c"
+      "sha256": "8be60afb5aac85f84cb1043b56dce1715b01ef3c8b4855856f3611fbcbd449ac"
     },
     {
       "bytes": 47284,
@@ -283,11 +283,11 @@
     },
     {
       "bytes": 66275,
-      "gitBlob": "aab5f58df3c167922c6d06d319d9983b1699aac6",
+      "gitBlob": "f218841f9c3940bb432c2e09d174a9f5ece5d33f",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/test_owned_native_acceptance.py",
-      "sha256": "5ab6512af855f98de12b7573b2a553cbc847375ae7196e073210d365de1150e8"
+      "sha256": "8c630085c1f4c0d7e601650f9b9f59bfdbd39e5403f8b7a1199837aeac3b09a1"
     },
     {
       "bytes": 19689,
@@ -370,5 +370,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "506dc0e5b380e5fab9b7c5f0c922c4d0326d4ec168bc1c59b09a13c2c91b59f4"
+  "sourceRowsSha256": "df60b3367d9a7bc5d4983c12b4534b66040c99823574a1cfe2baa53003e82a31"
 }
