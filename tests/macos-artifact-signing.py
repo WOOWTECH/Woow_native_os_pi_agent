@@ -29,8 +29,8 @@ class ArtifactTests(unittest.TestCase):
         self.source = self.root / 'piweb-test-macos-arm64.tar.gz'
         self.out = self.root / 'piweb-test-signed-macos-arm64.tar.gz'
         self.files = {
-            'lib/.git/HEAD': b'6fcd7d44981ab51a21d6cd6eb06d361d0e3d3068\n',
-            'lib/package.json': b'{"version":"0.10.0"}',
+            'lib/.git/HEAD': b'167d493f94a52682f70fe63bbc918cd8792886b7\n',
+            'lib/package.json': b'{"version":"0.25.0"}',
             'lib/package-lock.json': b'{"lockfileVersion":3}',
             'lib/libvips.dylib': MAGIC + b'libvips',
             'lib/sharp.node': MAGIC + b'sharp',

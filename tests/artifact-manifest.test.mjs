@@ -221,11 +221,11 @@ for (const [label, mutate] of [
 
 test('paired archives bind exact source and runtime provenance', () => {
   const rows = JSON.parse(fs.readFileSync(path.join(repo, 'candidate-packages/manifest.json'))).artifacts;
-  assert.equal(pins.paseoVersion, '0.1.32-antigravity.0');
+  assert.equal(pins.paseoVersion, '0.1.33-antigravity.0');
   const paseo = rows.find(x => x.file === paseoFile);
   assert.equal(paseo.sha256, pins.paseoSha256);
   const omni = rows.find(x => x.file === pluginFile);
-  assert.equal(paseo.sourceCommit, 'd622b8e07092ba18c2bc1adc1a464d532c06bf79');
+  assert.equal(paseo.sourceCommit, '77f08b6ee04058b509edf1e74715d8db6b44c0a9');
   assert.equal(paseo.runtimeRevision, '0.18.1-r1-650ff47586d4');
   assert.equal(paseo.runtimeLockSha256, '650ff47586d46437f4c838fbd43af5b9c1b262109b1123ef0905ca5d3c3509d3');
   assert.equal(omni.sourceCommit, pins.pluginCommit);

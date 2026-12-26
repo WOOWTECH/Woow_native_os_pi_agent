@@ -79,7 +79,13 @@ export async function piweb(t, { env: extra = {}, prepare } = {}) {
     await sleep(200);
   }
   // The page server starts with the server process (instrumentation), a moment after the port opens.
-  if (!extra.__noSocketWait) for (let i = 0; i < 100 && !fs.existsSync(f.socket); i++) await sleep(100);
+  if (!extra.__noSocketWait) {
+    for (let i = 0; i < 100 && !fs.existsSync(f.socket); i++) await sleep(100);
+    // listen() makes the socket file (0700 under the umask 077 of rootfs/lib/pi-ai-accounts/native.mjs) a moment
+    // before chmod makes it 0600 and the server logs that it is ready. Wait for that line, so that a check of the
+    // socket's mode does not race the chmod (seen once on a macOS arm64 runner with Pi Web 0.25.0: 0700).
+    for (let i = 0; i < 100 && !/AI accounts: page (ready|turned off)/.test(f.output); i++) await sleep(100);
+  }
   f.token = async (headers = {}) => (await get(f.port, '/ai-accounts', { headers })).text.match(/name="ai-accounts-token" content="([a-f0-9]{64})"/)?.[1];
   f.api = async (body, headers = {}) => {
     const token = await f.token(headers);

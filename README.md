@@ -22,6 +22,47 @@ acceptance require separate host evidence.
 | **macOS** (Intel x86_64, 13.7 + 15.4 verified) | ✅ installs end to end with no compiler, Omnigent dependencies complete · since v0.2.5 · see [`docs/MACOS.md`](docs/MACOS.md#intel-macs-x86_64) |
 | **Windows (WSL2)** | ⏳ reuses the Linux path |
 
+**0.2.25 moves Pi Web from 0.10.0 to 0.25.0** (upstream `167d493`, Next.js
+16.5.1, Pi SDK 1.11.0), on macOS, Ubuntu/Linux and WSL2, with the Omnigent
+plugin `0.3.50-antigravity.0` and Agent Connect `0.1.33-antigravity.0`, whose
+Pi Web adapters were rebuilt for 0.25.0 (same plugin and Agent Connect
+behaviour; built from the commits that `candidate-packages/manifest.json`
+names, not released separately), and the Settings › AI 帳號 patch rebuilt on
+top of them. What you get from upstream, among others: the redesigned sidebar
+(all projects as folding groups, pin and archive), side chat (`/side`), file
+tree management (rename, delete, move, undo) and editing text files in place,
+several terminal tabs per folder, Web cards, stopping a subagent, and a batch
+of security fixes: Pi Web's pages may only be framed by Pi Web itself
+(`frame-ancestors 'self'`), the Pi Web password no longer reaches the agent's
+programs and terminals, failed logins sent together are throttled, and Pi Web
+rotates its own preview-mode secrets at every start (the installer's start
+script keeps rotating them as well, as a second guard). **Tool presets are now
+remembered per project** (upstream #2206): choose your tools once more in each
+project after the upgrade. Pi Web's "new version" notice is off and
+`pi-web update` is refused in this installation, because Pi Web is updated with
+Pi Agent (it would install an unpatched Pi Web from npm). Pi SDK 1.11 keeps
+file names with U+3000 and other Unicode spaces as written, the fix the
+installer used to patch in; the installer now checks that and says so. Upgrade
+from 0.2.24: run `./install.sh` from the 0.2.25 checkout with the 0.2.25 Pi Web
+artifact, then **restart Pi Web once** (`pi-agent restart`, or `systemctl
+--user restart pi-web.service` on Linux, from a terminal on that machine, not
+from a conversation running on it); the restart ends the conversations that are
+running at that moment (on a Mac the Omnigent host can outlive it, as before).
+Logins, sessions, settings and the Antigravity Runtime are kept; Agent Connect's
+runtime revision is unchanged. Before the upgrade, keep a copy of
+`$PI_AGENT_HOME/data/settings.json` and, if it exists, of
+`$PI_AGENT_HOME/data/models-store.json`: Pi SDK 1.11 rewrites some keys of the
+first and migrates saved image models in the second. Way back: reinstall from
+the v0.2.24 tag with its own `piweb-0.10.0-*` artifact, then stop Pi Web
+(`pi-agent stop`) and Agent Connect (`pi-paseo stop`), put those two files back
+one by one, start Pi Web again (`pi-agent start`), then start Agent Connect
+again (`pi-paseo start`, or Settings › Plugins › Agent Connect): `pi-paseo stop`
+turns it off until it is started. Only those two files go back to their state
+before the upgrade; do not put back the whole `data/` folder: that would also
+undo the sessions, logins and AI 帳號 saved since the upgrade. See the
+[release notes](docs/RELEASE-PREPARATION.md#0225) and
+[`docs/OPERATIONS-GOTCHAS.md`](docs/OPERATIONS-GOTCHAS.md) §30.
+
 **0.2.24 adds `pi-agent prune-speech-models`, an opt-in way to remove the
 Paseo speech models that Agent Connect 0.1.31 and earlier downloaded.**
 Installations that ran 0.2.22 or earlier with voice dictation on (it was on by
@@ -164,13 +205,14 @@ Antigravity CLI is included for fresh installs when no user `agy` is present.
 For existing installations, opt in and review login, PATH, and sharing details in
 [docs/ANTIGRAVITY.md](docs/ANTIGRAVITY.md).
 
-**Free disk space.** A new installation needs about 6 GB (5.6 GiB with Antigravity, 5.0 GiB without):
+**Free disk space.** A new installation needs about 6 GB (5.7 GiB with Antigravity, 5.1 GiB without):
 Node, Pi Web, Claude Code, Codex, the Paseo runtime, Omnigent's venv and Python, and the copy of Omnigent that Pi
 Web installs for itself when it starts, plus what npm and uv keep of their downloads. Running `./install.sh` over an
-existing installation needs about 3.9 GiB (4033 MiB) while it builds the new Pi Web next to the old one (3.8 GiB with a
+existing installation needs about 4.0 GiB (4103 MiB) while it builds the new Pi Web next to the old one (3.9 GiB with a
 prebuilt Pi Web), when it also moves Omnigent from 0.16.0 to 0.23.0: the plugin does that after the installation and
 wants the old copy, a new one and 1 GiB free then (2189 MiB, and the copy that an earlier replacement still keeps, if
-there is one), so the check counts that room on top of what the steps before it leave (about 2.0 GiB when Omnigent is already at the pinned release, 1.4 GiB with a prebuilt Pi Web). The
+there is one), so the check counts that room on top of what the steps before it leave (about 2.2 GiB when Omnigent is already at the pinned release, 1.8 GiB with a prebuilt Pi Web; the sizes of Pi Web
+0.25.0, native 0.2.25). The
 installer checks this first, before it changes anything, and stops with the numbers when the disk is short: see
 `lib/common.sh`, `pa_disk_stage` and `pa_disk_plugin_omnigent`, for the sizes it adds up. The figures are an estimate;
 `PI_AGENT_MIN_FREE_MB=<MiB>` makes it ask for another amount, `PI_AGENT_MIN_FREE_MB=0` skips it (the plugin then
@@ -181,21 +223,21 @@ defers the replacement by itself when its own room is not there).
 Check out the source that matches the release:
 
 ```bash
-git clone --branch v0.2.23 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.25 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
 ```
 
 Then run the command for your Mac. **Apple silicon (arm64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.23/piweb-0.10.0-macos-arm64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.25/piweb-0.25.0-macos-arm64.tar.gz \
   ./install.sh
 ```
 
 **Intel (x64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.23/piweb-0.10.0-macos-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.25/piweb-0.25.0-macos-x64.tar.gz \
   ./install.sh
 ```
 
@@ -216,9 +258,9 @@ full toolchain. Releases ship that tree prebuilt per platform, so no compiler is
 needed and the build disappears entirely.
 
 ```bash
-git clone --branch v0.2.23 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.25 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.23/piweb-0.10.0-linux-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.25/piweb-0.25.0-linux-x64.tar.gz \
   ./install.sh
 ```
 
@@ -227,16 +269,18 @@ This release uses that Linux route; the separate signed Windows EXE preview
 channel is not a prerequisite.
 
 The installer verifies the asset's published `.sha256` and refuses one built for
-another platform (a Mac without the pkg uses `piweb-0.10.0-macos-arm64.tar.gz`,
-or `piweb-0.10.0-macos-x64.tar.gz` on an Intel Mac).
+another platform (a Mac without the pkg uses `piweb-0.25.0-macos-arm64.tar.gz`,
+or `piweb-0.25.0-macos-x64.tar.gz` on an Intel Mac).
 A release receipt inside the tree must also match the native version, platform,
 Pi Web source, combined adapter and all three frozen package hashes. An older
 asset fails before replacing an existing installation. The three packages are
 bundled with the source and pkg; npm publication is not required.
 
-Unpacking takes **4s on Linux / 6s on macOS** (measured after deleting the built
-tree); from a URL you also pay the download, 180 MB (Linux) / 136 MB (macOS). A
-local file path works too.
+Unpacking takes **4s on Linux / 6s on macOS** (measured with Pi Web 0.10.0, after
+deleting the built tree); from a URL you also pay the download, 210 MB for the
+Linux asset of Pi Web 0.25.0 (measured on a local build of 0.2.25; the Mac assets
+of 0.25.0 have not been measured, those of 0.10.0 were 136 MB). A local file path
+works too.
 
 - **Port 30141 already taken** — for example by an earlier pi-agent you want to
   keep running while you try this one: prefix `PI_WEB_PORT=30142`.
@@ -272,9 +316,11 @@ this, and how to recover: [`docs/OPERATIONS-GOTCHAS.md`](docs/OPERATIONS-GOTCHAS
 
 Every published Pi Web tree carries the same Next.js preview-mode id, in plain text, and a request that
 sends it in `x-prerender-revalidate` skips Pi Web's password gate and its Host / Origin checks. Pi Web 0.10.0
-never replaces it, so the installer's own start script does, on every start: `pi-web-start.sh` runs
+never replaced it, so the installer's own start script does, on every start: `pi-web-start.sh` runs
 `pi-web-rotate-preview.mjs` before it starts anything and refuses to start (`[pi-web] refusing to start:`) when it
-cannot. A server already running keeps the old id until its next start, so restart pi-web once after upgrading.
+cannot. Pi Web 0.25.0 (native 0.2.25) rotates both files itself as well, right before it starts Next, and refuses to
+start when it cannot; the start script's step stays as a second guard, and the two accept each other's files. A
+server already running keeps the old id until its next start, so restart pi-web once after upgrading.
 Details, the messages and what is not covered: [`docs/OPERATIONS-GOTCHAS.md`](docs/OPERATIONS-GOTCHAS.md) §23.
 
 ### From source

@@ -69,9 +69,9 @@ def fixture_node_wrapper(node):
 def fixture_manifest(run, node):
     module = (run.ws.root / 'source/lib/artifact-manifest.mjs').as_uri()
     code = ("import {expectedManifest} from " + json.dumps(module)
-            + ";console.log(JSON.stringify(expectedManifest(process.argv[1], 'linux', 'x64', '0.10.0',"
-            + "'6fcd7d44981ab51a21d6cd6eb06d361d0e3d3068',"
-            + "'aa14ae6058c304e8d66e77e1852e571f40aa87801d1d9c307d6a28b1c88cc92e')));")
+            + ";console.log(JSON.stringify(expectedManifest(process.argv[1], 'linux', 'x64', '0.25.0',"
+            + "'167d493f94a52682f70fe63bbc918cd8792886b7',"
+            + "'56e35da1da5404eb0202e449c43d6d892651d2a3e52f93d4c680c5c81db12078')));")
     return json.loads(run.command([node, '--input-type=module', '-e', code,
                                    str(run.ws.root / 'source')], seconds=5))
 
@@ -537,7 +537,7 @@ class ScenarioTests(unittest.TestCase):
             self.assertFalse(receipt['realWSL2Acceptance'])
 
     def seed_static_packages(self, run):
-        for name, dest in [('woowtech-pi-omnigent-plugin-0.3.49-antigravity.0.tgz', 'install/plugins/pi-omnigent-plugin'),
+        for name, dest in [('woowtech-pi-omnigent-plugin-0.3.50-antigravity.0.tgz', 'install/plugins/pi-omnigent-plugin'),
                            ('woowtech-pi-agent-shared-runtime-0.1.7-antigravity.1.tgz', 'install/shared-runtime')]:
             with tarfile.open(HERE.parent / 'candidate-packages' / name) as archive:
                 for member in archive:

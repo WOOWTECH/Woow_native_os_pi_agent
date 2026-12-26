@@ -608,6 +608,18 @@ reads it once, when it is constructed) and `.next/prerender-manifest.json`, key 
 file. The release asset is pinned and hash-bound, so the tree is not changed; the launcher
 replaces the secrets in the installed copy.
 
+**Since native 0.2.25 (Pi Web 0.25.0) Pi Web rotates them too.** Its `bin/pi-web.js` runs
+`bin/rotate-preview-secrets.js` right before it starts Next, on every start (upstream `cf3ebfb` for the
+manifest, `0f36ef55` for both files), and refuses to start when it cannot (`Cannot start pi-web safely.
+.next/<file> is missing | could not be read | has an unexpected format | could not be replaced`). It needs
+`server/preview-props.json` to be there; the installer checks for it after a build and in a prebuilt tree. The
+kit's step below stays for this release as a second, independent guard: `pi-web-start.sh` runs the kit's helper
+first, then Pi Web's own rotation replaces the values once more. They accept each other's files (upstream writes
+compact JSON, the helper keeps the style it finds, both write 0600), so neither stops the other, and a file either
+of them cannot use still stops the start. `tests/pi-web-preview-live.mjs` section D runs the two one after the
+other on a real tree. A later release can retire the kit's helper once Pi Web's own rotation has been used on the
+platforms for a while.
+
 **What the installer does.**
 - `rootfs/bin/pi-web-rotate-preview.mjs`, installed into `$PI_AGENT_HOME/bin` by the wire stage
   ahead of the start script, rewrites both files with fresh random values, the same in both
@@ -658,9 +670,9 @@ comes late, therefore clears without anyone's help; one that does not shows up a
   with this step, restart pi-web once (`systemctl --user restart pi-web.service` on Linux, from a
   terminal on that machine, not from a conversation running on it); until then the old process
   still answers to the published id.
-- A pi-web started by hand (`pi-web`, `node .../bin/pi-web.js`) does not rotate. It uses whatever
-  the two files hold: the values of the last start through `pi-web-start.sh`, or the published
-  ones if there never was one.
+- Up to 0.2.24 (Pi Web 0.10.0) a pi-web started by hand (`pi-web`, `node .../bin/pi-web.js`) did not
+  rotate: it used whatever the two files held. With Pi Web 0.25.0 it rotates by itself (above); the
+  kit's helper is then not run, which is fine as long as Pi Web's own step works.
 - The Omnigent shim runs the `realWeb` that the plugin recorded (`$PI_AGENT_HOME/data/omnigent-plugin/host.json`),
   falling back to a captured upstream launcher and then to the first `pi-web` on PATH. On an install made by this
   installer that is `$PI_AGENT_HOME/bin/pi-web`, which runs the tree the start script rotates. A `realWeb`
@@ -1721,3 +1733,72 @@ in between.
 
 **Turning dictation on again later** downloads the model again (about
 630 MB) at the next start of Agent Connect.
+
+## 30. Pi Web 0.25.0 (native 0.2.25): what changes on an installed machine
+
+**Upgrade.** `./install.sh` from the 0.2.25 checkout with the 0.2.25 Pi Web artifact replaces the Pi Web tree
+(0.10.0 -> 0.25.0, Next 16.5.1, Pi SDK 1.11.0), the Omnigent plugin (0.3.50-antigravity.0) and Agent Connect
+(0.1.33-antigravity.0). The plugin source of both is unchanged apart from the Pi Web version they name, and Agent
+Connect's runtime revision stays `0.18.1-r1-650ff47586d4`, so the Paseo daemon is not asked to restart. Pi Web
+itself has to be restarted once to serve the new tree (`pi-agent restart`, or `systemctl --user restart
+pi-web.service`, from a terminal on that machine, not from a conversation running on it: the restart ends the
+conversations that are running, and on a Mac the Omnigent host can outlive it, as before, see section 21).
+
+**`pi-web update` is refused.** Pi Web 0.25.0 has `pi-web update`, which installs the newest `@agegr/pi-web` from
+npm. In this installation that would be an unpatched Pi Web without the Omnigent, Agent Connect and AI 帳號 tabs;
+upstream refuses a tree that is not a global npm install, but then tells the user to run
+`npm install -g @agegr/pi-web@latest`. The `pi-web` wrapper that `install.sh` writes (stage `wire`) refuses
+`update` itself (exit 1, `pi-web update is turned off in Pi Agent: ...`, the way to update Pi Agent instead) and
+hands every other command (`status`, `stop`, `open`, `version`, a bare start) to Pi Web unchanged. Pi Web's own
+"a newer version is available" notice is turned off as well: `pi-agent-env.sh` sets
+`PI_WEB_SKIP_VERSION_CHECK=1` (an explicit value wins), next to `PI_SKIP_VERSION_CHECK=1` for the Pi CLI. The
+`piweb` stage no longer makes the link `$PI_AGENT_HOME/piweb/bin/pi-web` to upstream's `pi-web.js` (up to 0.2.24 it
+did; nothing used it, and it was a way around the wrapper that would show upstream's npm advice).
+
+**New files in the data folder** (`$PI_AGENT_HOME/data`, which is `PI_CODING_AGENT_DIR`):
+- `pi-web-run/`: one small JSON record per running Pi Web server (its pid, port and URL), read by
+  `pi-web status`, `pi-web stop` and `pi-web open`. A server removes its record when it exits; a record whose
+  process is gone (a server that was killed, `pi-agent stop` on a machine without systemd, which uses `pkill`) is
+  removed the next time one of those commands lists them. Nothing in the kit reads or copies it; the installer and
+  the way back leave it alone, and it can be deleted while no Pi Web runs.
+- `pi-web-session-state.json`: pinned and archived conversations and the order of projects in the sidebar.
+- Pi Web 0.25.0 and Pi SDK 1.11 also rewrite files that were there before: some keys of the Pi `settings.json`
+  (`steeringMode`, `followUpMode`, `httpProxy`, and `notices.*`, which replace `showCacheMissNotices`), and, on load,
+  the saved image models of `models-store.json` (`openrouter-images` becomes `openrouter-chat-images`). Keep a copy
+  of these two files from before the upgrade if you may go back (below).
+- **Tool presets are remembered per project** (upstream #2206): after the upgrade choose the tools once more in
+  each project.
+
+The kit has no backup or clean-up rule that walks the data folder (checked for 0.2.25: no script of `install.sh`,
+`rootfs/bin` or `rootfs/lib` lists or copies `data/` as a whole), so nothing has to learn about these files.
+
+**Port.** Pi Web 0.25.0 checks the port before it starts and exits 1 with a message when it is taken
+(`checkStartPort`); systemd (`Restart=on-failure`) and launchd (`KeepAlive`) keep retrying, as before. Two
+programs on 30141 (for example the upstream Pi Web desktop app, which uses the same port) show up as that message
+in a restart loop: give one of them another port (`PI_WEB_PORT=...` when installing this one).
+
+**Framing.** Pi Web's pages may only be framed by Pi Web's own origin (`frame-ancestors 'self'`, upstream #1827),
+unless `PI_WEB_FRAME_ANCESTORS` names more. The Settings › AI 帳號 tab is a same-origin iframe and keeps its own,
+stricter policy (docs/AI-ACCOUNTS.md). That policy says `frame-ancestors 'self'` only and does not follow
+`PI_WEB_FRAME_ANCESTORS` (the kit does not set it): when another origin frames Pi Web, the tab stays blank (not
+tried; open Pi Web in a tab of its own to use it). Up to 0.2.24 there was no framing rule and no such case.
+
+**CJK file names.** Pi SDK 1.11.0 keeps U+3000 and the other Unicode spaces of a path as written (write, edit) and
+tries the written path first when reading, the folded one only after it; `rootfs/bin/fix-unicode-space-paths.mjs`
+recognises that file, leaves it alone and says `upstream already fixed`, and the `piweb` stage logs `CJK path patch:
+the installed Pi SDK already keeps U+3000 ...`. An unknown shape of that file now stops the stage (up to 0.2.24 a
+failure of the patcher went unnoticed). `tests/pi-sdk-cjk-paths.mjs` checks the behaviour on the installed SDK.
+
+**Way back to 0.2.24.** Reinstall from the v0.2.24 tag with its own `piweb-0.10.0-*` artifact. Then stop Pi Web
+(`pi-agent stop`) and Agent Connect (`pi-paseo stop`), so that nothing writes the two files while they are put back
+(the installer starts a stopped Pi Web, so stop it after the reinstall), put back the copies of `data/settings.json`
+and `data/models-store.json` from before the upgrade one file at a time, start Pi Web again (`pi-agent start`,
+which takes the place of the restart), then start Agent Connect again (`pi-paseo start`, or Settings › Plugins ›
+Agent Connect): `pi-paseo stop` records `desiredEnabled: false` first, so Agent Connect stays off until it is started.
+Whether Pi SDK 1.4 of 0.2.24 reads the rewritten files without trouble was
+not tried; the copies avoid the question. Only those two files go back to their state before the upgrade. Do not
+put back a copy of the whole `data/` folder: it also holds the
+sessions, logins (`auth.json`), AI 帳號 copies (`ai-accounts/`) and settings saved since the upgrade, which it would
+undo. Pi Web 0.10.0 does not read `pi-web-run/` or `pi-web-session-state.json` (they stay, unused). The Omnigent plugin 0.3.49-antigravity.0 and Agent Connect
+0.1.32-antigravity.0 of 0.2.24 use the same Omnigent 0.23.0 and Paseo runtime revision, so neither is replaced on the
+way back.

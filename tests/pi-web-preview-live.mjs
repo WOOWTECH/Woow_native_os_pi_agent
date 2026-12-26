@@ -28,6 +28,10 @@
  * Point PIWEB_REPO at another checkout (for instance a worktree of the previous release) to see the same
  * requests against that launcher: with a launcher that does not rotate, the build-time id answers 200.
  *
+ * D (Pi Web >= 0.25.0, whose bin/rotate-preview-secrets.js rotates the same files at its own start): the kit helper and
+ * that script run one after the other on the private copy, each accepts what the other wrote, each leaves one fresh set
+ * in both files, and both refuse a malformed server/preview-props.json.
+ *
  * Not part of the pull-request checks: it needs the multi-hundred-MiB asset (the release's
  * piweb-<version>-<platform>.tar.gz, unpacked) and starts a Next.js server. release.yml runs it on each tree it has
  * just packaged, on that tree's own platform, before anything is published. tests/pi-web-rotate-preview.test.mjs and
@@ -415,6 +419,58 @@ async function main() {
       expectStatus('B1 untrusted Host + the id the files hold now (positive control: the header does bypass)', await get(server.port, { ...untrusted, headers: withId(now.id) }), 200);
     } finally {
       await stopChecks('B1', server);
+    }
+
+    // ---- D. the kit's helper and Pi Web's own rotation, one after the other (Pi Web >= 0.25.0) ----
+    // Pi Web 0.25.0 rotates the same two files itself (bin/rotate-preview-secrets.js, run by bin/pi-web.js before it
+    // starts Next; upstream 0f36ef55) and refuses to start when it cannot. pi-web-start.sh runs the kit's helper first
+    // and then starts bin/pi-web.js, so on every start both run, in that order. Neither may undo or block the other:
+    // each must accept what the other wrote (the kit writes indented JSON, upstream compact JSON), each must leave both
+    // files with one fresh set, and each must still refuse a file it cannot use.
+    const upstreamRotate = path.join(inst.pkg, 'bin', 'rotate-preview-secrets.js');
+    if (fs.existsSync(upstreamRotate) && inst.helperPresent) {
+      console.log("D. the kit's helper and Pi Web's own bin/rotate-preview-secrets.js on the same files");
+      const runNode = (args) => new Promise((resolve) => {
+        const child = spawn(process.execPath, args, { cwd: inst.work, env: { PATH: '/usr/bin:/bin' }, stdio: ['ignore', 'pipe', 'pipe'] });
+        let output = '';
+        child.stdout.on('data', (chunk) => { output += chunk; });
+        child.stderr.on('data', (chunk) => { output += chunk; });
+        child.once('exit', (code) => resolve({ code, output }));
+        child.once('error', () => resolve({ code: 'spawn-error', output: '' }));
+      });
+      const kit = () => runNode([path.join(inst.pa, 'bin', 'pi-web-rotate-preview.mjs'), inst.pkg]);
+      const upstream = () => runNode([upstreamRotate]);
+      const setNow = () => previewSets(inst.pkg);
+      const fresh = (before, after) => after.props !== null && after.manifest !== null
+        && KEYS.every((key) => after.props[key] === after.manifest[key])
+        && (before === null || KEYS.every((key) => after.props[key] !== before.props[key]));
+      let r = await kit();
+      const afterKit = setNow();
+      expectTrue("D1 the kit's helper rotates (exit 0, its success line)", r.code === 0 && r.output.includes('pi-web-rotate-preview: rotated'));
+      expectTrue('D1 both files hold one new set', fresh(null, afterKit) && buildIds.every(([, id]) => afterKit.props.previewModeId !== id));
+      r = await upstream();
+      const afterUpstream = setNow();
+      expectTrue("D2 Pi Web's own rotation accepts the kit's files (exit 0)", r.code === 0);
+      expectTrue("D2 it replaces the kit's set with another one, the same in both files", fresh(afterKit, afterUpstream));
+      r = await kit();
+      const afterKit2 = setNow();
+      expectTrue("D3 the kit's helper accepts Pi Web's compact files (exit 0, its success line)", r.code === 0 && r.output.includes('pi-web-rotate-preview: rotated'));
+      expectTrue('D3 and replaces that set again, the same in both files', fresh(afterUpstream, afterKit2));
+      expectTrue('D3 both files are mode 600 after both writers', [path.join(inst.pkg, '.next', 'prerender-manifest.json'), path.join(inst.pkg, '.next', 'server', 'preview-props.json')].every((file) => mode(file) === '600'));
+      // Fail closed, both of them: a server/preview-props.json that is not JSON.
+      const propsFile = path.join(inst.pkg, '.next', 'server', 'preview-props.json');
+      const kept = fs.readFileSync(propsFile);
+      fs.writeFileSync(propsFile, '{ not json');
+      try {
+        r = await upstream();
+        expectTrue("D4 Pi Web's own rotation refuses a malformed server/preview-props.json (exit 1)", r.code === 1 && r.output.includes('Cannot start pi-web safely'));
+        r = await kit();
+        expectTrue("D4 the kit's helper refuses it too (exit 1, its failure line)", r.code === 1 && r.output.includes('pi-web-rotate-preview: server/preview-props.json is not valid JSON'));
+      } finally {
+        fs.writeFileSync(propsFile, kept, { mode: 0o600 });
+      }
+    } else {
+      console.log(`D. skipped: Pi Web's own rotation script present: ${fs.existsSync(upstreamRotate)}, kit helper present: ${inst.helperPresent}`);
     }
 
     // ---- C. the tree itself was only read ----

@@ -8,18 +8,18 @@
       "sourceCommit": "1a1c1772c0b607856d6fb2d1576da01a3d2208ab"
     },
     {
-      "file": "woowtech-pi-paseo-0.1.32-antigravity.0.tgz",
-      "sha256": "c694b2db02e2d41bbbef1d985ce2427f8173a4c73961011b78e3e5d75f43cefa",
-      "status": "Bundled with the native kit and built from the component commit named in sourceCommit. The commit must be in that repository's main history before the kit is tagged. AI-written and not reviewed by a person. Component not released separately.",
-      "sourceCommit": "d622b8e07092ba18c2bc1adc1a464d532c06bf79",
+      "file": "woowtech-pi-paseo-0.1.33-antigravity.0.tgz",
+      "sha256": "d7d8009d42aebdc4d994ee8644be0440c44261101a30daa9e7297e08f9dc12da",
+      "status": "Bundled with the native kit and built from the component commit named in sourceCommit. The commit must be in that repository's main history before the kit is tagged; this one is on main: the squash merge of WOOWTECH/pi-paseo-plugin#36 (same tree as its reviewed head cad9dfe, same archive bytes). AI-written and not reviewed by a person. Component not released separately.",
+      "sourceCommit": "77f08b6ee04058b509edf1e74715d8db6b44c0a9",
       "runtimeRevision": "0.18.1-r1-650ff47586d4",
       "runtimeLockSha256": "650ff47586d46437f4c838fbd43af5b9c1b262109b1123ef0905ca5d3c3509d3"
     },
     {
-      "file": "woowtech-pi-omnigent-plugin-0.3.49-antigravity.0.tgz",
-      "sha256": "881b259a311502d021e2e786906f189f72fbdba8742c1d9f2e6e3d09441fb2fd",
-      "status": "Bundled with the native kit and built from the component commit named in sourceCommit. The commit must be in that repository's main history before the kit is tagged. AI-written and not reviewed by a person. Component not released separately.",
-      "sourceCommit": "470f8f30fbb8cf8267f2ed04c922038e564ad855"
+      "file": "woowtech-pi-omnigent-plugin-0.3.50-antigravity.0.tgz",
+      "sha256": "1af7651640c725545c8a4e543176a3b7fe1470a13fe44cbbd8eba3e85a09b6e8",
+      "status": "Bundled with the native kit and built from the component commit named in sourceCommit. The commit must be in that repository's main history before the kit is tagged; this one is on main: the squash merge of WOOWTECH/pi-omnigent-plugin#48. AI-written and not reviewed by a person. Component not released separately.",
+      "sourceCommit": "3f4dfb36460f77c32f3a1f2231968a526f874f29"
     }
   ]
 }

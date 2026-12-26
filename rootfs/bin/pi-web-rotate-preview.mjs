@@ -21,9 +21,16 @@
  * Next reads the secrets from two places, depending on its version:
  *   - Next 16.3:  <package>/.next/prerender-manifest.json  -> "preview"
  *   - Next >= 16.4: <package>/.next/server/preview-props.json (top level), read once when the
- *     server is constructed. Pi Web 0.10.0 ships Next 16.4.6, and it has no rotation code of
- *     its own: nothing in its sources names either file. A rotation that only rewrote the
- *     manifest would leave the id Next 16.4 really reads exactly as it was published.
+ *     server is constructed. Pi Web 0.10.0 shipped Next 16.4.6 and had no rotation code of its
+ *     own. A rotation that only rewrote the manifest would leave the id Next 16.4 really reads
+ *     exactly as it was published.
+ *   - Pi Web 0.25.0 (Next 16.5.1, bundled since native 0.2.25) rotates both files itself:
+ *     bin/rotate-preview-secrets.js, run by bin/pi-web.js before it starts Next (upstream
+ *     0f36ef55), fail closed. This helper stays for that release as a second, independent guard:
+ *     pi-web-start.sh runs it first, then Pi Web's own rotation replaces the values once more.
+ *     The two accept each other's files (upstream writes compact JSON, this helper keeps the
+ *     style it finds; both write 0600), so neither blocks the other; tests/pi-web-preview-live.mjs
+ *     section D runs them one after the other on a real tree.
  * Both files are rewritten here, with the SAME new values. The artifact is a pinned,
  * hash-bound build, so it is not changed: the installer's own launcher runs this before the
  * server starts, on every start.

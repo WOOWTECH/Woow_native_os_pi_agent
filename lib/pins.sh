@@ -11,25 +11,26 @@ PIN_NODE_SHA256_darwin_x64=f42abca7aaac61efc57d49fb42ea84fc53bbeba9a749cb03a291c
 PIN_NODE_SHA256_linux_arm64=6287aa46b6c375d816e63ae66d024fbbfd70404825aabdfdf898a970871d2f4b
 PIN_NODE_SHA256_linux_x64=1805bcd35e6815559bd2eb97db438d3fdb0eb3a5e6a977b7c1badca76337e9ce
 
-PIN_PI_WEB_VERSION=0.10.0
-PIN_PI_WEB_REF=6fcd7d44981ab51a21d6cd6eb06d361d0e3d3068
+# Pi Web 0.25.0 needs Node >= 22.19.0 (its package.json engines and bin/node-version.js); the Node above meets it.
+PIN_PI_WEB_VERSION=0.25.0
+PIN_PI_WEB_REF=167d493f94a52682f70fe63bbc918cd8792886b7
 PIN_PI_WEB_REPO=https://github.com/agegr/pi-web.git
 
-PIN_OMNIGENT_PLUGIN_VERSION=0.3.49-antigravity.0
-PIN_OMNIGENT_PLUGIN_SHA256=881b259a311502d021e2e786906f189f72fbdba8742c1d9f2e6e3d09441fb2fd
+PIN_OMNIGENT_PLUGIN_VERSION=0.3.50-antigravity.0
+PIN_OMNIGENT_PLUGIN_SHA256=1af7651640c725545c8a4e543176a3b7fe1470a13fe44cbbd8eba3e85a09b6e8
 # The commit of the plugin's repository that the package above was built from. candidate-packages/manifest.json names the
 # same one, and tests/artifact-manifest.test.mjs fails when the two differ: a plugin build is vendored again by changing the
 # version, the sha256 and this commit here and the file, sha256 and sourceCommit of its row in that manifest, together.
-PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT=470f8f30fbb8cf8267f2ed04c922038e564ad855
-PIN_OMNIGENT_UI_SHA256=aa14ae6058c304e8d66e77e1852e571f40aa87801d1d9c307d6a28b1c88cc92e
+PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT=3f4dfb36460f77c32f3a1f2231968a526f874f29
+PIN_OMNIGENT_UI_SHA256=56e35da1da5404eb0202e449c43d6d892651d2a3e52f93d4c680c5c81db12078
 # Native's own Pi Web patch, applied after the combined adapter above: Settings › AI 帳號 (rootfs/pi-web/
 # native-ai-accounts.patch; docs/AI-ACCOUNTS.md). install.sh refuses a patch with another sha256, and the prebuilt
 # artifact's receipt records it (lib/artifact-manifest.mjs), so a tree built without it is not installed.
-PIN_AI_ACCOUNTS_PATCH_SHA256=2c00d92ba37b71cf95c3757385628cc32a6697edad0f41a2599f71d748a0f2da
+PIN_AI_ACCOUNTS_PATCH_SHA256=d798b730a088b07b2edb112afa86ea05425b915052a10459f1f977ccc1b95dcd
 PIN_OMNIGENT_PLUGIN_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-omnigent-plugin-${PIN_OMNIGENT_PLUGIN_VERSION}.tgz"
 
-PIN_PASEO_PLUGIN_VERSION=0.1.32-antigravity.0
-PIN_PASEO_PLUGIN_SHA256=c694b2db02e2d41bbbef1d985ce2427f8173a4c73961011b78e3e5d75f43cefa
+PIN_PASEO_PLUGIN_VERSION=0.1.33-antigravity.0
+PIN_PASEO_PLUGIN_SHA256=d7d8009d42aebdc4d994ee8644be0440c44261101a30daa9e7297e08f9dc12da
 PIN_PASEO_PLUGIN_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-paseo-${PIN_PASEO_PLUGIN_VERSION}.tgz"
 PIN_GETPASEO_CLI_VERSION=0.18.1
 

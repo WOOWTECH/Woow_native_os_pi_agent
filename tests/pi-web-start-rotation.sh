@@ -3,14 +3,18 @@
 #
 # Why this exists. A request carrying `x-prerender-revalidate: <previewModeId>` skips all of pi-web's middleware (the
 # password gate, the Host/Origin checks), and the id is baked into every published Pi Web tree. pi-web 0.10.0 never
-# rotates it, so the install's own launcher does, before EVERY start, on both launch paths, and refuses to start
-# when it cannot. The helper's own behaviour is tests/pi-web-rotate-preview.test.mjs; this suite is about the script.
+# rotated it, so the install's own launcher does, before EVERY start, on both launch paths, and refuses to start
+# when it cannot. Pi Web 0.25.0 (native 0.2.25) rotates it itself as well, inside bin/pi-web.js; the launcher's
+# helper stays as a second guard, and tests/pi-web-preview-live.mjs (section D) runs both on a real tree. Here the
+# fake bin/pi-web.js does not rotate, so what is seen is the launcher's own part. The helper's own behaviour is
+# tests/pi-web-rotate-preview.test.mjs; this suite is about the script.
 #
 #   A  the helper runs, with the install's own node, BEFORE the server; the server sees new secrets in both files,
 #      owner-only, and the output carries no secret      (direct launch, and through the Omnigent launcher shim);
 #      only the helper's own line reaches the log -- a Node warning next to it does not stop the start or get logged;
 #      an install root with spaces and non-ASCII characters in its path works on both paths
-#   B  a build without server/preview-props.json (Next 16.3) still starts
+#   B  a build without server/preview-props.json (Next 16.3) still starts: the launcher's helper accepts it (Pi Web
+#      0.25.0's own rotation would then refuse at its start; that is Pi Web's check, not this script's)
 #   C  every start rotates again
 #   D  it refuses to start -- the server and the shim never run, exit 1, "[pi-web] refusing to start:" -- when
 #      server/preview-props.json cannot be rotated (unwritable directory, malformed), when the helper is missing,

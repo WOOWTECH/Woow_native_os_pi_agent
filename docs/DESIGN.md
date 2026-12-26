@@ -28,10 +28,10 @@ Runtime components (all Node/Python, no separate agent daemon):
 - **Claude Code** `@anthropic-ai/claude-code` **2.1.296**, **Codex** `@openai/codex` **0.162.1** (npm).
 - **Omnigent host** — Omnigent CLI **0.16.0** in a **uv + Python 3.12** venv; connects to a remote Omnigent server.
 - **Paseo** — `pi-paseo` plugin 0.1.15 + managed `@getpaseo/cli` **0.11.2** runtime; daemon on `127.0.0.1:6769`; pairs via `https://app.paseo.sh` relay.
-- **Settings tabs** — `general/models/skills/agents/plugins/mcp` are pi-web native; **Omnigent/Paseo** added by applying `combined.adapter.patch` to a pinned pi-web source commit (`PI_WEB_REF=6fcd7d44…`, `PI_WEB_VERSION=0.10.0`) then `npm run build`.
+- **Settings tabs** — `general/models/skills/agents/plugins/mcp` are pi-web native; **Omnigent/Paseo** added by applying `combined.adapter.patch` to a pinned pi-web source commit (`PIN_PI_WEB_REF=167d493f…`, `PIN_PI_WEB_VERSION=0.25.0` since native 0.2.25; 0.10.0 @ `6fcd7d44…` before) then `npm run build`; `rootfs/pi-web/native-ai-accounts.patch` adds Settings › AI 帳號 on top.
 
 Pins (single source `cli-runtime/versions.json` + Dockerfile ARGs):
-- pi-web `0.10.0` @ ref `6fcd7d44981ab51a21d6cd6eb06d361d0e3d3068`
+- pi-web `0.25.0` @ ref `167d493f94a52682f70fe63bbc918cd8792886b7` (native 0.2.25; `lib/pins.sh` is the source of truth, the other pins in this list are historical)
 - omnigent-plugin `0.3.31` (sha256 `b62059cd…`), UI patch sha256 `b204fcae…`
 - paseo-plugin `0.1.15` (sha256 `1a8fd99a…`), getpaseo/cli `0.11.2`
 - shared-runtime `@woowtech/pi-agent-shared-runtime` @ `e648882638fa0674f83ec274d58d5fcd7e703a7b`

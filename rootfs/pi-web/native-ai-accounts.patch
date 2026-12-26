@@ -57,10 +57,10 @@ index 0000000..28649e0
 +  return forwardToAiAccounts(request, "/api/ai-accounts");
 +}
 diff --git a/app/settings.css b/app/settings.css
-index 4856157..1a32c66 100644
+index bacd29b..068fd3f 100644
 --- a/app/settings.css
 +++ b/app/settings.css
-@@ -2463,3 +2463,11 @@
+@@ -2956,3 +2956,11 @@ select.mcp-add-input {
    flex-shrink: 0;
    min-width: 0;
  }
@@ -73,26 +73,18 @@ index 4856157..1a32c66 100644
 +  border: 0;
 +}
 diff --git a/components/SettingsPanel.tsx b/components/SettingsPanel.tsx
-index 51567f6..98ecf40 100644
+index 96e5bf7..bb56324 100644
 --- a/components/SettingsPanel.tsx
 +++ b/components/SettingsPanel.tsx
-@@ -74,6 +74,7 @@ export function SettingsSectionIcon({ section, size = 16, strokeWidth = 1.8 }: {
-   if (section === "mcp") return <svg {...common}><rect x="3" y="3" width="18" height="7" rx="2" /><rect x="3" y="14" width="18" height="7" rx="2" /><path d="M7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6" /></svg>;
-   if (section === "omnigent") return <svg {...common}><circle cx="12" cy="12" r="4" /><circle cx="12" cy="12" r="9" /><path d="M12 3v5M12 16v5M3 12h5M16 12h5" /></svg>;
-   if (section === "paseo") return <svg {...common}><path d="M4 12h16M7 7l5 5-5 5" /><circle cx="17" cy="7" r="2" /><circle cx="17" cy="17" r="2" /></svg>;
-+  if (section === "aiaccounts") return <svg {...common}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.5a6.5 6.5 0 0 1 3 5.5" /></svg>;
-   return <svg {...common}><path d="M9 7V2M15 7V2M6 13V8a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v5a6 6 0 0 1-12 0ZM12 19v3" /></svg>;
- }
- 
-@@ -420,6 +421,7 @@ export function SettingsPanel({
+@@ -768,6 +768,7 @@ export function SettingsPanel({
      { id: "mcp", label: t("settings.mcp") },
      { id: "omnigent", label: "Omnigent" },
      { id: "paseo", label: "Agent Connect" },
 +    { id: "aiaccounts", label: "AI 帳號" },
    ] as const).map((item) => ({ ...item, requiresProject: settingsSectionRequiresProject(item.id) }));
    const sectionRequiresProject = settingsSectionRequiresProject(section);
- 
-@@ -522,6 +524,10 @@ export function SettingsPanel({
+   const isPhone = useIsMobile();
+@@ -971,6 +972,10 @@ export function SettingsPanel({
            {sectionHost("mcp", <McpConfig embedded key={cwd ?? ""} cwd={cwd} trust={projectTrust} onTrustProject={onOpenTrustDialog} onProjectTrustChanged={onProjectTrustChanged} onClose={onClose} />)}
            {sectionHost("omnigent", <OmnigentConfig active={section === "omnigent"} onModels={() => activateSection("models")} />)}
            {sectionHost("paseo", <PaseoPluginPanel cwd="" disabled={section !== "paseo"} />)}
@@ -100,24 +92,35 @@ index 51567f6..98ecf40 100644
 +              server (Pi Web forwards /ai-accounts to its Unix socket). Mounted only while open, so the page and
 +              its one-time token are fresh on every visit and nothing polls in the background. */}
 +          {section === "aiaccounts" && sectionHost("aiaccounts", <iframe title="AI 帳號" src="/ai-accounts?embedded=1" referrerPolicy="no-referrer" className="settings-ai-accounts-frame" />)}
+           </ConfigDetailNavigationContext.Provider>
          </main>
        </div>
-     </div>
+diff --git a/components/SettingsSectionIcon.tsx b/components/SettingsSectionIcon.tsx
+index ec38027..273ad0e 100644
+--- a/components/SettingsSectionIcon.tsx
++++ b/components/SettingsSectionIcon.tsx
+@@ -23,5 +23,6 @@ export function SettingsSectionIcon({ section, size = 16, strokeWidth = 1.8 }: {
+   if (section === "mcp") return <svg {...common}><rect x="3" y="3" width="18" height="7" rx="2" /><rect x="3" y="14" width="18" height="7" rx="2" /><path d="M7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6" /></svg>;
+   if (section === "omnigent") return <svg {...common}><circle cx="12" cy="12" r="4" /><circle cx="12" cy="12" r="9" /><path d="M12 3v5M12 16v5M3 12h5M16 12h5" /></svg>;
+   if (section === "paseo") return <svg {...common}><path d="M4 12h16M7 7l5 5-5 5" /><circle cx="17" cy="7" r="2" /><circle cx="17" cy="17" r="2" /></svg>;
++  if (section === "aiaccounts") return <svg {...common}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.5a6.5 6.5 0 0 1 3 5.5" /></svg>;
+   return <svg {...common}><path d="M9 7V2M15 7V2M6 13V8a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v5a6 6 0 0 1-12 0ZM12 19v3" /></svg>;
+ }
 diff --git a/instrumentation-node.ts b/instrumentation-node.ts
-index 11362fc..8ce3144 100644
+index e8d7d7e..595a826 100644
 --- a/instrumentation-node.ts
 +++ b/instrumentation-node.ts
-@@ -1,6 +1,7 @@
- import { configureHttpDispatcher } from "@/lib/http-dispatcher";
+@@ -2,6 +2,7 @@ import { configureHttpDispatcherFromSettings } from "@/lib/http-dispatcher";
  import { closeAllAgentEventStreams } from "@/lib/agent-event-stream";
- import { restorePluginPackages } from "@/lib/plugin-lifecycle";
+ import { applyCodemodeWorkerDefault } from "@/lib/codemode-workers";
+ import { exitWithLauncher, ignoreClosedOutput } from "@/lib/server-process";
 +import { startAiAccounts } from "@/lib/ai-accounts-proxy";
  
  export function registerNodeInstrumentation(): void {
-   configureHttpDispatcher();
-@@ -9,6 +10,8 @@ export function registerNodeInstrumentation(): void {
+   // Before anything else: a dead stdout or stderr must not become an
+@@ -24,6 +25,8 @@ export function registerNodeInstrumentation(): void {
    if (process.env.PI_PASEO_SKIP_STARTUP !== "1" && process.env.NEXT_PHASE !== "phase-production-build") {
-     void restorePluginPackages();
+     void import("@/lib/plugin-lifecycle").then(({ restorePluginPackages }) => restorePluginPackages()).catch(() => {});
    }
 +  // The AI accounts page server of a native install runs in this process and stops with it.
 +  if (process.env.NEXT_PHASE !== "phase-production-build") void startAiAccounts();
@@ -248,10 +251,10 @@ index ef973b3..b869683 100644
    const storage = createStorage();
  
 diff --git a/lib/settings-navigation.ts b/lib/settings-navigation.ts
-index a87c846..e85c1ef 100644
+index 2889f36..cc85f5f 100644
 --- a/lib/settings-navigation.ts
 +++ b/lib/settings-navigation.ts
-@@ -7,6 +7,7 @@ export const SETTINGS_SECTION_VALUES = [
+@@ -9,6 +9,7 @@ export const SETTINGS_SECTION_VALUES = [
    "mcp",
    "omnigent",
    "paseo",
@@ -259,7 +262,7 @@ index a87c846..e85c1ef 100644
  ] as const;
  
  export type SettingsSection = (typeof SETTINGS_SECTION_VALUES)[number];
-@@ -67,7 +68,7 @@ function readState(storage: StorageLike): SettingsNavigationState {
+@@ -65,7 +66,7 @@ function readState(storage: StorageLike): SettingsNavigationState {
  }
  
  function selectionKey(section: SettingsDetailSection, cwd?: string | null): string | null {
@@ -269,14 +272,37 @@ index a87c846..e85c1ef 100644
    // MCP works without a project; its selection then lives under the bare name,
    // which no project key (always an array) can collide with.
 diff --git a/proxy.ts b/proxy.ts
-index 2e489f4..03c3d12 100644
+index c4cfab2..f1b903d 100644
 --- a/proxy.ts
 +++ b/proxy.ts
-@@ -88,4 +88,6 @@ export function proxy(request: NextRequest) {
+@@ -54,11 +54,21 @@ function isApiPath(pathname: string): boolean {
+   return pathname === "/api" || pathname.startsWith("/api/");
+ }
+ 
++// The AI accounts page (app/ai-accounts) is served by its own page server, which sends a stricter
++// Content-Security-Policy of its own (default-src 'none', script-src 'self', ..., frame-ancestors 'self'). A header
++// set here replaces the route's header of the same name, so a request that goes on to that route gets no framing
++// headers from here and keeps the page's policy; its refusals and redirects still get them, like any page answer.
++function passesToAiAccountsPage(request: NextRequest, response: NextResponse): boolean {
++  const { pathname } = request.nextUrl;
++  return (pathname === "/ai-accounts" || pathname.startsWith("/ai-accounts/"))
++    && response.headers.get("x-middleware-next") === "1";
++}
++
+ export function proxy(request: NextRequest) {
+   const response = routeRequest(request);
+   // Every page answer, the redirects and refusals included, says who may
+   // frame it; see lib/frame-ancestors.ts. API answers are not pages.
+-  if (!isApiPath(request.nextUrl.pathname)) {
++  if (!isApiPath(request.nextUrl.pathname) && !passesToAiAccountsPage(request, response)) {
+     for (const [key, value] of pageFramingHeaders()) response.headers.set(key, value);
+   }
+   return response;
+@@ -136,4 +146,6 @@ function routeRequest(request: NextRequest): NextResponse {
    return NextResponse.next();
  }
  
--export const config = { matcher: ["/", "/login", "/paseo/:path*", "/api/:path*"] };
+-export const config = { matcher: ["/", "/login", "/omnigent", "/paseo/:path*", "/api/:path*"] };
 +// /ai-accounts is the AI accounts page (app/ai-accounts): it carries the page's token, so it is behind the
 +// same Host check and Pi Web password as everything else.
-+export const config = { matcher: ["/", "/login", "/paseo/:path*", "/ai-accounts", "/ai-accounts/:path*", "/api/:path*"] };
++export const config = { matcher: ["/", "/login", "/omnigent", "/paseo/:path*", "/ai-accounts", "/ai-accounts/:path*", "/api/:path*"] };
