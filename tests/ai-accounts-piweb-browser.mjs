@@ -43,9 +43,19 @@ for (const [label, viewport] of [['desktop', { width: 1365, height: 900 }], ['ph
       assert.equal(names.at(-1), 'AI 帳號');
       await tabs.filter({ hasText: 'AI 帳號' }).click();
     } else {
-      const picker = dialog.locator('select.settings-mobile-section-picker');
-      assert.ok((await picker.locator('option').allInnerTexts()).includes('AI 帳號'));
-      await picker.selectOption('aiaccounts');
+      // Pi Web 0.25.0 shows one Settings level at a time on a phone (upstream 9afc5084; up to 0.10.0 a <select>): the
+      // Settings button opens a list of the sections, in the order of the desktop tabs, and a row opens its section.
+      const home = dialog.locator('nav.settings-phone-home');
+      if (!(await home.count())) {
+        const back = dialog.locator('button.settings-phone-back');
+        if (await back.count()) await back.click();
+      }
+      const rows = home.locator('button.settings-phone-home-item');
+      await rows.first().waitFor();
+      const names = (await rows.allInnerTexts()).map(text => text.trim());
+      assert.equal(names.indexOf('AI 帳號'), names.indexOf('Agent Connect') + 1, names.join(' | '));
+      assert.equal(names.at(-1), 'AI 帳號');
+      await rows.filter({ hasText: 'AI 帳號' }).click();
     }
     const frameElement = dialog.locator('iframe[title="AI 帳號"]');
     await frameElement.waitFor();
