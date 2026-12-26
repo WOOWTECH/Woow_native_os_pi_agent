@@ -23,6 +23,9 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/common.sh"
 # shellcheck source=lib/pins.sh
 . "$HERE/lib/pins.sh"
+# The saved port and the remote-access switch (`pi-agent port`, `pi-agent remote`): the same file the installed scripts read.
+# shellcheck source=rootfs/bin/pi-agent-settings.sh
+. "$HERE/rootfs/bin/pi-agent-settings.sh"
 
 OS="$(pa_os)"; ARCH="$(pa_arch)"
 [ "$ARCH" = unknown ] && die "unsupported CPU arch: $(uname -m)"
@@ -997,7 +1000,7 @@ stage_wire() {
   # patches and omnigent-apply-patches.py, the one step that applies them (pi-web-start.sh and the plugin hook
   # both call it), come before them for the same reason. A patch has to be in this list AND in the step's table
   # (docs/OMNIGENT-PATCHES.md); tests/omnigent-apply-patches.sh fails when the two disagree.
-  for f in pi-agent-resume.py pi-agent-unshare-omnigent.py pi-agent-env.sh pi claude codex pi-omnigent pi-paseo omnigent-model-options-patch.py omnigent-agy-onboarding-patch.py omnigent-agy-model-switch-patch.py omnigent-agy-rpc-port-patch.py omnigent-agy-instructions-patch.py omnigent-apply-patches.py pi-web-rotate-preview.mjs pi-web-start.sh pi-agent pi-agent-adopt-logins pi-agent-session-home pi-agent-session-home-macos pi-agent-host-name pi-agent-host-name.mjs pi-agent-doctor pi-agent-doctor.mjs pi-agent-litellm fix-unicode-space-paths.mjs omnigent-plugin-darwin-patch.mjs omnigent-plugin-session-home-patch.mjs omnigent-plugin-host-name-guard-patch.mjs omnigent-plugin-model-options-hook-patch.mjs; do
+  for f in pi-agent-resume.py pi-agent-unshare-omnigent.py pi-agent-env.sh pi claude codex pi-omnigent pi-paseo omnigent-model-options-patch.py omnigent-agy-onboarding-patch.py omnigent-agy-model-switch-patch.py omnigent-agy-rpc-port-patch.py omnigent-agy-instructions-patch.py omnigent-apply-patches.py pi-web-rotate-preview.mjs pi-agent-settings.sh pi-web-start.sh pi-agent pi-agent-adopt-logins pi-agent-session-home pi-agent-session-home-macos pi-agent-host-name pi-agent-host-name.mjs pi-agent-doctor pi-agent-doctor.mjs pi-agent-litellm fix-unicode-space-paths.mjs omnigent-plugin-darwin-patch.mjs omnigent-plugin-session-home-patch.mjs omnigent-plugin-host-name-guard-patch.mjs omnigent-plugin-model-options-hook-patch.mjs; do
     [ -f "$HERE/rootfs/bin/$f" ] && install -m 0755 "$HERE/rootfs/bin/$f" "$PA_BIN_DIR/$f"
   done
   # The loop above skips a file the source tree lacks. This one it must not skip: without it the new start script
@@ -1014,6 +1017,11 @@ stage_wire() {
   for f in index.html app.js style.css; do
     install -m 0644 "$HERE/rootfs/share/pi-ai-accounts/$f" "$PI_AGENT_HOME/share/pi-ai-accounts/$f"
   done
+  # The release this install is (pi-agent update-check compares it with the newest release) and the icon of the
+  # applications-menu entry (pi-agent desktop install; docs/DESKTOP-CONTROLS.md).
+  if [ -f "$HERE/VERSION" ]; then install -m 0644 "$HERE/VERSION" "$PI_AGENT_HOME/VERSION"; fi
+  mkdir -p "$PI_AGENT_HOME/share/pi-agent"
+  install -m 0644 "$HERE/rootfs/share/pi-agent/pi-agent.svg" "$PI_AGENT_HOME/share/pi-agent/pi-agent.svg"
   # Host name: the plugin patch (also applied by `fetch`; a no-op when already
   # there, which is what makes this cover an install fetched before it existed)
   # and a unique default name when the install has none. An existing name is
@@ -1148,8 +1156,51 @@ WRAP
 }
 
 # ------------------------------------------------------------------ service ---
+# The port of the service, kept across reinstalls and upgrades (docs/DESKTOP-CONTROLS.md): PI_WEB_PORT when it is set (and
+# then saved), else the port saved by `pi-agent port` or an earlier install, else the PI_WEB_PORT of this install's
+# existing unit or plist (an install from before 0.2.26, which kept it only there), else 30141. Always saved, so every
+# reader -- pi-web-start.sh, pi-agent open/url, pi-agent-session-home -- finds the same value.
+service_port() {
+  local p="" f
+  if [ -n "${PI_WEB_PORT:-}" ]; then p="$PI_WEB_PORT"
+  elif p="$(pa_set_saved_port)"; then :
+  else
+    p=""
+    if [ -e "$(pa_set_port_file)" ]; then warn "$(pa_set_port_file) holds no port Pi Web can use; it is replaced"; fi
+    case "$OS" in
+      linux|wsl) f="$HOME/.config/systemd/user/pi-web.service"
+        if [ -f "$f" ] && grep -qxF "Environment=$(pa_unit_env PI_AGENT_HOME "$PI_AGENT_HOME")" "$f"; then
+          p="$(sed -n 's/^Environment=PI_WEB_PORT=//p' "$f" | head -n 1)"
+        fi ;;
+      macos) f="$HOME/Library/LaunchAgents/${PI_AGENT_LAUNCHD_LABEL:-io.woowtech.pi-agent}.plist"
+        if [ -f "$f" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:PI_AGENT_HOME' "$f" 2>/dev/null)" = "$PI_AGENT_HOME" ]; then
+          p="$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:PI_WEB_PORT' "$f" 2>/dev/null || true)"
+        fi ;;
+    esac
+    pa_set_port_check "$p" || p="$PA_SET_DEFAULT_PORT"
+  fi
+  pa_set_port_check "$p" || die "$(pa_set_port_problem "$p") (PI_WEB_PORT)"
+  pa_set_save_port "$p" || die "could not save the port in $(pa_set_port_file)"
+  printf '%s\n' "$p"
+}
+
+# The applications-menu entry on a Linux desktop (docs/DESKTOP-CONTROLS.md): only when this runs in a desktop session,
+# or when PI_AGENT_DESKTOP=install asks for it; PI_AGENT_DESKTOP=skip never. `pi-agent desktop install|remove` does the
+# same by hand. Never on WSL2 (Windows opens the page) or macOS (Pi Agent.command), and never a failed install.
+service_desktop_entry() {
+  local want="${PI_AGENT_DESKTOP:-auto}"
+  case "$want" in auto|install|skip) ;; *) warn "PI_AGENT_DESKTOP must be auto, install or skip, not '$want'; no applications-menu entry"; return 0 ;; esac
+  [ "$OS" = linux ] && [ "$want" != skip ] || return 0
+  if [ "$want" = auto ] && [ -z "${XDG_CURRENT_DESKTOP:-}${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
+    log "no desktop session here: no applications-menu entry (pi-agent desktop install adds it later)"
+    return 0
+  fi
+  "$PA_BIN_DIR/pi-agent" desktop install 2>&1 | relay_helper_output || warn "the applications-menu entry was not written (pi-agent desktop install)"
+}
+
 stage_service() {
   log "stage service"
+  PIN_PI_WEB_PORT="$(service_port)"
   case "$OS" in
     linux|wsl)
       if have systemctl && systemctl --user show-environment >/dev/null 2>&1; then
@@ -1181,6 +1232,7 @@ ExecStartPre=-$(pa_unit_exec "$PA_BIN_DIR/pi-web-start.sh") --omnigent-patches
 ExecStart=$(pa_unit_exec "$PA_BIN_DIR/pi-web-start.sh") --no-omnigent-patches
 Restart=on-failure
 RestartSec=3
+RestartPreventExitStatus=$PA_SET_PORT_BUSY_EXIT
 
 [Install]
 WantedBy=default.target
@@ -1206,6 +1258,9 @@ WantedBy=pi-web.service
 EOF
         local running=""
         if systemctl --user is-active --quiet pi-web.service; then running=1; fi
+        if [ -z "$running" ] && pa_set_port_in_use "$PIN_PI_WEB_PORT"; then
+          warn "port $PIN_PI_WEB_PORT is already used by another program (for example the Pi Web desktop app, which also uses 30141): Pi Web will not start until it is free. Give Pi Agent another port with: $PA_BIN_DIR/pi-agent port <N> --restart"
+        fi
         systemctl --user daemon-reload
         systemctl --user enable woow-native-connection.service
         systemctl --user enable --now pi-web.service
@@ -1245,7 +1300,8 @@ EOF
       fi
       log "launchd agent loaded" ;;
   esac
-  log "pi-web will serve http://127.0.0.1:$PIN_PI_WEB_PORT"
+  service_desktop_entry
+  log "pi-web will serve http://127.0.0.1:$PIN_PI_WEB_PORT (port saved in $(pa_set_port_file); pi-agent port <N> changes it)"
 }
 
 # The macOS launcher creates these bookkeeping files before it invokes us.
@@ -1366,6 +1422,8 @@ main() {
   # cause is said now, not left to the plugin to fail on at its first start (lib/common.sh pa_check_install_root).
   pa_check_install_root "$optional" "${stages[@]}"
   pa_check_disk "${stages[@]}"
+  # A PI_WEB_PORT that the service stage would refuse is said now, before the long stages.
+  if [ -n "${PI_WEB_PORT:-}" ] && ! pa_set_port_check "$PI_WEB_PORT"; then die "$(pa_set_port_problem "$PI_WEB_PORT") (PI_WEB_PORT). Nothing was changed."; fi
   if [ -n "$mark" ]; then mkdir -p "$PI_AGENT_HOME"; : > "$pending"; fi
   if [ -n "$unmark" ] && [ -f "$pending" ]; then rm -f "$pending"; fi
   for s in "${stages[@]}"; do

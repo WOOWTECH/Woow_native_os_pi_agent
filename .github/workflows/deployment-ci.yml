@@ -114,9 +114,17 @@ jobs:
           done
           PA_TEST_REQUIRE_REAL=1 SHARED_RELEASE_ARCHIVES="$RUNNER_TEMP/shared-releases" PI_SHARED_SDK_ROOT="$RUNNER_TEMP/pi-web-sdk" \
             node --test --test-concurrency=1 tests/shared-release.test.mjs
+      # desktop-file-validate for the Linux applications-menu entry of tests/desktop-controls.sh (native 0.2.26), which then
+      # must not skip it.
+      - name: desktop-file-utils for the menu entry check
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends desktop-file-utils
       - name: Pinned plugin patch composition and installer lifecycle
         if: ${{ !cancelled() }}
         timeout-minutes: 30
+        env:
+          DESKTOP_FILE_VALIDATE_REQUIRED: '1'
         run: |
           # Layer G of test_omnigent_model_options_patch.py wants the real Pi CLI: the one in the Pi Web tree built above.
           eval "$(bash tests/ci-real-environment.sh --pi-sdk "$RUNNER_TEMP/pi-web-sdk")"
@@ -133,6 +141,7 @@ jobs:
           bash tests/disk-preflight.sh
           bash tests/macos-ci-isolation.sh
           bash tests/cli-wrappers.sh
+          bash tests/desktop-controls.sh
           bash tests/claude-keychain-item.sh
           bash tests/adopt-logins.sh
           bash tests/omnigent-agy-onboarding-patch.sh
@@ -235,6 +244,9 @@ jobs:
       - name: Settings › AI 帳號 in that build over HTTP (Host, password, token, logins, contained links, stop with Pi Web)
         timeout-minutes: 10
         run: PIWEB_TREE="$RUNNER_TEMP/pi-web" node --test --test-timeout=240000 tests/ai-accounts-piweb-live.mjs
+      - name: Access from other devices and the saved port in that build (pi-web-start.sh; 307 to /login, 401/200, loopback when off, exit 75 on a busy port)
+        timeout-minutes: 10
+        run: PIWEB_TREE="$RUNNER_TEMP/pi-web" node --test --test-timeout=240000 tests/remote-access-live.mjs
       - name: Settings › AI 帳號 in that build in a browser (desktop and phone widths)
         timeout-minutes: 10
         run: |

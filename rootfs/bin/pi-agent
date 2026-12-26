@@ -1,25 +1,378 @@
 #!/bin/bash
 # `pi-agent` — one control surface over the per-OS service (systemd --user on
 # Linux/WSL, launchd on macOS). Falls back to a foreground run if no supervisor.
+#
+# Since 0.2.26 also the controls of upstream Pi Web's desktop app, for every platform (docs/DESKTOP-CONTROLS.md):
+# `port`, `remote`, `update-check`, `open` with the WSL openers, `desktop` (the Linux applications-menu entry) and
+# `autostart`. Their settings live in files under $PI_AGENT_HOME (pi-agent-settings.sh), so a reinstall keeps them.
 set -euo pipefail
 
 SELF="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"
 : "${PI_AGENT_HOME:=$(dirname "$SELF")}"
 export PI_AGENT_HOME
-PORT="${PI_WEB_PORT:-30141}"
+HAVE_SETTINGS=""
+if [ -f "$SELF/pi-agent-settings.sh" ]; then
+  # shellcheck source=pi-agent-settings.sh
+  . "$SELF/pi-agent-settings.sh" && HAVE_SETTINGS=1
+fi
+if [ -n "$HAVE_SETTINGS" ]; then PORT="$(pa_set_web_port)"; else PORT="${PI_WEB_PORT:-30141}"; fi
 UNIT="pi-web"
 PLIST="${PI_AGENT_LAUNCHD_LABEL:-io.woowtech.pi-agent}"
 case "$PLIST" in ""|*[!a-zA-Z0-9._-]*) echo "invalid PI_AGENT_LAUNCHD_LABEL" >&2; exit 1 ;; esac
+PLIST_FILE="${HOME:-}/Library/LaunchAgents/${PLIST}.plist"
+UNIT_FILE="${XDG_CONFIG_HOME:-${HOME:-}/.config}/systemd/user/${UNIT}.service"
+RELEASES_URL="https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases"
+UPDATE_URL="${PI_AGENT_UPDATE_URL:-https://api.github.com/repos/WOOWTECH/Woow_native_os_pi_agent/releases/latest}"
 
 sd() { command -v systemctl >/dev/null 2>&1 && systemctl --user "$@" 2>/dev/null; }
 is_mac() { [ "$(uname -s)" = "Darwin" ]; }
+say() { printf 'pi-agent: %s\n' "$*"; }
+err() { printf 'pi-agent: %s\n' "$*" >&2; }
+need_settings() { [ -n "$HAVE_SETTINGS" ] || { err "pi-agent-settings.sh is missing from $SELF; run ./install.sh wire from the Pi Agent checkout"; exit 1; }; }
+
+piweb_root() {
+  local js="$PI_AGENT_HOME/piweb/lib/node_modules/@agegr/pi-web/bin/pi-web.js"
+  [ -f "$js" ] || js="$(find "$PI_AGENT_HOME/piweb" -path '*@agegr/pi-web/bin/pi-web.js' -print -quit 2>/dev/null || true)"
+  [ -n "$js" ] && dirname "$(dirname "$js")"
+}
+
+# The browser on this machine: xdg-open (Linux desktops), open (macOS only: on Linux `open` is openvt), then the WSL
+# openers -- wslview (wslu), explorer.exe (which exits 1 even when it opened the page, so it is the last word when it is
+# there), and cmd.exe /c start.
+open_url() {
+  local url="$1"
+  if is_mac; then open "$url" 2>/dev/null && return 0; fi
+  if command -v xdg-open >/dev/null 2>&1 && xdg-open "$url" >/dev/null 2>&1; then return 0; fi
+  if command -v wslview >/dev/null 2>&1 && wslview "$url" >/dev/null 2>&1; then return 0; fi
+  if command -v explorer.exe >/dev/null 2>&1; then explorer.exe "$url" >/dev/null 2>&1 || true; return 0; fi
+  if command -v cmd.exe >/dev/null 2>&1; then
+    ( cd /mnt/c 2>/dev/null || cd /; cmd.exe /c start "" "$url" ) >/dev/null 2>&1 && return 0
+  fi
+  return 1
+}
+
+# Running inside this install's Pi Web or Omnigent (its terminal, a conversation, a host): pi-agent-env.sh has set
+# PI_CODING_AGENT_DIR there. A restart from there ends the very process that asked for it.
+inside_pi_agent() { [ -n "${PI_CODING_AGENT_DIR:-}" ]; }
+
+# offer_restart MODE: MODE is yes (--restart), no (--no-restart) or ask (neither: ask on a terminal, else only say how).
+offer_restart() {
+  local mode="$1" answer=""
+  say "restarting Pi Web ends every conversation that is running in it (Pi Web and Omnigent). Run the restart from a terminal on this machine, not from a conversation or the terminal inside Pi Web."
+  if [ "$mode" = no ]; then say "not restarted; the change takes effect at the next start of Pi Web: pi-agent restart"; return 0; fi
+  if inside_pi_agent; then
+    say "not restarted: this command runs inside Pi Agent (PI_CODING_AGENT_DIR is set). From a terminal on this machine: pi-agent restart"
+    return 0
+  fi
+  if [ "$mode" = ask ]; then
+    if [ -t 0 ] && [ -t 1 ]; then
+      printf 'Restart Pi Web now? [y/N] '
+      IFS= read -r answer || answer=""
+    fi
+    case "$answer" in y|Y|yes|YES|Yes) ;; *) say "not restarted; the change takes effect at the next start of Pi Web: pi-agent restart"; return 0 ;; esac
+  fi
+  "$SELF/pi-agent" restart
+}
+
+# The restart flag of the commands that change a setting; anything else is an error.
+RESTART_MODE=ask
+parse_restart() {
+  local a
+  for a in "$@"; do
+    case "$a" in
+      --restart|--yes|-y) RESTART_MODE=yes ;;
+      --no-restart) RESTART_MODE=no ;;
+      *) err "unknown argument: $a"; exit 2 ;;
+    esac
+  done
+}
+
+# ---------------------------------------------------------------------------------------------------------- port ---
+# unit_home FILE: the PI_AGENT_HOME the unit was written for (both spellings of install.sh's pa_unit_env).
+unit_home() {
+  local line
+  line="$(grep -E '^Environment="?PI_AGENT_HOME=' "$1" 2>/dev/null | head -n 1)" || return 1
+  line="${line#Environment=}"
+  case "$line" in \"*\") line="${line#\"}"; line="${line%\"}"; line="$(printf '%s' "$line" | sed -e 's/%%/%/g' -e 's/\\"/"/g' -e 's/\\\\/\\/g')" ;; esac
+  printf '%s\n' "${line#PI_AGENT_HOME=}"
+}
+
+# Write the port into the unit or the plist of THIS install (never another install's), so systemd/launchd start Pi Web
+# with it. 0 when written or when there is no service file; 1 when the file is another install's or cannot be changed.
+write_service_port() {
+  local p="$1" home tmp
+  if is_mac; then
+    [ -f "$PLIST_FILE" ] || return 0
+    home="$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:PI_AGENT_HOME' "$PLIST_FILE" 2>/dev/null || true)"
+    [ "$home" = "$PI_AGENT_HOME" ] || { err "$PLIST_FILE belongs to another install ($home); its port is left as it is"; return 1; }
+    /usr/libexec/PlistBuddy -c "Set :EnvironmentVariables:PI_WEB_PORT $p" "$PLIST_FILE" >/dev/null 2>&1 \
+      || /usr/libexec/PlistBuddy -c "Add :EnvironmentVariables:PI_WEB_PORT string $p" "$PLIST_FILE" >/dev/null 2>&1 \
+      || { err "could not write the port into $PLIST_FILE"; return 1; }
+    say "the launchd agent $PLIST starts Pi Web on port $p from now on"
+    return 0
+  fi
+  [ -f "$UNIT_FILE" ] || return 0
+  home="$(unit_home "$UNIT_FILE" || true)"
+  [ "$home" = "$PI_AGENT_HOME" ] || { err "$UNIT_FILE belongs to another install (${home:-unknown}); its port is left as it is"; return 1; }
+  grep -q '^Environment=PI_WEB_PORT=' "$UNIT_FILE" || { err "$UNIT_FILE has no PI_WEB_PORT line; run ./install.sh service from the Pi Agent checkout"; return 1; }
+  tmp="$UNIT_FILE.tmp.$$"
+  sed "s/^Environment=PI_WEB_PORT=.*/Environment=PI_WEB_PORT=$p/" "$UNIT_FILE" > "$tmp" && mv -f "$tmp" "$UNIT_FILE" \
+    || { rm -f "$tmp"; err "could not write the port into $UNIT_FILE"; return 1; }
+  sd daemon-reload || true
+  say "the systemd unit $UNIT.service starts Pi Web on port $p from now on"
+}
+
+cmd_port() {
+  need_settings
+  local saved="" current p problem host=127.0.0.1 next
+  saved="$(pa_set_saved_port || true)"
+  current="${saved:-$PA_SET_DEFAULT_PORT}"
+  if [ "$#" -eq 0 ] || [ "${1:-}" = show ]; then
+    if [ -n "$saved" ]; then say "Pi Web port: $saved (saved in $(pa_set_port_file))"
+    else say "Pi Web port: $PA_SET_DEFAULT_PORT (the default; nothing saved yet)"; fi
+    if [ -n "${PI_WEB_PORT:-}" ] && [ "$PI_WEB_PORT" != "$current" ]; then
+      say "PI_WEB_PORT=$PI_WEB_PORT is set in this shell and wins for commands run from it"
+    fi
+    say "open it at http://127.0.0.1:$(pa_set_web_port)  (change it: pi-agent port <1024-65535>)"
+    return 0
+  fi
+  p="$1"; shift
+  parse_restart "$@"
+  problem="$(pa_set_port_problem "$p")"
+  [ -z "$problem" ] || { err "$problem"; exit 2; }
+  if [ "$p" = "$saved" ]; then say "Pi Web already uses port $p"; return 0; fi
+  if pa_set_remote_configured; then host=0.0.0.0; fi
+  if pa_set_port_in_use "$p" "$host"; then
+    if pa_set_own_server_on "$p"; then
+      err "port $p is in use by a Pi Web of this install (pi-agent status)"
+    else
+      err "port $p is already used by another program (for example upstream's Pi Web desktop app, which also uses 30141); Pi Web could not start on it. Nothing was changed."
+    fi
+    next="$(pa_set_port_suggestion "$p" || true)"
+    [ -z "$next" ] || err "a free port near it: $next (pi-agent port $next)"
+    exit 1
+  fi
+  pa_set_save_port "$p" || { err "could not save the port in $(pa_set_port_file)"; exit 1; }
+  say "saved: Pi Web uses port $p from its next start (it was $current)"
+  write_service_port "$p" || true
+  say "bookmarks, an installed Pi Web app (PWA) and the login of this browser belong to the old address http://127.0.0.1:$current; open http://127.0.0.1:$p after the restart"
+  offer_restart "$RESTART_MODE"
+}
+
+# ------------------------------------------------------------------------------------------------------- remote ---
+ask_password() {
+  local a b
+  [ -t 0 ] || { err "no terminal to ask for a password: pipe it in with: pi-agent remote password --stdin"; return 1; }
+  printf 'New password for other devices (at least %s characters): ' "$PA_SET_PASSWORD_MIN" >&2
+  IFS= read -rs a || a=""; printf '\n' >&2
+  printf 'Type it again: ' >&2
+  IFS= read -rs b || b=""; printf '\n' >&2
+  [ "$a" = "$b" ] || { err "the two passwords differ; nothing was saved"; return 1; }
+  printf '%s\n' "$a" | pa_set_save_password
+}
+
+remote_status() {
+  local root blockers a found=""
+  root="$(piweb_root || true)"
+  if pa_set_remote_configured; then say "access from other devices: ON in the settings ($(pa_set_remote_file))"
+  else say "access from other devices: off (the default; only this machine can open Pi Web)"; fi
+  if [ -z "$(pa_set_password_problem)" ]; then say "password: set ($(pa_set_password_file), mode $(pa_set_mode "$(pa_set_password_file)"))"
+  else say "password: $(pa_set_password_problem)"; fi
+  blockers="$(pa_set_remote_blockers "${root:-$PI_AGENT_HOME/piweb/missing}")"
+  if [ -n "$blockers" ]; then
+    printf '%s\n' "$blockers" | while IFS= read -r a; do say "not possible here: $a"; done
+  elif pa_set_remote_configured; then
+    for a in $(pa_set_lan_addresses); do say "other devices open: http://$a:$PORT"; found=1; done
+    [ -n "$found" ] || say "no network address found; other devices use this machine's address and port $PORT"
+  fi
+  say "Pi Web reads this at its start: a change takes effect after pi-agent restart"
+}
+
+cmd_remote() {
+  need_settings
+  local sub="${1:-status}" root blockers a
+  [ "$#" -eq 0 ] || shift
+  case "$sub" in
+    status) [ "$#" -eq 0 ] || { err "usage: pi-agent remote status"; exit 2; }; remote_status ;;
+    password)
+      if [ "${1:-}" = --stdin ]; then
+        shift; [ "$#" -eq 0 ] || { err "usage: pi-agent remote password [--stdin]"; exit 2; }
+        pa_set_save_password || exit 1
+      else
+        [ "$#" -eq 0 ] || { err "usage: pi-agent remote password [--stdin]  (never on the command line: it would show in ps)"; exit 2; }
+        ask_password || exit 1
+      fi
+      say "password saved in $(pa_set_password_file) (mode 600)"
+      if pa_set_remote_configured; then say "Pi Web uses the new password from its next start: pi-agent restart (it ends running conversations)"; fi ;;
+    on)
+      parse_restart "$@"
+      root="$(piweb_root || true)"
+      [ -n "$root" ] || { err "no Pi Web found under $PI_AGENT_HOME/piweb; run the installer first"; exit 1; }
+      if [ -n "$(pa_set_password_problem)" ] && [ "$(pa_set_os)" != wsl ] && [ -t 0 ]; then
+        say "$(pa_set_password_problem)"
+        ask_password || { err "access from other devices stays off: it needs a password first (pi-agent remote password)"; exit 1; }
+      fi
+      blockers="$(pa_set_remote_blockers "$root")"
+      if [ -n "$blockers" ]; then
+        printf '%s\n' "$blockers" | while IFS= read -r a; do err "refused: $a"; done
+        err "access from other devices stays off; nothing was changed"
+        exit 1
+      fi
+      ( umask 022; printf 'on\n' > "$(pa_set_remote_file).tmp.$$" ) && mv -f "$(pa_set_remote_file).tmp.$$" "$(pa_set_remote_file)"
+      say "access from other devices: ON. Anyone on your network who has the password can use Pi Agent on this machine -- including running commands as you."
+      say "the connection is plain HTTP, not encrypted: turn this on only on a network you trust, or over a VPN. Every browser, this machine's too, now signs in with the password."
+      for a in $(pa_set_lan_addresses); do say "after the restart, other devices open: http://$a:$PORT"; done
+      offer_restart "$RESTART_MODE" ;;
+    off)
+      parse_restart "$@"
+      rm -f "$(pa_set_remote_file)"
+      say "access from other devices: off (saved). Until Pi Web restarts, it still listens on every interface if it did before."
+      offer_restart "$RESTART_MODE" ;;
+    *) err "usage: pi-agent remote {status|on|off|password} [--restart|--no-restart]"; exit 2 ;;
+  esac
+}
+
+# ------------------------------------------------------------------------------------------------- update-check ---
+installed_version() {
+  local v=""
+  [ -f "$PI_AGENT_HOME/VERSION" ] && v="$(head -n 1 "$PI_AGENT_HOME/VERSION" | tr -d ' \t\r')"
+  if [ -z "$v" ] && [ -f "$PI_AGENT_HOME/piweb/pi-agent-artifact.json" ]; then
+    v="$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*$/\1/p' "$PI_AGENT_HOME/piweb/pi-agent-artifact.json" | head -n 1)"
+  fi
+  printf '%s\n' "${v:-unknown}"
+}
+
+# Only asks GitHub which release is the newest and says what to do; it never downloads or installs anything (upstream's
+# app replaces itself with upstream's unpatched Pi Web, which would drop the Omnigent, Agent Connect and AI 帳號 parts).
+cmd_update_check() {
+  need_settings
+  local json=0 node body latest="" url="" asset="" cur newer plat os a
+  for a in "$@"; do case "$a" in --json) json=1 ;; *) err "usage: pi-agent update-check [--json]"; exit 2 ;; esac; done
+  node="$(pa_set_node || true)"
+  [ -n "$node" ] || { err "no node found to read GitHub's answer"; exit 1; }
+  command -v curl >/dev/null 2>&1 || { err "curl is needed for update-check"; exit 1; }
+  body="$(curl -fsSL --max-time 20 -H 'Accept: application/vnd.github+json' -A pi-agent-update-check "$UPDATE_URL" 2>/dev/null)" \
+    || { err "could not ask GitHub for the newest release ($UPDATE_URL); try again later or look at $RELEASES_URL"; exit 1; }
+  cur="$(installed_version)"
+  os=linux; if is_mac; then os=macos; fi
+  case "$(uname -m)" in x86_64|amd64) plat="$os-x64" ;; arm64|aarch64) plat="$os-arm64" ;; *) plat="$os-$(uname -m)" ;; esac
+  # The tag, the release page and the Pi Web asset for this platform, from the release JSON (names and URLs only).
+  read -r latest url asset < <(printf '%s' "$body" | "$node" -e '
+    let d = ""; process.stdin.on("data", c => d += c).on("end", () => {
+      let r; try { r = JSON.parse(d); } catch { process.exit(3); }
+      const tag = typeof r.tag_name === "string" && /^v?[0-9A-Za-z.+-]{1,40}$/.test(r.tag_name) ? r.tag_name : "";
+      const page = typeof r.html_url === "string" && /^https:\/\/github\.com\/[A-Za-z0-9._\/-]+$/.test(r.html_url) ? r.html_url : "-";
+      const want = new RegExp("^piweb-[0-9A-Za-z.+-]+-" + process.argv[1].replace(/[^a-z0-9-]/g, "") + "\\.tar\\.gz$");
+      const a = (Array.isArray(r.assets) ? r.assets : []).find(x => x && typeof x.name === "string" && want.test(x.name));
+      const link = a && typeof a.browser_download_url === "string" && /^https:\/\/github\.com\/[A-Za-z0-9._\/%+-]+$/.test(a.browser_download_url) ? a.browser_download_url : "-";
+      if (!tag) process.exit(4);
+      console.log(tag, page, link);
+    });' "$plat" 2>/dev/null) || true
+  [ -n "$latest" ] || { err "GitHub's answer has no release tag; look at $RELEASES_URL"; exit 1; }
+  newer=0
+  if [ "$cur" = unknown ] || ! pa_set_version_ge "${cur#v}" "${latest#v}"; then newer=1; fi
+  if [ "$json" = 1 ]; then
+    printf '{"installed":"%s","latest":"%s","updateAvailable":%s,"url":"%s"}\n' "$cur" "${latest#v}" "$([ "$newer" = 1 ] && echo true || echo false)" "${url/#-/$RELEASES_URL}"
+    return 0
+  fi
+  say "installed: Pi Agent $cur; newest release: ${latest#v}"
+  if [ "$newer" = 0 ]; then say "this install is up to date"; return 0; fi
+  say "Pi Agent ${latest#v} is available. Read what changed first: ${url/#-/$RELEASES_URL}"
+  say "this command does not download or install anything. To update, on this machine:"
+  if is_mac; then echo "  with the installer package: download the .pkg of $latest from the release page and open it; or"; fi
+  echo "    git clone --branch $latest --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent"
+  echo "    cd Woow_native_os_pi_agent"
+  if [ -n "$asset" ] && [ "$asset" != "-" ]; then
+    echo "    PI_AGENT_PIWEB_ARTIFACT=$asset ./install.sh"
+  else
+    echo "    ./install.sh        (that release has no prebuilt Pi Web for $plat: the installer builds it, about 15 minutes)"
+  fi
+  echo "  then restart Pi Web from a terminal on this machine (it ends running conversations): pi-agent restart"
+  echo "  The installer keeps your data, the port (pi-agent port) and the remote-access setting (pi-agent remote)."
+}
+
+# ------------------------------------------------------------------------------------------------------ desktop ---
+DESKTOP_DIR="${XDG_DATA_HOME:-${HOME:-}/.local/share}/applications"
+DESKTOP_FILE="$DESKTOP_DIR/pi-agent.desktop"
+desktop_escape_exec() {   # a path as one Exec= argument (Desktop Entry spec: quoting, then the string escapes)
+  case "$1" in
+    *[[:space:]\"\'\\\$\`\<\>\~\|\&\;\*\?\#\(\)]*)
+      printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\\\\\/g' -e 's/"/\\\\"/g' -e 's/`/\\\\`/g' -e 's/\$/\\\\$/g')" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+desktop_is_ours() { [ -f "$DESKTOP_FILE" ] && grep -qxF "X-Pi-Agent-Home=$PI_AGENT_HOME" "$DESKTOP_FILE"; }
+cmd_desktop() {
+  local sub="${1:-status}" icon tmp
+  case "$sub" in
+    install)
+      if is_mac; then err "the applications-menu entry is for Linux desktops; on a Mac use /Applications/Pi Agent.command"; exit 1; fi
+      if [ -f "$DESKTOP_FILE" ] && ! desktop_is_ours; then err "$DESKTOP_FILE exists and is not this install's; left as it is"; exit 1; fi
+      icon="$PI_AGENT_HOME/share/pi-agent/pi-agent.svg"
+      [ -f "$icon" ] || icon=utilities-terminal
+      mkdir -p "$DESKTOP_DIR"
+      tmp="$DESKTOP_FILE.tmp.$$"
+      {
+        echo "[Desktop Entry]"
+        echo "Type=Application"
+        echo "Version=1.5"
+        echo "Name=Pi Agent"
+        echo "GenericName=AI coding agent"
+        echo "GenericName[zh_TW]=AI 程式助理"
+        echo "Comment=Open Pi Agent (Pi Web) in the browser"
+        echo "Comment[zh_TW]=在瀏覽器開啟 Pi Agent（Pi Web）"
+        echo "Exec=$(desktop_escape_exec "$SELF/pi-agent") open"
+        echo "Icon=$icon"
+        echo "Terminal=false"
+        echo "Categories=Development;"
+        echo "Keywords=pi;agent;omnigent;"
+        echo "StartupNotify=false"
+        echo "X-Pi-Agent-Home=$PI_AGENT_HOME"
+      } > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$DESKTOP_FILE"
+      say "applications menu: Pi Agent ($DESKTOP_FILE) opens Pi Web in the browser" ;;
+    remove)
+      if [ ! -e "$DESKTOP_FILE" ]; then say "no applications-menu entry to remove"; return 0; fi
+      desktop_is_ours || { err "$DESKTOP_FILE is not this install's; left as it is"; exit 1; }
+      rm -f "$DESKTOP_FILE"
+      say "removed the applications-menu entry $DESKTOP_FILE" ;;
+    status)
+      if desktop_is_ours; then say "applications menu: Pi Agent is there ($DESKTOP_FILE)"
+      elif [ -e "$DESKTOP_FILE" ]; then say "applications menu: $DESKTOP_FILE belongs to another install"
+      else say "applications menu: no entry (pi-agent desktop install adds it)"; fi ;;
+    *) err "usage: pi-agent desktop {install|remove|status}"; exit 2 ;;
+  esac
+}
+
+# ---------------------------------------------------------------------------------------------------- autostart ---
+# Whether Pi Web starts by itself: the systemd --user unit enabled (with linger, at boot; without, at login). It never
+# opens a browser at login. On a Mac the launchd agent has RunAtLoad; its switch comes with the menu-bar app.
+cmd_autostart() {
+  local sub="${1:-status}" en linger
+  if is_mac; then err "on macOS the launchd agent starts Pi Web at login; a switch for it comes with the menu-bar app (a later release)"; exit 1; fi
+  command -v systemctl >/dev/null 2>&1 || { err "no systemctl: Pi Web has no service here to start by itself (pi-agent start runs it by hand)"; exit 1; }
+  linger="$(loginctl show-user "$(id -un)" -p Linger 2>/dev/null | sed -n 's/^Linger=//p' || true)"
+  case "$sub" in
+    on)  systemctl --user enable "$UNIT.service" >/dev/null 2>&1 || { err "systemctl --user enable $UNIT.service failed"; exit 1; }
+         say "Pi Web starts by itself from now on (systemd --user unit $UNIT.service enabled)" ;;
+    off) systemctl --user disable "$UNIT.service" >/dev/null 2>&1 || { err "systemctl --user disable $UNIT.service failed"; exit 1; }
+         say "Pi Web no longer starts by itself (unit disabled); it keeps running now: pi-agent stop stops it" ;;
+    status) en="$(systemctl --user is-enabled "$UNIT.service" 2>/dev/null || true)"
+         case "$en" in enabled) say "autostart: on (the unit $UNIT.service is enabled)" ;; *) say "autostart: off (the unit $UNIT.service is ${en:-not installed})" ;; esac ;;
+    *) err "usage: pi-agent autostart {on|off|status}"; exit 2 ;;
+  esac
+  case "$linger" in
+    yes) say "linger: yes -- with autostart on, Pi Web starts when the machine boots, before anyone logs in" ;;
+    no)  say "linger: no -- with autostart on, Pi Web starts when you log in and stops when your last session ends (loginctl enable-linger turns boot start on)" ;;
+    *)   say "linger: unknown (no answer from loginctl)" ;;
+  esac
+}
 
 case "${1:-}" in
   start)
     if is_mac; then
       if [ "${PI_AGENT_LAUNCHD_EPHEMERAL:-0}" = 1 ]; then
-        launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/${PLIST}.plist"
-      else launchctl load -w "$HOME/Library/LaunchAgents/${PLIST}.plist" 2>/dev/null || true; fi
+        launchctl bootstrap "gui/$(id -u)" "$PLIST_FILE"
+      else launchctl load -w "$PLIST_FILE" 2>/dev/null || true; fi
     elif sd start "$UNIT"; then :
     else nohup "$SELF/pi-web-start.sh" >>"$PI_AGENT_HOME/logs/pi-web.log" 2>&1 & echo "started (foreground fallback), log: $PI_AGENT_HOME/logs/pi-web.log"; fi
     echo "pi-agent: http://127.0.0.1:$PORT" ;;
@@ -27,23 +380,28 @@ case "${1:-}" in
     if is_mac; then
       if [ "${PI_AGENT_LAUNCHD_EPHEMERAL:-0}" = 1 ]; then
         launchctl bootout "gui/$(id -u)/${PLIST}"
-      else launchctl unload "$HOME/Library/LaunchAgents/${PLIST}.plist" 2>/dev/null || true; fi
+      else launchctl unload "$PLIST_FILE" 2>/dev/null || true; fi
     elif sd stop "$UNIT"; then :
     else pkill -f "pi-web/bin/pi-web.js" 2>/dev/null || true; fi ;;
   restart) "$0" stop; "$0" start ;;
   status)
     if is_mac; then launchctl list | grep "$PLIST" || echo "not loaded"
     else sd status "$UNIT" --no-pager || echo "not running under systemd"; fi ;;
-  logs)
+  logs|log)
     if sd --version >/dev/null 2>&1; then journalctl --user -u "$UNIT" -f 2>/dev/null || tail -f "$PI_AGENT_HOME/logs/pi-web.log"
     else tail -f "$PI_AGENT_HOME/logs/pi-web.log"; fi ;;
-  open) (xdg-open "http://127.0.0.1:$PORT" || open "http://127.0.0.1:$PORT") 2>/dev/null || echo "open http://127.0.0.1:$PORT" ;;
+  open) open_url "http://127.0.0.1:$PORT" || echo "open http://127.0.0.1:$PORT" ;;
   url)  echo "http://127.0.0.1:$PORT" ;;
+  port) shift; cmd_port "$@" ;;
+  remote) shift; cmd_remote "$@" ;;
+  update-check) shift; cmd_update_check "$@" ;;
+  desktop) shift; cmd_desktop "$@" ;;
+  autostart) shift; cmd_autostart "$@" ;;
   # Read-only check that the Omnigent host builds its conversation folders in a real directory and that the newest
   # Codex, Pi and Antigravity conversation has its tool relay (pi-agent-doctor.mjs; docs/OPERATIONS-GOTCHAS.md section 28).
   doctor) shift; exec "$SELF/pi-agent-doctor" "$@" ;;
   # Opt-in: remove the Paseo speech models an earlier Agent Connect downloaded, only while voice dictation is off; shows
   # the size and asks first (pi-agent-doctor.mjs, "leftover speech models"; README "語音聽寫").
   prune-speech-models) shift; exec "$SELF/pi-agent-doctor" prune-speech-models "$@" ;;
-  *) echo "usage: pi-agent {start|stop|restart|status|logs|open|url|doctor|prune-speech-models}"; exit 1 ;;
+  *) echo "usage: pi-agent {start|stop|restart|status|logs|open|url|port|remote|update-check|desktop|autostart|doctor|prune-speech-models}"; exit 1 ;;
 esac

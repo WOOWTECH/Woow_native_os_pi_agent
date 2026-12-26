@@ -1775,7 +1775,10 @@ The kit has no backup or clean-up rule that walks the data folder (checked for 0
 **Port.** Pi Web 0.25.0 checks the port before it starts and exits 1 with a message when it is taken
 (`checkStartPort`); systemd (`Restart=on-failure`) and launchd (`KeepAlive`) keep retrying, as before. Two
 programs on 30141 (for example the upstream Pi Web desktop app, which uses the same port) show up as that message
-in a restart loop: give one of them another port (`PI_WEB_PORT=...` when installing this one).
+in a restart loop: give one of them another port (`PI_WEB_PORT=...` when installing this one). Since 0.2.26
+`pi-web-start.sh` checks the port first and exits 75 with "port N is already used by another program", which the
+unit does not restart (`RestartPreventExitStatus=75`; a Mac waits 60 seconds per try), and `pi-agent port N`
+changes and keeps the port (docs/DESKTOP-CONTROLS.md).
 
 **Framing.** Pi Web's pages may only be framed by Pi Web's own origin (`frame-ancestors 'self'`, upstream #1827),
 unless `PI_WEB_FRAME_ANCESTORS` names more. The Settings › AI 帳號 tab is a same-origin iframe and keeps its own,

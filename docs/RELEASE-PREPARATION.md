@@ -1,5 +1,74 @@
 # Native release preparation
 
+## 0.2.26
+
+Changes from 0.2.25: the controls of upstream Pi Web's desktop app (Mac and Windows since upstream 0.23) for the kit's own
+service, on macOS, Ubuntu/Linux and WSL2, and an applications-menu entry on Linux desktops: stage 2 (the shared control
+layer) and stage 4 (Ubuntu desktop) of the plan. Not in this release: the Mac menu-bar app (signing on the signing Mac
+later) and the Windows tray. The repository owner decided on 2026-12-26: access from other devices is built, off by
+default, and allowed only on Pi Web 0.25 or later (0.2.25 and later have it); on WSL2 the first version is localhost only;
+upstream's self-updater is not used and update checks point at this kit's releases. AI agents wrote it and AI agents
+checked it; no person has read it. Pi Web 0.25.0 (`167d493f`), the combined adapter `56e35da1...`, the AI 帳號 patch
+`d798b730...`, the Omnigent plugin `0.3.50-antigravity.0`, Agent Connect `0.1.33-antigravity.0`, the shared runtime
+`0.1.7-antigravity.1`, Omnigent 0.23.0 and Node 22.23.4 are those of 0.2.25. See
+[DESKTOP-CONTROLS.md](DESKTOP-CONTROLS.md).
+
+- **`pi-agent port [N]`**: 1024-65535 and not one of the Fetch standard's bad ports (upstream's `port.swift` list).
+  Saved in `$PI_AGENT_HOME/pi-web-port` (new `rootfs/bin/pi-agent-settings.sh`, the one reader of the settings, sourced
+  by `pi-agent`, `pi-web-start.sh`, `pi-agent-session-home(-macos)` and `install.sh`) and written into this install's
+  unit or plist. The service stage of `install.sh` takes `PI_WEB_PORT`, else the saved port, else the existing unit's or
+  plist's, else 30141, and saves it: **a reinstall or an upgrade keeps the port** (before, the unit was written from
+  `PI_WEB_PORT:-30141`, so an upgrade without `PI_WEB_PORT` put it back to 30141). A port that another program holds
+  is refused, with a free one suggested; a bad `PI_WEB_PORT` stops `./install.sh` before the first stage.
+- **Busy port at start**: `pi-web-start.sh` checks the port before the preview-mode rotation, waits up to 15 s, then
+  logs "port N is already used by another program" (or "a Pi Web of this install already runs") and exits 75; the unit
+  gets `RestartPreventExitStatus=75` (no restart every 3 s); launchd restarts every exit, so a Mac waits 60 s per try.
+- **`pi-agent remote on|off|status|password`**: the password from a terminal (twice) or `--stdin`, at least 8
+  characters, in `$PI_AGENT_HOME/remote-access-password` (0600; never in the unit, the plist, an env file or argv); the
+  switch in `$PI_AGENT_HOME/remote-access`. `on` is refused, and `pi-web-start.sh` falls back to 127.0.0.1 with a WARN,
+  on WSL2, on Pi Web older than 0.25.0, when `.next` or `.next/server` cannot be written (upstream's `canWrite`, both
+  levels), or without a usable password. When it holds, the start exports `PI_WEB_HOSTNAME=0.0.0.0` and
+  `PI_WEB_PASSWORD`; when it is off, the start always binds loopback (a non-loopback `PI_WEB_HOSTNAME` from the
+  environment is replaced). AI 帳號 (a 0600 Unix socket), the Paseo daemon (`127.0.0.1`, written by the plugin) and the
+  Omnigent host (`127.0.0.1` listeners in Omnigent 0.23.0) stay on localhost. `pi-agent-session-home(-macos)` send the
+  password to curl on stdin when it is on.
+- **`pi-agent update-check [--json]`**: GitHub's `releases/latest` of this repository against `$PI_AGENT_HOME/VERSION`
+  (written by the wire stage from now on), and the steps to update; downloads and installs nothing.
+- **`pi-agent open`**: after `xdg-open` (and `open` on macOS only; on Linux `open` is openvt), `wslview`,
+  `explorer.exe`, `cmd.exe /c start`. `pi-agent log` is a name for `pi-agent logs`.
+- **Linux desktop**: the service stage writes `~/.local/share/applications/pi-agent.desktop` (`Exec=` this install's
+  `pi-agent open`, the new icon `rootfs/share/pi-agent/pi-agent.svg`, marked `X-Pi-Agent-Home=`) only in a desktop
+  session (`PI_AGENT_DESKTOP=install|skip` overrides); `pi-agent desktop install|remove|status`; `pi-agent autostart
+  on|off|status` = `systemctl --user enable|disable pi-web.service` plus the linger state. No XDG autostart entry, so no
+  browser opens at login. The kit has no uninstaller: the removal steps in DESKTOP-CONTROLS.md start with `pi-agent
+  desktop remove`.
+- **Installer inputs**: 70 (was 68): `rootfs/bin/pi-agent-settings.sh` and `rootfs/share/pi-agent/pi-agent.svg` added.
+- **Tests**: `tests/desktop-controls.sh` (new, in `deployment-ci`, with `desktop-file-validate` required there) and
+  `tests/remote-access-live.mjs` (new, in the `ai-accounts` job against the Pi Web it builds). See
+  [TESTING.md](TESTING.md#0226).
+- **Upgrade from 0.2.25**: `./install.sh` from the 0.2.26 checkout with the 0.2.26 Pi Web artifact (its receipt names
+  0.2.26), then one restart of Pi Web from a terminal on that machine (`pi-agent restart`), which ends the
+  conversations that are running. A port chosen before 0.2.26 with `PI_WEB_PORT` is read from the existing unit or plist
+  and kept. Remote access stays off until `pi-agent remote on`. **Way back** to 0.2.25: reinstall from the v0.2.25 tag
+  with its own artifact; first run `pi-agent remote off --no-restart` (0.2.25 ignores the file and always binds
+  127.0.0.1 unless `PI_WEB_HOSTNAME` says otherwise) and, when the port is not 30141, pass it again as `PI_WEB_PORT`
+  (0.2.25's installer does not read `pi-web-port`); `pi-web-port`, `remote-access*` and the menu entry left behind are
+  unused by 0.2.25 (`pi-agent desktop remove` before the way back removes the entry).
+
+### Before tagging 0.2.26
+
+- The repository owner's acceptance sentence for 0.2.26 must be in
+  [the review record](OWNED-DRAFT-AUTHORITY-REVIEW.md), with the classification
+  `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and the review files frozen again. Until then the owned Ubuntu run and
+  `release` refuse this source, and the authority test of the review page fails on purpose. Keep the existing review
+  and CI requirements. The tag must have the same tree as the reviewed and tested pull request head.
+- The release workflow builds the three Pi Web artifacts again for 0.2.26
+  (`piweb-0.25.0-{linux-x64,macos-arm64,macos-x64}`, receipts naming 0.2.26) and runs `tests/pi-web-preview-live.mjs`
+  on each; the Mac trees are signed again on the signing Mac before a pkg.
+- Real hosts (after the release, one at a time): an Ubuntu 24.04 desktop for the menu entry and `remote on`/`off` from
+  another device on the LAN; a Mac for `pi-agent port` with launchd (PlistBuddy) and `remote on`/`off`; WSL2 for
+  `pi-agent open` through `wslview`/`explorer.exe` and the refusal of `remote on`.
+
 ## 0.2.25
 
 Changes from 0.2.24: Pi Web moves from 0.10.0 (`6fcd7d44`) to 0.25.0

@@ -1,0 +1,368 @@
+#!/bin/bash
+# The desktop controls of native 0.2.26 (docs/DESKTOP-CONTROLS.md): `pi-agent port`, `pi-agent remote`, `pi-agent
+# update-check`, `pi-agent open` with the WSL openers, `pi-agent desktop`, `pi-agent autostart`, and what pi-web-start.sh
+# and the service stage of install.sh do with those settings.
+#
+#   A  port: 1024-65535 and not one of the browsers' bad ports; saved in $PI_AGENT_HOME/pi-web-port and written into this
+#      install's unit (never another install's); `pi-agent url` and `pi-agent port` read it back; a port another program
+#      holds is refused with a free one suggested; no restart without --restart, and none from inside Pi Agent
+#   B  the service stage: PI_WEB_PORT is saved; a reinstall or an upgrade without it keeps the saved port ("upgrade keeps
+#      the port"), an install from before 0.2.26 keeps the port of its unit; a bad PI_WEB_PORT stops before anything is
+#      written; the unit does not restart a start refused for a busy port (RestartPreventExitStatus=75)
+#   C  remote: the password only from stdin or a terminal, at least 8 characters, in a 0600 file and nowhere else; `on`
+#      refused without a password, on Pi Web older than 0.25.0, on an unwritable .next or .next/server, on WSL2
+#   D  pi-web-start.sh: off -> 127.0.0.1 (a non-loopback PI_WEB_HOSTNAME from outside is replaced), no password from the
+#      file; on -> 0.0.0.0 with the file's password; on but not possible -> 127.0.0.1 and a WARN; the saved port; a port
+#      another program holds -> exit 75 with a plain message, before the preview-mode secrets are touched
+#   E  update-check: reads the newest release, compares with VERSION, prints the steps, downloads nothing
+#   F  open: xdg-open, then wslview, explorer.exe, cmd.exe /c start
+#   G  desktop: the applications-menu entry (desktop-file-validate when it is installed), installed by the service stage
+#      only in a desktop session, removed by `pi-agent desktop remove`, another install's left alone
+#   H  autostart: systemctl --user enable/disable pi-web.service and the linger state
+#   I  session-home's curl gets the password on stdin, never on its command line
+#
+#   tests/desktop-controls.sh
+#
+# Hermetic: a temporary directory as HOME and PI_AGENT_HOME, stand-ins for systemctl, loginctl and the openers, a stand-in
+# node for Pi Web; the real node only for the preview-secrets helper and the port probe. Listeners only on 127.0.0.1 and
+# random ports. Nothing outside the temporary directory is read or written. DESKTOP_FILE_VALIDATE_REQUIRED=1 turns the
+# SKIP of a missing desktop-file-validate into a FAIL (CI installs desktop-file-utils).
+set -u
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+pass=0; fail=0
+ok() { printf '  PASS  %s\n' "$1"; pass=$((pass + 1)); }
+no() { printf '  FAIL  %s\n        %s\n' "$1" "${2:-}"; fail=$((fail + 1)); }
+skip() { printf '  SKIP  %s\n' "$1"; }
+check() { local label="$1"; shift; if "$@"; then ok "$label"; else no "$label" "${WHY:-}"; fi; WHY=""; }
+WHY=""
+
+REAL_NODE="$(command -v node 2>/dev/null || true)"
+[ -n "$REAL_NODE" ] || { echo "node is needed"; exit 2; }
+W="$(mktemp -d "${TMPDIR:-/tmp}/pa-desktop-controls.XXXXXX")" || exit 2
+LISTENERS=""
+cleanup() { local p; for p in $LISTENERS; do kill "$p" 2>/dev/null; done; rm -rf "$W"; }
+trap cleanup EXIT
+H="$W/home"; PA="$W/pa"; FAKE="$W/fake"; CALLS="$W/calls"
+mkdir -p "$H/.config/systemd/user" "$PA/bin" "$PA/node/bin" "$PA/data" "$PA/home" "$PA/share/pi-agent" "$FAKE"
+TREE="$PA/piweb/lib/node_modules/@agegr/pi-web"
+mkdir -p "$TREE/bin" "$TREE/.next/server"
+: > "$TREE/bin/pi-web.js"
+printf '{\n  "name": "@agegr/pi-web",\n  "version": "0.25.0",\n  "private": false\n}\n' > "$TREE/package.json"
+printf '{"preview":{"previewModeId":"a","previewModeSigningKey":"b","previewModeEncryptionKey":"c"}}' > "$TREE/.next/prerender-manifest.json"
+printf '{"previewModeId":"a","previewModeSigningKey":"b","previewModeEncryptionKey":"c"}' > "$TREE/.next/server/preview-props.json"
+# What the wire stage installs (the scripts this test needs).
+for f in pi-agent pi-agent-settings.sh pi-web-start.sh pi-agent-env.sh pi-web-rotate-preview.mjs pi-agent-session-home; do
+  install -m 0755 "$HERE/rootfs/bin/$f" "$PA/bin/$f"
+done
+: > "$PA/bin/pi-agent-share-state.mjs"
+install -m 0644 "$HERE/rootfs/share/pi-agent/pi-agent.svg" "$PA/share/pi-agent/pi-agent.svg"
+printf '0.2.26\n' > "$PA/VERSION"
+# The stand-in node: as Pi Web it writes down what it was started with (the password only as a yes/no and a hash);
+# everything else -- the preview-secrets helper, the port probe (-e), update-check's JSON reader -- goes to the real node.
+cat > "$PA/node/bin/node" <<EOF
+#!/bin/bash
+case "\${1:-}" in
+  */pi-web.js) { echo "HOSTNAME=\${PI_WEB_HOSTNAME-unset}"; echo "PORT=\${PORT-unset}"
+                 if [ -n "\${PI_WEB_PASSWORD+x}" ]; then echo "PASSWORD=set"; echo "PASSWORD_SHA=\$(printf '%s' "\$PI_WEB_PASSWORD" | sha256sum | cut -c1-16)"; else echo "PASSWORD=unset"; fi; } > "$W/piweb.env"; exit 0 ;;
+  */pi-agent-share-state.mjs) exit 0 ;;
+esac
+exec "$REAL_NODE" "\$@"
+EOF
+chmod 755 "$PA/node/bin/node"
+# systemctl and loginctl stand-ins: they note what they are asked.
+cat > "$FAKE/systemctl" <<EOF
+#!/bin/bash
+echo "\$*" >> "$CALLS"
+case "\$*" in
+  *is-active*) [ -e "$W/pi-web-runs" ] ;;
+  *is-enabled*) cat "$W/enabled" 2>/dev/null || echo disabled ;;
+  *" enable pi-web.service"*) echo enabled > "$W/enabled" ;;
+  *" disable pi-web.service"*) echo disabled > "$W/enabled" ;;
+  *) exit 0 ;;
+esac
+EOF
+printf '#!/bin/bash\necho "loginctl $*" >> %s\n[ "$1" = show-user ] && echo "Linger=$(cat %s/linger 2>/dev/null || echo no)"\nexit 0\n' "$CALLS" "$W" > "$FAKE/loginctl"
+# The openers fail unless a test makes them succeed: no real browser is ever asked.
+for o in xdg-open wslview explorer.exe cmd.exe; do
+  printf '#!/bin/bash\necho "%s $*" >> %s/opened\n[ -e %s/%s-works ] && exit 0\n[ "%s" = explorer.exe ] && exit 1\nexit 3\n' "$o" "$W" "$W" "$o" "$o" > "$W/opener-$o"
+  chmod 755 "$W/opener-$o"
+done
+chmod 755 "$FAKE/systemctl" "$FAKE/loginctl"
+ln -s "$W/opener-xdg-open" "$FAKE/xdg-open"
+BASE_PATH="$FAKE:$(dirname "$REAL_NODE"):/usr/bin:/bin"
+
+pa() { env -i HOME="$H" PATH="${PATH_OVERRIDE:-$BASE_PATH}" PI_AGENT_HOME="$PA" LANG=C.UTF-8 ${EXTRA_ENV:-} /bin/bash "$PA/bin/pi-agent" "$@"; }
+free_port() { "$REAL_NODE" -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'; }
+listen_on() {   # listen_on PORT: a listener on 127.0.0.1:PORT, until the test ends
+  "$REAL_NODE" -e 'require("net").createServer().listen(Number(process.argv[1]),"127.0.0.1",()=>console.log("up"));setTimeout(()=>process.exit(0),120000)' "$1" > "$W/listen.$1" 2>&1 &
+  LISTENERS="$LISTENERS $!"
+  local i; for i in $(seq 1 50); do grep -q up "$W/listen.$1" 2>/dev/null && return 0; sleep 0.1; done; return 1
+}
+write_unit() {   # write_unit HOME PORT: a unit as install.sh writes it
+  printf '[Unit]\nDescription=Woow Pi Agent (pi-web)\n\n[Service]\nType=simple\nEnvironment=PI_AGENT_HOME=%s\nEnvironment=PI_WEB_PORT=%s\nRestart=on-failure\n' "$1" "$2" > "$H/.config/systemd/user/pi-web.service"
+}
+unit_port() { sed -n 's/^Environment=PI_WEB_PORT=//p' "$H/.config/systemd/user/pi-web.service"; }
+saved() { cat "$PA/pi-web-port" 2>/dev/null; }
+
+echo "== A. pi-agent port"
+for bad in 80 1023 65536 abc 0300 ''; do
+  out="$(pa port "$bad" --no-restart 2>&1)"; rc=$?
+  WHY="rc=$rc out=$out"; check "port '$bad' is refused (exit 2) and nothing is saved" test "$rc" = 2 -a ! -e "$PA/pi-web-port"
+done
+out="$(pa port 6000 --no-restart 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "a bad port of the Fetch standard (6000) is refused and named as one" bash -c '[ "$1" = 2 ] && printf "%s" "$2" | grep -q "browsers refuse"' _ "$rc" "$out"
+out="$(pa port 2>&1)"
+WHY="$out"; check "port with nothing saved shows the default 30141" bash -c 'printf "%s" "$1" | grep -q "Pi Web port: 30141 (the default"' _ "$out"
+write_unit "$PA" 30141
+P1="$(free_port)"
+: > "$CALLS"
+out="$(pa port "$P1" --no-restart 2>&1)"; rc=$?
+WHY="rc=$rc file=$(saved) unit=$(unit_port) $out"; check "port $P1 is saved in pi-web-port and written into this install's unit" test "$rc" = 0 -a "$(saved)" = "$P1" -a "$(unit_port)" = "$P1"
+WHY="$(tr '\n' '|' < "$CALLS")"; check "...systemd reloads the unit, and Pi Web is not restarted without --restart" bash -c 'grep -q "daemon-reload" "$1" && ! grep -q -e "restart" -e "stop" -e "start" "$1"' _ "$CALLS"
+WHY="$out"; check "...and the message warns that bookmarks and the PWA belong to the old address" bash -c 'printf "%s" "$1" | grep -q "PWA"' _ "$out"
+WHY="$(pa url)"; check "pi-agent url uses the saved port" test "$(pa url)" = "http://127.0.0.1:$P1"
+WHY="$(pa port)"; check "pi-agent port shows it" bash -c 'pa_out="$1"; printf "%s" "$pa_out" | grep -q "Pi Web port: $2 (saved"' _ "$(pa port)" "$P1"
+WHY="$(EXTRA_ENV="PI_WEB_PORT=31999" pa url)"; check "an explicit PI_WEB_PORT still wins for one command" test "$(EXTRA_ENV="PI_WEB_PORT=31999" pa url)" = "http://127.0.0.1:31999"
+# Another install's unit is never changed.
+write_unit "$W/other-install" 30141
+P2="$(free_port)"
+out="$(pa port "$P2" --no-restart 2>&1)"
+WHY="unit=$(unit_port) $out"; check "the unit of another install keeps its port (the saved port still changes)" test "$(unit_port)" = 30141 -a "$(saved)" = "$P2"
+write_unit "$PA" "$P2"
+# A port another program holds.
+BUSY="$(free_port)"; listen_on "$BUSY" || no "listener on $BUSY" "did not start"
+out="$(pa port "$BUSY" --no-restart 2>&1)"; rc=$?
+WHY="rc=$rc saved=$(saved) $out"; check "a port another program holds is refused (exit 1) and nothing changes" test "$rc" = 1 -a "$(saved)" = "$P2" -a "$(unit_port)" = "$P2"
+WHY="$out"; check "...with the reason (another program, such as the Pi Web desktop app) and a free port near it" bash -c 'printf "%s" "$1" | grep -q "already used by another program" && printf "%s" "$1" | grep -q "a free port near it: [0-9]"' _ "$out"
+# Restart only on request, and never from inside Pi Agent.
+P3="$(free_port)"; : > "$CALLS"
+out="$(EXTRA_ENV="PI_CODING_AGENT_DIR=$PA/data" pa port "$P3" --restart 2>&1)"
+WHY="$(tr '\n' '|' < "$CALLS") $out"; check "--restart from inside Pi Agent (PI_CODING_AGENT_DIR set) does not restart, and says to use a terminal" bash -c '! grep -q -e " stop" -e " start" "$1" && printf "%s" "$2" | grep -q "runs inside Pi Agent"' _ "$CALLS" "$out"
+P4="$(free_port)"; : > "$CALLS"
+out="$(pa port "$P4" --restart 2>&1)"
+WHY="$(tr '\n' '|' < "$CALLS")"; check "--restart from a terminal restarts the service (stop, then start) after the warning about running conversations" bash -c 'grep -q -- "--user stop pi-web" "$1" && grep -q -- "--user start pi-web" "$1" && printf "%s" "$2" | grep -q "ends every conversation"' _ "$CALLS" "$out"
+out="$(pa port "$P4" 2>&1)"
+WHY="$out"; check "the port in use already: nothing to do" bash -c 'printf "%s" "$1" | grep -q "already uses port"' _ "$out"
+
+echo "== B. the service stage keeps the port"
+run_service() {   # run_service LABEL [VAR=VALUE...] -> exit status of the service stage
+  local label="$1"; shift
+  : > "$CALLS"
+  env -i HOME="$H" USER=nobody PATH="$BASE_PATH" PI_AGENT_HOME="$PA" "$@" \
+    /bin/bash -c 'source "$1/install.sh"; OS=linux; stage_service' _ "$HERE" > "$W/$label.log" 2>&1
+}
+rm -f "$PA/pi-web-port"; rm -f "$H/.config/systemd/user/pi-web.service"
+P5="$(free_port)"
+run_service fresh PI_WEB_PORT="$P5"; rc=$?
+WHY="rc=$rc saved=$(saved) unit=$(unit_port) $(tail -3 "$W/fresh.log")"; check "PI_WEB_PORT=$P5 ./install.sh: saved and in the unit" test "$rc" = 0 -a "$(saved)" = "$P5" -a "$(unit_port)" = "$P5"
+WHY="$(grep -c RestartPreventExitStatus "$H/.config/systemd/user/pi-web.service")"; check "the unit does not restart a start refused for a busy port (RestartPreventExitStatus=75)" grep -qx 'RestartPreventExitStatus=75' "$H/.config/systemd/user/pi-web.service"
+run_service upgrade; rc=$?
+WHY="rc=$rc saved=$(saved) unit=$(unit_port) $(tail -3 "$W/upgrade.log")"; check "upgrade keeps the port: a second run without PI_WEB_PORT writes the unit with $P5 again" test "$rc" = 0 -a "$(saved)" = "$P5" -a "$(unit_port)" = "$P5"
+P6="$(free_port)"
+pa port "$P6" --no-restart > /dev/null 2>&1
+run_service after-port; rc=$?
+WHY="rc=$rc saved=$(saved) unit=$(unit_port)"; check "upgrade keeps the port that pi-agent port chose ($P6)" test "$rc" = 0 -a "$(saved)" = "$P6" -a "$(unit_port)" = "$P6"
+# An install from before 0.2.26: the port only in its unit.
+rm -f "$PA/pi-web-port"; write_unit "$PA" 30222
+run_service legacy; rc=$?
+WHY="rc=$rc saved=$(saved) unit=$(unit_port)"; check "an install from before 0.2.26 keeps the port of its unit (30222), now saved" test "$rc" = 0 -a "$(saved)" = 30222 -a "$(unit_port)" = 30222
+rm -f "$PA/pi-web-port"; write_unit "$W/other-install" 30333
+run_service other-unit; rc=$?
+WHY="rc=$rc saved=$(saved)"; check "...but not the port of another install's unit (30141 then)" test "$rc" = 0 -a "$(saved)" = 30141
+before="$(saved)"
+run_service badport PI_WEB_PORT=6000; rc=$?
+WHY="rc=$rc saved=$(saved) $(tail -2 "$W/badport.log")"; check "a bad PI_WEB_PORT stops the stage before the port or the unit is written" bash -c '[ "$1" != 0 ] && [ "$2" = "$3" ] && grep -q "browsers refuse" "$4"' _ "$rc" "$(saved)" "$before" "$W/badport.log"
+out="$(env -i HOME="$H" PATH="$BASE_PATH" PI_AGENT_HOME="$PA" PI_WEB_PORT=99999 /bin/bash "$HERE/install.sh" preflight 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "./install.sh with a bad PI_WEB_PORT stops before the first stage" bash -c '[ "$1" != 0 ] && printf "%s" "$2" | grep -q "Nothing was changed" && ! printf "%s" "$2" | grep -q "stage preflight"' _ "$rc" "$out"
+run_service busy PI_WEB_PORT="$BUSY"; rc=$?
+WHY="rc=$rc $(grep WARN "$W/busy.log" | head -2)"; check "the service stage warns when another program holds the port (and Pi Web does not run yet)" bash -c '[ "$1" = 0 ] && grep -q "WARN.*already used by another program" "$2"' _ "$rc" "$W/busy.log"
+run_service back PI_WEB_PORT="$P6" > /dev/null 2>&1
+
+echo "== C. pi-agent remote"
+out="$(printf 'secretsecret\n' | pa remote password secretsecret 2>&1)"; rc=$?
+WHY="rc=$rc"; check "a password on the command line is refused (exit 2)" test "$rc" = 2 -a ! -e "$PA/remote-access-password"
+out="$(pa remote on --no-restart < /dev/null 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "remote on without a password is refused and stays off" bash -c '[ "$1" = 1 ] && [ ! -e "$2" ] && printf "%s" "$3" | grep -q "no password is set"' _ "$rc" "$PA/remote-access" "$out"
+out="$(printf 'short\n' | pa remote password --stdin 2>&1)"; rc=$?
+WHY="rc=$rc"; check "a password under 8 characters is refused" test "$rc" != 0 -a ! -e "$PA/remote-access-password"
+PW='throwaway-Pw "q" \ 1'
+out="$(printf '%s\n' "$PW" | pa remote password --stdin 2>&1)"; rc=$?
+mode="$(stat -c %a "$PA/remote-access-password" 2>/dev/null || stat -f %Lp "$PA/remote-access-password")"
+WHY="rc=$rc mode=$mode"; check "the password is saved from stdin in a 0600 file, without the line end" bash -c '[ "$1" = 0 ] && [ "$2" = 600 ] && [ "$(cat "$3")" = "$4" ] && [ "$(wc -c < "$3" | tr -d " ")" = "${#4}" ]' _ "$rc" "$mode" "$PA/remote-access-password" "$PW"
+WHY="$out"; check "...and the password is not printed" bash -c '! printf "%s" "$1" | grep -qF "throwaway-Pw"' _ "$out"
+printf '0.10.0' > "$W/v"; sed -i.bak 's/"version": "0.25.0"/"version": "0.10.0"/' "$TREE/package.json"
+out="$(pa remote on --no-restart 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "remote on is refused on Pi Web 0.10.0 (needs 0.25.0) and stays off" bash -c '[ "$1" = 1 ] && [ ! -e "$2" ] && printf "%s" "$3" | grep -q "needs Pi Web 0.25.0"' _ "$rc" "$PA/remote-access" "$out"
+mv "$TREE/package.json.bak" "$TREE/package.json"
+chmod 555 "$TREE/.next/server"
+out="$(pa remote on --no-restart 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "remote on is refused when .next/server cannot be written (upstream's canWrite, both levels)" bash -c '[ "$1" = 1 ] && [ ! -e "$2" ] && printf "%s" "$3" | grep -q "cannot rewrite .*/.next/server"' _ "$rc" "$PA/remote-access" "$out"
+chmod 755 "$TREE/.next/server"; chmod 555 "$TREE/.next"
+out="$(pa remote on --no-restart 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "...and when .next cannot be written" bash -c '[ "$1" = 1 ] && printf "%s" "$2" | grep -q "cannot rewrite .*/.next,"' _ "$rc" "$out"
+chmod 755 "$TREE/.next"
+out="$(env -i PATH="$BASE_PATH" PI_AGENT_HOME="$PA" bash -c '. "$1"; pa_set_remote_blockers "$2" wsl' _ "$PA/bin/pi-agent-settings.sh" "$TREE")"
+WHY="$out"; check "on WSL2 remote access is refused with a clear reason (first version: localhost only)" bash -c 'printf "%s" "$1" | grep -q "WSL2: the first version of remote access in Pi Agent is localhost only"' _ "$out"
+out="$(env -i PATH="$BASE_PATH" PI_AGENT_HOME="$PA" bash -c '. "$1"; pa_set_remote_blockers "$2" linux' _ "$PA/bin/pi-agent-settings.sh" "$TREE")"
+WHY="$out"; check "...and nothing blocks it on Linux with Pi Web 0.25.0, a writable tree and a password" test -z "$out"
+: > "$CALLS"
+out="$(pa remote on --no-restart 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "remote on: saved, with the warning about the network and plain HTTP, no restart" bash -c '[ "$1" = 0 ] && [ "$(cat "$2")" = on ] && printf "%s" "$3" | grep -q "plain HTTP" && ! grep -q -e " stop" -e " start" "$4"' _ "$rc" "$PA/remote-access" "$out" "$CALLS"
+out="$(pa remote status 2>&1)"
+WHY="$out"; check "remote status says ON and that the password is set (mode 600), not the password" bash -c 'printf "%s" "$1" | grep -q "ON in the settings" && printf "%s" "$1" | grep -q "mode 600" && ! printf "%s" "$1" | grep -qF throwaway' _ "$out"
+WHY="$(grep -rlF 'throwaway-Pw' "$H" "$PA" 2>/dev/null | tr '\n' ' ')"; check "the password is in no file but remote-access-password (not the unit, not an env file)" test "$(grep -rlF 'throwaway-Pw' "$H" "$PA" 2>/dev/null)" = "$PA/remote-access-password"
+P_BUSY_REMOTE="$BUSY"
+out="$(pa port "$P_BUSY_REMOTE" --no-restart 2>&1)"; rc=$?
+WHY="rc=$rc"; check "with remote on, a port held on 127.0.0.1 is refused too (Pi Web would bind every interface)" test "$rc" = 1
+
+echo "== D. pi-web-start.sh with these settings"
+start() {   # start [VAR=VALUE...] -> exit status; what the stand-in Pi Web saw is in $W/piweb.env, the log in $W/start.log
+  rm -f "$W/piweb.env"
+  env -i HOME="$W/realhome" PATH="$BASE_PATH" PI_AGENT_HOME="$PA" PI_PASEO_SKIP_STARTUP=1 "$@" /bin/bash "$PA/bin/pi-web-start.sh" > "$W/start.log" 2>&1
+}
+seen() { sed -n "s/^$1=//p" "$W/piweb.env" 2>/dev/null; }
+pw_sha="$(printf '%s' "$PW" | sha256sum | cut -c1-16)"
+start; rc=$?
+WHY="rc=$rc $(cat "$W/piweb.env" 2>/dev/null) $(tail -3 "$W/start.log")"; check "remote on: Pi Web gets 0.0.0.0, the saved port and the file's password" bash -c '[ "$1" = 0 ] && [ "$2" = 0.0.0.0 ] && [ "$3" = "$4" ] && [ "$5" = "$6" ]' _ "$rc" "$(seen HOSTNAME)" "$(seen PORT)" "$P6" "$(seen PASSWORD_SHA)" "$pw_sha"
+WHY="$(cat "$W/start.log")"; check "...the log says so and never shows the password" bash -c 'grep -q "access from other devices is on" "$1" && ! grep -qF throwaway "$1"' _ "$W/start.log"
+start PI_WEB_PASSWORD=from-outside; check "...the file's password wins over one from the environment" test "$(seen PASSWORD_SHA)" = "$pw_sha"
+chmod 644 "$PA/remote-access-password"
+start; rc=$?
+WHY="$(cat "$W/piweb.env") $(grep WARN "$W/start.log")"; check "a password file others can read: loopback only, no password, and a WARN" bash -c '[ "$1" = 127.0.0.1 ] && [ "$2" = unset ] && grep -q "WARN: access from other devices is on in the settings but not possible here: .*can be read by others" "$3"' _ "$(seen HOSTNAME)" "$(seen PASSWORD)" "$W/start.log"
+chmod 600 "$PA/remote-access-password"
+sed -i.bak 's/"version": "0.25.0"/"version": "0.24.9"/' "$TREE/package.json"
+start
+WHY="$(cat "$W/piweb.env")"; check "Pi Web older than 0.25.0 at the start: loopback only" test "$(seen HOSTNAME)" = 127.0.0.1 -a "$(seen PASSWORD)" = unset
+mv "$TREE/package.json.bak" "$TREE/package.json"
+chmod 555 "$TREE/.next/server"
+start
+# (The kit's preview-secrets helper may then refuse the whole start, as it must; either way no password and no 0.0.0.0.)
+WHY="$(cat "$W/piweb.env" 2>/dev/null) $(grep -e WARN -e refusing "$W/start.log")"; check ".next/server not writable at the start: the remote setting is refused with the reason, never 0.0.0.0" bash -c 'grep -q "not possible here: Pi Web cannot rewrite .*/.next/server" "$1" && { [ ! -e "$2" ] || { grep -qx HOSTNAME=127.0.0.1 "$2" && grep -qx PASSWORD=unset "$2"; }; }' _ "$W/start.log" "$W/piweb.env"
+chmod 755 "$TREE/.next/server"
+pa remote off --no-restart > /dev/null 2>&1
+start; rc=$?
+WHY="rc=$rc $(cat "$W/piweb.env" 2>/dev/null)"; check "remote off: 127.0.0.1, no password, the saved port" bash -c '[ "$1" = 0 ] && [ "$2" = 127.0.0.1 ] && [ "$3" = unset ] && [ "$4" = "$5" ]' _ "$rc" "$(seen HOSTNAME)" "$(seen PASSWORD)" "$(seen PORT)" "$P6"
+start PI_WEB_HOSTNAME=0.0.0.0
+WHY="$(cat "$W/piweb.env") $(grep HOSTNAME "$W/start.log")"; check "remote off: a PI_WEB_HOSTNAME=0.0.0.0 from outside is replaced by 127.0.0.1, and the log says why" bash -c '[ "$1" = 127.0.0.1 ] && grep -q "is not used: other devices are let in only with pi-agent remote on" "$2"' _ "$(seen HOSTNAME)" "$W/start.log"
+start PI_WEB_PASSWORD=local-only-pw
+WHY="$(cat "$W/piweb.env")"; check "remote off: a PI_WEB_PASSWORD given explicitly still reaches Pi Web (a login on this machine)" test "$(seen PASSWORD)" = set -a "$(seen HOSTNAME)" = 127.0.0.1
+start PI_WEB_PORT=31888
+check "an explicit PI_WEB_PORT wins for that start" test "$(seen PORT)" = 31888
+printf 'nonsense\n' > "$PA/pi-web-port"
+start PI_AGENT_PORT_WAIT_S=0
+# (30141 itself may be taken on the machine that runs this test: then the start stops at the port check, on 30141.)
+WHY="$(cat "$W/piweb.env" 2>/dev/null) $(grep -e pi-web-port -e refusing "$W/start.log")"; check "a pi-web-port without a usable port: 30141 and a WARN" bash -c 'grep -q "WARN: .*pi-web-port holds no port" "$2" && { [ "$1" = 30141 ] || grep -q "port 30141 is already used" "$2"; }' _ "$(seen PORT)" "$W/start.log"
+printf '%s\n' "$P6" > "$PA/pi-web-port"
+before_manifest="$(cat "$TREE/.next/server/preview-props.json")"
+start PI_WEB_PORT="$BUSY" PI_AGENT_PORT_WAIT_S=1; rc=$?
+WHY="rc=$rc $(tail -2 "$W/start.log")"; check "a port another program holds: exit 75 with a plain message, Pi Web not started" bash -c '[ "$1" = 75 ] && grep -q "refusing to start: port .* is already used by another program" "$2" && [ ! -e "$3" ]' _ "$rc" "$W/start.log" "$W/piweb.env"
+check "...and the preview-mode secrets of the tree are left as they were (the check comes first)" test "$(cat "$TREE/.next/server/preview-props.json")" = "$before_manifest"
+
+echo "== E. pi-agent update-check"
+REL="$W/release.json"
+cat > "$REL" <<'EOF'
+{"tag_name":"v0.2.99","html_url":"https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/tag/v0.2.99","assets":[
+ {"name":"piweb-0.27.0-linux-x64.tar.gz","browser_download_url":"https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.99/piweb-0.27.0-linux-x64.tar.gz"},
+ {"name":"piweb-0.27.0-macos-arm64.tar.gz","browser_download_url":"https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.99/piweb-0.27.0-macos-arm64.tar.gz"}]}
+EOF
+# a curl that notes every URL it is given, and then is the real one
+REAL_CURL="$(command -v curl)"
+printf '#!/bin/bash\nfor a in "$@"; do case "$a" in *://*) echo "$a" >> %s/curl.urls ;; esac; done\nexec %s "$@"\n' "$W" "$REAL_CURL" > "$FAKE/curl"; chmod 755 "$FAKE/curl"
+out="$(EXTRA_ENV="PI_AGENT_UPDATE_URL=file://$REL" pa update-check 2>&1)"; rc=$?
+arch_ok=1; [ "$(uname -m)" = x86_64 ] || arch_ok=0
+WHY="rc=$rc $out"; check "a newer release: says so, with the release page and the steps" bash -c '[ "$1" = 0 ] && printf "%s" "$2" | grep -q "installed: Pi Agent 0.2.26; newest release: 0.2.99" && printf "%s" "$2" | grep -q "git clone --branch v0.2.99" && printf "%s" "$2" | grep -q "releases/tag/v0.2.99"' _ "$rc" "$out"
+if [ "$arch_ok" = 1 ]; then
+  WHY="$out"; check "...the prebuilt Pi Web of this platform in the install line" bash -c 'printf "%s" "$1" | grep -q "PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.99/piweb-0.27.0-linux-x64.tar.gz ./install.sh"' _ "$out"
+fi
+WHY="$(cat "$W/curl.urls" 2>/dev/null)"; check "...and nothing is downloaded: one request, to the release feed" test "$(cat "$W/curl.urls" 2>/dev/null)" = "file://$REL"
+out="$(EXTRA_ENV="PI_AGENT_UPDATE_URL=file://$REL" pa update-check --json 2>&1)"
+WHY="$out"; check "--json for a menu or a tray" bash -c 'printf "%s" "$1" | "$2" -e "let d=\"\";process.stdin.on(\"data\",c=>d+=c).on(\"end\",()=>{const j=JSON.parse(d);process.exit(j.installed===\"0.2.26\"&&j.latest===\"0.2.99\"&&j.updateAvailable===true?0:1)})"' _ "$out" "$REAL_NODE"
+sed -i 's/v0.2.99/v0.2.26/' "$REL"
+out="$(EXTRA_ENV="PI_AGENT_UPDATE_URL=file://$REL" pa update-check 2>&1)"
+WHY="$out"; check "the same release: up to date" bash -c 'printf "%s" "$1" | grep -q "up to date"' _ "$out"
+out="$(EXTRA_ENV="PI_AGENT_UPDATE_URL=file://$W/missing.json" pa update-check 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "no answer: exit 1 and where to look" bash -c '[ "$1" = 1 ] && printf "%s" "$2" | grep -q "could not ask GitHub"' _ "$rc" "$out"
+rm -f "$FAKE/curl"
+
+echo "== F. pi-agent open"
+opened() { cat "$W/opened" 2>/dev/null; }
+rm -f "$W/opened"; touch "$W/xdg-open-works"
+pa open > /dev/null 2>&1
+WHY="$(opened)"; check "xdg-open first" test "$(opened)" = "xdg-open http://127.0.0.1:$P6"
+rm -f "$W/xdg-open-works" "$W/opened"; ln -sf "$W/opener-wslview" "$FAKE/wslview"; touch "$W/wslview-works"
+pa open > /dev/null 2>&1
+WHY="$(opened | tr '\n' '|')"; check "xdg-open fails (WSL without WSLg): wslview" test "$(opened | tr '\n' '|')" = "xdg-open http://127.0.0.1:$P6|wslview http://127.0.0.1:$P6|"
+rm -f "$W/wslview-works" "$W/opened"; ln -sf "$W/opener-explorer.exe" "$FAKE/explorer.exe"; ln -sf "$W/opener-cmd.exe" "$FAKE/cmd.exe"
+pa open > /dev/null 2>&1
+WHY="$(opened | tr '\n' '|')"; check "then explorer.exe, which exits 1 even when it opened the page, and is the last one tried" test "$(opened | tr '\n' '|')" = "xdg-open http://127.0.0.1:$P6|wslview http://127.0.0.1:$P6|explorer.exe http://127.0.0.1:$P6|"
+rm -f "$W/opened" "$FAKE/explorer.exe" "$FAKE/wslview"; touch "$W/cmd.exe-works"
+pa open > /dev/null 2>&1
+WHY="$(opened | tr '\n' '|')"; check "then cmd.exe /c start" test "$(opened | tr '\n' '|')" = "xdg-open http://127.0.0.1:$P6|cmd.exe /c start  http://127.0.0.1:$P6|"
+rm -f "$W/opened" "$FAKE/cmd.exe"
+out="$(pa open 2>&1)"
+WHY="$out"; check "no opener works: the address is printed" test "$out" = "open http://127.0.0.1:$P6"
+
+echo "== G. the applications-menu entry"
+DF="$H/.local/share/applications/pi-agent.desktop"
+run_service nodesktop > /dev/null 2>&1
+WHY="$(grep -i desktop "$W/nodesktop.log" | head -2)"; check "the service stage outside a desktop session writes no entry" test ! -e "$DF"
+run_service desktop DISPLAY=:0 XDG_CURRENT_DESKTOP=ubuntu:GNOME; rc=$?
+WHY="rc=$rc $(tail -3 "$W/desktop.log")"; check "in a desktop session it writes ~/.local/share/applications/pi-agent.desktop" test "$rc" = 0 -a -f "$DF"
+WHY="$(cat "$DF" 2>/dev/null)"; check "...Exec runs this install's pi-agent open, Icon is the kit's icon, and it is marked as this install's" bash -c 'grep -qx "Exec=$2/bin/pi-agent open" "$1" && grep -qx "Icon=$2/share/pi-agent/pi-agent.svg" "$1" && grep -qx "X-Pi-Agent-Home=$2" "$1" && grep -qx "Terminal=false" "$1"' _ "$DF" "$PA"
+WHY="$(cat "$DF" 2>/dev/null)"; check "...and it does not start anything at login (no autostart entry, no Hidden/X-GNOME-Autostart keys)" bash -c '[ ! -e "$2/.config/autostart" ] && ! grep -qi autostart "$1"' _ "$DF" "$H"
+if command -v desktop-file-validate >/dev/null 2>&1; then
+  out="$(desktop-file-validate "$DF" 2>&1)"; rc=$?
+  WHY="rc=$rc $out"; check "desktop-file-validate accepts it" test "$rc" = 0 -a -z "$out"
+elif [ "${DESKTOP_FILE_VALIDATE_REQUIRED:-0}" = 1 ]; then no "desktop-file-validate accepts it" "desktop-file-validate is required here (DESKTOP_FILE_VALIDATE_REQUIRED=1) and not installed"
+else skip "desktop-file-validate is not installed here"; fi
+rm -f "$DF"
+run_service desktop-skip DISPLAY=:0 PI_AGENT_DESKTOP=skip > /dev/null 2>&1
+check "PI_AGENT_DESKTOP=skip: no entry even in a desktop session" test ! -e "$DF"
+out="$(pa desktop install 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "pi-agent desktop install writes it by hand (an install made over SSH)" test "$rc" = 0 -a -f "$DF"
+out="$(pa desktop status 2>&1)"
+WHY="$out"; check "pi-agent desktop status sees it" bash -c 'printf "%s" "$1" | grep -q "Pi Agent is there"' _ "$out"
+out="$(pa desktop remove 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "pi-agent desktop remove (the step of an uninstall) removes it" test "$rc" = 0 -a ! -e "$DF"
+mkdir -p "$(dirname "$DF")"; printf '[Desktop Entry]\nType=Application\nName=Pi Agent\nExec=/elsewhere/pi-agent open\nX-Pi-Agent-Home=/elsewhere\n' > "$DF"
+out="$(pa desktop remove 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "another install's entry is left alone by remove" test "$rc" = 1 -a -f "$DF"
+out="$(pa desktop install 2>&1)"; rc=$?
+WHY="rc=$rc"; check "...and by install" bash -c '[ "$1" = 1 ] && grep -qx "X-Pi-Agent-Home=/elsewhere" "$2"' _ "$rc" "$DF"
+rm -f "$DF"
+# A home whose path needs quoting in Exec=.
+SPA="$W/pa with blank"; mkdir -p "$SPA/bin" "$SPA/share/pi-agent"
+cp "$PA/bin/pi-agent" "$PA/bin/pi-agent-settings.sh" "$SPA/bin/"; cp "$PA/share/pi-agent/pi-agent.svg" "$SPA/share/pi-agent/"
+env -i HOME="$H" PATH="$BASE_PATH" PI_AGENT_HOME="$SPA" /bin/bash "$SPA/bin/pi-agent" desktop install > /dev/null 2>&1
+WHY="$(grep ^Exec= "$DF" 2>/dev/null)"; check "a path with a blank is quoted in Exec=" grep -qxF "Exec=\"$SPA/bin/pi-agent\" open" "$DF"
+if command -v desktop-file-validate >/dev/null 2>&1; then
+  out="$(desktop-file-validate "$DF" 2>&1)"; rc=$?
+  WHY="rc=$rc $out"; check "...and desktop-file-validate accepts that too" test "$rc" = 0 -a -z "$out"
+fi
+rm -f "$DF"
+
+echo "== H. pi-agent autostart"
+: > "$CALLS"; echo yes > "$W/linger"
+out="$(pa autostart on 2>&1)"; rc=$?
+WHY="rc=$rc $(tr '\n' '|' < "$CALLS") $out"; check "autostart on: systemctl --user enable pi-web.service, and the linger state (yes: at boot)" bash -c '[ "$1" = 0 ] && grep -q -- "--user enable pi-web.service" "$2" && printf "%s" "$3" | grep -q "linger: yes"' _ "$rc" "$CALLS" "$out"
+out="$(pa autostart status 2>&1)"
+WHY="$out"; check "autostart status: on" bash -c 'printf "%s" "$1" | grep -q "autostart: on"' _ "$out"
+: > "$CALLS"; echo no > "$W/linger"
+out="$(pa autostart off 2>&1)"; rc=$?
+WHY="rc=$rc $(tr '\n' '|' < "$CALLS") $out"; check "autostart off: disable (no stop: Pi Web keeps running), and linger no explained" bash -c '[ "$1" = 0 ] && grep -q -- "--user disable pi-web.service" "$2" && ! grep -q -- " stop" "$2" && printf "%s" "$3" | grep -q "linger: no"' _ "$rc" "$CALLS" "$out"
+out="$(pa autostart status 2>&1)"
+WHY="$out"; check "autostart status: off" bash -c 'printf "%s" "$1" | grep -q "autostart: off"' _ "$out"
+
+echo "== I. the password reaches curl on stdin only"
+printf '#!/bin/bash\nprintf "%%s\\n" "$*" > %s/curl.args\ncat > %s/curl.stdin\n' "$W" "$W" > "$FAKE/curl"; chmod 755 "$FAKE/curl"
+printf 'on\n' > "$PA/remote-access"
+env -i HOME="$H" PATH="$BASE_PATH" PI_AGENT_HOME="$PA" bash -c '. "$1"; pa_set_web_curl -s http://127.0.0.1:1/api/home' _ "$PA/bin/pi-agent-settings.sh"
+WHY="args=$(cat "$W/curl.args")"; check "pa_set_web_curl: -K - on the command line, the password only in the config on stdin" bash -c 'grep -q -- "-K -" "$1" && ! grep -qF throwaway "$1" && grep -qF "user = \"pi:" "$2"' _ "$W/curl.args" "$W/curl.stdin"
+rm -f "$PA/remote-access"
+env -i HOME="$H" PATH="$BASE_PATH" PI_AGENT_HOME="$PA" bash -c '. "$1"; pa_set_web_curl -s http://127.0.0.1:1/api/home < /dev/null' _ "$PA/bin/pi-agent-settings.sh"
+WHY="args=$(cat "$W/curl.args")"; check "...and with remote off a plain curl" bash -c '! grep -q -- "-K" "$1"' _ "$W/curl.args"
+rm -f "$FAKE/curl"
+
+echo
+printf 'desktop controls: %s passed, %s failed\n' "$pass" "$fail"
+[ "$fail" = 0 ]

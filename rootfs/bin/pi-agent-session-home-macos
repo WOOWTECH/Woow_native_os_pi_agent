@@ -362,7 +362,19 @@ lc_bootstrap() { launchctl bootstrap "gui/$UID_N" "$1" 2>&1; }
 lc_disable() { launchctl disable "$(lc_target "$1")" >/dev/null 2>&1; }
 lc_enable() { launchctl enable "$(lc_target "$1")" >/dev/null 2>&1; }
 plist_get() { /usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null; }
-svc_port() { local p; p="$(plist_get "$SVC_PLIST" EnvironmentVariables:PI_WEB_PORT)"; echo "${p:-30141}"; }
+# The port that `pi-agent port` and the installer save (pi-agent-settings.sh, native 0.2.26), else the plist's, else 30141;
+# web_curl sends the password of access from other devices to curl on stdin when that is on.
+SETTINGS_SH="$SELF/pi-agent-settings.sh"
+svc_port() {
+  local p=""
+  if [ -f "$SETTINGS_SH" ]; then p="$(. "$SETTINGS_SH" && pa_set_saved_port || true)"; fi
+  [ -n "$p" ] || p="$(plist_get "$SVC_PLIST" EnvironmentVariables:PI_WEB_PORT)"
+  echo "${p:-30141}"
+}
+web_curl() {
+  if [ -f "$SETTINGS_SH" ]; then ( . "$SETTINGS_SH" && pa_set_web_curl "$@" )
+  else curl "$@"; fi
+}
 
 # --------------------------------------------------------------------- server ---
 SERVER=""; HDR=""
@@ -678,13 +690,13 @@ healthy() {   # healthy WANT_HOME
   port="$(svc_port)"
   for i in $(seq 1 "$T_HEALTH"); do
     sleep "$POLL"
-    code="$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$port/api/home" || true)"
+    code="$(web_curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$port/api/home" || true)"
     [ "$code" = 200 ] || { HEALTH_WHY="pi-web does not answer on port $port"; continue; }
     p="$(our_host)" || { HEALTH_WHY="this install's host process is not running"; continue; }
     h="$(proc_env "$p" HOME)"
     if [ -z "$h" ]; then HEALTH_WHY="cannot read the environment of host pid $p"; continue; fi
     if [ "$h" != "$want" ]; then HEALTH_WHY="host pid $p runs with HOME=$h, wanted $want"; continue; fi
-    if [ "$(curl -s -m 15 "http://127.0.0.1:$port/api/omnigent" | plutil -extract host.connected raw -o - - 2>/dev/null)" = true ]; then
+    if [ "$(web_curl -s -m 15 "http://127.0.0.1:$port/api/omnigent" | plutil -extract host.connected raw -o - - 2>/dev/null)" = true ]; then
       log "healthy: pi-web on $port, host pid $p with HOME=$want, connected"
       return 0
     fi
@@ -733,7 +745,7 @@ preflight() {
   # This install's own service must be up, so a later failure is not a pre-existing one.
   [ -f "$SVC_PLIST" ] || pf_fail "$SVC_PLIST is missing: this install has no launchd service to restart"
   lc_loaded "$SVC_LABEL" || pf_fail "the service $SVC_LABEL is not loaded"
-  code="$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$(svc_port)/api/home" || true)"
+  code="$(web_curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$(svc_port)/api/home" || true)"
   [ "$code" = 200 ] || pf_fail "pi-web is not answering on port $(svc_port) (HTTP $code); fix that first, so a failure afterwards can be told apart"
 
   # Not already done, not half done.

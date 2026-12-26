@@ -94,9 +94,23 @@ fi
 "${PI_AGENT_HOME}/node/bin/node" "${PI_AGENT_HOME}/bin/pi-agent-share-state.mjs" >/dev/null 2>&1 \
   || log "shared MCP/skills sync skipped"
 
-export PI_WEB_HOSTNAME="${PI_WEB_HOSTNAME:-127.0.0.1}"
+# Port and access from other devices (native 0.2.26, docs/DESKTOP-CONTROLS.md): the settings of `pi-agent port` and
+# `pi-agent remote`, read from the files pi-agent-settings.sh names. Without that file (an install half-way through an
+# upgrade) the start behaves as before 0.2.26: PI_WEB_PORT or 30141, and never other devices.
+PA_SETTINGS=""
+if [ -f "${PI_AGENT_HOME}/bin/pi-agent-settings.sh" ]; then
+  # shellcheck source=/dev/null
+  . "${PI_AGENT_HOME}/bin/pi-agent-settings.sh" && PA_SETTINGS=1
+fi
+if [ -n "$PA_SETTINGS" ]; then
+  if [ -z "${PI_WEB_PORT:-}" ] && [ -e "$(pa_set_port_file)" ] && ! pa_set_saved_port >/dev/null; then
+    log "WARN: $(pa_set_port_file) holds no port Pi Web can use; using ${PA_SET_DEFAULT_PORT} (set one with: pi-agent port <N>)"
+  fi
+  export PORT="$(pa_set_web_port)"
+else
+  export PORT="${PI_WEB_PORT:-30141}"
+fi
 export PI_WEB_NO_OPEN=1
-export PORT="${PI_WEB_PORT:-30141}"
 export LOG_LEVEL="${LOG_LEVEL:-info}"
 
 # Session home on macOS (docs/SESSION-HOME.md, docs/MACOS-CUTOVER.md). Linux gets
@@ -191,6 +205,58 @@ PIWEB_JS="${PI_AGENT_HOME}/piweb/lib/node_modules/@agegr/pi-web/bin/pi-web.js"
 [ -f "${PIWEB_JS}" ] || PIWEB_JS="$(find "${PI_AGENT_HOME}/piweb" -path '*@agegr/pi-web/bin/pi-web.js' -print -quit 2>/dev/null || true)"
 [ -f "${PIWEB_JS}" ] || { echo "pi-web: cannot find pi-web.js under ${PI_AGENT_HOME}/piweb" >&2; exit 127; }
 PIWEB_ROOT="$(dirname "$(dirname "${PIWEB_JS}")")"
+
+# Who may connect. Off (the default): loopback only, as upstream's app does -- a non-loopback PI_WEB_HOSTNAME from the
+# environment is replaced by 127.0.0.1, and the kit's password file is not read (a PI_WEB_PASSWORD given to this script
+# explicitly is still passed on: it only adds a login on this machine). On (`pi-agent remote on`): every interface
+# (0.0.0.0) behind the password of the 0600 file, and only while every condition holds at this start -- not WSL2, Pi Web
+# 0.25.0 or later, .next and .next/server writable (else Pi Web could not replace its published preview-mode secret, which
+# skips the password), a usable password. A condition that fails is logged and the start goes on on loopback only.
+case "${PI_WEB_HOSTNAME:-127.0.0.1}" in
+  127.0.0.1|localhost|::1|"[::1]") export PI_WEB_HOSTNAME="${PI_WEB_HOSTNAME:-127.0.0.1}" ;;
+  *) log "PI_WEB_HOSTNAME=${PI_WEB_HOSTNAME} from the environment is not used: other devices are let in only with pi-agent remote on (docs/DESKTOP-CONTROLS.md); listening on 127.0.0.1"
+     export PI_WEB_HOSTNAME=127.0.0.1 ;;
+esac
+if [ -n "$PA_SETTINGS" ] && pa_set_remote_configured; then
+  remote_blockers="$(pa_set_remote_blockers "${PIWEB_ROOT}")"
+  if [ -z "${remote_blockers}" ] && PI_WEB_PASSWORD="$(pa_set_read_password)" && [ -n "${PI_WEB_PASSWORD}" ]; then
+    export PI_WEB_PASSWORD PI_WEB_HOSTNAME=0.0.0.0
+    log "access from other devices is on: listening on every interface, every browser needs the password (pi-agent remote off turns it off)"
+  else
+    unset PI_WEB_PASSWORD
+    export PI_WEB_HOSTNAME=127.0.0.1
+    printf '%s\n' "${remote_blockers:-the password file could not be read}" | while IFS= read -r line; do
+      log "WARN: access from other devices is on in the settings but not possible here: ${line}"
+    done
+    log "WARN: listening on 127.0.0.1 only (pi-agent remote status)"
+  fi
+  unset remote_blockers
+fi
+
+# The port, before anything a second start must not do (the preview-mode rotation below rewrites the .next of the tree
+# a running server uses). Pi Web 0.25.0 exits 1 when its port is taken, and the unit (Restart=on-failure) and launchd
+# (KeepAlive) would start it again without end -- for instance next to upstream's Pi Web desktop app, which also uses
+# 30141. So: up to 15 s for a server that is going down to let go, then a plain message and exit 75, which the Linux unit
+# does not restart (RestartPreventExitStatus=75). launchd restarts every exit, so there the message comes once a minute.
+# (PI_AGENT_PORT_WAIT_S, default 15 seconds, is that wait; the tests shorten it.)
+if [ -n "$PA_SETTINGS" ] && pa_set_port_in_use "${PORT}" "${PI_WEB_HOSTNAME}"; then
+  _pa_i=0
+  case "${PI_AGENT_PORT_WAIT_S:-15}" in ''|*[!0-9]*) _pa_wait=15 ;; *) _pa_wait="${PI_AGENT_PORT_WAIT_S:-15}" ;; esac
+  while [ "$_pa_i" -lt "$_pa_wait" ]; do
+    sleep 1; _pa_i=$((_pa_i + 1))
+    pa_set_port_in_use "${PORT}" "${PI_WEB_HOSTNAME}" || break
+  done
+  if pa_set_port_in_use "${PORT}" "${PI_WEB_HOSTNAME}"; then
+    if pa_set_own_server_on "${PORT}"; then
+      log "refusing to start: a Pi Web of this install already runs on port ${PORT} (pi-agent status)"
+    else
+      log "refusing to start: port ${PORT} is already used by another program (for example the Pi Web desktop app, which also uses 30141). Give Pi Agent another port with: pi-agent port <N>, or quit that program"
+    fi
+    [ "$(uname -s)" != Darwin ] || sleep 60
+    exit "${PA_SET_PORT_BUSY_EXIT}"
+  fi
+  unset _pa_i _pa_wait
+fi
 ROTATE_HELPER="${PI_AGENT_HOME}/bin/pi-web-rotate-preview.mjs"
 if [ ! -f "${ROTATE_HELPER}" ]; then
   log "refusing to start: pi-web-rotate-preview.mjs is missing from this install's bin directory, so the preview-mode secrets cannot be rotated (run the installer again; docs/OPERATIONS-GOTCHAS.md section 23)"
