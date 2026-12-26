@@ -107,16 +107,18 @@ are unchanged.
   it exists, `data/models-store.json` (both in `$PI_AGENT_HOME`).
 - **Way back.** Reinstall from the v0.2.24 tag with its own Pi Web artifact
   (`piweb-0.10.0-*`); then stop Pi Web (`pi-agent stop`) and Agent Connect
-  (`pi-paseo stop`), put back the two copies one file at a time, and start Pi
-  Web again (`pi-agent start`; this takes the place of the restart). Pi Web
+  (`pi-paseo stop`), put back the two copies one file at a time, start Pi Web
+  again (`pi-agent start`; this takes the place of the restart), then start
+  Agent Connect again (`pi-paseo start`, or Settings › Plugins › Agent
+  Connect): `pi-paseo stop` turns it off until it is started. Pi Web
   0.25.0 and Pi SDK 1.11 have rewritten some keys of `data/settings.json`
   (`steeringMode`, `followUpMode`, `httpProxy`, `notices.*`, which replace
   `showCacheMissNotices`) and, on load, the saved image models of
   `data/models-store.json` (`openrouter-images` becomes
   `openrouter-chat-images`); whether Pi SDK 1.4 of 0.2.24 reads them without
-  trouble was not tried. Do not put back a copy of the whole `data/` folder:
-  it would also undo the sessions, logins, AI 帳號 and settings saved since
-  the upgrade. `data/pi-web-run/` and `data/pi-web-session-state.json` stay
+  trouble was not tried. Only the two files go back to their state before the
+  upgrade; do not put back a copy of the whole `data/` folder: it would also
+  undo the sessions, logins and AI 帳號 saved since the upgrade. `data/pi-web-run/` and `data/pi-web-session-state.json` stay
   behind unused (0.10.0 does not read them).
 
 ### Before tagging 0.2.25

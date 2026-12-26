@@ -55,9 +55,11 @@ runtime revision is unchanged. Before the upgrade, keep a copy of
 first and migrates saved image models in the second. Way back: reinstall from
 the v0.2.24 tag with its own `piweb-0.10.0-*` artifact, then stop Pi Web
 (`pi-agent stop`) and Agent Connect (`pi-paseo stop`), put those two files back
-one by one, and start Pi Web again (`pi-agent start`). Do not put back the whole
-`data/` folder: that would also undo the sessions, logins and AI 帳號 saved
-since the upgrade. See the
+one by one, start Pi Web again (`pi-agent start`), then start Agent Connect
+again (`pi-paseo start`, or Settings › Plugins › Agent Connect): `pi-paseo stop`
+turns it off until it is started. Only those two files go back to their state
+before the upgrade; do not put back the whole `data/` folder: that would also
+undo the sessions, logins and AI 帳號 saved since the upgrade. See the
 [release notes](docs/RELEASE-PREPARATION.md#0225) and
 [`docs/OPERATIONS-GOTCHAS.md`](docs/OPERATIONS-GOTCHAS.md) §30.
 

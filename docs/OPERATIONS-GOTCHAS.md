@@ -1792,9 +1792,12 @@ failure of the patcher went unnoticed). `tests/pi-sdk-cjk-paths.mjs` checks the 
 **Way back to 0.2.24.** Reinstall from the v0.2.24 tag with its own `piweb-0.10.0-*` artifact. Then stop Pi Web
 (`pi-agent stop`) and Agent Connect (`pi-paseo stop`), so that nothing writes the two files while they are put back
 (the installer starts a stopped Pi Web, so stop it after the reinstall), put back the copies of `data/settings.json`
-and `data/models-store.json` from before the upgrade one file at a time, and start Pi Web again (`pi-agent start`,
-which takes the place of the restart). Whether Pi SDK 1.4 of 0.2.24 reads the rewritten files without trouble was
-not tried; the copies avoid the question. Do not put back a copy of the whole `data/` folder: it also holds the
+and `data/models-store.json` from before the upgrade one file at a time, start Pi Web again (`pi-agent start`,
+which takes the place of the restart), then start Agent Connect again (`pi-paseo start`, or Settings › Plugins ›
+Agent Connect): `pi-paseo stop` records `desiredEnabled: false` first, so Agent Connect stays off until it is started.
+Whether Pi SDK 1.4 of 0.2.24 reads the rewritten files without trouble was
+not tried; the copies avoid the question. Only those two files go back to their state before the upgrade. Do not
+put back a copy of the whole `data/` folder: it also holds the
 sessions, logins (`auth.json`), AI 帳號 copies (`ai-accounts/`) and settings saved since the upgrade, which it would
 undo. Pi Web 0.10.0 does not read `pi-web-run/` or `pi-web-session-state.json` (they stay, unused). The Omnigent plugin 0.3.49-antigravity.0 and Agent Connect
 0.1.32-antigravity.0 of 0.2.24 use the same Omnigent 0.23.0 and Paseo runtime revision, so neither is replaced on the
