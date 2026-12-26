@@ -1,5 +1,42 @@
 # Testing / QA
 
+## 0.2.25: Pi Web 0.25.0, Omnigent plugin 0.3.50-antigravity.0, Agent Connect 0.1.33-antigravity.0
+
+On one Linux x64 host (Node 22, `umask 022`, a `TMPDIR` that is not setgid,
+256 cores), every build, server and suite alone under a memory, time, process
+and file-size guard (6 GiB, 50 minutes, 384 processes, 300 MiB per file), at
+`714ecf9` (the change and its pin chain, `DRAFT_SOURCE_ONLY`; the commit after
+it adds this record and refreezes the review files). The host has no `xz`; a
+stand-in that does `xz -d` and `xz` with Python's `lzma` was put first on the
+`PATH` of the build and of the suites that unpack Node.
+
+| What | Result |
+|---|---|
+| The two plugin archives packed from the draft heads (`git archive`, `npm pack --ignore-scripts`, `umask 022`, npm 10.9.9, every `npm_config_*` unset, its own `HOME` and cache) | Omnigent plugin `de9cee9` -> `d8320317...`, its `combined.adapter.patch` `56e35da1...`; Agent Connect `cad9dfe` -> `d7d8009d...`, its `host/adapter.patch` `32bc3ffd...`; the same method gives `881b259a...` (0.3.49-antigravity.0) from `470f8f3` |
+| `./install.sh node fetch piweb shared` in a temporary `HOME` and `PI_AGENT_HOME`, no service | rc 0, 157 s, peak 2.8 GiB: both patches apply to `167d493`, `npm ci` 777 packages, Next.js 16.5.1 build, every route the stage checks is there (`omnigent/page`, `paseo/setup/page`, `api/omnigent/route`, `ai-accounts/route`, `ai-accounts/[file]/route`, `api/ai-accounts/route`, `server/preview-props.json`), the four plugin patches apply to 0.3.50-antigravity.0, the CJK step logs "the installed Pi SDK already keeps U+3000 ..." (1 file), node-pty loads. Webpack's own cache could not write one file over the guard's 300 MiB (a warning; `.next/cache` is removed by the stage) |
+| Sizes | dependencies with the dev ones 1055 MiB, `.next/cache` 472 MiB, the pruned tree 779 MiB (`node_modules` 704, `.next` 46), `piweb-0.25.0-linux-x64.tar.gz` 200 MiB (`lib/common.sh`) |
+| `scripts/build-piweb-artifact.sh`, then the controller's build checks (sidecar, `check_artifact_manifest`) on the asset | version 0.2.25, adapter `56e35da1`, AI patch `d798b730`, the three frozen packages |
+| `tests/pi-web-semver.mjs` · `tests/pi-sdk-cjk-paths.mjs` on that tree | semver 7.8.6 at the root and in the SDK · 11 passed (SDK 1.11.0) |
+| `tests/pi-web-preview-live.mjs` on that tree | 35 passed: A and B as before (the published id 401 with a password, 403 for an untrusted Host, the id in the files 200), D (new): the kit's helper and Pi Web's own `bin/rotate-preview-secrets.js` accept each other's files and both refuse a malformed `server/preview-props.json`; no process left |
+| `tests/ai-accounts-piweb-live.mjs` on the build with the reviewed draft of the AI patch (`6f03f429...`) | 5 of 6: the page's `Content-Security-Policy` was `frame-ancestors 'self'` alone (Pi Web 0.25.0's `proxy.ts` replaces the route's header) |
+| the same on the build with the patch of this tree (`d798b730...`, `proxy.ts` leaves the framing headers off the `/ai-accounts` routes) | 6 of 6, with the new assertions (a refusal on `/ai-accounts` has `frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`, the page has its own policy and no `X-Frame-Options`); `lib/settings-navigation.test.mjs` and `components/SettingsPanel.test.mjs` 20 pass; `tsc --noEmit` 0 |
+| The built tree started once through `rootfs/bin/pi-web-start.sh` on a free loopback port with a throwaway password (Agent Connect start skipped) | the helper's line `rotated prerender-manifest.json, server/preview-props.json`; without a session `/`, `/omnigent`, `/paseo/setup`, `/ai-accounts` 307 to `/login`, `/login` 200 with `frame-ancestors 'self'`; the published preview id on `/api/home` 401; after the login `/`, `/omnigent`, `/?settings=plugins`, `/ai-accounts?embedded=1`, `/ai-accounts/app.js` 200, `/paseo/setup` 307 to `/?cwd=...&settings=plugins`, `/api/omnigent` active 0.3.50-antigravity.0; SIGTERM to the process group: nothing left, the port closed |
+| `python3 -B tests/test_owned_ci_authority.py` | 80 run: 1 fail on purpose (the review page has no owner acceptance yet) and 1 error from the guard (`test_artifact_512_mib_cap_rejects_sparse_oversize_before_read` makes a 512 MiB sparse file; `EFBIG` under the 300 MiB cap) |
+| `python3 -B tests/test_owned_native_acceptance.py` · custody 45 · `test_owned_custody_*` 66 · lifecycle 21 · reaper 23 | 46 OK · OK · OK · OK · OK |
+| `artifact-manifest.test.mjs` · `pi-web-rotate-preview.test.mjs` · `pi-web-start-rotation.sh` · `cli-wrappers.sh` · `disk-preflight.sh` · `installer-rerun.sh` | 40 pass · 56 pass · 99 passed · 47 passed (section F new) · 141 passed · 30 passed |
+| `plugin-patch-coverage.mjs` · `omnigent-pin-consistency.sh` · `test_release_packages.py` · `native-maintenance-consumers.test.py` · `test_local_resume.py` · `test_unshare_omnigent.py` · `macos-artifact-signing.py` | 95 passed (0.3.49-antigravity.0 from v0.2.24 added to the history) · 13 passed · 7 OK · 9 OK · 38 OK · 19 OK · 10 OK |
+| `host-name.sh` · `model-options-hook.sh` · `adopt-logins.sh` · `antigravity-installer.sh` · `intel-mac.sh` · `omnigent-fresh-install.sh` · `omnigent-upgrade-report.sh` · `pi-agent-doctor.test.mjs` · `node-sha256.sh` | 201 passed · 66 · 39 · pass · 27 · 29 · 44 · 49 pass · pass |
+| `omnigent-agy-onboarding-patch.sh` · `omnigent-agy-model-switch-patch.sh` · `omnigent-agy-rpc-port-patch.sh` · `test_omnigent_model_options_patch.py` · `agy-session-helper.test.mjs` · `agy-wrapper-argv0.sh` · `pi-wrapper-session-home.sh` · `claude-keychain-item.sh` · `macos-ci-isolation.sh` | 82 · 89 · 119 · 50 OK (4 skipped) · 13 pass · 10 · 12 · 14 · pass |
+| `omnigent-agy-instructions-patch.sh` · `omnigent-apply-patches.sh` · `omnigent-patch-composition.sh` | 86, 5 and 16 failures, **the same failures, line for line, on a clean worktree of `main` (`3a55a8c`)** on this host (the patch reports `expected '('` in `orchestration.py`); this change touches none of these files; CI is the record for them |
+| `resume-no-proc.sh` | not run: no Python with `httpx` and `yaml` on this host (CI installs them) |
+| The new tests against the code of v0.2.24 | `cli-wrappers.sh` with its `install.sh` and `pi-agent-env.sh`: 4 fail (`PI_WEB_SKIP_VERSION_CHECK=1` and the three `update` refusals); `pi-sdk-cjk-paths.mjs` with its patcher: 2 fail (the SDK 1.11 file is an unrecognised shape, exit 1) |
+
+Not run here: a Mac (build, signing, pkg, launchd), WSL2, a browser
+(`ai-accounts-piweb-browser.mjs`; CI uses the runner's Chrome), a full install
+with the `service` stage, an upgrade from 0.2.24 on a real host and the way
+back, an Omnigent conversation on the Pi engine with SDK 1.11, the Agent Connect
+daemon.
+
 ## 0.2.24: `pi-agent prune-speech-models` and the doctor's hint
 
 On one Linux x64 host (Node 22, `umask 022`, a `TMPDIR` that is not setgid),
