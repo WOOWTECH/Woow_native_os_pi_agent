@@ -43,8 +43,11 @@ for (const [label, viewport, locale, phone] of cases) {
       const box = el => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width }; };
       const pageEl = document.querySelector('.project-onboarding-page');
       const gridEl = pageEl.querySelector('ul.project-onboarding-grid');
+      // Pi Web's own padding is 16px left and 52px right (the composer's column), so "centred" is on the content box.
+      const cs = getComputedStyle(pageEl), pb = pageEl.getBoundingClientRect();
+      const content = { left: pb.left + pageEl.clientLeft + parseFloat(cs.paddingLeft), right: pb.left + pageEl.clientLeft + pageEl.clientWidth - parseFloat(cs.paddingRight) };
       return {
-        page: box(pageEl), grid: box(gridEl),
+        page: box(pageEl), content, grid: box(gridEl),
         cards: [...gridEl.querySelectorAll('li.project-onboarding-cell')].map(box),
         hintElements: document.querySelectorAll('#get-started-omnigent, .get-started-note').length,
         children: [...pageEl.children].map(el => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (el.className ? '.' + String(el.className).split(/\s+/).join('.') : '')),
@@ -56,9 +59,9 @@ for (const [label, viewport, locale, phone] of cases) {
     assert.equal(m.hintElements, 0, `no Omnigent hint element on the page (${detail})`);
     assert.doesNotMatch(m.text, /Omnigent/, `the Get Started page does not mention Omnigent (${detail})`);
     assert.equal(m.children.length, 1, `Get Started is the only thing on the onboarding page (${detail})`);
-    // The cards are centred on the page and keep the three-card style.
+    // The cards are centred in the page's content box (as upstream Pi Web 0.25.0 lays them out) and keep the three-card style.
     const centre = b => (b.left + b.right) / 2;
-    assert.ok(Math.abs(centre(m.grid) - centre(m.page)) <= 2, `the cards are centred (${detail})`);
+    assert.ok(Math.abs(centre(m.grid) - centre(m.content)) <= 2, `the cards are centred (${detail})`);
     if (!phone && viewport.width >= 1200) {
       assert.ok(m.grid.width >= 760, `the cards keep their 820px column (${detail})`);
       assert.equal(new Set(m.cards.map(c => Math.round(c.top))).size, 1, `three cards across (${detail})`);
