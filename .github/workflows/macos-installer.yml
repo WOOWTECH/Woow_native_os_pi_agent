@@ -263,9 +263,17 @@ jobs:
       - name: Stop the launchd job and remove the kept install
         if: always()
         run: |
-          pkill -f "Pi Agent.app/Contents/MacOS/PiAgent" 2>/dev/null || true
+          pkill -f 'MacOS/PiAgent' 2>/dev/null || true
           [ -n "${LABEL:-}" ] && launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-          case "${SCRATCH:-}" in /private/tmp/native-ci-*) chmod -R u+w "$SCRATCH" 2>/dev/null || true; rm -rf "$SCRATCH" ;; esac
+          [ -n "${LABEL:-}" ] && [ -n "${ACCOUNT:-}" ] && launchctl unload "$ACCOUNT/Library/LaunchAgents/$LABEL.plist" 2>/dev/null || true
+          case "${SCRATCH:-}" in
+            /private/tmp/native-ci-*)
+              # What the install started under load -w (Pi Web, its children, the mock model) may still write there.
+              pkill -f "$SCRATCH" 2>/dev/null || true; pkill -f 'e2e-newchat/mock-openai.mjs' 2>/dev/null || true
+              sleep 3; pkill -9 -f "$SCRATCH" 2>/dev/null || true
+              for _ in 1 2 3; do chmod -R u+w "$SCRATCH" 2>/dev/null || true; rm -rf "$SCRATCH" 2>/dev/null && break; sleep 2; done
+              if [ -e "$SCRATCH" ]; then echo "left behind (the runner is discarded):"; ps -axo pid,command | grep -F "$SCRATCH" | grep -v grep || true; fi ;;
+          esac
       - name: Evidence (screenshots, selftest report, command trace, redacted logs)
         if: always()
         uses: actions/upload-artifact@v4

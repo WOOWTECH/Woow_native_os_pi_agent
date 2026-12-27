@@ -3,10 +3,10 @@
   "baseTree": "4ebb37ac864d1a423eccfb6cdd838f1f94bbf21f",
   "componentSource": {
     "archive": {
-      "bytes": 355455,
+      "bytes": 356371,
       "memberCount": 38,
-      "sha256": "c43858fd5f9d052991ca3ff9f9f2f4d8427ab60e67c3002833e5cd26ddfb3e8f",
-      "sourceRowsSha256": "6fd1397fced9fb9f7920e0dea6e4b30459bd6134639161374cdb5ec54f110d63"
+      "sha256": "f35b9af7b592668e2f51f524cb36c47d8482d99aa874f634d06fe315e8f6e47d",
+      "sourceRowsSha256": "45cc9c6c1041269c6553236cbb240d67dbafd1078cb9bf0bce7cd7d493714970"
     },
     "fileCount": 38,
     "files": [
@@ -19,12 +19,12 @@
         "sha256": "694e183a638bc1bd57da024c91173cbcc487918dad77bc9be9aa8342b71dd3d3"
       },
       {
-        "bytes": 15726,
-        "gitBlob": "b9c2ca8c66c1aa56176acd90e180c3c5cdc731e6",
+        "bytes": 16388,
+        "gitBlob": "a6df03616d11647fd535c8fb15326a574080921c",
         "gitMode": "100644",
         "mode": 420,
         "path": ".github/workflows/macos-installer.yml",
-        "sha256": "a6f6010d9bfd37028aada98e1b62d48c356821ae2e4aacd66af9115bce608d59"
+        "sha256": "193d01d615c66d718d5318cc36f5cff09b3929d81f8e229c807db1fe63bc68b6"
       },
       {
         "bytes": 3768,
@@ -75,12 +75,12 @@
         "sha256": "1c783b5a64e9161eff9f012f2522fec08b067301be888f4900d9d4590fc4e9cb"
       },
       {
-        "bytes": 428859,
-        "gitBlob": "e3eb183132f00ea1cd9150bb5cc7cc5a1bded6b5",
+        "bytes": 430893,
+        "gitBlob": "23b3a0406da792b582d6aea50ecd36cf1a25ccd3",
         "gitMode": "100644",
         "mode": 420,
         "path": "docs/TESTING.md",
-        "sha256": "0985d5d9b77c76be099e0f80b1a39c23a77d9e191a06d58fbb26d667770e357b"
+        "sha256": "6e7cbc45ef3d29a7763220202e384fa57fda83555a2c7f0f329476f460bb0211"
       },
       {
         "bytes": 3491,
@@ -319,13 +319,13 @@
       "bytes": 12659,
       "mode": 420,
       "path": "tests/owned-acceptance-component-source.json",
-      "sha256": "4f68b61ce9160f568b39ec75a7be705df50bf5434f6f472074b5412e601ba3b3"
+      "sha256": "a5de1d1aed9ed712fbb9b28a3ba97e54a2a8e52441adf45ae7510ce47db84548"
     },
     "handoff": {
       "bytes": 5534,
       "mode": 420,
       "path": "tests/owned-acceptance-component-handoff.json",
-      "sha256": "b23cec75c5cd7cde4561ca65634c3aa8dc0303a1663719c07769f523886384fa"
+      "sha256": "aa06bfebcf9962f9526286d3f4464a7f1684aa1abd15d6bdd559af349a4a97c3"
     },
     "roles": {
       "compatibilityEntries": [
@@ -390,7 +390,7 @@
         ".github/workflows/release.yml"
       ]
     },
-    "sourceRowsSha256": "6fd1397fced9fb9f7920e0dea6e4b30459bd6134639161374cdb5ec54f110d63"
+    "sourceRowsSha256": "45cc9c6c1041269c6553236cbb240d67dbafd1078cb9bf0bce7cd7d493714970"
   },
   "historicalSupersededAuthority": {
     "acceptedCommit": "ec0a52a20958d7ca8ad779a5b5d2391b52248892",

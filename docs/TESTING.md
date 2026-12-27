@@ -10,7 +10,16 @@ process and file-size guard).
 | What | Result |
 |---|---|
 | `bash tests/macos-tray.sh` on Linux (source checks only: the strings tables have exactly the keys of the sources, Taiwan terms, no updater or server code of upstream's app, the MIT notice, no PlistBuddy/launchctl/settings writes) | 7 passed, the app part skipped (needs macOS) |
-| CI "Menu bar app" / arm64 and x64 | see the pull request: `tests/macos-tray.sh` with the app against a stand-in install, then `tests/macos-tray-live.sh` against a real install of the checkout, then two new chats in Pi Web (`.github/e2e-newchat`) |
+| `test_owned_ci_authority.py` · `test_owned_native_acceptance.py` · `desktop-controls.sh` · `cli-wrappers.sh` · `omnigent-pin-consistency.sh` | 80 run: the review page's owner-acceptance test fails on purpose and the guard's `EFBIG` error, as for 0.2.27 · 46 OK · 101 · 47 · 13 |
+
+On GitHub's runners (pull request 42), the job "Menu bar app" on macos-15 (arm64) and macos-15-intel (x64):
+
+| Run | What it found |
+|---|---|
+| 52056250868 | build (swiftc) and `tests/macos-tray.sh` against the stand-in pass on arm64 (21 checks, Open at Login `notFound` -> `enabled` -> `notRegistered`); the live selftest stopped after three checks: its screenshot of the open menu waited on the main thread that the menu's tracking loop held. Menu screenshots moved to a separate copy of the app (`--screenshot-menu`). |
+| 52060241707 | arm64: Open Pi Web opened Safari on Pi Web, Port… moved Pi Web, LaunchServices open, reopen and one instance pass; then **`pi-agent restart` exited 5** ("Bootstrap failed: 5: Input/output error") and the next `--restart`s exited 3 ("Boot-out failed: 3: No such process"): Pi Web stayed stopped. Fixed in `rootfs/bin/pi-agent` (macOS restart waits for launchd); the job starts the install with `launchctl load -w` as a user's install runs. |
+| 52062573191 | arm64 and x64: every menu item and check passes, the network side included (access on: `/` 307 to `/login`, `/api/home` 401, 200 with the password, from the runner's own network address; off: refused), then two new chats and the settings tabs with no dependency warning; the pkg (Full installer jobs, `tests/build-macos-pkg.sh`) carries the app. Only `pi-agent update-check` failed: GitHub's API refused the runner's unauthenticated call (exit 1 in 121 ms). The job now gives the menu's update check the answer GitHub gave the run's token (`PI_AGENT_UPDATE_URL=file://...`). |
+| 52065553846 | x64: stand-in 21 passed, real install 22 passed (`tray-live.json` pass), new chats PASS; only the cleanup step failed (`rm -rf` of the install while processes it started under `load -w` still wrote there). The cleanup now stops those first and never fails the job. arm64 was cancelled while still queued (the Windows tray pull request held the macOS runners); the head after this record reruns both. |
 
 ## 0.2.27: Agent Connect 0.1.34-antigravity.0 and Omnigent plugin 0.3.51-antigravity.0 (no dependency warning in Pi Web)
 
