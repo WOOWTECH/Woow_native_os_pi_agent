@@ -1,5 +1,55 @@
 # Native release preparation
 
+## 0.2.27
+
+Changes from 0.2.26: the two bundled plugins are replaced so that Pi Web no longer shows, in every new conversation, the
+warning "Host-provided extension packages must be declared in peerDependencies with a "*" range, not dependencies:
+@earendil-works/pi-coding-agent". Pi SDK 1.11's resource loader (Pi Web 0.25.0) gives it for any extension package whose
+`package.json` lists a package the host provides (`HOST_PROVIDED_EXTENSION_PACKAGES`) under `dependencies`; Agent Connect
+`0.1.33-antigravity.0` listed the Pi SDK there. AI agents wrote it and AI agents checked it; no person has read it. Pi Web
+0.25.0 (`167d493f`), the combined adapter `56e35da1...`, the AI 帳號 patch `d798b730...`, the desktop controls, the shared
+runtime `0.1.7-antigravity.1`, Omnigent 0.23.0 and Node 22.23.4 are those of 0.2.26.
+
+- **Agent Connect `0.1.34-antigravity.0`** (`bc8c5b5a5be8fbe34709f827afb26f3d6630e1fd37df018a6ee7ec05750f17c6`), packed
+  from `a82d0eab36793855b80dbcc444548f67f76f7082` on pi-paseo-plugin `main` (the squash merge of #38, same tree as its
+  merged head `b23dfce`) with `git archive` and `npm pack --ignore-scripts` under `umask 022`; packed twice, the same
+  bytes. `@earendil-works/pi-coding-agent` moves from `dependencies` to `peerDependencies` (`"*"`) and
+  `devDependencies`; when a plain import finds no SDK, the new `src/host-sdk.mjs` looks for the host's (`PI_PASEO_SDK_ROOT`,
+  then the global npm root). In the kit the plugins' `node_modules` is a link to Pi Web's (stage `wire`), so the plain
+  import finds Pi Web's SDK, as before. `host/adapter.patch` (`32bc3ffd...`) and the runtime lock (`650ff475...`, runtime
+  revision `0.18.1-r1-650ff47586d4`) are unchanged, so the Paseo runtime is not installed again.
+- **Omnigent plugin `0.3.51-antigravity.0`** (`91230ff0f675ad1ca4769561c160edb6fb641dfe5b2e7edf330939523a95c195`), packed
+  the same way from `d0a69190d89388526d18142b1af119bdf73528de` on pi-omnigent-plugin `main` (the squash merge of #49):
+  only the pairing. Its combined adapter's metadata names Agent Connect `0.1.34-antigravity.0` (`a82d0ea`, `bc8c5b5a...`)
+  and refuses `0.1.33-antigravity.0` (`compatiblePackageVersions` stays empty); `combined.adapter.patch` (`56e35da1...`,
+  `PIN_OMNIGENT_UI_SHA256`) and `adapter.patch` are byte for byte those of 0.3.50-antigravity.0, and no plugin source
+  file changed, so the four install-time plugin patches apply as before (their version lists add 0.3.51-antigravity.0).
+- `lib/pins.sh`, `candidate-packages/manifest.json`, the controller's and driver's `PLUGIN_SHA`, the driver's plugin
+  identity, the paired-archive test and `tests/plugin-patch-coverage.mjs` (0.3.50-antigravity.0 read from v0.2.26) follow.
+- **Test**: `tests/artifact-manifest.test.mjs` fails when a vendored package lists one of the SDK's host-provided packages
+  under `dependencies`, `optionalDependencies` or the bundled list, or is a Pi extension without a Pi SDK peer; against
+  the archives of v0.2.26 it fails on Agent Connect `0.1.33-antigravity.0`. See [TESTING.md](TESTING.md#0227).
+- **Installer inputs**: 70, as for 0.2.26; the rows of `VERSION`, `lib/pins.sh`, `candidate-packages/manifest.json`, the
+  four `rootfs/bin/omnigent-plugin-*-patch.mjs` and the two replaced archives move.
+- **Upgrade from 0.2.26**: `./install.sh` from the 0.2.27 checkout with the 0.2.27 Pi Web artifact (its receipt names
+  0.2.27 and the new archives), then one restart of Pi Web from a terminal on that machine (`pi-agent restart`), which
+  ends the conversations that are running. **Way back** to 0.2.26: reinstall from the v0.2.26 tag with its own artifact;
+  Omnigent plugin 0.3.50-antigravity.0 and Agent Connect 0.1.33-antigravity.0 go back together (each combined adapter
+  accepts only its own Agent Connect), and the warning comes back.
+
+### Before tagging 0.2.27
+
+- The repository owner's acceptance sentence for 0.2.27 must be in
+  [the review record](OWNED-DRAFT-AUTHORITY-REVIEW.md), with the classification
+  `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and the review files frozen again. Until then the owned Ubuntu run and
+  `release` refuse this source, and the authority test of the review page fails on purpose. Keep the existing review
+  and CI requirements. The tag must have the same tree as the reviewed and tested pull request head.
+- The two plugin commits are on their `main` already (squash merges, above); nothing is renamed before the tag.
+- The release workflow builds the three Pi Web artifacts again for 0.2.27
+  (`piweb-0.25.0-{linux-x64,macos-arm64,macos-x64}`, receipts naming 0.2.27) and runs `tests/pi-web-preview-live.mjs`
+  on each; the Mac trees are signed again on the signing Mac before a pkg.
+- Real hosts (after the release, one at a time): a new conversation in Pi Web shows no warning, and Agent Connect starts.
+
 ## 0.2.26
 
 Changes from 0.2.25: the controls of upstream Pi Web's desktop app (Mac and Windows since upstream 0.23) for the kit's own

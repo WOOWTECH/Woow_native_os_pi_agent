@@ -221,11 +221,11 @@ for (const [label, mutate] of [
 
 test('paired archives bind exact source and runtime provenance', () => {
   const rows = JSON.parse(fs.readFileSync(path.join(repo, 'candidate-packages/manifest.json'))).artifacts;
-  assert.equal(pins.paseoVersion, '0.1.33-antigravity.0');
+  assert.equal(pins.paseoVersion, '0.1.34-antigravity.0');
   const paseo = rows.find(x => x.file === paseoFile);
   assert.equal(paseo.sha256, pins.paseoSha256);
   const omni = rows.find(x => x.file === pluginFile);
-  assert.equal(paseo.sourceCommit, '77f08b6ee04058b509edf1e74715d8db6b44c0a9');
+  assert.equal(paseo.sourceCommit, 'a82d0eab36793855b80dbcc444548f67f76f7082');
   assert.equal(paseo.runtimeRevision, '0.18.1-r1-650ff47586d4');
   assert.equal(paseo.runtimeLockSha256, '650ff47586d46437f4c838fbd43af5b9c1b262109b1123ef0905ca5d3c3509d3');
   assert.equal(omni.sourceCommit, pins.pluginCommit);
@@ -259,6 +259,54 @@ test('actual paired archives agree on adapter, runtime lock and provenance', () 
   assert.equal(meta.draftProvenance.archiveSha256, paseo.sha256);
   assert.equal(meta.draftProvenance.runtimeRevision, paseo.runtimeRevision);
   assert.equal(meta.draftProvenance.runtimeLockSha256, paseo.runtimeLockSha256);
+});
+
+// Pi SDK 1.11's resource loader (Pi Web 0.25.0) warns about every extension package whose package.json lists one of the
+// packages that the host provides under "dependencies", once for each new conversation ("Host-provided extension packages
+// must be declared in peerDependencies with a "*" range, not dependencies: ..."). Agent Connect 0.1.33-antigravity.0 (native
+// 0.2.25 and 0.2.26) listed @earendil-works/pi-coding-agent there; 0.1.34-antigravity.0 declares it as a peer only. The
+// list is the SDK's own (HOST_PROVIDED_EXTENSION_PACKAGES in dist/core/resource-loader.js of 1.11.0).
+const HOST_PROVIDED = ['@earendil-works/pi-agent-core', '@earendil-works/pi-ai', '@earendil-works/pi-coding-agent', '@earendil-works/pi-tui',
+  '@mariozechner/pi-agent-core', '@mariozechner/pi-ai', '@mariozechner/pi-coding-agent', '@mariozechner/pi-tui', '@sinclair/typebox', 'typebox'];
+function hostProvidedDependencies(archive) {
+  const manifest = JSON.parse(execFileSync('tar', ['-xOzf', archive, 'package/package.json']));
+  const found = [];
+  for (const field of ['dependencies', 'optionalDependencies']) {
+    const listed = manifest[field];
+    if (listed && typeof listed === 'object' && !Array.isArray(listed)) {
+      for (const name of Object.keys(listed)) if (HOST_PROVIDED.includes(name)) found.push(`${field}.${name}`);
+    }
+  }
+  for (const field of ['bundleDependencies', 'bundledDependencies']) {
+    for (const name of Array.isArray(manifest[field]) ? manifest[field] : []) if (HOST_PROVIDED.includes(name)) found.push(`${field}.${name}`);
+  }
+  return { manifest, found };
+}
+
+test('no vendored package lists a package the Pi host provides under dependencies', () => {
+  const rows = JSON.parse(fs.readFileSync(path.join(repo, 'candidate-packages/manifest.json'))).artifacts;
+  assert.ok(rows.length >= 3);
+  for (const row of rows) {
+    const { manifest, found } = hostProvidedDependencies(path.join(repo, 'candidate-packages', row.file));
+    assert.deepEqual(found, [], `${row.file} lists ${found.join(', ')}: Pi SDK 1.11 warns about it in every new conversation`);
+    if (manifest.pi?.extensions) {
+      assert.ok(manifest.peerDependencies?.['@earendil-works/pi-coding-agent'], `${row.file} is a Pi extension and declares no Pi SDK peer`);
+    }
+  }
+  const paseo = rows.find(x => x.file === paseoFile);
+  const { manifest } = hostProvidedDependencies(path.join(repo, 'candidate-packages', paseo.file));
+  assert.equal(manifest.peerDependencies['@earendil-works/pi-coding-agent'], '*');
+});
+
+test('the host-provided dependency check finds a package like Agent Connect 0.1.33-antigravity.0', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-host-provided-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'package'));
+  fs.writeFileSync(path.join(dir, 'package/package.json'), JSON.stringify({ name: '@woowtech/pi-paseo', version: '0.1.33-antigravity.0',
+    pi: { extensions: ['./extensions/index.ts'] }, peerDependencies: { '@earendil-works/pi-coding-agent': '>=1.0.0' },
+    dependencies: { '@earendil-works/pi-coding-agent': '>=1.0.0', semver: '7.8.6' } }));
+  execFileSync('tar', ['-czf', path.join(dir, 'old.tgz'), '-C', dir, 'package']);
+  assert.deepEqual(hostProvidedDependencies(path.join(dir, 'old.tgz')).found, ['dependencies.@earendil-works/pi-coding-agent']);
 });
 
 test('native Pi policy blocks missing fallback and preserves existing launchers and explicit opt-out', async t => {

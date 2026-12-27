@@ -16,12 +16,12 @@ PIN_PI_WEB_VERSION=0.25.0
 PIN_PI_WEB_REF=167d493f94a52682f70fe63bbc918cd8792886b7
 PIN_PI_WEB_REPO=https://github.com/agegr/pi-web.git
 
-PIN_OMNIGENT_PLUGIN_VERSION=0.3.50-antigravity.0
-PIN_OMNIGENT_PLUGIN_SHA256=1af7651640c725545c8a4e543176a3b7fe1470a13fe44cbbd8eba3e85a09b6e8
+PIN_OMNIGENT_PLUGIN_VERSION=0.3.51-antigravity.0
+PIN_OMNIGENT_PLUGIN_SHA256=91230ff0f675ad1ca4769561c160edb6fb641dfe5b2e7edf330939523a95c195
 # The commit of the plugin's repository that the package above was built from. candidate-packages/manifest.json names the
 # same one, and tests/artifact-manifest.test.mjs fails when the two differ: a plugin build is vendored again by changing the
 # version, the sha256 and this commit here and the file, sha256 and sourceCommit of its row in that manifest, together.
-PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT=3f4dfb36460f77c32f3a1f2231968a526f874f29
+PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT=d0a69190d89388526d18142b1af119bdf73528de
 PIN_OMNIGENT_UI_SHA256=56e35da1da5404eb0202e449c43d6d892651d2a3e52f93d4c680c5c81db12078
 # Native's own Pi Web patch, applied after the combined adapter above: Settings › AI 帳號 (rootfs/pi-web/
 # native-ai-accounts.patch; docs/AI-ACCOUNTS.md). install.sh refuses a patch with another sha256, and the prebuilt
@@ -29,8 +29,10 @@ PIN_OMNIGENT_UI_SHA256=56e35da1da5404eb0202e449c43d6d892651d2a3e52f93d4c680c5c81
 PIN_AI_ACCOUNTS_PATCH_SHA256=d798b730a088b07b2edb112afa86ea05425b915052a10459f1f977ccc1b95dcd
 PIN_OMNIGENT_PLUGIN_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-omnigent-plugin-${PIN_OMNIGENT_PLUGIN_VERSION}.tgz"
 
-PIN_PASEO_PLUGIN_VERSION=0.1.33-antigravity.0
-PIN_PASEO_PLUGIN_SHA256=d7d8009d42aebdc4d994ee8644be0440c44261101a30daa9e7297e08f9dc12da
+# Agent Connect 0.1.34-antigravity.0 (native 0.2.27) declares the Pi SDK as a peer, not a dependency: Pi SDK 1.11 warned
+# about 0.1.33-antigravity.0 in every new conversation. tests/artifact-manifest.test.mjs checks every vendored package for it.
+PIN_PASEO_PLUGIN_VERSION=0.1.34-antigravity.0
+PIN_PASEO_PLUGIN_SHA256=bc8c5b5a5be8fbe34709f827afb26f3d6630e1fd37df018a6ee7ec05750f17c6
 PIN_PASEO_PLUGIN_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-paseo-${PIN_PASEO_PLUGIN_VERSION}.tgz"
 PIN_GETPASEO_CLI_VERSION=0.18.1
 

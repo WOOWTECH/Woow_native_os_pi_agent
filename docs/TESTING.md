@@ -1,5 +1,39 @@
 # Testing / QA
 
+## 0.2.27: Agent Connect 0.1.34-antigravity.0 and Omnigent plugin 0.3.51-antigravity.0 (no dependency warning in Pi Web)
+
+On one Linux x64 host (a container on a shared machine: Node 22, `umask 022`, a temporary `HOME` and `TMPDIR`, no
+`desktop-file-validate`, no `systemctl`, a program of the machine already on 127.0.0.1:30141), every suite alone under a
+memory, time, process and file-size guard (6 GiB, 50 minutes, 384 processes, 300 MiB per file), on the change and its
+pin chain (`DRAFT_SOURCE_ONLY`; the commit after it adds this record and refreezes the review files).
+
+| What | Result |
+|---|---|
+| Pi SDK 1.11.0's `DefaultResourceLoader` (Pi Web 0.25.0's `node_modules`) and Pi Web's own startup notices, with the two vendored archives unpacked as the `wire` stage lays them out (each plugin's `node_modules` a link to Pi Web's) | 0 errors, 0 warnings, 0 notices; Omnigent plugin 4 tools, Agent Connect 5 |
+| the same with the archives of v0.2.26 (0.3.50-antigravity.0, 0.1.33-antigravity.0) | 1 warning and 1 notice: "Host-provided extension packages must be declared in peerDependencies with a "*" range, not dependencies: @earendil-works/pi-coding-agent" (Agent Connect's `package.json`) |
+| `tests/artifact-manifest.test.mjs` (two new tests: no host-provided package under a vendored package's dependencies, a Pi extension declares a Pi SDK peer; the check finds the 0.1.33-antigravity.0 shape) | 42 pass |
+| the same test file against the tree of v0.2.26 (its archives and manifest, the paired-archive test set back to 0.1.33) | 1 fail: `woowtech-pi-paseo-0.1.33-antigravity.0.tgz lists dependencies.@earendil-works/pi-coding-agent` |
+| `node tests/plugin-patch-coverage.mjs` (full history; 0.3.50-antigravity.0 read from v0.2.26) | 103 passed, 0 failed |
+| `omnigent-pin-consistency.sh` · `test_release_packages.py` · `native-maintenance-consumers.test.py` · `test_local_resume.py` · `fetch-verify.sh` · `installer-rerun.sh` · `cli-wrappers.sh` · `pi-agent-doctor.test.mjs` · `disk-preflight.sh` | 13 · 7 OK · 9 OK · 38 OK · 15 · 30 · 47 · 49 · 141 |
+| `model-options-hook.sh` · `intel-mac.sh` · `host-name.sh` · `omnigent-fresh-install.sh` · `desktop-controls.sh` · `macos-artifact-signing.py` | 66 · 27 · 205 (1 skip) · 29 · 101 (1 SKIP, no `desktop-file-validate`) · 10 OK |
+| `python3 -B tests/test_owned_native_acceptance.py` | 46 OK |
+| `python3 -B tests/test_owned_ci_authority.py` | 80 run: 1 fail on purpose (the review page has no owner acceptance for 0.2.27) and 1 error from the guard (`test_artifact_512_mib_cap_rejects_sparse_oversize_before_read`, `EFBIG` under the 300 MiB file limit), as for 0.2.26 |
+
+`installer-rerun.sh` and `macos-artifact-signing.py` failed first (2 checks of folder modes; one archive member) with a
+`TMPDIR` whose folders carried the setgid bit; with that bit cleared both pass, as for 0.2.26 ("a `TMPDIR` that is not
+setgid").
+
+**The owned-acceptance pin chain.** Refreshed with the tools of the integrator and never by hand: `members.py` (the 46
+installed Linux plugin members of 0.3.51-antigravity.0 after the three Linux overlays; 5 changed: `CHANGELOG.md`,
+`README.md`, `integrations/pi-web/README.md`, `integrations/pi-web/combined.adapter-meta.json`, `package.json`), the
+plugin identity and the two archive rows renamed, `regen.py installer --write` (moves `INSTALLER` and
+`SOURCE_LOCK_SHA`), `regen.py chain --classification DRAFT_SOURCE_ONLY --write`, then check mode. 70 installer rows (10
+changed: `VERSION`, `candidate-packages/manifest.json`, the two archives, `lib/pins.sh`, the four
+`rootfs/bin/omnigent-plugin-*-patch.mjs`); 38 component rows. Check mode finds nothing to change. The identities after
+the last refresh are in the report of this round: a hash binds this file.
+
+Not run here: a Mac, WSL2, a real upgrade from 0.2.26, a running Pi Web of this kit with a new conversation.
+
 ## 0.2.26: desktop controls (port, access from other devices, update check) and the Linux applications-menu entry
 
 On one Linux x64 host (a container on a shared machine: Node 22, `umask 022`, a `TMPDIR` that is not setgid, no `xz`,

@@ -100,9 +100,11 @@ import path from 'node:path';
 // 0.3.49-antigravity.0 changes only the combined Pi Web adapter (Settings › Agent Connect); the plugin source is unchanged.
 // 0.3.50-antigravity.0 moves the Pi Web adapters to Pi Web 0.25.0 and pairs Agent Connect 0.1.33-antigravity.0; of the plugin
 // source only bin/install-ui.mjs and src/ui-retention.mjs (the Pi Web version they name) changed, so the anchors are the same.
+// 0.3.51-antigravity.0 only pairs Agent Connect 0.1.34-antigravity.0 (the combined adapter's metadata, package.json and
+// documents changed); the plugin source is that of 0.3.50-antigravity.0, so the anchors are the same.
 // The exact candidate archive is locked in lib/pins.sh.
-const EXPECTED_VERSIONS = ['0.3.31', '0.3.32', '0.3.33', '0.3.34', '0.3.35', '0.3.36', '0.3.37', '0.3.38', '0.3.39', '0.3.40', '0.3.41', '0.3.42-rc.1', '0.3.42-rc.2', '0.3.42-rc.3', '0.3.42-rc.5', '0.3.42-rc.6', '0.3.42', '0.3.43', '0.3.44-antigravity.0', '0.3.45-antigravity.0', '0.3.46-antigravity.0', '0.3.47-antigravity.0', '0.3.48-antigravity.0', '0.3.49-antigravity.0', '0.3.50-antigravity.0'];
-const MAINTENANCE_AWARE_VERSIONS = ['0.3.35', '0.3.36', '0.3.37', '0.3.38', '0.3.39', '0.3.40', '0.3.41', '0.3.42-rc.1', '0.3.42-rc.2', '0.3.42-rc.3', '0.3.42-rc.5', '0.3.42-rc.6', '0.3.42', '0.3.43', '0.3.44-antigravity.0', '0.3.45-antigravity.0', '0.3.46-antigravity.0', '0.3.47-antigravity.0', '0.3.48-antigravity.0', '0.3.49-antigravity.0', '0.3.50-antigravity.0'];
+const EXPECTED_VERSIONS = ['0.3.31', '0.3.32', '0.3.33', '0.3.34', '0.3.35', '0.3.36', '0.3.37', '0.3.38', '0.3.39', '0.3.40', '0.3.41', '0.3.42-rc.1', '0.3.42-rc.2', '0.3.42-rc.3', '0.3.42-rc.5', '0.3.42-rc.6', '0.3.42', '0.3.43', '0.3.44-antigravity.0', '0.3.45-antigravity.0', '0.3.46-antigravity.0', '0.3.47-antigravity.0', '0.3.48-antigravity.0', '0.3.49-antigravity.0', '0.3.50-antigravity.0', '0.3.51-antigravity.0'];
+const MAINTENANCE_AWARE_VERSIONS = ['0.3.35', '0.3.36', '0.3.37', '0.3.38', '0.3.39', '0.3.40', '0.3.41', '0.3.42-rc.1', '0.3.42-rc.2', '0.3.42-rc.3', '0.3.42-rc.5', '0.3.42-rc.6', '0.3.42', '0.3.43', '0.3.44-antigravity.0', '0.3.45-antigravity.0', '0.3.46-antigravity.0', '0.3.47-antigravity.0', '0.3.48-antigravity.0', '0.3.49-antigravity.0', '0.3.50-antigravity.0', '0.3.51-antigravity.0'];
 const MARKER = 'host-name-guard (Woow native installer)';
 
 // 1. The method goes right above ensure_host.
