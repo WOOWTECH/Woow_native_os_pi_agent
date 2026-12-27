@@ -6,7 +6,8 @@
 //   PI_AGENT_TRAY_TEST_PASSWORD_FILE   a file with the password for Allow Access from Other Devices
 //   PI_AGENT_TRAY_TEST_HTTP=1          also check Pi Web over 127.0.0.1 after each change (a real install)
 //   PI_AGENT_TRAY_TEST_SHOTS=DIR       a screenshot of the screen after Open Pi Web, taken once a browser window shows the
-//                                      Pi Web page (its title), and the open menu (--screenshot-menu)
+//                                      Pi Web page (its title) and the page has drawn its interface (not a blank page
+//                                      still loading), and the open menu (--screenshot-menu)
 //   PI_AGENT_TRAY_TEST_HANDSHAKE=DIR   with remote access on and off, write DIR/<name>.ready and wait for
 //                                      DIR/<name>.done (JSON) from a script that checks Pi Web from the network side
 //   PI_AGENT_TRAY_TEST_WAIT_S          how long a change waits for Pi Web to answer (0: not at all)
@@ -129,13 +130,30 @@ final class SelfTest {
         // Open Pi Web
         var info = step("open")
         check("Open Pi Web runs `pi-agent open`", kitCommands(info) == ["open"] && kitExits(info) == [0], kitCommands(info))
-        if shots != nil {
-            // The screenshot proves the page opened only once it has loaded: wait until a browser window's title is
-            // Pi Web's ("Pi Web", or "FOLDER - Pi Web"), then give it a moment to draw.
+        if let dir = shots {
+            // The screenshot proves the page opened only once it has loaded: a browser window's title is Pi Web's
+            // ("Pi Web", or "FOLDER - Pi Web"; the server's HTML has it before the page draws anything), and then that
+            // window, below its toolbar, is no longer a blank white page (Pi Web's sidebar and text are drawn).
             let seen = Self.waitForBrowserWindow(titled: "Pi Web", seconds: 90)
-            report["browserAfterOpen"] = seen.detail
-            check("a browser window shows the Pi Web page before the screenshot (its title)", seen.title != nil, seen.detail)
-            Thread.sleep(forTimeInterval: 2)
+            var detail = seen.detail
+            var drawn = 0.0
+            if let number = seen.number {
+                var shares: [Double] = []
+                let until = Date().addingTimeInterval(90)
+                repeat {
+                    if let share = Self.drawnShare(windowNumber: number, scratch: dir) {
+                        shares.append((share * 1000).rounded() / 1000)
+                        drawn = share
+                        if share >= Self.drawnThreshold { break }
+                    }
+                    Thread.sleep(forTimeInterval: 2)
+                } while Date() < until
+                detail["drawnShares"] = shares
+            }
+            report["browserAfterOpen"] = detail
+            check("a browser window shows the Pi Web page, drawn, before the screenshot (its title, then not a blank page)",
+                  seen.title != nil && drawn >= Self.drawnThreshold, detail)
+            Thread.sleep(forTimeInterval: 1)
             shot("02-after-open-pi-web.png")
         }
 
@@ -297,7 +315,7 @@ final class SelfTest {
 
     /// Waits until an on-screen window's title contains TEXT: the page's title, which a browser shows only after it
     /// loaded the page. Returns that window's owner and title, or nil with what was on screen at the end.
-    static func waitForBrowserWindow(titled text: String, seconds: Double) -> (title: String?, detail: [String: Any]) {
+    static func waitForBrowserWindow(titled text: String, seconds: Double) -> (title: String?, number: Int?, detail: [String: Any]) {
         let began = Date()
         var names: [String] = []
         while true {
@@ -309,13 +327,44 @@ final class SelfTest {
                 let name = w[kCGWindowName as String] as? String ?? ""
                 if !name.isEmpty { names.append("\(owner): \(name)") }
                 if name.contains(text) && owner != appName {
-                    return (name, ["owner": owner, "title": name, "seconds": Int(Date().timeIntervalSince(began))])
+                    let number = w[kCGWindowNumber as String] as? Int
+                    return (name, number, ["owner": owner, "title": name, "seconds": Int(Date().timeIntervalSince(began))])
                 }
             }
             if Date().timeIntervalSince(began) > seconds { break }
             Thread.sleep(forTimeInterval: 0.5)
         }
-        return (nil, ["seconds": Int(seconds), "windows": Array(names.prefix(12))])
+        return (nil, nil, ["seconds": Int(seconds), "windows": Array(names.prefix(12))])
+    }
+
+    /// A page that has drawn its interface: at least this share of the sampled pixels below the toolbar is not white.
+    /// A blank page still loading is white there (run 52081337009: the title was Pi Web's, the page still blank).
+    static let drawnThreshold = 0.05
+
+    /// The share of sampled pixels of window NUMBER, below its top fifth (the toolbar), that are not white; nil when
+    /// the window cannot be captured. The picture is taken with screencapture -l into SCRATCH and removed.
+    static func drawnShare(windowNumber: Int, scratch: URL) -> Double? {
+        let file = scratch.appendingPathComponent(".window-probe.png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard tool("/usr/sbin/screencapture", ["-x", "-o", "-l", String(windowNumber), file.path]) == 0,
+              let data = try? Data(contentsOf: file), let rep = NSBitmapImageRep(data: data)
+        else { return nil }
+        let width = rep.pixelsWide, height = rep.pixelsHigh
+        guard width > 0, height > 0 else { return nil }
+        var sampled = 0, inked = 0
+        var y = height / 5
+        while y < height {
+            var x = 0
+            while x < width {
+                if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), c.alphaComponent >= 0.5 {
+                    sampled += 1
+                    if min(c.redComponent, c.greenComponent, c.blueComponent) < 0.99 { inked += 1 }
+                }
+                x += 6
+            }
+            y += 6
+        }
+        return sampled > 0 ? Double(inked) / Double(sampled) : nil
     }
 
     static func mode(_ path: String) -> String {

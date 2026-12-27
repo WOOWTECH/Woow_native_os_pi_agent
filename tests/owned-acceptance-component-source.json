@@ -42,12 +42,12 @@
       "sha256": "5f7a7f123557346ae2e375e30838af73a3dc04b1c7ca756bf8a190550ff79f77"
     },
     {
-      "bytes": 13137,
-      "gitBlob": "cd73476fdd775acdfeebd0a65275d9649374db6d",
+      "bytes": 13143,
+      "gitBlob": "9040b71b3d0c0719b335e7e9911579316784b070",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/OWNED-DRAFT-AUTHORITY-REVIEW.md",
-      "sha256": "a8b1af04cee2ad00bbb089093722d13ffdbde2bf3c7604126f57102b3dd6a07c"
+      "sha256": "6a02b4b33abe37a76a09ba2a40780eb1d2ce0ad2dd714e67aba446d05214f051"
     },
     {
       "bytes": 36825,
@@ -66,12 +66,12 @@
       "sha256": "1c783b5a64e9161eff9f012f2522fec08b067301be888f4900d9d4590fc4e9cb"
     },
     {
-      "bytes": 440213,
-      "gitBlob": "faf45bc02e4f19ca8f38cf7722ec5af1c9252328",
+      "bytes": 441786,
+      "gitBlob": "da9bb75c933187d35d53886f7dbd0afbe59a50c7",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/TESTING.md",
-      "sha256": "9bcc49ac3b865907593778c458a0efe180a1cc208b51c2797c47cf6f6ae41791"
+      "sha256": "73f58d1436b9a937ea9c6f8bf936041b6b63ea9157c59c85b40cc51f3be4b2a3"
     },
     {
       "bytes": 3491,
@@ -370,5 +370,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "43be774a6c39448da8e00eb53f01bf4f65e6616ebe6b39e21c80d9a8fc4a9ceb"
+  "sourceRowsSha256": "fa7c094d2eb7583e0f0470bf53d157942b4904bf786935b45a9699985b373e6b"
 }

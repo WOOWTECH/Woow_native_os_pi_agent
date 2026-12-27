@@ -81,7 +81,8 @@ hand, then the minors of the non-author review of pull request 42 fixed:
 - `pi-agent restart` on the ephemeral launchd path in CI too (`tests/macos-launchd-restart.sh`, three restarts, a step
   of the job "Menu bar app"), besides the user's path that the app's own restarts take; section J checks both paths
   against a stand-in launchctl that keeps a booted-out job for a moment;
-- the screenshot after Open Pi Web is taken only once a browser window's title is Pi Web's;
+- the screenshot after Open Pi Web is taken only once a browser window's title is Pi Web's and that window, below its
+  toolbar, is no longer blank (at least 5 % of the sampled pixels not white);
 - docs/MACOS-MENU-BAR-APP.md says why the test hooks stay in the shipped app and why that is safe.
 
 Locally (the Linux x64 container, every suite alone under the memory, time, process and file-size guard; on the
@@ -99,9 +100,21 @@ candidate with its pin chain):
 `rootfs/bin/pi-agent` moved), `regen.py chain --classification DRAFT_SOURCE_ONLY --write` (38 component rows), then
 check mode: nothing to change.
 
-The CI runs of the candidate (macOS installer with the menu bar app on arm64 and x64, the Windows tray with WSL2,
-deployment-ci, owned Ubuntu, the new chats) are listed in its pull request. Not run: a Mac or a Windows PC of a person,
-signed builds of either app.
+On GitHub's runners, the first head of the candidate (`739f0f4`, pull request 44):
+
+| Run | Result |
+|---|---|
+| macOS `52081337009`, "Menu bar app" arm64 and x64 | pass. Stand-in 22 of 22 each, among them the hung `pi-agent`: the menu opened in 14 ms on the main thread while the read ran, `url` and `status` stopped after 5072 and 5008 ms, the state shown after 10172 ms (x64). Ephemeral restarts 3 of 3 each: exit 0 in 478-609 ms, a new Pi Web process answering 5.5-9.3 s later, no "Bootstrap failed". **The comparison, stop and start at once, failed on x64 with "Bootstrap failed: 5: Input/output error"** (on arm64 it got through), which is the race the fix waits out. Live 58 of 58 each; the menu opened in 7-13 ms (5 times); two new chats with no warning |
+| the same run, Full installer and AI accounts | arm64 both pass; x64 still running when this was written |
+| Windows tray `52081337008` | build and WSL2 job pass |
+| deployment-ci `52081337000` | `ai-accounts` and `upgrade-rehearsal` pass; `recovery-and-plugin` fails only `test_the_review_page_is_about_the_release_that_version_names`, its last step (no owner acceptance; expected) |
+| owned Ubuntu `52081337047` | `HOLD: prepare: DRAFT_AUTHORITY_NOT_REVIEWED` (expected) |
+
+In that run the screenshot after Open Pi Web was taken as soon as Safari's title was "Pi Web" (9 s and 16 s), and the
+page below the toolbar was still blank: the server's HTML carries the title before the page draws. The selftest now
+also waits until that window is no longer blank (at least 5 % of the sampled pixels below the toolbar not white). The
+runs of the head after this record are listed in pull request 44. Not run: a Mac or a Windows PC of a person, signed
+builds of either app.
 
 ## 0.2.27: Agent Connect 0.1.34-antigravity.0 and Omnigent plugin 0.3.51-antigravity.0 (no dependency warning in Pi Web)
 

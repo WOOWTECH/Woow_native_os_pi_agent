@@ -119,7 +119,7 @@ job "Menu bar app" of `macos-installer.yml`, arm64 and x64: the app in
 through its `--selftest` with the commands written down outside the app,
 the menu opened without waiting on the main thread, Pi Web over 127.0.0.1
 and from the network side, menu screenshots and one after Open Pi Web once
-the browser shows the page, Quit leaves Pi Web running, then two new chats
+the browser shows the page drawn, Quit leaves Pi Web running, then two new chats
 in Pi Web without the dependency warning (`.github/e2e-newchat`, copied
 from the 0.2.27 acceptance draft). Section J of `tests/desktop-controls.sh`
 checks `pi-agent status` and both restart paths against a stand-in

@@ -100,7 +100,7 @@ maintainer builds (`release.yml` builds pkgs on `workflow_dispatch`); a tag does
   (x64): a real install of the checkout (`tests/macos-installer.mjs`), the app copied to `/Applications` next to
   `Pi Agent.command`, the same `--selftest` with each command written down by a wrapper outside the app (`restart` this
   time; opening the menu five times, each under 500 ms on the main thread; the screenshot after Open Pi Web taken only
-  once a browser window's title is Pi Web's, so it shows the page loaded), Pi Web checked over 127.0.0.1 after each change, and from the network side with curl while access is on (307 to
+  once a browser window's title is Pi Web's and the window is no longer a blank page, so it shows Pi Web drawn), Pi Web checked over 127.0.0.1 after each change, and from the network side with curl while access is on (307 to
   `/login`, 401, 200 with the password) and after it is off (refused); screenshots of the menu (English, remote on,
   Chinese); Quit leaves Pi Web answering; the app opened by LaunchServices finds the install, opens Pi Web when opened
   again, a second copy leaves; then two new chats in Pi Web and the settings tabs with no dependency warning
