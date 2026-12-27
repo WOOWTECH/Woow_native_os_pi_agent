@@ -74,7 +74,7 @@ cat > "$HOME/e2e-browser.sh" <<EOF
 #!/bin/bash
 printf '%s %s\n' "\$(date +%s)" "\$*" >> "$BROWSER_LOG"
 exec google-chrome --user-data-dir="$HOME/.e2e-chrome" --no-first-run --no-default-browser-check --password-store=basic \
-  --no-sandbox --disable-gpu --window-position=0,40 --window-size=1280,760 "\$@" > /dev/null 2>&1
+  --no-sandbox --test-type --disable-gpu --window-position=0,40 --window-size=1280,760 "\$@" > /dev/null 2>&1
 EOF
 chmod 755 "$HOME/e2e-browser.sh"
 cat > "$HOME/.local/share/applications/pi-e2e-browser.desktop" <<EOF

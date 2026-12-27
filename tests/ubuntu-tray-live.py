@@ -186,6 +186,16 @@ def busy_pixels(path, region):
         return -1.0
 
 
+def dark_pixels(path, region):
+    """The share of pixels in REGION that are darker than 30 % gray."""
+    rc, out = sh("convert", path, "-crop", region, "+repage", "-colorspace", "Gray", "-negate", "-threshold", "70%",
+                 "-format", "%[fx:mean]", "info:", timeout=60)
+    try:
+        return float(out.strip())
+    except ValueError:
+        return -1.0
+
+
 def panel_geometry():
     rc, out = sh("xdotool", "search", "--onlyvisible", "--class", "xfce4-panel", timeout=30)
     best = None
@@ -210,6 +220,9 @@ def menu_shots(language, words):
     x, y, w, h = geo
     panel = screenshot("panel-%s.png" % language, "%dx%d+%d+%d" % (min(w, 1280), h + 8, x, y))
     check("screenshot of the panel with the tray's icon (%s)" % language, panel is not None, panel)
+    # The icon is a dark square with a white pi on the light panel: dark pixels where it sits, at the panel's left end.
+    share = dark_pixels(panel, "%dx%d+0+0" % (h + 8, h)) if panel else -1
+    check("...the icon is drawn there (%.0f %% dark pixels in the first %d px)" % (share * 100, h + 8), share > 0.1, share)
     drawn = None
     for button, cx in ((1, x + h // 2), (3, x + h // 2), (1, x + h + h // 2)):
         sh("xdotool", "mousemove", str(cx), str(y + h // 2), "click", str(button), timeout=30)
@@ -285,7 +298,7 @@ class Item:
 
     def props(self):
         return {k: prop(self.name, self.path, "org.kde.StatusNotifierItem", k)
-                for k in ("Id", "Category", "Status", "Title", "IconName", "IconThemePath", "Menu")}
+                for k in ("Id", "Category", "Status", "Title", "IconName", "AttentionIconName", "Menu")}
 
     def layout(self):
         dcall(self.name, self.menu, "com.canonical.dbusmenu", "AboutToShow", GLib.Variant("(i)", (0,)))
@@ -456,10 +469,10 @@ def phase_menu():
         if not t.item.menu:
             return t
         REPORT["item"] = t.item.props()
-        check("...Id pi-agent-tray, category ApplicationStatus, status Active, our icon and icon folder",
+        check("...Id pi-agent-tray, category ApplicationStatus, status Active, the install's icon by absolute path",
               REPORT["item"]["Id"] == "pi-agent-tray" and REPORT["item"]["Category"] == "ApplicationStatus"
-              and REPORT["item"]["Status"] == "Active" and REPORT["item"]["IconName"] == "pi-agent-tray"
-              and REPORT["item"]["IconThemePath"] == os.path.join(PA, "share", "pi-agent"), REPORT["item"])
+              and REPORT["item"]["Status"] == "Active"
+              and REPORT["item"]["IconName"] == os.path.join(PA, "share", "pi-agent", "pi-agent-tray.svg"), REPORT["item"])
         layout = t.item.layout()
         REPORT["layoutInitial"] = layout
         labels = [i["label"] for i in layout if i["type"] != "separator" and i["visible"]]

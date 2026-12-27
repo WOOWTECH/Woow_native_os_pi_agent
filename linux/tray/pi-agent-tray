@@ -1495,15 +1495,21 @@ class GtkFront:
         self.menu = self.Gtk.Menu()
         self.menu.connect("show", lambda *_: self.core and self.core.menu_opened())
         self.indicator = None
-        icon, attention = "pi-agent-tray", "pi-agent-tray-update"
-        if not os.path.isfile(os.path.join(icon_dir, icon + ".svg")):
-            icon = attention = "utilities-terminal"
+        # The icons by absolute path, which StatusNotifier hosts load from the file (GNOME Shell's AppIndicator extension,
+        # KDE, xfce4-panel): a name looked up in the IconThemePath folder was not found by xfce4-panel 4.18, and 4.16 took
+        # the badge icon whose name starts with the plain one's. The badge replaces the icon itself (no attention status,
+        # which some hosts show whenever an attention icon is set).
+        self.icon = os.path.join(icon_dir, "pi-agent-tray.svg")
+        self.badge_icon = os.path.join(icon_dir, "pi-agent-tray-update.svg")
+        if not os.path.isfile(self.icon):
+            self.icon = "utilities-terminal"
+        if not os.path.isfile(self.badge_icon):
+            self.badge_icon = self.icon
         if indicator_module is not None:
             module = indicator_module
-            self.indicator = module.Indicator.new_with_path(INDICATOR_ID, icon,
-                                                            module.IndicatorCategory.APPLICATION_STATUS, icon_dir)
+            self.indicator = module.Indicator.new(INDICATOR_ID, self.icon, module.IndicatorCategory.APPLICATION_STATUS)
+            self.indicator.set_icon_full(self.icon, APP_NAME)
             self.indicator.set_title(APP_NAME)
-            self.indicator.set_attention_icon_full(attention, APP_NAME)
             self.indicator.set_status(module.IndicatorStatus.ACTIVE)
             self.status_enum = module.IndicatorStatus
 
@@ -1619,7 +1625,7 @@ class GtkFront:
 
     def set_badge(self, on):
         if self.indicator is not None:
-            self.indicator.set_status(self.status_enum.ATTENTION if on else self.status_enum.ACTIVE)
+            self.indicator.set_icon_full(self.badge_icon if on else self.icon, APP_NAME)
 
     def quit(self):
         if self.indicator is not None:

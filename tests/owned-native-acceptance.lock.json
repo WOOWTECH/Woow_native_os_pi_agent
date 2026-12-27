@@ -39,10 +39,10 @@
     },
     {
       "path": "install.sh",
-      "bytes": 93581,
+      "bytes": 94526,
       "mode": 493,
-      "sha256": "817e7de43a17e0f45f30f326fb0b9323192346cc369b0ac37a001b713dde5f5f",
-      "gitBlob": "b2f1f353f6c4c946dc9709dce40c72db6746f2bd"
+      "sha256": "d5d012be21566c0d2d2c56e6a0066fd925136bb65749c98899d9dd08d53fca2c",
+      "gitBlob": "3cf44709f93892f7f3108232152870453e48b4ed"
     },
     {
       "path": "lib/artifact-manifest.mjs",
@@ -127,6 +127,27 @@
       "mode": 420,
       "sha256": "5543558bb7eb3e69346ec9032ad728c7148bb5e5f6ee7caf54f2b9f739812c92",
       "gitBlob": "c8946a3b1c13df51ca2ae91ae10a9e6b500ad705"
+    },
+    {
+      "path": "linux/tray/pi-agent-tray",
+      "bytes": 89129,
+      "mode": 493,
+      "sha256": "0297504ac6fcb6f2b7686c3a9e631f476908829ceadefaeb99f103d3e50ef264",
+      "gitBlob": "0e3aae7af8a31344c343c38d2f16c27ea079b7dc"
+    },
+    {
+      "path": "linux/tray/pi-agent-tray-update.svg",
+      "bytes": 810,
+      "mode": 420,
+      "sha256": "7a0bc15b4e046587f2ef6a5ea2e1da03a341575c37f9297072f6478b41694ed0",
+      "gitBlob": "9771832bb7137320aabd204e66051b37025b243e"
+    },
+    {
+      "path": "linux/tray/pi-agent-tray.svg",
+      "bytes": 729,
+      "mode": 420,
+      "sha256": "8603279bf1822693fdb385c81b0d3288f61021574ff9c42ed7a7095b95c79e78",
+      "gitBlob": "c0f45dc4c7c1586362e4b6a4cd69072d89b3c518"
     },
     {
       "path": "rootfs/bin/_ref-pi",
@@ -270,10 +291,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent",
-      "bytes": 25479,
+      "bytes": 32081,
       "mode": 493,
-      "sha256": "34c36120b7c8bb6a16065914a200ed797a38ed7ccd86fb6803b824fa18842399",
-      "gitBlob": "f69d2fe5b5b8405ab734fb396df3b9ec9026beb3"
+      "sha256": "fb86b1e2440fc0d494e67e7adb314bce2cfa9c041754b8068376f2aeb57f2342",
+      "gitBlob": "41c3452388f0061b323f6b9aa0eac607d5fbf48b"
     },
     {
       "path": "rootfs/bin/pi-agent-adopt-logins",
