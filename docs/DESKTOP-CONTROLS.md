@@ -239,7 +239,7 @@ dependency warning. See docs/TESTING.md, 0.2.28 part 3.
 **Not verified.** A person clicking the menu on a real Ubuntu desktop (GNOME Shell's AppIndicator extension, the default
 panel of Ubuntu Desktop: CI uses xfce4-panel, which reads the same StatusNotifierItem and dbusmenu interfaces); Wayland
 sessions (CI runs X11 under Xvfb; the indicator itself speaks D-Bus only, the dialogs are GTK 3, which runs on Wayland);
-other desktops (KDE Plasma reads StatusNotifierItem natively; desktops without a StatusNotifier host show nothing, and
+Settings → Omnigent on Ubuntu 22.04 (it shows `DEPENDENCIES_MISSING` there: the Omnigent plugin wants tmux 3.3 or later and 22.04 ships 3.2a; the tray itself works on 22.04, docs/TESTING.md 0.2.28 part 3); other desktops (KDE Plasma reads StatusNotifierItem natively; desktops without a StatusNotifier host show nothing, and
 Ubuntu's AppIndicator library then falls back to the old XEmbed tray where there is one).
 
 ## Removing Pi Agent
@@ -248,7 +248,7 @@ The kit has no uninstaller. To remove an install: quit the Ubuntu tray, `pi-agen
 tray's launcher and its autostart entry), `pi-agent stop`, `systemctl --user disable
 pi-web.service woow-native-connection.service` and delete the two unit files from `~/.config/systemd/user` (on a Mac,
 `launchctl unload` and delete the plist), then delete `$PI_AGENT_HOME`, which holds the port, the remote-access setting and
-its password with everything else.
+its password with everything else, and the tray's folder `~/.cache/pi-agent-tray` (its copy of the log, `state.json`, `tray.log`).
 
 ## Not in this release
 

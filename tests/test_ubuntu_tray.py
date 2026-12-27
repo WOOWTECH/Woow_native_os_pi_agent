@@ -626,6 +626,36 @@ class Menu(unittest.TestCase):
         core.work.drain()
         self.assertEqual(f.actions(), [], "no answer to the port and password dialogs: nothing runs")
 
+    def test_turning_access_on_with_a_saved_password_still_asks_first(self):
+        # The warning (anyone on the network who has the password, plain HTTP) is shown even when no password has to be
+        # typed, as in the Mac app: a password saved earlier is no consent to open Pi Web to the network now.
+        f = Fixture(self)
+        f.touch("running", "4242")
+        saved = os.path.join(f.pa, "remote-access-password")
+        with open(saved, "w") as handle:
+            handle.write("saved password 1\n")
+        os.chmod(saved, 0o600)
+        answers = os.path.join(f.dir, "answers.json")
+        with open(answers, "w") as handle:
+            json.dump({"confirm": False}, handle)
+        os.chmod(answers, 0o600)
+        core, front = make_core(f, {"PI_AGENT_TRAY_TEST_ANSWERS": answers})
+        core.refresh_now()
+        self.assertTrue(core.kit.password_usable)
+        front.call_sync(lambda: core.activate("remote"))
+        core.work.drain()
+        self.assertEqual(f.actions(), [], "access was turned on without the warning being accepted")
+        self.assertEqual([(d["dialog"], d["title"], d["answer"]) for d in core.prompts.dialogs],
+                         [("confirm", "Allow access from other devices?", "cancel")])
+        self.assertFalse(front.call_sync(lambda: {e["id"]: e for e in core.menu_model()}["remote"]["checked"]))
+        with open(answers, "w") as handle:
+            json.dump({"confirm": True}, handle)
+        front.call_sync(lambda: core.activate("remote"))
+        self.assertTrue(wait_for(lambda: not core.busy, 20))
+        core.work.drain()
+        self.assertEqual(f.actions(), ["remote on --restart"], "with a saved password none is asked for or sent")
+        self.assertNotIn("password", [d["dialog"] for d in core.prompts.dialogs])
+
     def test_answers_file_must_be_private(self):
         f = Fixture(self)
         f.touch("running", "4242")

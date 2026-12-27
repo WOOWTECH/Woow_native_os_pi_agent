@@ -130,6 +130,36 @@ jobs:
           for f in "$H/logs/"*.log; do if [ -f "$f" ]; then sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' "$f" > "$EVID/newchat/log-$(basename "$f")"; fi; done
           logs="$EVID/newchat/pi-web-journal.log$(for f in "$EVID"/newchat/log-*.log; do if [ -f "$f" ]; then printf ',%s' "$f"; fi; done)"
           node .github/e2e-newchat/verdict.mjs --out "$EVID/newchat" --expect-warning 0 --logs "$logs"
+      - name: Settings → Omnigent as the plugin records it (the new-chat check reads that tab before it has loaded)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          # The Omnigent plugin wants tmux 3.3 or later for the native engines; Ubuntu 22.04 ships 3.2a, so there the
+          # tab says DEPENDENCIES_MISSING whatever the tray does. That is the kit on 22.04, not the tray: it is written
+          # down here and in the summary, and any other Omnigent issue, or this one on a runner with tmux 3.3, fails.
+          set -o pipefail
+          H="$HOME/.local/share/pi-agent"
+          python3 - "$H/data/omnigent-plugin/state.json" "$(tmux -V 2>/dev/null || echo none)" <<'EOF' | tee "$EVID/omnigent-state.txt"
+          import json, re, sys
+          path, tmux = sys.argv[1], sys.argv[2]
+          try:
+              state = json.load(open(path))
+          except (OSError, ValueError) as error:
+              print("tmux: %s; no Omnigent state (%s)" % (tmux, type(error).__name__))
+              sys.exit(0)
+          issue = state.get("issue") or {}
+          details = [re.sub(r"[A-Za-z0-9_-]{32,}", "<redacted>", str(d)) for d in issue.get("details") or []]
+          print("tmux: %s; phase: %s; issue: %s" % (tmux, state.get("phase"), issue.get("code")))
+          for line in details:
+              print("  detail: %s" % line)
+          version = re.search(r"([0-9]+)\.([0-9]+)", tmux)
+          old_tmux = tmux == "none" or (version is not None and (int(version.group(1)), int(version.group(2))) < (3, 3))
+          if issue.get("code") == "DEPENDENCIES_MISSING" and old_tmux and details and all("tmux >=3.3" in d for d in details):
+              print("KNOWN: the kit's Omnigent needs tmux 3.3 or later (this runner: %s); not the tray" % tmux)
+          elif issue.get("code") in ("DEPENDENCIES_MISSING", "OMNIGENT_UPGRADE_PENDING"):
+              print("FAIL: Settings → Omnigent shows %s" % issue.get("code"))
+              sys.exit(1)
+          EOF
+          { echo "### Settings → Omnigent after the run"; echo; sed 's/^/    /' "$EVID/omnigent-state.txt"; } >> "$GITHUB_STEP_SUMMARY"
       - name: Stop what the job started
         if: ${{ always() }}
         run: |

@@ -199,6 +199,17 @@ On the pull request's first head (`4e59f30`): Ubuntu tray run `52166588842` gree
 wire step stopped on the missing tray. `wire_linux_tray` now skips a tree without it, as the wire loop skips a missing
 script (a new check in `tests/ubuntu-tray.sh`); the head after it runs every workflow again.
 
+**Correction by the non-author review (head `e75135a`).** "No dependency warning" holds on 24.04 only. On every 22.04
+run (`52165100482`, `52166588842`, `52168589516`) the screenshot `newchat/05-settings-Omnigent.png` shows Settings →
+Omnigent with "上一個 Omnigent 步驟因錯誤而中止" and `DEPENDENCIES_MISSING`; the new-chat check read that tab before it had
+loaded (75 characters) and so counted 0. The likely cause is the kit on 22.04, not the tray: the Omnigent plugin wants tmux
+3.3 or later for the native engines (`installer.mjs` of plugin 0.3.51) and Ubuntu 22.04 ships 3.2a. A new step of the
+workflow now writes the plugin's own state (phase, issue, details, the runner's tmux) to `omnigent-state.txt` and the
+summary, accepts `DEPENDENCIES_MISSING` only when every detail is the tmux requirement on a tmux older than 3.3, and fails
+on any other Omnigent issue. The two new chats themselves (Pi through the mock model) answer on both runners. Also new:
+`test_turning_access_on_with_a_saved_password_still_asks_first` (with a usable saved password the warning dialog still
+comes first; without it a mutant that skipped that dialog passed every test).
+
 Not run: a person clicking the tray on a real Ubuntu Desktop (GNOME Shell with Ubuntu's AppIndicator extension; CI uses
 xfce4-panel, which reads the same StatusNotifierItem and dbusmenu interfaces), a Wayland session, KDE Plasma, the daily
 quiet update check across a real day (its badge is tested against the stand-in), the dialogs themselves typed into by a
