@@ -1496,13 +1496,13 @@ class GtkFront:
         self.menu.connect("show", lambda *_: self.core and self.core.menu_opened())
         self.indicator = None
         # The icons by name in the install's icon folder (IconThemePath), the form every StatusNotifier host reads (GNOME
-        # Shell's AppIndicator extension, KDE, xfce4-panel; an absolute path in IconName is not drawn by xfce4-panel). The
-        # badge replaces the icon (no attention status: xfce4-statusnotifier-plugin 0.2.3 drew an attention icon that was
-        # only set).
+        # Shell's AppIndicator extension, KDE, xfce4-panel; an absolute path in IconName is not drawn by xfce4-panel), and
+        # PNG (xfce4-panel 4.16 drew no SVG from that folder). The badge replaces the icon (no attention status:
+        # xfce4-statusnotifier-plugin 0.2.3 drew an attention icon that was only set).
         self.icon, self.badge_icon = "pi-agent-tray", "pi-agent-tray-update"
-        if not os.path.isfile(os.path.join(icon_dir, self.icon + ".svg")):
+        if not os.path.isfile(os.path.join(icon_dir, self.icon + ".png")):
             self.icon = "utilities-terminal"
-        if not os.path.isfile(os.path.join(icon_dir, self.badge_icon + ".svg")):
+        if not os.path.isfile(os.path.join(icon_dir, self.badge_icon + ".png")):
             self.badge_icon = self.icon
         if indicator_module is not None:
             module = indicator_module

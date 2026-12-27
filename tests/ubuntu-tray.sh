@@ -126,14 +126,16 @@ for os in linux wsl macos; do
     /bin/bash -c 'source "$1/install.sh"; OS="$OS_WANTED"; wire_linux_tray' _ "$HERE" > "$W/wire-$os.log" 2>&1
   case "$os" in
     linux) WHY="$(cat "$W/wire-$os.log"; ls -la "$CPA/bin" "$CPA/share/pi-agent" 2>&1)"
-           check "linux: bin/pi-agent-tray (0755, the checkout's bytes) and both icons in share/pi-agent" bash -c '[ -x "$1/bin/pi-agent-tray" ] && cmp -s "$1/bin/pi-agent-tray" "$2/linux/tray/pi-agent-tray" && [ "$(stat -c %a "$1/bin/pi-agent-tray")" = 755 ] && [ -f "$1/share/pi-agent/pi-agent-tray.svg" ] && [ -f "$1/share/pi-agent/pi-agent-tray-update.svg" ]' _ "$CPA" "$HERE" ;;
+           check "linux: bin/pi-agent-tray (0755, the checkout's bytes) and both icons in share/pi-agent" bash -c '[ -x "$1/bin/pi-agent-tray" ] && cmp -s "$1/bin/pi-agent-tray" "$2/linux/tray/pi-agent-tray" && [ "$(stat -c %a "$1/bin/pi-agent-tray")" = 755 ] && [ -f "$1/share/pi-agent/pi-agent-tray.png" ] && [ -f "$1/share/pi-agent/pi-agent-tray-update.png" ]' _ "$CPA" "$HERE" ;;
     *) WHY="$(ls -la "$CPA/bin" 2>&1)"; check "$os: no tray" test ! -e "$CPA/bin/pi-agent-tray" ;;
   esac
 done
 WHY="$(grep -n 'wire_linux_tray' "$HERE/install.sh")"; check "stage_wire calls wire_linux_tray" bash -c 'sed -n "/^stage_wire() {/,/^}/p" "$1" | grep -q "^  wire_linux_tray$"' _ "$HERE/install.sh"
-for f in pi-agent-tray.svg pi-agent-tray-update.svg; do
-  WHY="$f"; check "linux/tray/$f is an SVG with a viewBox" bash -c 'grep -q "<svg " "$1" && grep -q "viewBox=" "$1"' _ "$HERE/linux/tray/$f"
+for f in pi-agent-tray.png pi-agent-tray-update.png; do
+  WHY="$(od -An -tx1 -N24 "$HERE/linux/tray/$f" 2>&1)"; check "linux/tray/$f is a 48x48 RGBA PNG" bash -c 'python3 -c "import struct,sys; d=open(sys.argv[1],\"rb\").read(33); assert d[:8]==b\"\\x89PNG\\r\\n\\x1a\\n\" and d[12:16]==b\"IHDR\"; w,h,bits,ct=struct.unpack(\">IIBB\",d[16:26]); assert (w,h,bits,ct)==(48,48,8,6)" "$1"' _ "$HERE/linux/tray/$f"
 done
+T2="$W/icons"; mkdir -p "$T2"; python3 "$HERE/scripts/make-tray-icons.py" "$T2"
+WHY="$(ls -la "$T2")"; check "scripts/make-tray-icons.py draws exactly the committed icons" bash -c 'cmp -s "$1/pi-agent-tray.png" "$2/linux/tray/pi-agent-tray.png" && cmp -s "$1/pi-agent-tray-update.png" "$2/linux/tray/pi-agent-tray-update.png"' _ "$T2" "$HERE"
 WHY="$(head -1 "$HERE/linux/tray/pi-agent-tray")"; check "the tray runs with Ubuntu's own python3, isolated (#!/usr/bin/python3 -I), and is executable in git" bash -c '[ "$(head -1 "$1")" = "#!/usr/bin/python3 -I" ] && [ -x "$1" ]' _ "$HERE/linux/tray/pi-agent-tray"
 WHY="$(grep -nE '^\s*(import|from) ' "$HERE/linux/tray/pi-agent-tray" | grep -vE 'import (fcntl|json|os|queue|re|signal|socket|stat|struct|subprocess|sys|threading|time|gi)$|from gi.repository import' )"
 check "the tray imports only the standard library and gi (no pip package)" test -z "$WHY"
@@ -152,7 +154,7 @@ else
   S="$W/state"; GPA="$W/gtk-pa"; mkdir -p "$S" "$GPA/bin" "$GPA/share/pi-agent"
   python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import importlib.machinery as m; t = m.SourceFileLoader("t", sys.argv[1] + "/test_ubuntu_tray.py").load_module(); open(sys.argv[2], "w").write(t.STAND_IN.replace("__STATE__", sys.argv[3]))' "$HERE/tests" "$GPA/bin/pi-agent" "$S"
   chmod 755 "$GPA/bin/pi-agent"; echo 0.2.28 > "$GPA/VERSION"; echo 4242 > "$S/running"
-  cp "$HERE/linux/tray/"*.svg "$GPA/share/pi-agent/"
+  cp "$HERE/linux/tray/"*.png "$GPA/share/pi-agent/"
   printf 'correct horse battery\n' > "$W/pw"; chmod 600 "$W/pw"
   run_gtk() {   # run_gtk LOG -- ARGS: the tray under its own Xvfb and D-Bus session
     local log="$1"; shift; [ "$1" = -- ] && shift

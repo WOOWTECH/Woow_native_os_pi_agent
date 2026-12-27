@@ -87,7 +87,7 @@ Omnigent 0.23.0 and Node 22.23.4 are those of 0.2.27.
   open` left running after 30 s (the opener can be the browser); one change at a time, the changing items greyed out
   while it runs and no status read meanwhile; the password only on the command's stdin; the command's environment
   without `PI_WEB_PASSWORD`, `PI_WEB_HOSTNAME`, `PI_WEB_PORT` and `PI_CODING_AGENT_DIR`; one copy per user (a second
-  start opens Pi Web); Quit stops nothing. Two icons `linux/tray/pi-agent-tray.svg` and `pi-agent-tray-update.svg` (the
+  start opens Pi Web); Quit stops nothing. Two icons `linux/tray/pi-agent-tray.png` and `pi-agent-tray-update.png` (PNG: xfce4-panel 4.16 drew no SVG from the icon folder; drawn by `scripts/make-tray-icons.py`; the
   daily update check's red dot). `--selftest`, `--snapshot`, `--screenshot-menu`, `--test-answers` and
   `PI_AGENT_TRAY_CLI` stay in the shipped file, with the Mac app's rules (DESKTOP-CONTROLS.md, "Ubuntu tray").
 - **`rootfs/bin/pi-agent`**: `pi-agent tray [start]` and `pi-agent tray login on|off|status` (the XDG autostart entry

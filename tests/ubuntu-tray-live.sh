@@ -4,9 +4,8 @@
 #
 #   EVID=DIR [PI_AGENT_HOME=...] [UPDATE_JSON=...] dbus-run-session -- bash tests/ubuntu-tray-live.sh
 #
-# Xvfb on :99 (1280x800), xfce4-panel as the StatusNotifier host (a top panel holding only the status notifier plugin of
-# Ubuntu 22.04's xfce4-statusnotifier-plugin, or the systray plugin of xfce4-panel 4.18 on 24.04, which shows
-# StatusNotifier items itself), and a default browser for xdg-open: a wrapper that writes down each address and opens it in
+# Xvfb on :99 (1280x800), a StatusNotifier host (xfce4-panel with Ubuntu 22.04's xfce4-statusnotifier-plugin, or
+# snixembed with stalonetray on 24.04; see below), and a default browser for xdg-open: a wrapper that writes down each address and opens it in
 # the runner's Google Chrome. Then the driver; its exit status is this script's.
 set -u
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,21 +21,34 @@ PIDS="$XVFB"
 cleanup() { local p; for p in $PIDS; do kill "$p" 2>/dev/null; done; pkill -f e2e-chrome 2>/dev/null || true; }
 trap cleanup EXIT
 
-# The StatusNotifier host.
-PANEL=systray
+# The StatusNotifier host: xfce4-panel with Ubuntu 22.04's xfce4-statusnotifier-plugin; else snixembed (it is the
+# StatusNotifierWatcher and puts each item, with its dbusmenu as a GTK menu, into an XEmbed tray: stalonetray here) when it
+# is installed, because xfce4-panel 4.18's systray plugin drops AppIndicator items ("Finishing on error", its proxy for the
+# item is not created) under this test's D-Bus session; else that systray plugin.
+PANEL=systray; PANEL_CLASS=xfce4-panel
 for d in /usr/lib/x86_64-linux-gnu/xfce4/panel/plugins /usr/lib/aarch64-linux-gnu/xfce4/panel/plugins /usr/lib/xfce4/panel/plugins; do
   if [ -e "$d/libstatusnotifier.so" ]; then PANEL=statusnotifier; fi
 done
-export PANEL
-CONF="${XDG_CONFIG_HOME:-$HOME/.config}/xfce4/xfconf/xfce-perchannel-xml"
-mkdir -p "$CONF"
-cat > "$CONF/xfce4-panel.xml" <<EOF
+if [ "$PANEL" = systray ] && command -v snixembed >/dev/null 2>&1 && command -v stalonetray >/dev/null 2>&1; then
+  PANEL=snixembed; PANEL_CLASS=stalonetray
+fi
+export PANEL PANEL_CLASS
+if [ "$PANEL" = snixembed ]; then
+  stalonetray --geometry 1x1+0+0 --grow-gravity W --icon-size 32 --kludges force_icons_size --background '#f5f4f2' \
+    --window-strut none --skip-taskbar > "$EVID/stalonetray.log" 2>&1 &
+  PIDS="$PIDS $!"
+  sleep 1
+  snixembed > "$EVID/snixembed.log" 2>&1 &
+  PIDS="$PIDS $!"
+else
+  CONF="${XDG_CONFIG_HOME:-$HOME/.config}/xfce4/xfconf/xfce-perchannel-xml"
+  mkdir -p "$CONF"
+  cat > "$CONF/xfce4-panel.xml" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <channel name="xfce4-panel" version="1.0">
   <property name="configver" type="int" value="2"/>
   <property name="panels" type="array">
     <value type="int" value="1"/>
-    <property name="dark-mode" type="bool" value="true"/>
     <property name="panel-1" type="empty">
       <property name="position" type="string" value="p=6;x=0;y=0"/>
       <property name="length" type="uint" value="100"/>
@@ -56,17 +68,18 @@ cat > "$CONF/xfce4-panel.xml" <<EOF
   </property>
 </channel>
 EOF
-PANEL_DEBUG=systray xfce4-panel --disable-wm-check > "$EVID/xfce4-panel.log" 2>&1 &
-PIDS="$PIDS $!"
+  PANEL_DEBUG=systray xfce4-panel --disable-wm-check > "$EVID/xfce4-panel.log" 2>&1 &
+  PIDS="$PIDS $!"
+fi
 watcher=""
 for _ in $(seq 1 60); do
   if gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
        --method org.freedesktop.DBus.NameHasOwner org.kde.StatusNotifierWatcher 2>/dev/null | grep -q true; then watcher=yes; break; fi
   sleep 1
 done
-{ echo "panel plugin: $PANEL"; xfce4-panel --version 2>/dev/null | head -1; echo "StatusNotifierWatcher: ${watcher:-missing}"
-  q="$(ls /usr/lib/*/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders 2>/dev/null | head -1)"
-  echo "gdk-pixbuf SVG loader: $([ -n "$q" ] && "$q" 2>/dev/null | grep -c 'image/svg' || echo '?')"; } | tee "$EVID/host.txt"
+{ echo "host: $PANEL ($PANEL_CLASS)"; xfce4-panel --version 2>/dev/null | head -1
+  dpkg-query -W -f '${Package} ${Version}\n' snixembed stalonetray 2>/dev/null
+  echo "StatusNotifierWatcher: ${watcher:-missing}"; } | tee "$EVID/host.txt"
 
 # The default browser of xdg-open (no desktop named: xdg-open takes the x-scheme-handler/http of mimeapps.list).
 BROWSER_LOG="$EVID/browser-opened.log"; export BROWSER_LOG

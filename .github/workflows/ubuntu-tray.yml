@@ -44,7 +44,8 @@ jobs:
           mkdir -p "$EVID"
           sudo apt-get update -qq
           extra=""
-          if apt-cache show xfce4-statusnotifier-plugin > /dev/null 2>&1; then extra=xfce4-statusnotifier-plugin; fi
+          if apt-cache show xfce4-statusnotifier-plugin > /dev/null 2>&1; then extra=xfce4-statusnotifier-plugin
+          elif apt-cache show snixembed > /dev/null 2>&1; then extra="snixembed stalonetray"; fi
           sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1 \
             xvfb xfce4-panel $extra dbus-x11 dbus-user-session xdotool imagemagick xclip desktop-file-utils fonts-noto-cjk \
             libglib2.0-bin xdg-utils at-spi2-core librsvg2-common adwaita-icon-theme hicolor-icon-theme 2>&1 | tail -5
@@ -110,7 +111,7 @@ jobs:
           python3 - "$EVID/tray-live.json" <<'EOF' >> "$GITHUB_STEP_SUMMARY" || true
           import json, sys
           d = json.load(open(sys.argv[1]))
-          print("### Ubuntu tray (%s panel plugin)\n\n| check | result |\n|---|---|" % d.get("panel"))
+          print("### Ubuntu tray (StatusNotifier host: %s)\n\n| check | result |\n|---|---|" % d.get("panel"))
           for c in d["checks"]:
               print("| %s | %s |" % (c["check"].replace("|", "/"), "pass" if c["ok"] else "**FAIL**"))
           EOF

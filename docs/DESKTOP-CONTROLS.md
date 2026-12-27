@@ -182,7 +182,7 @@ these packages and the AppIndicator extension of its panel; on another desktop i
 python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1`. Without them the tray says what to install (a dialog when
 started from the applications menu, a line on stderr at login) and exits; Pi Agent itself keeps working.
 `pi-agent-tray --check` tells whether they can be loaded. Only on Linux: the wire stage of `install.sh` installs the tray
-and its two icons (`share/pi-agent/pi-agent-tray.svg`, `pi-agent-tray-update.svg`) when `OS` is `linux`, never on WSL2
+and its two icons (`share/pi-agent/pi-agent-tray.png`, `pi-agent-tray-update.png`, 48x48, drawn by `scripts/make-tray-icons.py`) when `OS` is `linux`, never on WSL2
 (Windows has `Pi Agent Tray.exe`) or macOS (`Pi Agent.app`).
 
 | Item | What it does |

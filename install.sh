@@ -999,7 +999,7 @@ wire_linux_tray() {
   mkdir -p "$PI_AGENT_HOME/share/pi-agent"
   install -m 0755 "$HERE/linux/tray/pi-agent-tray" "$PA_BIN_DIR/pi-agent-tray"
   local f
-  for f in pi-agent-tray.svg pi-agent-tray-update.svg; do
+  for f in pi-agent-tray.png pi-agent-tray-update.png; do
     install -m 0644 "$HERE/linux/tray/$f" "$PI_AGENT_HOME/share/pi-agent/$f"
   done
 }

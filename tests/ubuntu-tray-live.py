@@ -197,7 +197,9 @@ def dark_pixels(path, region):
 
 
 def panel_geometry():
-    rc, out = sh("xdotool", "search", "--onlyvisible", "--class", "xfce4-panel", timeout=30)
+    """The host's window: xfce4-panel's top panel, or stalonetray (the XEmbed tray that snixembed puts the items in)."""
+    tray_window = os.environ.get("PANEL_CLASS") == "stalonetray"
+    rc, out = sh("xdotool", "search", "--onlyvisible", "--class", os.environ.get("PANEL_CLASS", "xfce4-panel"), timeout=30)
     best = None
     for wid in out.split():
         rc, geo = sh("xdotool", "getwindowgeometry", "--shell", wid, timeout=30)
@@ -206,6 +208,8 @@ def panel_geometry():
             x, y, w, h = (int(values[k]) for k in ("X", "Y", "WIDTH", "HEIGHT"))
         except (KeyError, ValueError):
             continue
+        if tray_window and h <= 64:
+            return (x, y, max(w, 240), h)
         if w >= 200 and h <= 64 and (best is None or w > best[2]):
             best = (x, y, w, h)
     return best
@@ -449,10 +453,9 @@ def icon_probe():
     IconThemePath folder and by absolute path, shown by a throwaway indicator one after the other."""
     folder = os.path.join(WORK, "icon-probe")
     os.makedirs(folder, exist_ok=True)
-    source = os.path.join(PA, "share", "pi-agent", "pi-agent-tray.svg")
-    shutil.copy(source, os.path.join(folder, "probe-svg.svg"))
-    sh("convert", "-background", "none", "-density", "384", source, "-resize", "48x48",
-       "PNG32:" + os.path.join(folder, "probe-png.png"), timeout=60)
+    # The applications-menu icon (SVG) and the tray's own icon (PNG), under names of their own.
+    shutil.copy(os.path.join(PA, "share", "pi-agent", "pi-agent.svg"), os.path.join(folder, "probe-svg.svg"))
+    shutil.copy(os.path.join(PA, "share", "pi-agent", "pi-agent-tray.png"), os.path.join(folder, "probe-png.png"))
     results = []
     for label, icon, path in (("tray-icon-by-name", "pi-agent-tray", os.path.join(PA, "share", "pi-agent")),
                               ("svg-by-name", "probe-svg", folder), ("png-by-name", "probe-png", folder),
