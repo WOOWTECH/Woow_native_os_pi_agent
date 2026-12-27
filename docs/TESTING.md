@@ -113,7 +113,12 @@ On GitHub's runners, the first head of the candidate (`739f0f4`, pull request 44
 In that run the screenshot after Open Pi Web was taken as soon as Safari's title was "Pi Web" (9 s and 16 s), and the
 page below the toolbar was still blank: the server's HTML carries the title before the page draws. The selftest now
 also waits until that window is no longer blank (at least 5 % of the sampled pixels below the toolbar not white). The
-runs of the head after this record are listed in pull request 44. Not run: a Mac or a Windows PC of a person, signed
+second head (`b7e5c67`) had macOS `Full installer / x64` (run `52085568424`) fail in `tests/cli-wrappers.sh`, as in
+runs `52062880777` and `52065109472` of pull request 43: "line 186: .../pipe: Interrupted system call", then "8: Bad
+file descriptor" for the three "stderr on a pipe that nobody reads" checks. Its reader of the FIFO exited at once, and
+on macOS that child's SIGCHLD could interrupt the open for writing, so fd 8 was never opened. The reader now stays until
+that open is done and is then stopped; locally 47 of 47 four times. The runs of the head after this record are listed in
+pull request 44. Not run: a Mac or a Windows PC of a person, signed
 builds of either app.
 
 ## 0.2.27: Agent Connect 0.1.34-antigravity.0 and Omnigent plugin 0.3.51-antigravity.0 (no dependency warning in Pi Web)
