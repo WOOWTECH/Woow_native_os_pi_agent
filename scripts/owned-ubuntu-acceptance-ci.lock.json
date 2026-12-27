@@ -3,10 +3,10 @@
   "baseTree": "4ebb37ac864d1a423eccfb6cdd838f1f94bbf21f",
   "componentSource": {
     "archive": {
-      "bytes": 354957,
+      "bytes": 354968,
       "memberCount": 38,
-      "sha256": "6e0d52f92c0f507401e7807af7ef49c9371f0b03ec12d4cfafc1521e0ccb91c8",
-      "sourceRowsSha256": "c41b6ccce03eaeec877e655dbb4be1adbc48700223346f2b013c96f511c665a5"
+      "sha256": "15dbc9ac4336687c49e8eba289b48ed5511e83e2c4b75ba4caf94aafe108b352",
+      "sourceRowsSha256": "3c38d44e029209b47546dc51540fb079bcc9bdf5f7ea7e7bffdf65b11600a4c4"
     },
     "fileCount": 38,
     "files": [
@@ -19,12 +19,12 @@
         "sha256": "694e183a638bc1bd57da024c91173cbcc487918dad77bc9be9aa8342b71dd3d3"
       },
       {
-        "bytes": 14876,
-        "gitBlob": "948252e34c6a09daf064a232e073e36f99944e3c",
+        "bytes": 14943,
+        "gitBlob": "b37c11528b57ff5bb5e545189d663a5382449ed6",
         "gitMode": "100644",
         "mode": 420,
         "path": ".github/workflows/macos-installer.yml",
-        "sha256": "b89977a1a534a8476c65544bfa48e2c54a77b5cc5c8619fab689c1a4f3bd9f8b"
+        "sha256": "07ccb4f6787d1d28ee896951272e0383ea7dad9cffb13baa4179595b1c04d095"
       },
       {
         "bytes": 3768,
@@ -319,13 +319,13 @@
       "bytes": 12659,
       "mode": 420,
       "path": "tests/owned-acceptance-component-source.json",
-      "sha256": "5881eba92e5ea2a0d325a93ef250a3ef95f4cb636817f43f1aa0f3acafd8bb3e"
+      "sha256": "b69763a159c145c4d906b82a343143f449ba0eb1d8deb8d35f98215d40dbfdec"
     },
     "handoff": {
       "bytes": 5534,
       "mode": 420,
       "path": "tests/owned-acceptance-component-handoff.json",
-      "sha256": "4f9a1662d456dfe1fa9c3e498b48fda3235e0d993d2854cda565e398431c3912"
+      "sha256": "a32d608ceffda7425ba4743b9f25f31079b93ae4ef7df18e223d479974095516"
     },
     "roles": {
       "compatibilityEntries": [
@@ -390,7 +390,7 @@
         ".github/workflows/release.yml"
       ]
     },
-    "sourceRowsSha256": "c41b6ccce03eaeec877e655dbb4be1adbc48700223346f2b013c96f511c665a5"
+    "sourceRowsSha256": "3c38d44e029209b47546dc51540fb079bcc9bdf5f7ea7e7bffdf65b11600a4c4"
   },
   "historicalSupersededAuthority": {
     "acceptedCommit": "ec0a52a20958d7ca8ad779a5b5d2391b52248892",

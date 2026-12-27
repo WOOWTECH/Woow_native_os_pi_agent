@@ -178,7 +178,9 @@ else no "a second copy leaves within 15 s, the first keeps running" "second aliv
 sleep 3
 if grep -qx open "$H/stand-in-calls"; then ok "the running copy opened Pi Web when the second one asked (reopen)"
 else no "the running copy opened Pi Web when the second one asked (reopen)" "$(tr '\n' ',' < "$H/stand-in-calls")"; fi
-kill "$first" "$second" 2>/dev/null; wait 2>/dev/null
+kill "$first" "$second" 2>/dev/null; sleep 2; kill -9 "$first" "$second" 2>/dev/null
+left="$(ps -axo pid=,command= | grep -F "$BIN" | grep -v grep)"
+if [ -z "$left" ]; then ok "no copy of the app is left running"; else no "no copy of the app is left running" "$left"; fi
 
 echo
 printf 'Pi Agent.app against a stand-in install: %s passed, %s failed\n' "$pass" "$fail"

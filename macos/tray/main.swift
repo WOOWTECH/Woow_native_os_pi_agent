@@ -478,8 +478,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         return info
     }
 
-    /// Opens the menu from the menu bar, as a click does (for a screenshot). Returns at once; the menu stays open
-    /// until closeMenu().
+    /// Opens the menu from the menu bar, as a click does (for --screenshot-menu). Returns at once; the menu stays
+    /// open until that copy of the app ends.
     func openMenuForScreenshot() {
         DispatchQueue.main.async {
             self.statusItem?.button?.performClick(nil)
@@ -488,10 +488,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             guard !self.menuOpened, let button = self.statusItem?.button else { return }
             self.menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
         }
-    }
-
-    func closeMenu() {
-        menu.cancelTracking()
     }
 
     private func runOneShot(_ mode: String, _ path: String) {
@@ -503,10 +499,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             SelfTest.writeJSON(report, to: url)
             exit(0)
         default:
-            Thread.detachNewThread {
-                SelfTest.screenshotOfMenu(app: self, to: url)
-                DispatchQueue.main.async { exit(0) }
-            }
+            Thread.detachNewThread { SelfTest.screenshotOfMenu(app: self, to: url) }
         }
     }
 }

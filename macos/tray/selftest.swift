@@ -110,14 +110,13 @@ final class SelfTest {
         check("the menu found the install", s0.installed, app.kit.home.path)
         check("access from other devices is off at the start (the default)", !s0.remoteConfigured)
         if http { check("Pi Web answers on port \(s0.port) before the first item", s0.answering) }
-        shot("01-menu.png", menu: true)
 
         // Open Pi Web
         var info = step("open")
         check("Open Pi Web runs `pi-agent open`", kitCommands(info) == ["open"] && kitExits(info) == [0], kitCommands(info))
         if shots != nil {
             Thread.sleep(forTimeInterval: 8)
-            shot("02-after-open-pi-web.png", menu: false)
+            shot("02-after-open-pi-web.png")
         }
 
         // Port…
@@ -159,7 +158,6 @@ final class SelfTest {
             check("the menu offers the network address to copy", !copies.isEmpty, copies.map { $0["title"] ?? "" })
         }
         handshakeWith("remote-on", port: s2.port)
-        shot("03-menu-remote-on.png", menu: true)
 
         // Allow Access from Other Devices: off
         info = step("remote")
@@ -217,12 +215,14 @@ final class SelfTest {
         check("network-side check '\(name)'", object["ok"] as? Bool == true, object)
     }
 
-    private func shot(_ name: String, menu: Bool) {
-        guard let dir = shots, let app else { return }
+    /// A screenshot of the whole screen. The open menu is not taken here: while it is open, its tracking loop holds the
+    /// main thread, and this run must never wait on that. `--screenshot-menu`, a separate copy of the app that may be
+    /// stopped, takes those (tests/macos-tray-live.sh).
+    private func shot(_ name: String) {
+        guard let dir = shots else { return }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent(name)
-        if menu { Self.screenshotOfMenu(app: app, to: url) }
-        else { _ = Self.tool("/usr/sbin/screencapture", ["-x", url.path]) }
+        _ = Self.tool("/usr/sbin/screencapture", ["-x", url.path])
         var shotsList = report["screenshots"] as? [String] ?? []
         shotsList.append(name + (FileManager.default.fileExists(atPath: url.path) ? "" : " (not written)"))
         report["screenshots"] = shotsList
@@ -252,15 +252,14 @@ final class SelfTest {
         try? data.write(to: url)
     }
 
-    /// The menu opened from the menu bar, a screenshot of the whole screen, the menu closed again.
-    static func screenshotOfMenu(app: AppDelegate, to url: URL) {
+    /// `--screenshot-menu`: the menu opened from the menu bar, a screenshot of the whole screen, then this copy of the
+    /// app ends from this thread (the open menu's tracking loop holds the main thread).
+    static func screenshotOfMenu(app: AppDelegate, to url: URL) -> Never {
         app.openMenuForScreenshot()
         Thread.sleep(forTimeInterval: 2.5)
-        _ = tool("/usr/sbin/screencapture", ["-x", url.path])
-        DispatchQueue.main.async { app.closeMenu() }
-        RunLoop.main.perform(inModes: [.eventTracking, .default]) { app.closeMenu() }
-        CFRunLoopWakeUp(CFRunLoopGetMain())
-        Thread.sleep(forTimeInterval: 1.0)
+        let rc = tool("/usr/sbin/screencapture", ["-x", url.path])
+        FileHandle.standardError.write(Data("screencapture exit \(rc), menu open: \(app.menuOpened)\n".utf8))
+        exit(rc == 0 ? 0 : 4)
     }
 
     @discardableResult

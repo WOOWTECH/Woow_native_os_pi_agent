@@ -43,6 +43,18 @@ app_env() {
   env -i HOME="$ACCOUNT" PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="$SCRATCH/tmp" LANG=en_US.UTF-8 USER="$(id -un)" \
     PI_AGENT_HOME="$INSTALL" PI_AGENT_LAUNCHD_LABEL="$LABEL" PI_AGENT_LAUNCHD_EPHEMERAL=1 "$@"
 }
+# The PIDs of every running copy of the app (ps, not pgrep: the path has a space).
+app_pids() { ps -axo pid=,command= | grep -F 'MacOS/PiAgent' | grep -v grep | awk '{print $1}'; }
+# menu_shot FILE [ARGS...]: a separate copy of the app opens its menu from the menu bar and takes a screenshot of the
+# screen (--screenshot-menu); stopped after 60 s whatever happens (an open menu holds that copy's main thread).
+menu_shot() {
+  local file="$1" p i=0; shift
+  app_env "$BIN" --screenshot-menu "$file" "$@" >> "$EVID/menu-shots.log" 2>&1 &
+  p=$!
+  while kill -0 "$p" 2>/dev/null && [ "$i" -lt 60 ]; do sleep 1; i=$((i + 1)); done
+  kill -9 "$p" 2>/dev/null; wait "$p" 2>/dev/null
+  [ -s "$file" ]
+}
 
 # --- the network side of access from other devices -----------------------------------------------------------------
 HS="$SCRATCH/handshake"; mkdir -p "$HS"
@@ -72,6 +84,7 @@ watch_handshakes() {
   while :; do
     for n in remote-on remote-off; do
       if [ -f "$HS/$n.ready" ] && [ ! -f "$HS/$n.done" ]; then
+        [ "$n" = remote-on ] && menu_shot "$EVID/03-menu-remote-on.png"
         network_check "$n" "$(sed -n 's/.*"port":"\([0-9]*\)".*/\1/p' "$HS/$n.ready")"
       fi
     done
@@ -81,6 +94,8 @@ watch_handshakes() {
 }
 
 # --- 1. every menu item through --selftest --------------------------------------------------------------------------
+menu_shot "$EVID/01-menu.png"
+record 0 "a screenshot of the open menu (English)" "$([ -s "$EVID/01-menu.png" ]; echo $?)" "$(tail -n 1 "$EVID/menu-shots.log" 2>/dev/null)"
 watch_handshakes > "$EVID/network-side.log" 2>&1 &
 watcher=$!
 TRACE="$EVID/tray-trace.txt"; : > "$TRACE"
@@ -113,13 +128,14 @@ record 1 "the password file is 0600" "$([ "$(stat -f %Lp "$INSTALL/remote-access
 record 1 "access from other devices is off again (no remote-access file)" "$([ ! -e "$INSTALL/remote-access" ]; echo $?)"
 code="$(curl -s -o /dev/null -m 10 -w '%{http_code}' "http://127.0.0.1:$NEW_PORT/api/home")"
 record 1 "Quit left Pi Web running: 127.0.0.1:$NEW_PORT/api/home answers 200 after the app ended" "$([ "$code" = 200 ]; echo $?)" "HTTP $code"
-record 1 "no copy of the app is left running" "$(! pgrep -f "$BIN" >/dev/null; echo $?)"
+record 1 "no copy of the app is left running" "$(! app_pids | grep -q .; echo $?)" "$(app_pids | tr '\n' ' ')"
 record 1 "the saved port is $NEW_PORT and the plist has it" "$([ "$(cat "$INSTALL/pi-web-port")" = "$NEW_PORT" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:PI_WEB_PORT' "$ACCOUNT/Library/LaunchAgents/$LABEL.plist")" = "$NEW_PORT" ]; echo $?)"
 record 0 "Open Pi Web started the default browser (Safari)" "$(pgrep -x Safari >/dev/null; echo $?)"
 
 # --- 2. the menu in Chinese (macOS language zh-Hant) -----------------------------------------------------------------
-app_env "$BIN" --screenshot-menu "$EVID/04-menu-zh-Hant.png" -AppleLanguages '(zh-Hant)' > "$EVID/zh-shot.log" 2>&1 &
-p=$!; i=0; while kill -0 "$p" 2>/dev/null && [ "$i" -lt 60 ]; do sleep 1; i=$((i + 1)); done; kill -9 "$p" 2>/dev/null; wait "$p" 2>/dev/null
+menu_shot "$EVID/04-menu-zh-Hant.png" -AppleLanguages '(zh-Hant)'
+record 0 "a screenshot of the open menu (Chinese)" "$([ -s "$EVID/04-menu-zh-Hant.png" ]; echo $?)"
+record 0 "a screenshot of the open menu with access from other devices on" "$([ -s "$EVID/03-menu-remote-on.png" ]; echo $?)"
 app_env "$BIN" --snapshot "$EVID/menu-zh-Hant.json" -AppleLanguages '(zh-Hant)' > /dev/null 2>&1
 record 1 "the menu speaks Taiwan Chinese with macOS set to zh-Hant" "$(grep -q '允許其他裝置存取' "$EVID/menu-zh-Hant.json" 2>/dev/null; echo $?)" \
   "$(/usr/bin/python3 -c 'import json,sys; print(" | ".join(i["title"] for i in json.load(open(sys.argv[1]))["menu"] if i.get("title")))' "$EVID/menu-zh-Hant.json" 2>/dev/null)"
@@ -127,18 +143,26 @@ app_env "$BIN" --snapshot "$EVID/menu-en.json" > /dev/null 2>&1
 
 # --- 3. opened from /Applications by LaunchServices; opened again; a second copy -------------------------------------
 OTRACE="$EVID/tray-trace-open.txt"; : > "$OTRACE"
-if open --help 2>&1 | grep -q -- '--env'; then
-  open --env HOME="$ACCOUNT" --env PI_AGENT_HOME="$INSTALL" --env PI_AGENT_LAUNCHD_LABEL="$LABEL" \
-       --env PI_AGENT_LAUNCHD_EPHEMERAL=1 --env PI_AGENT_TRAY_CLI="$WRAP" --env PI_AGENT_TRAY_TRACE="$OTRACE" "$APP"
-  how="open --env"
+set +e
+open --env HOME="$ACCOUNT" --env PI_AGENT_HOME="$INSTALL" --env PI_AGENT_LAUNCHD_LABEL="$LABEL" \
+     --env PI_AGENT_LAUNCHD_EPHEMERAL=1 --env PI_AGENT_TRAY_CLI="$WRAP" --env PI_AGENT_TRAY_TRACE="$OTRACE" "$APP" > "$EVID/open-env.log" 2>&1
+open_rc=$?
+i=0; while ! grep -qx status "$OTRACE" && [ "$i" -lt 30 ]; do sleep 1; i=$((i + 1)); done
+ps -axo pid,command | grep -F 'MacOS/PiAgent' | grep -v grep > "$EVID/ps-after-open.txt"
+if grep -qx url "$OTRACE" && grep -qx status "$OTRACE"; then
+  how="LaunchServices (open --env)"
+  record 0 "opened by LaunchServices from /Applications (open --env), the app read the install" 0 "$(tr '\n' ',' < "$OTRACE")"
 else
-  app_env PI_AGENT_TRAY_CLI="$WRAP" PI_AGENT_TRAY_TRACE="$OTRACE" "$BIN" > /dev/null 2>&1 &
-  how="the binary (this macOS open has no --env)"
+  record 0 "opened by LaunchServices from /Applications (open --env), the app read the install" 1 \
+    "open exit $open_rc: $(tr '\n' ' ' < "$EVID/open-env.log"); processes: $(tr '\n' ' ' < "$EVID/ps-after-open.txt")"
+  pkill -f 'MacOS/PiAgent' 2>/dev/null; sleep 2
+  app_env PI_AGENT_TRAY_CLI="$WRAP" PI_AGENT_TRAY_TRACE="$OTRACE" "$BIN" > "$EVID/first-copy.log" 2>&1 &
+  how="its binary"
+  i=0; while ! grep -qx status "$OTRACE" && [ "$i" -lt 30 ]; do sleep 1; i=$((i + 1)); done
 fi
-i=0; while ! pgrep -f "$BIN" >/dev/null && [ "$i" -lt 30 ]; do sleep 1; i=$((i + 1)); done
-sleep 4
-first="$(pgrep -f "$BIN" | head -n 1)"
-record 1 "opened with $how, the app runs and read the install (pi-agent url, status)" "$([ -n "$first" ] && grep -qx url "$OTRACE" && grep -qx status "$OTRACE"; echo $?)" "pid ${first:-none}; $(tr '\n' ',' < "$OTRACE")"
+sleep 2
+first="$(app_pids | head -n 1)"
+record 1 "started by $how, the app runs and read the install (pi-agent url, status)" "$([ -n "$first" ] && grep -qx url "$OTRACE" && grep -qx status "$OTRACE"; echo $?)" "pid ${first:-none}; $(tr '\n' ',' < "$OTRACE")"
 open "$APP"; sleep 5
 record 1 "opened again from Finder's way (open), it opens Pi Web (applicationShouldHandleReopen -> pi-agent open)" "$(grep -qx open "$OTRACE"; echo $?)" "$(tr '\n' ',' < "$OTRACE")"
 before="$(grep -cx open "$OTRACE")"
@@ -148,7 +172,8 @@ sleep 3
 record 1 "a second copy leaves at once and the first keeps running (one instance)" "$(! kill -0 "$second" 2>/dev/null && kill -0 "$first" 2>/dev/null; echo $?)" "$(cat "$EVID/second-copy.log")"
 record 1 "the first copy opened Pi Web when the second one asked" "$([ "$(grep -cx open "$OTRACE")" -gt "$before" ]; echo $?)"
 kill "$second" 2>/dev/null
-kill "$first" 2>/dev/null; sleep 2
+pkill -f 'MacOS/PiAgent' 2>/dev/null; sleep 2
+record 1 "no copy of the app is left running at the end" "$(! app_pids | grep -q .; echo $?)" "$(app_pids | tr '\n' ' ')"
 code="$(curl -s -o /dev/null -m 10 -w '%{http_code}' "http://127.0.0.1:$NEW_PORT/api/home")"
 record 1 "Pi Web still answers after that copy ended too" "$([ "$code" = 200 ]; echo $?)" "HTTP $code"
 echo "PIWEB_URL=http://127.0.0.1:$NEW_PORT" > "$EVID/piweb-url.env"

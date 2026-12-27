@@ -233,7 +233,9 @@ jobs:
         timeout-minutes: 30
         env:
           APP: /Applications/Pi Agent.app
-        run: bash tests/macos-tray-live.sh
+        run: |
+          pkill -f 'MacOS/PiAgent' 2>/dev/null || true
+          bash tests/macos-tray-live.sh
       - name: Playwright (bundled Chromium)
         if: always() && env.INSTALL != ''
         run: |
