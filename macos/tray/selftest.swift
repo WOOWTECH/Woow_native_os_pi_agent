@@ -354,10 +354,14 @@ final class SelfTest {
     /// cannot be captured or read. The picture of the screen is taken as the other screenshots are (screencapture -x)
     /// into SCRATCH, drawn into an 8-bit RGBA buffer of known layout, and removed.
     static func drawnShare(window bounds: CGRect, scratch: URL, problem: inout String) -> Double? {
-        let file = scratch.appendingPathComponent(".window-probe.png")
+        let file = scratch.appendingPathComponent("probe-window.png")
         defer { try? FileManager.default.removeItem(at: file) }
         let rc = tool("/usr/sbin/screencapture", ["-x", file.path])
-        guard rc == 0, let data = try? Data(contentsOf: file) else { problem = "screencapture exit \(rc)"; return nil }
+        guard rc == 0, let data = try? Data(contentsOf: file) else {
+            let size = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? Int
+            problem = "screencapture exit \(rc), \(file.lastPathComponent) " + (size.map { "\($0) bytes, unreadable" } ?? "not written")
+            return nil
+        }
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { problem = "not an image"; return nil }
         let width = image.width, height = image.height

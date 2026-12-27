@@ -122,8 +122,12 @@ that open is done and is then stopped; locally 47 of 47 four times. On the third
 ETIMEDOUT` (the runner's network), and both "Menu bar app" jobs failed only the new check: the window probe
 (`screencapture -l` of Safari's window) gave no picture in 90 s, while the full-screen screenshot taken after that wait
 shows Pi Web drawn (sidebar, Get Started). The probe now reads Safari's window region from a full-screen capture, the
-way the other screenshots are taken, through an RGBA buffer of known layout, and records why when it cannot. The runs of
-the head after this record are listed in pull request 44. Not run: a Mac or a Windows PC of a person, signed
+way the other screenshots are taken, through an RGBA buffer of known layout, and records why when it cannot. On the
+fourth head (`74e331a`, run `52091539342`) that record said why: `screencapture` exited 0 forty times but no picture
+could be read at the probe's path, `.window-probe.png` in the evidence folder, where the screenshots with plain names
+are written fine. The leading dot is the one difference (and very likely why the `-l` probe of the third head gave
+nothing too); the probe's picture is now `probe-window.png`, removed after each look. The runs of the head after this
+record are listed in pull request 44. Not run: a Mac or a Windows PC of a person, signed
 builds of either app.
 
 ## 0.2.27: Agent Connect 0.1.34-antigravity.0 and Omnigent plugin 0.3.51-antigravity.0 (no dependency warning in Pi Web)
