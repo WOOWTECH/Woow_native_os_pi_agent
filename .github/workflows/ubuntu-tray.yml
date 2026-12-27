@@ -235,7 +235,7 @@ jobs:
           EOF
           sudo systemctl restart polkit.service 2>/dev/null || sudo systemctl restart polkit 2>/dev/null || true
           systemctl is-active polkit.service | tee "$EVID/polkit.txt" || true
-          cp /etc/polkit-1/rules.d/49-pi-agent-tray-ci.rules "$EVID/"
+          sudo cat /etc/polkit-1/rules.d/49-pi-agent-tray-ci.rules > "$EVID/49-pi-agent-tray-ci.rules"   # rules.d is root's, 0700
       - name: A normal user (no sudo), with a systemd --user instance (linger), Chrome without first-run screens
         run: |
           # The runner image puts the runner's own XDG_CONFIG_HOME (/home/runner/.config) in /etc/environment, which
