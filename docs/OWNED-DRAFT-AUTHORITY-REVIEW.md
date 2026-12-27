@@ -61,10 +61,14 @@ and replaces nothing: upstream's bundled Node and Pi Web, its ownership of
 the server process, its DPAPI remote-access password and network switch,
 and the download of upstream's zip are gone. It holds one `wsl.exe -d
 <distro> --exec /usr/bin/sleep infinity` in a kill-on-close Job Object that
-only the tray holds (started again with a back-off when it ends), and runs
-every action through the kit's own `pi-agent` inside WSL (`url`, `start`,
+only the tray holds (created suspended and put in the job before it runs;
+started again with a back-off when it ends, and then the tray runs
+`pi-agent start` if Pi Web does not come back by itself), and runs every
+action through the kit's own `pi-agent` inside WSL (`url`, `start`,
 `stop`, `restart`, `port <N> --restart` after a Windows-side port check,
-`remote status`, `update-check --json`, the journal). Access from other
+`remote status`, `update-check --json`, the journal). The status and the
+port are read again every 30 s, when the menu opens and before Open, so a
+stop or a port change made in a WSL terminal shows. Access from other
 devices is shown as not available on WSL2 and is never a switch (the kit
 refuses it there). Start at Login is the tray's own value in the user's Run
 key. `--selftest` and `--screenshots` exist for CI.
@@ -72,10 +76,13 @@ key. `--selftest` and `--screenshots` exist for CI.
 **CI** (`.github/workflows/windows-tray.yml`, new): the exe built on
 `windows-latest` (target framework read back), then on `windows-2025` with
 WSL 2 Ubuntu 24.04 and this commit's kit installed inside WSL: the
-self-test of every action, pictures of the menu and the dialogs, the
-keepalive (the idle distribution stops without the tray; it stays Running
-with it; it comes back after `wsl --shutdown`; it is released when the
-tray is killed), a second tray, and two new chats from a Windows browser at
+self-test of every action and of a stop, a start and a port change made
+outside the tray, pictures of the menu and the dialogs, the running tray's
+status read following such changes, the keepalive (the idle distribution
+stops without the tray; it stays Running with it; it comes back after
+`wsl --shutdown` with autostart off and the tray starts Pi Web; it is
+released when the tray is killed), a second tray, and two new chats from a
+Windows browser at
 the tray's address with no dependency warning (scripts copied unchanged from
 the draft acceptance pull request #41). **Docs**: `docs/WSL2.md` (new),
 README, release notes, `docs/TESTING.md`.

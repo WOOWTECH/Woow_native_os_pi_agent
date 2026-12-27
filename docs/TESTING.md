@@ -2,27 +2,32 @@
 
 ## 0.2.28: the Windows tray for Pi Agent on WSL2 (this part; the macOS menu-bar app records its own)
 
-On GitHub's runners, `.github/workflows/windows-tray.yml` on the code of this part (run `52056814451`, commit
-`f6fbe75`; the record commit after it changes only this file, the review page and the pin chain, and the pull request
-runs the workflow again on its head):
+On GitHub's runners, `.github/workflows/windows-tray.yml` on the code of this part (run `52062880802`, commit
+`fbe8b75`, after the non-author review of `128192f`; the record commit after it changes only this file, the review page
+and the pin chain, and the pull request runs the workflow again on its head):
 
 | What | Result |
 |---|---|
-| build on `windows-latest`: `dotnet build windows/tray/PiAgentTray.csproj -c Release -p:Version=0.2.28`, warnings are errors | exe `Pi Agent Tray.exe`, file version 0.2.28.0, target framework read back `.NETFramework,Version=v4.8`, PE `ILOnly` (AnyCPU) |
+| build on `windows-latest`: `dotnet build windows/tray/PiAgentTray.csproj -c Release -p:Version=0.2.28`, warnings are errors | exe `Pi Agent Tray.exe`, 97792 bytes, file version 0.2.28.0, target framework read back `.NETFramework,Version=v4.8`, PE `ILOnly` (AnyCPU) |
 | `windows-2025`, WSL 2 (kernel `6.18.58.1-microsoft-standard-WSL2`), Ubuntu 24.04 with systemd as PID 1, user `piuser` with linger; `./install.sh` of this commit inside WSL, every stage | kit 0.2.28, Pi Web 0.25.0 built from source (the v0.2.27 artifact's receipt names 0.2.27), Omnigent plugin 0.3.51-antigravity.0, Agent Connect 0.1.34-antigravity.0 |
-| `Pi Agent Tray.exe --selftest` (17 steps, 48 s): the two string tables; the distribution Running; the keepalive in the tray's kill-on-close job (`IsProcessInJob`); `pi-agent url`; Pi Web answering from Windows at `http://localhost:30141`; `pi-agent status` active; Open Pi Web (ShellExecute); remote access shown as unavailable with the kit's WSL2 reason and `off`; restart (service `MainPID` changed, answering again); stop (port closed) and start; port 30142 and back (the old port closed); `update-check --json` (installed 0.2.28, newest 0.2.27, no update); Start at Login written as `"…\Pi Agent Tray.exe" --login`, read back, removed and left as found; the journal copied; Quit ends the keepalive `wsl.exe` | 17 of 17 pass |
+| `Pi Agent Tray.exe --selftest` (21 steps, 151 s): the two string tables; the distribution Running; the keepalive in the tray's kill-on-close job (`IsProcessInJob`); `pi-agent url`; Pi Web answering from Windows at `http://localhost:30141`; `pi-agent status` active; Open Pi Web (ShellExecute); remote access shown as unavailable with the kit's WSL2 reason and `off`; restart (service `MainPID` changed, answering again); stop (port closed) and start; **a stop and a start made outside the tray** (`pi-agent` in a `wsl.exe` of its own), each shown by the tray's status read (menu "Pi Web is not answering", Start enabled, state file `reachable: false`; then running again, Start greyed); port 30142 and back (the old port closed); **a port change to 30142 and back made outside the tray**, followed by the status read, Open and the state file; `update-check --json` (installed 0.2.28, newest 0.2.27, no update); Start at Login written as `"…\Pi Agent Tray.exe" --login`, read back, removed and put back exactly as found; the journal copied; Quit ends the keepalive `wsl.exe` | 21 of 21 pass |
 | the Windows default browser (Edge) after the tray's start and after a second start of the tray | an `msedge.exe` with `http://localhost:30141/` on its command line each time; the second tray exits 0 within 30 s and the first keeps running |
 | keepalive control: the install's holder stopped, `wsl --terminate`, one short command, then nothing | the distribution `Stopped` after 16 s |
-| with the tray (started while the distribution was stopped) | it started the distribution and Pi Web answered after 14 s; 150 s of samples every 15-17 s: always `Running`, Pi Web always answering |
-| `wsl --shutdown` while the tray runs | `Running` again after 7 s (keepalive start 2, in the job), Pi Web answering 10 s later (systemd linger) |
+| with the tray (started while the distribution was stopped) | it started the distribution and Pi Web answered after 14 s; 150 s of samples every 15-17 s: always `Running`, Pi Web always answering; the keepalive joined the job before it ran (created suspended) |
+| the running tray, its 30 s status timer, while `pi-agent` in a separate `wsl.exe` stops Pi Web, starts it, moves it to port 30142 and back | the tray's state file showed Pi Web down after 36 s, answering after 22 s, the address `http://localhost:30142` after 30 s and `http://localhost:30141` again after 28 s |
+| `pi-agent autostart off`, then `wsl --shutdown` while the tray runs | `Running` again after 7 s (keepalive start 2, in the job); systemd did not start Pi Web, the tray did (`the keepalive started again; checking Pi Web`, then `pi-agent start: exit 0` in its log after its 45 s wait), Pi Web answering 58 s later; autostart turned on again after |
 | the tray killed with `Stop-Process -Force` (no Quit) | its keepalive `wsl.exe` gone within 1 s (the job closed by Windows), the distribution `Stopped` 15 s later |
 | two new chats from Playwright's Chromium on Windows at the tray's address (`.github/e2e-newchat`, the mock model inside WSL) | both answered; Omnigent, Agent Connect and AI 帳號 settings tabs rendered; dependency warning in page / console / logs 0 / 0 / 0 |
 | `--screenshots`, Traditional Chinese and English | the menu and the restart, remote-access, port and update dialogs drawn on the runner's desktop (in the run's `tray-wsl2` artifact) |
 
-The first run (`52055282565`, VERSION still 0.2.27) passed every step up to `wsl --shutdown`, where the tray had started
-the keepalive again but its state file still showed the old one: the state file now follows every start of the
-keepalive. It also opened `http://127.0.0.1:` after a start when `localhost` answered a moment later; the tray now
-waits 10 s for `localhost` before it settles on `127.0.0.1`.
+Earlier runs of this part: `52055282565` (VERSION still 0.2.27) passed every step up to `wsl --shutdown`, where the tray
+had started the keepalive again but its state file still showed the old one: the state file now follows every start of
+the keepalive. It also opened `http://127.0.0.1:` after a start when `localhost` answered a moment later; the tray now
+waits 10 s for `localhost` before it settles on `127.0.0.1`. `52056814451` (`f6fbe75`) and `52058395760` (`128192f`)
+passed with 17 self-test steps; the non-author review of `128192f` then found that the tray read the status only once
+(a stop or a port change made in a terminal did not show), which `fbe8b75` fixes and this record tests. In run
+`52062880777` of `fbe8b75` the macOS `Full installer / x64` job failed in `tests/cli-wrappers.sh` (`8: Bad file
+descriptor` in its "stderr on a pipe that nobody reads" setup), a file this part does not change; arm64 passed.
 
 Locally (one Linux x64 container, under the memory, time, process and file-size guard): `python3 -B
 tests/test_owned_native_acceptance.py` 46 OK; `python3 -B tests/test_owned_ci_authority.py` 80 run: 1 fail on purpose
