@@ -25,7 +25,7 @@ It ships together with the Windows tray of the same release (0.2.28, docs/WSL2.m
 
 | Item | What it does |
 |---|---|
-| status line | `pi-agent url` (the port) and `pi-agent status` (launchd's line for exactly this label), whether 127.0.0.1:PORT answers, and, with `lsof`, whether Pi Web listens on every interface. Read off the main thread when the menu opens, every 30 s and after each change; the menu opens at once with the last state and changes in place when the read is done, and each command of the read is stopped after 5 s, so a `pi-agent` that hangs cannot freeze the menu |
+| status line | `pi-agent url` (the port) and `pi-agent status` (launchd's line for exactly this label), whether 127.0.0.1:PORT answers, and, with `lsof`, whether Pi Web listens on every interface. Read off the main thread when the menu opens, every 30 s and after each change; the menu opens at once with the last state and changes in place when the read is done, and each command of the read is stopped after 5 s together with what it started (its process group), so a `pi-agent` that hangs cannot freeze the menu or leave a hung `launchctl` or `curl` behind; while a change runs the timer and opening the menu read nothing |
 | Open Pi Web | `pi-agent open` |
 | Restart Pi Web… / Start Pi Web | asks first, then `pi-agent restart`; `pi-agent start` when launchd has no agent loaded |
 | Show Pi Web Log | reveals `$PI_AGENT_HOME/logs/pi-web.log` in Finder |
@@ -95,7 +95,9 @@ maintainer builds (`release.yml` builds pkgs on `workflow_dispatch`); a tag does
   `remote on --restart`, `remote off --restart`, `update-check --json`; the password is in no argument, report or output;
   an inherited `PI_WEB_PASSWORD` does not reach the command; one instance, and the running copy opens Pi Web when opened
   again; a stand-in whose `url` and `status` hang: the menu still opens at once (`menuOpenMs` under 500 ms on the main
-  thread while the read runs), each command is stopped after 5 s, and the menu then shows what it could read.
+  thread while the read runs), each command is stopped after 5 s, and the menu then shows what it could read; the two
+  programs each hung command started first (one deaf to SIGTERM, as a hung `launchctl` or `curl` could be) are gone
+  after it (SIGTERM to the command's process group, SIGKILL 2 s later).
 - `tests/macos-tray-live.sh`, the CI job "Menu bar app" of `macos-installer.yml` on macos-15 (arm64) and macos-15-intel
   (x64): a real install of the checkout (`tests/macos-installer.mjs`), the app copied to `/Applications` next to
   `Pi Agent.command`, the same `--selftest` with each command written down by a wrapper outside the app (`restart` this

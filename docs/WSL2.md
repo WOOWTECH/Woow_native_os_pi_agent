@@ -26,7 +26,12 @@ releases. Pi Agent Tray owns no server. It ships together with the macOS menu-ba
 - 選單上的狀態和連接埠每 30 秒、打開選單時、按「打開 Pi Web」前都會重新確認，所以你在終端機裡停掉 Pi Web 或換了連接埠，
   托盤也會跟上。
 - 托盤**不會自己下載或安裝更新**：「檢查更新」只告訴你有沒有新版，更新要在 WSL 裡照版本頁面重跑安裝程式。
-- 目前的 `Pi Agent Tray.exe` 還沒有程式碼簽章，第一次執行 Windows 可能會跳 SmartScreen（按「其他資訊 → 仍要執行」）。
+- **0.2.28 的 `Pi Agent Tray.exe` 沒有程式碼簽章**（負責人 2026-12-27 決定先不簽就出）。第一次執行時 Windows SmartScreen
+  會跳出藍色的「Windows 已保護您的電腦」，發行者寫「不明的發行者」：按 **「其他資訊」**，再按 **「仍要執行」**。
+  只有第一次會問；之後同一個檔案直接就能開。如果按了沒有「仍要執行」（公司電腦的原則可能擋住），請改請管理員放行，
+  或在檔案「內容」裡勾選「解除封鎖」再開。exe 的 SHA-256 可以跟版本頁面上的對照（同一份原始碼建出來每次都一樣，見下面「可重現的建置」）。
+- 真的 Windows 電腦還沒有測過（見最後一節）：SmartScreen、登入時自動啟動、重開機、睡眠喚醒、ARM64、Claude Code／Codex
+  經 localhost 回呼的登入，都只寫在文件裡，0.2.28 沒有人在實機上試。
 
 ## What runs where
 
@@ -78,9 +83,15 @@ Windows (your user)                               WSL 2 distribution (Ubuntu 24.
    ```powershell
    & "$env:LOCALAPPDATA\Programs\Pi Agent Tray\Pi Agent Tray.exe" --distro Ubuntu-24.04 --user yourname
    ```
-   Then turn on **Start Tray at Login** in its menu. Until the exe is code-signed, SmartScreen may ask the first time
-   ("More info → Run anyway"). The tray is built by `.github/workflows/windows-tray.yml` (artifact `pi-agent-tray`);
-   whether a release attaches it unsigned or only after signing is the maintainers' decision.
+   Then turn on **Start Tray at Login** in its menu.
+
+   **0.2.28 ships the exe unsigned** (the repository owner's decision of 2026-12-27; signing with the existing Windows
+   flow can come in a later release). The first time it is started, Windows SmartScreen shows "Windows protected your
+   PC" with "Unknown publisher": choose **More info**, then **Run anyway**. Windows asks only once for that file. If
+   there is no **Run anyway** (a company policy can hide it), ask the PC's administrator, or open the file's
+   **Properties** and tick **Unblock** before starting it. Check the file first: its SHA-256 must be the one on the
+   release page, and anyone can rebuild the same bytes (below). The tray is built by
+   `.github/workflows/windows-tray.yml` (artifact `pi-agent-tray`).
 
 ## The tray menu
 
@@ -167,6 +178,19 @@ exe of about 100 KB that installs nothing and that the existing Authenticode sig
 launcher targets the same framework (C# 7.3), which keeps the fork's diff readable. .NET 8 would need either the .NET
 Desktop Runtime on every PC or a self-contained build of tens of megabytes, and its support ended in November 2026.
 
+## Reproducible build
+
+The same `windows/tray` and `VERSION` give the same `Pi Agent Tray.exe`, byte for byte, from any folder and any commit,
+with the same .NET SDK (`PiAgentTray.csproj`: a deterministic compile, no commit in the product version, no PDB, source
+paths mapped). The job that builds it (`windows-tray.yml`, "Build Pi Agent Tray.exe") builds it a second time from a
+copy in another folder with no `.git` and fails when the two differ; both SHA-256 are in the job summary and in
+`REPRODUCIBLE.txt` of the `pi-agent-tray` artifact, and `BUILD-INFO.txt` names the SDK. To check a downloaded exe:
+
+```powershell
+dotnet build windows/tray/PiAgentTray.csproj -c Release -p:Version=$((Get-Content VERSION -Raw).Trim()) -o out/tray
+Get-FileHash -Algorithm SHA256 'out/tray/Pi Agent Tray.exe', "$env:USERPROFILE\Downloads\Pi Agent Tray.exe"
+```
+
 ## The WSL2 preview line (v0.3.0-rc)
 
 Separately from main, the WSL2 preview installer (`Install-Pi-Agent.exe`, signed rc.7; rc.9 in pull request #29, a
@@ -188,6 +212,15 @@ autostart off (the tray starts Pi Web); a second tray only opening the page; the
 tray was killed; and a browser on Windows opening Pi Web at the tray's address, with two new chats answered by a local
 mock model and no dependency warning.
 
-Not tested there: a real Windows 10 or 11 PC, the tray icon and menu as a person sees and clicks them (the runner has
-no person; the self-test calls the same code without the dialogs), SmartScreen, Start at Login across a real sign-in
-or restart, sleep and resume, ARM64, a real Claude or Codex login, and the signed exe.
+Not tested for 0.2.28 (the repository owner decided on 2026-12-27 to ship without tests on a real PC): a real
+Windows 10 or 11 PC at all, so none of the following has been seen on one:
+
+- the tray icon and menu as a person sees and clicks them (the runner has no person; the self-test calls the same code
+  without the dialogs);
+- SmartScreen's prompt for the unsigned exe ("More info → Run anyway");
+- Start Tray at Login across a real sign-in;
+- a restart of Windows (the tray at the next sign-in, WSL and Pi Web coming back);
+- sleep and resume (the keepalive and Pi Web after the PC wakes);
+- Windows on ARM64;
+- a Claude Code or Codex login through the OAuth callback on `localhost` (the browser on Windows, the CLI inside WSL);
+- a signed exe (0.2.28 has none).

@@ -8,7 +8,8 @@
 # launchd is not used, no network. The real install is the CI job "Menu bar app" (macos-installer.yml).
 # Also: the strings tables have exactly the keys the sources ask for, the self-updater and the server process of
 # upstream's app are gone, the app with no install offers only setting it up, and the password reaches the command
-# on stdin only; a pi-agent that hangs does not freeze the menu (the status is read off the main thread).
+# on stdin only; a pi-agent that hangs does not freeze the menu (the status is read off the main thread) and is stopped
+# with the programs it started (its process group).
 set -u
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
@@ -75,8 +76,14 @@ cat > "$H/bin/pi-agent" <<'FAKE'
 #!/bin/bash
 H="$PI_AGENT_HOME"
 printf '%s\n' "$*" >> "$H/stand-in-calls"
-# A pi-agent that hangs (section 4): url and status never answer.
-if [ -f "$H/hang" ] && { [ "${1:-}" = url ] || [ "${1:-}" = status ]; }; then exec sleep 60; fi
+# A pi-agent that hangs (section 4): url and status never answer. Each first starts two programs that hang with it, as
+# a launchctl or a curl under the real one could, the second deaf to SIGTERM; both must end when the app stops the
+# command (its process group).
+if [ -f "$H/hang" ] && { [ "${1:-}" = url ] || [ "${1:-}" = status ]; }; then
+  sleep 3001 & echo "$!" >> "$H/grandchildren"
+  ( trap '' TERM; exec sleep 3002 ) & echo "$!" >> "$H/grandchildren"
+  exec sleep 60
+fi
 # What the app must never hand on: an inherited password or address, a port that would override the saved one, or
 # the marker that makes the real pi-agent refuse to restart.
 [ -z "${PI_WEB_PASSWORD:-}${PI_WEB_HOSTNAME:-}${PI_WEB_PORT:-}${PI_CODING_AGENT_DIR:-}" ] || echo "LEAKED ENVIRONMENT" >> "$H/stand-in-calls"
@@ -185,8 +192,8 @@ left="$(ps -axo pid=,command= | grep -F "$BIN" | grep -v grep)"
 if [ -z "$left" ]; then ok "no copy of the app is left running"; else no "no copy of the app is left running" "$left"; fi
 
 # 4. A pi-agent whose url and status hang: the menu opens at once with what it knows, the read runs off the main thread,
-#    each command is stopped after 5 s, and the menu then shows the state it could read.
-touch "$H/hang"; : > "$H/stand-in-calls"
+#    each command is stopped after 5 s with what it started, and the menu then shows the state it could read.
+touch "$H/hang"; : > "$H/stand-in-calls"; : > "$H/grandchildren"
 run_app 90 --snapshot "$W/hang.json"; rc=$?
 rm -f "$H/hang"
 if [ "$rc" = 0 ] && /usr/bin/python3 - "$W/hang.json" <<'PY'
@@ -205,6 +212,17 @@ print('menu opened in %d ms while the read ran; url and status stopped after %d 
 PY
 then ok "a hung pi-agent: the menu opens at once, each command is stopped after 5 s, then the state it could read"
 else no "a hung pi-agent: the menu opens at once, each command is stopped after 5 s, then the state it could read" "rc=$rc $(head -c 600 "$W/hang.json" 2>/dev/null)"; fi
+# The programs the hung commands started (two each, one ignoring SIGTERM) are gone with them: SIGTERM to the group,
+# SIGKILL after the grace. Before the fix only the command itself was stopped and all four stayed.
+kids="$(tr '\n' ' ' < "$H/grandchildren")"; left=""
+for _ in $(seq 1 50); do
+  left=""; for k in $kids; do if ps -p "$k" -o comm= 2>/dev/null | grep -q sleep; then left="$left $k"; fi; done
+  [ -z "$left" ] && break; sleep 0.1
+done
+if [ "$(printf '%s\n' $kids | grep -c .)" = 4 ] && [ -z "$left" ]; then
+  ok "a hung pi-agent's own children (one deaf to SIGTERM) are stopped with it: 4 started, 0 left"
+else no "a hung pi-agent's own children (one deaf to SIGTERM) are stopped with it" "started: $kids; left: $left; $(ps -o pid=,pgid=,command= -p "$(printf '%s' "$kids" | tr ' ' ',' | sed 's/,$//')" 2>/dev/null | tr '\n' ';')"; fi
+for k in $kids; do kill -9 "$k" 2>/dev/null; done
 
 echo
 printf 'Pi Agent.app against a stand-in install: %s passed, %s failed\n' "$pass" "$fail"

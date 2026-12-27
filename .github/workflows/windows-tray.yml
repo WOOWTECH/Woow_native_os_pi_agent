@@ -1,7 +1,8 @@
 # Pi Agent Tray.exe, the Windows tray of Pi Agent on WSL2 (windows/tray, docs/WSL2.md).
 #
 #   build   windows-latest: the exe for .NET Framework 4.8 with the .NET SDK; its version is VERSION's, its target
-#           framework is read back; uploaded as the pi-agent-tray artifact (unsigned).
+#           framework is read back; built a second time from a copy in another folder (no .git) and compared byte for
+#           byte, both SHA-256 in the job summary (reproducible); uploaded as the pi-agent-tray artifact (unsigned).
 #   wsl2    windows-2025 + WSL 2 Ubuntu 24.04 (Vampire/setup-wsl): the kit of this commit installed inside WSL as a
 #           normal user, then the tray against it:
 #           - --selftest: every menu action once without dialogs (status, open, restart, stop, start, port change and
@@ -45,6 +46,43 @@ jobs:
           $fv = (Get-Item $exe).VersionInfo
           "file version: $($fv.FileVersion); product: $($fv.ProductName)"
           if (-not $fv.FileVersion.StartsWith($v)) { throw "the exe's version $($fv.FileVersion) is not VERSION $v" }
+          if ($fv.ProductVersion -ne $v) { throw "the exe's product version $($fv.ProductVersion) is not VERSION $v (no commit in it)" }
+      # Reproducible (windows/tray/PiAgentTray.csproj): the same source again, from a copy in another folder with no .git
+      # above it and no obj/ of the first build, must give the same bytes. Both SHA-256 go to the job summary.
+      - name: Build again elsewhere and compare (reproducible exe)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = (Get-Content VERSION -Raw).Trim()
+          $copy = Join-Path $env:RUNNER_TEMP 'rebuild\another folder'
+          New-Item -ItemType Directory -Force -Path (Join-Path $copy 'windows') | Out-Null
+          Copy-Item -Recurse -LiteralPath windows/tray -Destination (Join-Path $copy 'windows\tray')
+          Copy-Item -LiteralPath VERSION -Destination $copy
+          foreach ($d in 'bin', 'obj') { Remove-Item -Recurse -Force -LiteralPath (Join-Path $copy "windows\tray\$d") -ErrorAction SilentlyContinue }
+          Push-Location -LiteralPath $copy
+          try {
+            if (git rev-parse --git-dir 2>$null) { throw "the copy is inside a git checkout" }
+            dotnet build windows/tray/PiAgentTray.csproj -c Release --nologo "-p:Version=$v" -o out/tray
+            if ($LASTEXITCODE -ne 0) { throw "dotnet build of the copy failed ($LASTEXITCODE)" }
+          } finally { Pop-Location }
+          $sdk = (& dotnet --version).Trim()
+          $rows = foreach ($name in 'Pi Agent Tray.exe', 'Pi Agent Tray.exe.config') {
+            $a = Join-Path 'out/tray' $name; $b = Join-Path $copy "out\tray\$name"
+            if (-not (Test-Path -LiteralPath $a)) { continue }
+            [pscustomobject]@{ File = $name; First = (Get-FileHash -Algorithm SHA256 -LiteralPath $a).Hash.ToLower();
+                               Second = (Get-FileHash -Algorithm SHA256 -LiteralPath $b).Hash.ToLower(); Bytes = (Get-Item -LiteralPath $a).Length }
+          }
+          $same = -not ($rows | Where-Object { $_.First -ne $_.Second })
+          $summary = @("### Pi Agent Tray.exe: reproducible build", "",
+            "Built twice with .NET SDK $sdk, VERSION $v: the checkout, then a copy in ``$copy`` (no .git, no obj/).", "",
+            "| file | bytes | sha256, first build | sha256, second build |", "|---|---|---|---|")
+          $summary += $rows | ForEach-Object { "| $($_.File) | $($_.Bytes) | ``$($_.First)`` | ``$($_.Second)`` |" }
+          $summary += @("", $(if ($same) { "**Same bytes.**" } else { "**DIFFERENT: not reproducible.**" }))
+          $summary | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_STEP_SUMMARY
+          $summary
+          @("dotnet SDK: $sdk") + ($rows | ForEach-Object { "$($_.File): first $($_.First), second (another folder, no .git) $($_.Second)" }) |
+            Out-File -Encoding utf8 -FilePath out/tray/REPRODUCIBLE.txt
+          if (-not $same) { throw "the second build differs from the first: the exe is not reproducible" }
       - name: Read back the target framework and the PE type (Windows PowerShell 5.1, .NET Framework)
         shell: powershell
         run: |
@@ -55,7 +93,7 @@ jobs:
           $pe = New-Object Reflection.PortableExecutableKinds; $machine = New-Object Reflection.ImageFileMachine
           $a.ManifestModule.GetPEKind([ref]$pe, [ref]$machine)
           $h = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLower()
-          $lines = @("exe: Pi Agent Tray.exe", "sha256: $h", "bytes: $((Get-Item -LiteralPath $exe).Length)", "target framework: $tf", "PE kind: $pe, machine: $machine", "image runtime: $($a.ImageRuntimeVersion)")
+          $lines = @("exe: Pi Agent Tray.exe", "sha256: $h", "bytes: $((Get-Item -LiteralPath $exe).Length)", "target framework: $tf", "PE kind: $pe, machine: $machine", "image runtime: $($a.ImageRuntimeVersion)", "dotnet SDK: $((& dotnet --version) -join '')")
           $lines | Tee-Object -FilePath out/tray/BUILD-INFO.txt
           if ($tf -ne '.NETFramework,Version=v4.8') { throw "unexpected target framework $tf" }
           Copy-Item windows/tray/THIRD_PARTY_NOTICES.md out/tray/
@@ -66,6 +104,7 @@ jobs:
             out/tray/Pi Agent Tray.exe
             out/tray/Pi Agent Tray.exe.config
             out/tray/BUILD-INFO.txt
+            out/tray/REPRODUCIBLE.txt
             out/tray/THIRD_PARTY_NOTICES.md
           retention-days: 14
 

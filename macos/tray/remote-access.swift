@@ -38,31 +38,11 @@ enum RemoteAccess {
     /// connecting to a network address: on macOS 15 that connection would need the Local Network permission.
     static func listening(port: String) -> Bool {
         guard Port.check(port) == nil else { return false }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
-        process.arguments = ["-nP", "-iTCP:\(port)", "-sTCP:LISTEN", "-Fn"]
-        let out = Pipe()
-        process.standardOutput = out
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
-        let buffer = LockedData()
-        let eof = DispatchSemaphore(value: 0)
-        out.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            if chunk.isEmpty { handle.readabilityHandler = nil; eof.signal(); return }
-            buffer.append(chunk)
-        }
-        let exited = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in exited.signal() }
-        do { try process.run() } catch { out.fileHandleForReading.readabilityHandler = nil; return false }
-        // At most Kit.statusTimeout: an lsof that hangs (a stale network mount) must not keep the status read waiting.
-        if exited.wait(timeout: .now() + Kit.statusTimeout) == .timedOut {
-            process.terminate()
-            _ = exited.wait(timeout: .now() + 2)
-        }
-        _ = eof.wait(timeout: .now() + 1)
-        out.fileHandleForReading.readabilityHandler = nil
-        let text = String(decoding: buffer.data, as: UTF8.self)
+        // At most Kit.statusTimeout: an lsof that hangs (a stale network mount) must not keep the status read waiting;
+        // then it is stopped with its process group (spawn.swift).
+        let result = Spawn.run("/usr/sbin/lsof", ["-nP", "-iTCP:\(port)", "-sTCP:LISTEN", "-Fn"], discardStderr: true,
+                               timeout: Kit.statusTimeout)
+        let text = String(decoding: result.output, as: UTF8.self)
         return text.split(separator: "\n").contains { line in
             line == "n*:\(port)" || line == "n0.0.0.0:\(port)" || line == "n[::]:\(port)"
         }

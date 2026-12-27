@@ -84,8 +84,10 @@ upstream: the payload copy, the server process and the self-updater
 The status (`pi-agent url`, `pi-agent status`, the port probe, `lsof`) is
 read on a queue of its own, never on the main thread: when the menu opens
 (it opens at once with the last state and changes in place), every 30 s
-and after each change, each command stopped after 5 s, so a `pi-agent`
-that hangs cannot freeze the menu. The CI hooks `--selftest`, `--snapshot`,
+and after each change, each command stopped after 5 s together with what it
+started (its own process group: SIGTERM, then SIGKILL after 2 s), so a
+`pi-agent` that hangs cannot freeze the menu or leave a hung program
+behind; while a change runs, no status read is started. The CI hooks `--selftest`, `--snapshot`,
 `--screenshot-menu` and `PI_AGENT_TRAY_CLI` stay in the shipped binary;
 docs/MACOS-MENU-BAR-APP.md ("Test hooks in the shipped app") says why that
 gives nobody more than running `pi-agent` as the same user.
@@ -148,7 +150,8 @@ refuses it there). Start at Login is the tray's own value in the user's Run
 key. `--selftest` and `--screenshots` exist for CI.
 
 **CI** (`.github/workflows/windows-tray.yml`, new): the exe built on
-`windows-latest` (target framework read back), then on `windows-2025` with
+`windows-latest` (target framework read back, built a second time from
+another folder and compared byte for byte), then on `windows-2025` with
 WSL 2 Ubuntu 24.04 and this commit's kit installed inside WSL: the
 self-test of every action and of a stop, a start and a port change made
 outside the tray, pictures of the menu and the dialogs, the running tray's
@@ -186,8 +189,13 @@ Windows. Not run: a real Windows 10 or 11 PC, the tray menu clicked by a person
 (the self-test calls the same code without the dialogs; the pictures show
 it drawn on a runner's desktop), SmartScreen, Start at Login across a real
 sign-in or restart, sleep and resume, ARM64, a real Claude Code or Codex
-login through the localhost callback. The exe is not code-signed, and
-`release.yml` does not build or attach it.
+login through the localhost OAuth callback; the repository owner decided on
+2026-12-27 that 0.2.28 ships without these tests on a real PC. The exe is
+not code-signed: the owner decided the same day that 0.2.28 ships it
+unsigned, with SmartScreen's "More info" then "Run anyway" in the docs.
+`release.yml` does not build or attach it; the exe of `windows-tray.yml`
+is reproducible (built twice, the second time from another folder without
+`.git`, the same SHA-256).
 
 The limitations recorded in the section “Known limits” of this page at tag
 v0.2.27 continue to apply. That record can be read with

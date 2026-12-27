@@ -22,6 +22,21 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
+  <!-- Reproducible: the same windows/tray and VERSION give the same exe, byte for byte, from any folder and any commit
+       with the same .NET SDK (review of the 0.2.28 candidate, minor 3: one source had built as a5edf37f... and as
+       222c33e8...). The SDK's Source Link appended the commit to the informational version (product version) and put
+       a PDB, whose id and path depend on the checkout, in the exe's debug directory. So: a deterministic compile, no
+       commit in any version, no PDB (nothing of it in the exe), and source paths mapped in case anything records one.
+       windows-tray.yml builds it twice, the second time from a copy in another folder without .git, and compares. -->
+  <PropertyGroup>
+    <Deterministic>true</Deterministic>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceLink>false</EnableSourceLink>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <PathMap>$(MSBuildProjectDirectory)=/_/windows/tray</PathMap>
+  </PropertyGroup>
   <ItemGroup>
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Drawing" />

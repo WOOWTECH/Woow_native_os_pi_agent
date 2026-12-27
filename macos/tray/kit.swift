@@ -122,7 +122,8 @@ final class Kit {
     // MARK: Running the command
 
     /// Runs `pi-agent ARGS`; `stdin` is the only way a password reaches it (never argv, never the environment).
-    /// Returns when the command ends, or after `timeout` seconds (then it is stopped).
+    /// Returns when the command ends, or after `timeout` seconds: then it is stopped with what it started (its process
+    /// group: SIGTERM, SIGKILL after Spawn.grace), so a hung launchctl or curl under it does not stay behind.
     @discardableResult
     func run(_ args: [String], stdin: Data? = nil, timeout: TimeInterval = 60, purpose: String = "action") -> KitCall {
         guard let cli else {
@@ -130,54 +131,13 @@ final class Kit {
             record(call, purpose: purpose, ms: 0)
             return call
         }
-        let process = Process()
-        process.executableURL = cli
-        process.arguments = args
-        process.environment = childEnvironment
-        process.currentDirectoryURL = FileManager.default.fileExists(atPath: home.path) ? home : URL(fileURLWithPath: "/")
-        let out = Pipe()
-        process.standardOutput = out
-        process.standardError = out
-        let input = Pipe()
-        process.standardInput = stdin == nil ? FileHandle.nullDevice : input
-
-        let buffer = LockedData()
-        let eof = DispatchSemaphore(value: 0)
-        out.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            if chunk.isEmpty {
-                handle.readabilityHandler = nil
-                eof.signal()
-                return
-            }
-            buffer.append(chunk)
-        }
-        let exited = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in exited.signal() }
         let started = Date()
-        do { try process.run() } catch {
-            out.fileHandleForReading.readabilityHandler = nil
-            let call = KitCall(args: args, status: 126, output: error.localizedDescription)
-            record(call, purpose: purpose, ms: 0)
-            return call
-        }
-        if let stdin {
-            try? input.fileHandleForWriting.write(contentsOf: stdin)
-            try? input.fileHandleForWriting.close()
-        }
-        var timedOut = false
-        if exited.wait(timeout: .now() + timeout) == .timedOut {
-            timedOut = true
-            process.terminate()
-            _ = exited.wait(timeout: .now() + 5)
-        }
-        // A program the command started in the background may keep the pipe open: two seconds, then what came.
-        _ = eof.wait(timeout: .now() + 2)
-        out.fileHandleForReading.readabilityHandler = nil
-        var text = String(decoding: buffer.data, as: UTF8.self)
-        if timedOut { text += "\n(stopped after \(Int(timeout)) seconds)" }
-        let status: Int32 = timedOut ? 124 : process.terminationStatus
-        let call = KitCall(args: args, status: status, output: text)
+        // Its own process group: after `timeout` the command and everything it started are stopped (spawn.swift).
+        let result = Spawn.run(cli.path, args, environment: childEnvironment, directory: home.path, stdin: stdin,
+                               timeout: timeout)
+        var text = String(decoding: result.output, as: UTF8.self)
+        if result.timedOut { text += "\n(stopped after \(Int(timeout)) seconds)" }
+        let call = KitCall(args: args, status: result.status, output: text)
         record(call, purpose: purpose, ms: Int(Date().timeIntervalSince(started) * 1000))
         return call
     }

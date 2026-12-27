@@ -28,7 +28,9 @@ controls of the kit's own service: every item runs the install's own
 `pi-agent` command, and neither app starts a Pi Web of its own. Both are
 forks of upstream Pi Web's desktop apps (MIT) without their self-updaters;
 the update check opens the kit's release page and never downloads. Neither
-is code-signed yet. Inside the install only `pi-agent` changes (on macOS,
+is code-signed yet: on Windows, SmartScreen says "Unknown publisher" the
+first time (More info → Run anyway; see [`docs/WSL2.md`](docs/WSL2.md)), and
+the tray has not been tried on a real Windows PC. Inside the install only `pi-agent` changes (on macOS,
 `pi-agent restart` now waits for launchd between stop and start); Pi Web
 0.25.0, the plugins, the AI 帳號 patch and the desktop controls are those of
 0.2.27. See the [release notes](docs/RELEASE-PREPARATION.md#0228).
@@ -51,7 +53,7 @@ is code-signed yet. Inside the install only `pi-agent` changes (on macOS,
 - Mac 選單列多了一個 π（Pi Agent.app）：看 Pi Web 狀態、打開、重新啟動、換連接埠、允許其他裝置存取（預設關）、檢查更新（只告訴你，不自動下載）；結束選單不會停掉 Pi Web。
 - Windows 多了「Pi Agent 托盤」：開著它，WSL 裡的 Linux 和 Pi Web 就會一直開著；可以打開 Pi Web、重新啟動／停止／啟動、換連接埠、檢查更新、設定登入時啟動托盤；WSL2 上不提供其他裝置連線。
 - 兩個都只是遙控器，所有動作都交給既有的 `pi-agent` 指令；Mac 上 `pi-agent restart` 修好了「停止後馬上啟動會失敗」的問題。
-- 都還沒有簽章；GitHub 的 Mac 和 Windows 機器上自動測過每個項目，真機還要有人點過一次。
+- 都還沒有簽章；Windows 第一次開托盤會跳 SmartScreen「不明的發行者」，按「其他資訊」→「仍要執行」。GitHub 的 Mac 和 Windows 機器上自動測過每個項目；Mac 真機還要有人點過一次，Windows 真機 0.2.28 不測。
 
 **0.2.27 removes the warning that Pi Web showed in every new conversation**:
 "Host-provided extension packages must be declared in peerDependencies with a

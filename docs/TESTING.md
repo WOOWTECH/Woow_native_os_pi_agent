@@ -130,6 +130,29 @@ nothing too); the probe's picture is now `probe-window.png`, removed after each 
 record are listed in pull request 44. Not run: a Mac or a Windows PC of a person, signed
 builds of either app.
 
+**The minors of the candidate's non-author review** (on `b277df4`, fixed after it):
+
+- minor 1: a status command that ran out of time was stopped alone, and what it had started (a `launchctl` or `curl`
+  that hangs) could outlive it. `Kit.run` and the `lsof` of `RemoteAccess.listening` now start the command in a process
+  group of its own (`macos/tray/spawn.swift`, `posix_spawn` with `POSIX_SPAWN_SETPGROUP`; Foundation's `Process` cannot
+  choose the group); after the time limit the group gets SIGTERM and, after a 2 s grace, SIGKILL. In
+  `tests/macos-tray.sh` section 4 the hung stand-in's `url` and `status` each first start two `sleep`s, one deaf to
+  SIGTERM; a new check requires all four gone after the snapshot (before the fix all four stayed). The same logic
+  simulated on Linux (a process group, SIGTERM, grace, SIGKILL against the stand-in's hang branch): the child deaf to
+  SIGTERM is alive after the grace and gone after SIGKILL.
+- minor 2: while a change runs, the 30 s timer and opening the menu start no status read (the change reads the state
+  itself when its command is done).
+- minor 3: the tray exe was not reproducible (the same `windows/` built as `a5edf37f...` on `b277df4` and `222c33e8...`
+  on `521e69a`): the SDK's Source Link put the commit into the product version and a checkout-dependent PDB id into the
+  exe. `PiAgentTray.csproj` now compiles deterministically with no commit in any version, no PDB and mapped paths;
+  `windows-tray.yml` builds the exe again from a copy in another folder without `.git`, fails when the bytes differ,
+  checks that the product version is exactly `VERSION`, and writes both SHA-256 to the job summary and
+  `REPRODUCIBLE.txt`.
+- docs: 0.2.28 ships the tray unsigned (the repository owner's decision of 2026-12-27), with SmartScreen's More info →
+  Run anyway in WSL2.md, the release notes and the README; a real Windows PC is not tested for 0.2.28 and the items are
+  listed (SmartScreen, Start at Login across a sign-in, a restart, sleep and resume, ARM64, the localhost OAuth
+  callback).
+
 ## 0.2.27: Agent Connect 0.1.34-antigravity.0 and Omnigent plugin 0.3.51-antigravity.0 (no dependency warning in Pi Web)
 
 On one Linux x64 host (a container on a shared machine: Node 22, `umask 022`, a temporary `HOME` and `TMPDIR`, no

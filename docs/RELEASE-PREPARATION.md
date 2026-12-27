@@ -19,7 +19,10 @@ Omnigent 0.23.0 and Node 22.23.4 are those of 0.2.27.
   server process and the self-updater (with the `replaceItemAt` swap) removed. English and Taiwan Chinese. The status
   (`pi-agent url`, `pi-agent status`, the port probe, `lsof`) is read off the main thread when the menu opens, every
   30 s and after each change, each command stopped after 5 s: a `pi-agent` that hangs cannot freeze the menu (review
-  of pull request 42). `--selftest`, `--snapshot`, `--screenshot-menu` and `PI_AGENT_TRAY_CLI` stay in the shipped
+  of pull request 42). The app starts each command in a process group of its own (`spawn.swift`, `posix_spawn`); when
+  one runs out of time the whole group gets SIGTERM and, 2 s later, SIGKILL, so a `launchctl` or `curl` that hangs
+  under it does not outlive it; while a change runs, the 30 s timer and opening the menu read nothing (the change reads
+  the state when it is done) (review of the candidate, minors 1 and 2). `--selftest`, `--snapshot`, `--screenshot-menu` and `PI_AGENT_TRAY_CLI` stay in the shipped
   binary; why that is safe is in MACOS-MENU-BAR-APP.md ("Test hooks in the shipped app").
 - **`scripts/build-macos-tray.sh`** (new) and **`scripts/build-macos-pkg.sh`**: the app built with `swiftc` into
   `/Applications`, not relocatable, signed with `--sign-app` with tmux; tmux and the app's binary are the only Mach-O files.
@@ -57,7 +60,12 @@ Omnigent 0.23.0 and Node 22.23.4 are those of 0.2.27.
     English and Traditional Chinese (Taiwan), `--distro` / `--user` (saved), `--selftest` and `--screenshots` for CI.
   - Removed from upstream's app: the bundled Node and Pi Web, owning the server process, the DPAPI remote-access
     password and the network switch, the download of upstream's zip.
-- **`.github/workflows/windows-tray.yml` (new)**: builds the exe on `windows-latest` (target framework read back) and
+  - **Unsigned in 0.2.28** (the repository owner's decision of 2026-12-27): SmartScreen says "Unknown publisher" the
+    first time; More info → Run anyway ([WSL2.md](WSL2.md)). **Reproducible**: a deterministic compile with no commit
+    in the product version and no PDB, so the same source gives the same exe from any folder or commit (one source had
+    built as `a5edf37f...` and `222c33e8...`; review of the candidate, minor 3).
+- **`.github/workflows/windows-tray.yml` (new)**: builds the exe on `windows-latest` (target framework read back; built
+  again from a copy in another folder without `.git` and compared byte for byte, both SHA-256 in the job summary) and
   drives it on `windows-2025` with WSL 2 Ubuntu 24.04 against this commit's kit installed inside WSL: the self-test of
   every action, pictures of the menu and dialogs, the keepalive (control without the tray, held with it, back after
   `wsl --shutdown`, released when the tray is killed), a second tray, and two new chats from a Windows browser at the
@@ -85,14 +93,17 @@ Omnigent 0.23.0 and Node 22.23.4 are those of 0.2.27.
   with the classification `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and the review files frozen again, after the
   non-author review of the candidate head that carries both apps. Keep the existing review and CI requirements. The tag
   must have the same tree as the reviewed and tested pull request head.
-- Decide how the tray is published: `release.yml` does not build or attach `Pi Agent Tray.exe` yet. Either attach the
-  unsigned exe built by `windows-tray.yml` (SmartScreen warns), or sign it first with the existing Windows signing flow
-  (eSigner, `WOOW TECH CO., LTD.`) and attach the signed one.
+- The tray ships unsigned (the repository owner's decision of 2026-12-27). `release.yml` does not build or attach
+  `Pi Agent Tray.exe`: attach the exe of the `pi-agent-tray` artifact of `windows-tray.yml` on the tagged head, with
+  the SHA-256 of that job's summary (both builds the same) in the release notes, and say in them how to get past
+  SmartScreen (More info → Run anyway, [WSL2.md](WSL2.md)). Signing with the existing flow (eSigner,
+  `WOOW TECH CO., LTD.`) is for a later release.
 - The release workflow builds the three Pi Web artifacts again for 0.2.28 (receipts naming 0.2.28).
 - A person clicks every menu item once on a real Mac (arm64; Intel if one is online) and takes screenshots for the
   acceptance page; signing the app with a Developer ID and notarizing a pkg that contains it happen on the signing Mac.
-- A real Windows 10 or 11 PC: the tray icon and menu clicked by a person, SmartScreen, Start at Login across a sign-in
-  and a restart, sleep and resume, and a Claude Code or Codex login through the localhost callback.
+- A real Windows 10 or 11 PC is **not tested for 0.2.28** (the repository owner's decision of 2026-12-27); the release
+  notes say so: the tray icon and menu clicked by a person, SmartScreen, Start at Login across a sign-in, a restart,
+  sleep and resume, ARM64, and a Claude Code or Codex login through the OAuth callback on localhost.
 
 ## 0.2.27
 

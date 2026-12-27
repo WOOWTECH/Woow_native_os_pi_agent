@@ -214,6 +214,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// once. Asked again while a read runs, it waits for that read; DONE runs on the main thread after it is shown.
     func refreshInBackground(then done: (() -> Void)? = nil) {
         dispatchPrecondition(condition: .onQueue(.main))
+        // While a change runs (busy), the 30 s timer and opening the menu read nothing: the change reads the state
+        // itself when its command is done (change()), and a read in between would only run `pi-agent url` and
+        // `pi-agent status` beside the change's command for a state it is about to replace (review minor 2).
+        if busy && done == nil { return }
         if let done { refreshWaiters.append(done) }
         guard !refreshing else { return }
         refreshing = true
