@@ -117,8 +117,13 @@ second head (`b7e5c67`) had macOS `Full installer / x64` (run `52085568424`) fai
 runs `52062880777` and `52065109472` of pull request 43: "line 186: .../pipe: Interrupted system call", then "8: Bad
 file descriptor" for the three "stderr on a pipe that nobody reads" checks. Its reader of the FIFO exited at once, and
 on macOS that child's SIGCHLD could interrupt the open for writing, so fd 8 was never opened. The reader now stays until
-that open is done and is then stopped; locally 47 of 47 four times. The runs of the head after this record are listed in
-pull request 44. Not run: a Mac or a Windows PC of a person, signed
+that open is done and is then stopped; locally 47 of 47 four times. On the third head (`01db953`, run `52087146087`)
+`cli-wrappers.sh` passed on x64; `Full installer / x64` failed in the `paseo` stage on `npm error network read
+ETIMEDOUT` (the runner's network), and both "Menu bar app" jobs failed only the new check: the window probe
+(`screencapture -l` of Safari's window) gave no picture in 90 s, while the full-screen screenshot taken after that wait
+shows Pi Web drawn (sidebar, Get Started). The probe now reads Safari's window region from a full-screen capture, the
+way the other screenshots are taken, through an RGBA buffer of known layout, and records why when it cannot. The runs of
+the head after this record are listed in pull request 44. Not run: a Mac or a Windows PC of a person, signed
 builds of either app.
 
 ## 0.2.27: Agent Connect 0.1.34-antigravity.0 and Omnigent plugin 0.3.51-antigravity.0 (no dependency warning in Pi Web)

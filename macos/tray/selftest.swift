@@ -16,6 +16,7 @@
 // for Updates, Open at Login on and off, then Quit, after the report is written.
 
 import AppKit
+import ImageIO
 
 final class SelfTest {
     let out: URL
@@ -137,18 +138,22 @@ final class SelfTest {
             let seen = Self.waitForBrowserWindow(titled: "Pi Web", seconds: 90)
             var detail = seen.detail
             var drawn = 0.0
-            if let number = seen.number {
+            if let bounds = seen.bounds {
                 var shares: [Double] = []
                 let until = Date().addingTimeInterval(90)
                 repeat {
-                    if let share = Self.drawnShare(windowNumber: number, scratch: dir) {
-                        shares.append((share * 1000).rounded() / 1000)
+                    var problem = ""
+                    let share = Self.drawnShare(window: bounds, scratch: dir, problem: &problem)
+                    shares.append(share.map { ($0 * 1000).rounded() / 1000 } ?? -1)
+                    if !problem.isEmpty { detail["probeProblem"] = problem }
+                    if let share {
                         drawn = share
                         if share >= Self.drawnThreshold { break }
                     }
                     Thread.sleep(forTimeInterval: 2)
                 } while Date() < until
                 detail["drawnShares"] = shares
+                detail["bounds"] = [bounds.minX, bounds.minY, bounds.width, bounds.height].map { Int($0) }
             }
             report["browserAfterOpen"] = detail
             check("a browser window shows the Pi Web page, drawn, before the screenshot (its title, then not a blank page)",
@@ -315,7 +320,7 @@ final class SelfTest {
 
     /// Waits until an on-screen window's title contains TEXT: the page's title, which a browser shows only after it
     /// loaded the page. Returns that window's owner and title, or nil with what was on screen at the end.
-    static func waitForBrowserWindow(titled text: String, seconds: Double) -> (title: String?, number: Int?, detail: [String: Any]) {
+    static func waitForBrowserWindow(titled text: String, seconds: Double) -> (title: String?, bounds: CGRect?, detail: [String: Any]) {
         let began = Date()
         var names: [String] = []
         while true {
@@ -327,8 +332,11 @@ final class SelfTest {
                 let name = w[kCGWindowName as String] as? String ?? ""
                 if !name.isEmpty { names.append("\(owner): \(name)") }
                 if name.contains(text) && owner != appName {
-                    let number = w[kCGWindowNumber as String] as? Int
-                    return (name, number, ["owner": owner, "title": name, "seconds": Int(Date().timeIntervalSince(began))])
+                    var bounds: CGRect?
+                    if let d = w[kCGWindowBounds as String] as? NSDictionary {
+                        bounds = CGRect(dictionaryRepresentation: d as CFDictionary)
+                    }
+                    return (name, bounds, ["owner": owner, "title": name, "seconds": Int(Date().timeIntervalSince(began))])
                 }
             }
             if Date().timeIntervalSince(began) > seconds { break }
@@ -341,30 +349,49 @@ final class SelfTest {
     /// A blank page still loading is white there (run 52081337009: the title was Pi Web's, the page still blank).
     static let drawnThreshold = 0.05
 
-    /// The share of sampled pixels of window NUMBER, below its top fifth (the toolbar), that are not white; nil when
-    /// the window cannot be captured. The picture is taken with screencapture -l into SCRATCH and removed.
-    static func drawnShare(windowNumber: Int, scratch: URL) -> Double? {
+    /// The share of sampled pixels inside the window's BOUNDS (global points, top-left origin, as CGWindowList gives
+    /// them), below its top fifth (the toolbar), that are not white; nil, with the reason in PROBLEM, when the screen
+    /// cannot be captured or read. The picture of the screen is taken as the other screenshots are (screencapture -x)
+    /// into SCRATCH, drawn into an 8-bit RGBA buffer of known layout, and removed.
+    static func drawnShare(window bounds: CGRect, scratch: URL, problem: inout String) -> Double? {
         let file = scratch.appendingPathComponent(".window-probe.png")
         defer { try? FileManager.default.removeItem(at: file) }
-        guard tool("/usr/sbin/screencapture", ["-x", "-o", "-l", String(windowNumber), file.path]) == 0,
-              let data = try? Data(contentsOf: file), let rep = NSBitmapImageRep(data: data)
-        else { return nil }
-        let width = rep.pixelsWide, height = rep.pixelsHigh
-        guard width > 0, height > 0 else { return nil }
+        let rc = tool("/usr/sbin/screencapture", ["-x", file.path])
+        guard rc == 0, let data = try? Data(contentsOf: file) else { problem = "screencapture exit \(rc)"; return nil }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { problem = "not an image"; return nil }
+        let width = image.width, height = image.height
+        let screen = CGDisplayBounds(CGMainDisplayID())
+        guard width > 0, height > 0, screen.width > 0 else { problem = "empty image or screen"; return nil }
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { problem = "no bitmap context"; return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let raw = context.data else { problem = "no bitmap data"; return nil }
+        let pixels = raw.bindMemory(to: UInt8.self, capacity: width * height * 4)
+        let scale = CGFloat(width) / screen.width
+        let left = max(0, Int((bounds.minX - screen.minX) * scale)), right = min(width, Int((bounds.maxX - screen.minX) * scale))
+        let top = max(0, Int((bounds.minY - screen.minY + bounds.height / 5) * scale))
+        let bottom = min(height, Int((bounds.maxY - screen.minY) * scale))
+        guard left < right, top < bottom else { problem = "window outside the screen (scale \(scale))"; return nil }
+        // The buffer's first row is the top of the picture (CGContext draws the image upright into memory top-down).
         var sampled = 0, inked = 0
-        var y = height / 5
-        while y < height {
-            var x = 0
-            while x < width {
-                if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), c.alphaComponent >= 0.5 {
+        var y = top
+        while y < bottom {
+            var x = left
+            while x < right {
+                let i = (y * width + x) * 4
+                if pixels[i + 3] >= 128 {
                     sampled += 1
-                    if min(c.redComponent, c.greenComponent, c.blueComponent) < 0.99 { inked += 1 }
+                    if min(pixels[i], pixels[i + 1], pixels[i + 2]) < 252 { inked += 1 }
                 }
                 x += 6
             }
             y += 6
         }
-        return sampled > 0 ? Double(inked) / Double(sampled) : nil
+        guard sampled > 0 else { problem = "no opaque pixel in the window"; return nil }
+        return Double(inked) / Double(sampled)
     }
 
     static func mode(_ path: String) -> String {
