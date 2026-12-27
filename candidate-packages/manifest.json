@@ -16,10 +16,10 @@
       "runtimeLockSha256": "650ff47586d46437f4c838fbd43af5b9c1b262109b1123ef0905ca5d3c3509d3"
     },
     {
-      "file": "woowtech-pi-omnigent-plugin-0.3.51-antigravity.0.tgz",
-      "sha256": "91230ff0f675ad1ca4769561c160edb6fb641dfe5b2e7edf330939523a95c195",
-      "status": "Bundled with the native kit and built from the component commit named in sourceCommit. The commit must be in that repository's main history before the kit is tagged; this one is on main: the squash merge of WOOWTECH/pi-omnigent-plugin#49. AI-written and not reviewed by a person. Component not released separately.",
-      "sourceCommit": "d0a69190d89388526d18142b1af119bdf73528de"
+      "file": "woowtech-pi-omnigent-plugin-0.3.52-antigravity.0.tgz",
+      "sha256": "50547cf936ffceb3b1cc7eec6b8abc565b624e0e9439e027c0b9d2e53a4fca63",
+      "status": "TEST ONLY, not for merge: packed (git archive + npm pack --ignore-scripts, umask 022) from the head of draft WOOWTECH/pi-omnigent-plugin#51, which is not on main. AI-written and not reviewed by a person.",
+      "sourceCommit": "bb4202f2ae9bb45a552d1f67c73a66f30ec4ccde"
     }
   ]
 }
