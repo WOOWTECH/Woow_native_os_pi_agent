@@ -16,7 +16,11 @@ Omnigent 0.23.0 and Node 22.23.4 are those of 0.2.27.
 
 - **`macos/tray/*.swift`** (new), forked from upstream pi-web's `packaging/macos/launcher` at v0.25.0 (MIT, notice in
   `macos/tray/THIRD_PARTY_NOTICES`): a control of the install's launchd agent through `pi-agent`; the payload copy, the
-  server process and the self-updater (with the `replaceItemAt` swap) removed. English and Taiwan Chinese.
+  server process and the self-updater (with the `replaceItemAt` swap) removed. English and Taiwan Chinese. The status
+  (`pi-agent url`, `pi-agent status`, the port probe, `lsof`) is read off the main thread when the menu opens, every
+  30 s and after each change, each command stopped after 5 s: a `pi-agent` that hangs cannot freeze the menu (review
+  of pull request 42). `--selftest`, `--snapshot`, `--screenshot-menu` and `PI_AGENT_TRAY_CLI` stay in the shipped
+  binary; why that is safe is in MACOS-MENU-BAR-APP.md ("Test hooks in the shipped app").
 - **`scripts/build-macos-tray.sh`** (new) and **`scripts/build-macos-pkg.sh`**: the app built with `swiftc` into
   `/Applications`, not relocatable, signed with `--sign-app` with tmux; tmux and the app's binary are the only Mach-O files.
   Building a pkg now needs `swiftc` (Xcode Command Line Tools) on the build Mac.
@@ -24,9 +28,14 @@ Omnigent 0.23.0 and Node 22.23.4 are those of 0.2.27.
   `launchctl print gui/UID/LABEL` no longer knows the job). `launchctl bootout` can return before launchd has removed the
   job; the bootstrap right after failed with "Bootstrap failed: 5: Input/output error" and Pi Web stayed stopped (CI run
   52060241707, the menu's Restart; every `--restart` of `pi-agent port` and `pi-agent remote` goes through it). A stop of
-  a job that is not loaded no longer ends the restart. `pi-agent autostart` on macOS names the app.
-- **Tests**: `tests/macos-tray.sh`, `tests/macos-tray-live.sh`, the job "Menu bar app" of `macos-installer.yml` (arm64,
-  x64), `tests/build-macos-pkg.sh`. See [TESTING.md](TESTING.md#0228).
+  a job that is not loaded no longer ends the restart. `pi-agent autostart` on macOS names the app. **`pi-agent status`
+  on macOS** prints only the `launchctl list` line whose label is exactly the install's (a prefix match also printed
+  `io.woowtech.pi-agent.session-home` and the app's `application.io.woowtech.pi-agent.menu.*` lines instead of "not
+  loaded").
+- **Tests**: `tests/macos-tray.sh` (also a hung `pi-agent`), `tests/macos-tray-live.sh`, `tests/macos-launchd-restart.sh`
+  (restart on the ephemeral launchd path, where "Bootstrap failed: 5" was seen), the job "Menu bar app" of
+  `macos-installer.yml` (arm64, x64), `tests/build-macos-pkg.sh`, section J of `tests/desktop-controls.sh` (status and
+  both restart paths against a stand-in launchctl). See [TESTING.md](TESTING.md#0228).
 
 **Windows (WSL2): `Pi Agent Tray.exe`**
 

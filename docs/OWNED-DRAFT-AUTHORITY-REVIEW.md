@@ -22,7 +22,9 @@ authority test of the review page fails on purpose.
 pull request: the macOS menu bar app (pull request 42) and the Windows tray
 (pull request 43). This page describes both, combined on one head (the
 0.2.28 candidate); the two pull requests stay open as history until 0.2.28
-ships.
+ships. On that head the minor findings of the non-author review of the
+macOS part were fixed (below); the candidate needs a non-author review of
+its own before the owner's acceptance.
 
 ## Scope and release requirements
 
@@ -79,6 +81,14 @@ upstream: the payload copy, the server process and the self-updater
 (including the `replaceItemAt` swap in `main.swift`). Start at login is
 `SMAppService.mainApp`, for the app only. Bundle identifier
 `io.woowtech.pi-agent.menu`, macOS 13 or later, English and Taiwan Chinese.
+The status (`pi-agent url`, `pi-agent status`, the port probe, `lsof`) is
+read on a queue of its own, never on the main thread: when the menu opens
+(it opens at once with the last state and changes in place), every 30 s
+and after each change, each command stopped after 5 s, so a `pi-agent`
+that hangs cannot freeze the menu. The CI hooks `--selftest`, `--snapshot`,
+`--screenshot-menu` and `PI_AGENT_TRAY_CLI` stay in the shipped binary;
+docs/MACOS-MENU-BAR-APP.md ("Test hooks in the shipped app") says why that
+gives nobody more than running `pi-agent` as the same user.
 
 **Build and package**: `scripts/build-macos-tray.sh` (new) builds the app
 with `swiftc` and an ad-hoc signature. `scripts/build-macos-pkg.sh` builds
@@ -92,20 +102,29 @@ then starts. Before, a bootstrap right after `launchctl bootout` failed
 with "Bootstrap failed: 5: Input/output error" and Pi Web stayed stopped
 (found by the menu's Restart in CI); every `--restart` of `pi-agent port`
 and `pi-agent remote` goes through it. The macOS answer of `pi-agent
-autostart` names the app.
+autostart` names the app. `pi-agent status` on macOS prints only the
+`launchctl list` line whose label is exactly the install's (a prefix match
+also printed `io.woowtech.pi-agent.session-home` and the app's
+`application.io.woowtech.pi-agent.menu.*` lines instead of "not loaded").
 
 **Tests.** `tests/macos-tray.sh` (new): the strings tables, the absence of
 upstream's updater and server code, and the app against a stand-in
 `pi-agent` (the exact commands of each menu item, the password on stdin
-only, the environment not handed on, one instance). `tests/macos-tray-live.sh`
-(new) and the job "Menu bar app" of `macos-installer.yml`, arm64 and x64:
-the app in `/Applications` against a real install of the checkout, every
-menu item through its `--selftest` with the commands written down outside
-the app, Pi Web over 127.0.0.1 and from the network side, menu
-screenshots, Quit leaves Pi Web running, then two new chats in Pi Web
-without the dependency warning (`.github/e2e-newchat`, copied from the
-0.2.27 acceptance draft). `tests/build-macos-pkg.sh` checks the app in the
-pkg. See `docs/TESTING.md` for the checks of this tree.
+only, the environment not handed on, one instance, a `pi-agent` whose
+`url` and `status` hang). `tests/macos-launchd-restart.sh` (new): `pi-agent
+restart` on the ephemeral launchd path (bootstrap / bootout, where
+"Bootstrap failed: 5" was seen). `tests/macos-tray-live.sh` (new) and the
+job "Menu bar app" of `macos-installer.yml`, arm64 and x64: the app in
+`/Applications` against a real install of the checkout, every menu item
+through its `--selftest` with the commands written down outside the app,
+the menu opened without waiting on the main thread, Pi Web over 127.0.0.1
+and from the network side, menu screenshots and one after Open Pi Web once
+the browser shows the page, Quit leaves Pi Web running, then two new chats
+in Pi Web without the dependency warning (`.github/e2e-newchat`, copied
+from the 0.2.27 acceptance draft). Section J of `tests/desktop-controls.sh`
+checks `pi-agent status` and both restart paths against a stand-in
+launchctl; `tests/build-macos-pkg.sh` checks the app in the pkg. See
+`docs/TESTING.md` for the checks of this tree.
 
 ### Windows (WSL2): Pi Agent Tray.exe
 

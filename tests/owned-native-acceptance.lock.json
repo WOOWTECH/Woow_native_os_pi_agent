@@ -270,10 +270,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent",
-      "bytes": 25052,
+      "bytes": 25479,
       "mode": 493,
-      "sha256": "8823edf0476ab7bc5b63423de395c1a5e9de72efd62ad15fb84ad48e1f9e54ac",
-      "gitBlob": "79dafcf139d7a87df5ffcfd380d6af082d227330"
+      "sha256": "34c36120b7c8bb6a16065914a200ed797a38ed7ccd86fb6803b824fa18842399",
+      "gitBlob": "f69d2fe5b5b8405ab734fb396df3b9ec9026beb3"
     },
     {
       "path": "rootfs/bin/pi-agent-adopt-logins",

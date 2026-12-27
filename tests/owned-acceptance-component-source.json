@@ -10,12 +10,12 @@
       "sha256": "694e183a638bc1bd57da024c91173cbcc487918dad77bc9be9aa8342b71dd3d3"
     },
     {
-      "bytes": 16388,
-      "gitBlob": "a6df03616d11647fd535c8fb15326a574080921c",
+      "bytes": 17123,
+      "gitBlob": "1640445f74e5f1a34e0c0f212c5f786c3799ef54",
       "gitMode": "100644",
       "mode": 420,
       "path": ".github/workflows/macos-installer.yml",
-      "sha256": "193d01d615c66d718d5318cc36f5cff09b3929d81f8e229c807db1fe63bc68b6"
+      "sha256": "8c3716b8af7a68d3a3b35822dbb333c9bade107857b081037482cae70f86858d"
     },
     {
       "bytes": 3768,
@@ -42,12 +42,12 @@
       "sha256": "5f7a7f123557346ae2e375e30838af73a3dc04b1c7ca756bf8a190550ff79f77"
     },
     {
-      "bytes": 8632,
-      "gitBlob": "98ea0c6e5b85f7f38663de715147262fa6ca8ccb",
+      "bytes": 13137,
+      "gitBlob": "cd73476fdd775acdfeebd0a65275d9649374db6d",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/OWNED-DRAFT-AUTHORITY-REVIEW.md",
-      "sha256": "58da0f36d46c5c71641bad5dce414f2960713d4a3f59cb35cfe665f9532b5529"
+      "sha256": "a8b1af04cee2ad00bbb089093722d13ffdbde2bf3c7604126f57102b3dd6a07c"
     },
     {
       "bytes": 36825,
@@ -66,12 +66,12 @@
       "sha256": "1c783b5a64e9161eff9f012f2522fec08b067301be888f4900d9d4590fc4e9cb"
     },
     {
-      "bytes": 430893,
-      "gitBlob": "23b3a0406da792b582d6aea50ecd36cf1a25ccd3",
+      "bytes": 440213,
+      "gitBlob": "faf45bc02e4f19ca8f38cf7722ec5af1c9252328",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/TESTING.md",
-      "sha256": "6e7cbc45ef3d29a7763220202e384fa57fda83555a2c7f0f329476f460bb0211"
+      "sha256": "9bcc49ac3b865907593778c458a0efe180a1cc208b51c2797c47cf6f6ae41791"
     },
     {
       "bytes": 3491,
@@ -99,11 +99,11 @@
     },
     {
       "bytes": 45130,
-      "gitBlob": "b2aec6e7ffd0d58138173d69b49848ffedddadbc",
+      "gitBlob": "54c13048f9148d047a302e99bd34d0997f9e41fa",
       "gitMode": "100644",
       "mode": 420,
       "path": "scripts/owned-ubuntu-acceptance-ci.py",
-      "sha256": "6cf096d52bc7562451c2c189ef90e0349ef67ef9f6d5f46ad9c8226414623f0e"
+      "sha256": "347486e255cc253093a22e79c4de5e64de1199ee09f3f8919137b77a68cafc73"
     },
     {
       "bytes": 21273,
@@ -203,11 +203,11 @@
     },
     {
       "bytes": 67428,
-      "gitBlob": "8e03efbe94fb7d068616b521e8f962e9a9a15c80",
+      "gitBlob": "2e95932a4a07bc6c7ef5bb89aa27cad91f61f612",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/owned_native_acceptance.py",
-      "sha256": "a1db9775a645f7a7551d768cd174792ede2ee472d8b4eb3b3750a57b4a4f1042"
+      "sha256": "fdfb3c5ea618b2eccd7ddf929e6cab9bd0e888b2aed93662ac8894661f5acb93"
     },
     {
       "bytes": 47284,
@@ -370,5 +370,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "45cc9c6c1041269c6553236cbb240d67dbafd1078cb9bf0bce7cd7d493714970"
+  "sourceRowsSha256": "43be774a6c39448da8e00eb53f01bf4f65e6616ebe6b39e21c80d9a8fc4a9ceb"
 }

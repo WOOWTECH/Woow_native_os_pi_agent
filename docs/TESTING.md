@@ -67,6 +67,42 @@ the driver moved), then check mode: nothing to change.
 Not run: a real Windows 10 or 11 PC, the menu clicked by a person, SmartScreen, Start at Login across a real sign-in or
 restart, sleep and resume, ARM64, a Claude Code or Codex login through the localhost callback, a signed exe.
 
+### The combined candidate (branch `release/0.2.28-candidate`)
+
+Pull request 42 (head `40ed4a7`) and pull request 43 (head `521e69a`) merged onto `main` (`0dc4914`) with merge commits,
+the conflicts of `VERSION`, this file, the release notes, the review page, `README.md` and the pin chain resolved by
+hand, then the minors of the non-author review of pull request 42 fixed:
+
+- the menu reads the status off the main thread (when it opens, every 30 s, after each change; 5 s per command, `lsof`
+  too), so a `pi-agent` that hangs cannot freeze it; `tests/macos-tray.sh` adds a stand-in whose `url` and `status`
+  hang (the menu opens in under 500 ms on the main thread while the read runs; both commands stopped after 5 s), and
+  `--selftest` opens the menu five times, each under 500 ms;
+- `pi-agent status` on macOS matches the label exactly (section J of `tests/desktop-controls.sh`);
+- `pi-agent restart` on the ephemeral launchd path in CI too (`tests/macos-launchd-restart.sh`, three restarts, a step
+  of the job "Menu bar app"), besides the user's path that the app's own restarts take; section J checks both paths
+  against a stand-in launchctl that keeps a booted-out job for a moment;
+- the screenshot after Open Pi Web is taken only once a browser window's title is Pi Web's;
+- docs/MACOS-MENU-BAR-APP.md says why the test hooks stay in the shipped app and why that is safe.
+
+Locally (the Linux x64 container, every suite alone under the memory, time, process and file-size guard; on the
+candidate with its pin chain):
+
+| What | Result |
+|---|---|
+| `bash tests/desktop-controls.sh` | 107 passed (section J: 6 new), 1 SKIP (no `desktop-file-validate`) |
+| section J against the `pi-agent` of v0.2.27 (negative control) | 5 of its 6 checks fail: the session-home and menu bar app lines printed by `status` (loaded and not), restart without the wait on both paths, the failed bootout ending the restart |
+| `bash tests/macos-tray.sh` (Linux: source checks only) | 7 passed, the app part skipped (needs macOS) |
+| `python3 -B tests/test_owned_ci_authority.py` | 80 run: 1 fail on purpose (the review page has no owner acceptance for 0.2.28) and 1 error from the guard (`test_artifact_512_mib_cap_rejects_sparse_oversize_before_read`, `EFBIG` under the 300 MiB file limit), as for 0.2.27 |
+| `python3 -B tests/test_owned_native_acceptance.py` · `cli-wrappers.sh` · `omnigent-pin-consistency.sh` · `installer-rerun.sh` · `test_release_packages.py` | 46 OK · 47 · 13 · 30 (1 SKIP, no uv 0.12.10) · 7 OK |
+
+**The owned-acceptance pin chain.** `regen.py installer --write` (70 installer rows; against the merged lock only
+`rootfs/bin/pi-agent` moved), `regen.py chain --classification DRAFT_SOURCE_ONLY --write` (38 component rows), then
+check mode: nothing to change.
+
+The CI runs of the candidate (macOS installer with the menu bar app on arm64 and x64, the Windows tray with WSL2,
+deployment-ci, owned Ubuntu, the new chats) are listed in its pull request. Not run: a Mac or a Windows PC of a person,
+signed builds of either app.
+
 ## 0.2.27: Agent Connect 0.1.34-antigravity.0 and Omnigent plugin 0.3.51-antigravity.0 (no dependency warning in Pi Web)
 
 On one Linux x64 host (a container on a shared machine: Node 22, `umask 022`, a temporary `HOME` and `TMPDIR`, no
