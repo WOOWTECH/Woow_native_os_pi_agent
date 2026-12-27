@@ -130,6 +130,9 @@ for os in linux wsl macos; do
     *) WHY="$(ls -la "$CPA/bin" 2>&1)"; check "$os: no tray" test ! -e "$CPA/bin/pi-agent-tray" ;;
   esac
 done
+PT="$W/partial-tree"; mkdir -p "$PT"; cp -R "$HERE/install.sh" "$HERE/lib" "$HERE/rootfs" "$PT/"; CPA="$W/wire-partial"; mkdir -p "$CPA/bin"
+env -i HOME="$H" USER=nobody PATH="/usr/bin:/bin" PI_AGENT_HOME="$CPA" /bin/bash -c 'source "$1/install.sh"; OS=linux; wire_linux_tray' _ "$PT" > "$W/wire-partial.log" 2>&1; rc=$?
+WHY="rc=$rc $(cat "$W/wire-partial.log")"; check "a source tree without linux/tray (a test's partial copy): the wire step skips the tray, exit 0" test "$rc" = 0 -a ! -e "$CPA/bin/pi-agent-tray"
 WHY="$(grep -n 'wire_linux_tray' "$HERE/install.sh")"; check "stage_wire calls wire_linux_tray" bash -c 'sed -n "/^stage_wire() {/,/^}/p" "$1" | grep -q "^  wire_linux_tray$"' _ "$HERE/install.sh"
 for f in pi-agent-tray.png pi-agent-tray-update.png; do
   WHY="$(od -An -tx1 -N24 "$HERE/linux/tray/$f" 2>&1)"; check "linux/tray/$f is a 48x48 RGBA PNG" bash -c 'python3 -c "import struct,sys; d=open(sys.argv[1],\"rb\").read(33); assert d[:8]==b\"\\x89PNG\\r\\n\\x1a\\n\" and d[12:16]==b\"IHDR\"; w,h,bits,ct=struct.unpack(\">IIBB\",d[16:26]); assert (w,h,bits,ct)==(48,48,8,6)" "$1"' _ "$HERE/linux/tray/$f"

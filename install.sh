@@ -996,6 +996,8 @@ wire_retire_stale_logins() {
 # nothing here installs a package or fails the install.
 wire_linux_tray() {
   [ "$OS" = linux ] || return 0
+  # Like the scripts of the wire loop, skipped when the source tree lacks it (a partial tree of a test).
+  [ -f "$HERE/linux/tray/pi-agent-tray" ] || return 0
   mkdir -p "$PI_AGENT_HOME/share/pi-agent"
   install -m 0755 "$HERE/linux/tray/pi-agent-tray" "$PA_BIN_DIR/pi-agent-tray"
   local f

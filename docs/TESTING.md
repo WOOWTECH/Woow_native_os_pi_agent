@@ -164,7 +164,8 @@ suite alone under the memory, time, process and file-size guard; everything else
 | What | Result |
 |---|---|
 | `python3 -B tests/test_ubuntu_tray.py` (the words and Taiwan terms, ports, passwords, systemd states and the status line, `update-check` JSON, the socket tables, the command's environment without `PI_WEB_PASSWORD`/`PI_WEB_HOSTNAME`/`PI_WEB_PORT`/`PI_CODING_AGENT_DIR`, which install, the stand-in rule, a timed-out command stopped with its process group and nothing else, `open` left running, every menu item against a stand-in `pi-agent` in the `--selftest` order with exactly its commands, a hung `pi-agent`, busy, cancelled dialogs, a readable answers file refused, the update badge, Quit, the lock) | 31 OK |
-| `bash tests/ubuntu-tray.sh` (A: the above; B: `pi-agent desktop` and `pi-agent tray login` with the tray in the install; C: the wire stage on linux / wsl / macos, the icons and their generator; D: skipped here, no GTK) | 33 passed, 4 SKIP (no `desktop-file-validate`), D skipped |
+| `bash tests/ubuntu-tray.sh` (A: the above; B: `pi-agent desktop` and `pi-agent tray login` with the tray in the install; C: the wire stage on linux / wsl / macos and from a partial source tree, the icons and their generator; D: skipped here, no GTK) | 34 passed, 4 SKIP (no `desktop-file-validate`), D skipped |
+| `bash tests/pi-web-start-rotation.sh` (its `install.sh wire` runs from a copy of `install.sh`, `lib` and `rootfs` only) | 99 passed |
 | `bash tests/desktop-controls.sh` (the 0.2.26 controls with the changed `pi-agent`) | 107 passed, 1 SKIP (no `desktop-file-validate`) |
 | `python3 -B tests/test_owned_native_acceptance.py` (installer inputs 73: the three files of `linux/tray/`) | 46 OK |
 | `python3 -B tests/test_owned_ci_authority.py` | 80 run: 1 fail on purpose (the review page has no owner acceptance for 0.2.28) and 1 error from the guard (`test_artifact_512_mib_cap_rejects_sparse_oversize_before_read`, `EFBIG` under the 300 MiB file limit), as before |
@@ -191,6 +192,12 @@ started), `probe-*.png`.
 --add linux/tray/pi-agent-tray-update.png --write` from the candidate's lock (73 rows; `install.sh` and
 `rootfs/bin/pi-agent` moved), `regen.py chain --classification DRAFT_SOURCE_ONLY --write` (38 component rows), then check
 mode: nothing to change. The pull request runs every workflow again on its head.
+
+On the pull request's first head (`4e59f30`): Ubuntu tray run `52166588842` green on both runners (offline 44, self-test
+40, D-Bus 51, new chats PASS; the evidence of this record); deployment-ci `52166588854` failed in
+`tests/pi-web-start-rotation.sh` (3 checks): its `install.sh wire` runs from a partial copy without `linux/`, and the new
+wire step stopped on the missing tray. `wire_linux_tray` now skips a tree without it, as the wire loop skips a missing
+script (a new check in `tests/ubuntu-tray.sh`); the head after it runs every workflow again.
 
 Not run: a person clicking the tray on a real Ubuntu Desktop (GNOME Shell with Ubuntu's AppIndicator extension; CI uses
 xfce4-panel, which reads the same StatusNotifierItem and dbusmenu interfaces), a Wayland session, KDE Plasma, the daily
