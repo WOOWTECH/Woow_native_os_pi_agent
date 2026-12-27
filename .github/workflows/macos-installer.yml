@@ -164,7 +164,8 @@ jobs:
   # /Applications next to Pi Agent.command: every menu item through the app's --selftest with the commands written down
   # outside the app, Pi Web checked over 127.0.0.1 and from the network side while access from other devices is on and
   # after it is off, screenshots of the menu, Quit leaves Pi Web running, one instance, and at the end two new chats in
-  # Pi Web with no dependency warning (.github/e2e-newchat, the scripts of the 0.2.27 acceptance draft, copied).
+  # Pi Web with no dependency warning (.github/e2e-newchat, the scripts of the 0.2.27 acceptance draft, copied). Before
+  # the app, pi-agent restart on the ephemeral launchd path (tests/macos-launchd-restart.sh).
   tray:
     name: Menu bar app / ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
@@ -214,13 +215,21 @@ jobs:
           sudo install -m 755 scripts/macos/Pi-Agent.command "/Applications/Pi Agent.command"
           codesign --verify --strict --verbose=2 "/Applications/Pi Agent.app" 2>&1 | tee "$EVID/codesign.txt"
           ls -la /Applications | grep -i 'pi agent' | tee "$EVID/applications.txt"
-      - name: Mock model, Pi pointed at it, the kept install started again under launchd (load -w)
+      - name: The kept install (paths and launchd label for the next steps)
         run: |
           keep="$RUNNER_TEMP/native-mac-install.json"
           install="$(node -p 'require(process.argv[1]).install' "$keep")"; account="$(node -p 'require(process.argv[1]).account' "$keep")"
           scratch="$(node -p 'require(process.argv[1]).scratch' "$keep")"
           plist="$(ls "$account"/Library/LaunchAgents/*.plist | head -n 1)"; label="$(basename "$plist" .plist)"
           { echo "INSTALL=$install"; echo "ACCOUNT=$account"; echo "SCRATCH=$scratch"; echo "LABEL=$label"; } >> "$GITHUB_ENV"
+      # The path on which "Bootstrap failed: 5" was seen (run 52060241707): the installer test's ephemeral bootstrap and
+      # bootout. pi-agent restart must bring Pi Web back every time; the job is booted out again at the end.
+      - name: pi-agent restart on the ephemeral launchd path (bootstrap / bootout)
+        timeout-minutes: 20
+        run: bash tests/macos-launchd-restart.sh 3 2>&1 | tee "$EVID/restart-ephemeral.log"; exit "${PIPESTATUS[0]}"
+      - name: Mock model, Pi pointed at it, the kept install started again under launchd (load -w)
+        run: |
+          install="$INSTALL"; account="$ACCOUNT"; scratch="$SCRATCH"; label="$LABEL"
           nohup node .github/e2e-newchat/mock-openai.mjs 18080 127.0.0.1 "$EVID/mock-requests.log" >/dev/null 2>&1 < /dev/null &
           node .github/e2e-newchat/seed-mock.mjs "$install/data" | tee "$EVID/seed.json"
           # As a user's install runs (launchctl load -w), not the installer test's ephemeral bootstrap: the menu's restarts

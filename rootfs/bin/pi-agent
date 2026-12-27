@@ -402,7 +402,12 @@ case "${1:-}" in
       "$0" start
     else "$0" stop; "$0" start; fi ;;
   status)
-    if is_mac; then launchctl list | grep "$PLIST" || echo "not loaded"
+    # On a Mac the line of `launchctl list` whose label is exactly this install's: a prefix match also printed
+    # io.woowtech.pi-agent.session-home and the menu bar app's application.io.woowtech.pi-agent.menu.* lines, so it
+    # printed those instead of "not loaded" when Pi Web's own job was not loaded (0.2.28).
+    if is_mac; then
+      line="$(launchctl list 2>/dev/null | awk -v l="$PLIST" '$3 == l' || true)"
+      if [ -n "$line" ]; then printf '%s\n' "$line"; else echo "not loaded"; fi
     else sd status "$UNIT" --no-pager || echo "not running under systemd"; fi ;;
   logs|log)
     if sd --version >/dev/null 2>&1; then journalctl --user -u "$UNIT" -f 2>/dev/null || tail -f "$PI_AGENT_HOME/logs/pi-web.log"

@@ -26,6 +26,11 @@
 #   H  autostart: systemctl --user enable/disable pi-web.service and the linger state; a reinstall keeps autostart off,
 #      a first install enables it
 #   I  session-home's curl gets the password on stdin, never on its command line
+#   J  on a Mac (stand-in uname and launchctl, 0.2.28): `pi-agent status` prints only the line of this install's label
+#      (not io.woowtech.pi-agent.session-home or the menu bar app's application.* line), else "not loaded"; `pi-agent
+#      restart` waits until launchd no longer knows the job before it starts it again, on the user's path (unload /
+#      load -w) and on the ephemeral one (bootout / bootstrap, where "Bootstrap failed: 5" was seen), and a stop of a
+#      job that is not loaded does not end it
 #
 #   tests/desktop-controls.sh
 #
@@ -431,6 +436,54 @@ rm -f "$PA/remote-access"
 env -i HOME="$H" PATH="$BASE_PATH" PI_AGENT_HOME="$PA" bash -c '. "$1"; pa_set_web_curl -s http://127.0.0.1:1/api/home < /dev/null' _ "$PA/bin/pi-agent-settings.sh"
 WHY="args=$(cat "$W/curl.args")"; check "...and with remote off a plain curl" bash -c '! grep -q -- "-K" "$1"' _ "$W/curl.args"
 rm -f "$FAKE/curl"
+
+echo "== J. pi-agent status and restart on a Mac (stand-in uname and launchctl)"
+MJ="$W/macj"; mkdir -p "$MJ"
+printf '#!/bin/bash\n[ "${1:-}" = -s ] && { echo Darwin; exit 0; }\nexec %s "$@"\n' "$(command -v uname)" > "$MJ/uname"; chmod 755 "$MJ/uname"
+# launchd as files: launchd.loaded holds the loaded label; after a bootout or unload launchd still knows the job for three
+# more `print`s (launchd.linger), and a bootstrap or load in that time fails as launchd's did in CI run 52060241707.
+cat > "$MJ/launchctl" <<LAUNCHCTL
+#!/bin/bash
+echo "\$*" >> "$W/launchctl.calls"
+linger="\$(cat "$W/launchd.linger" 2>/dev/null || echo 0)"
+case "\$1" in
+  list) printf 'PID\tStatus\tLabel\n501\t0\tio.woowtech.pi-agent.session-home\n502\t0\tapplication.io.woowtech.pi-agent.menu.1234.5678\n'
+        if [ -f "$W/launchd.loaded" ]; then printf '4242\t0\t%s\n' "\$(cat "$W/launchd.loaded")"; fi ;;
+  print) if [ -f "$W/launchd.loaded" ]; then exit 0; fi
+         if [ "\$linger" -gt 0 ]; then echo \$((linger - 1)) > "$W/launchd.linger"; exit 0; fi
+         exit 113 ;;
+  bootstrap|load)
+         if [ "\$linger" -gt 0 ]; then echo "Bootstrap failed: 5: Input/output error" >&2; exit 5; fi
+         echo io.woowtech.pi-agent > "$W/launchd.loaded" ;;
+  bootout|unload)
+         if [ ! -f "$W/launchd.loaded" ]; then echo "Boot-out failed: 3: No such process" >&2; exit 3; fi
+         rm -f "$W/launchd.loaded"; echo 3 > "$W/launchd.linger" ;;
+esac
+LAUNCHCTL
+chmod 755 "$MJ/launchctl"
+mac() { PATH_OVERRIDE="$MJ:$BASE_PATH" pa "$@"; }
+rm -f "$W/launchd.loaded" "$W/launchd.linger"
+out="$(mac status 2>&1)"
+WHY="$out"; check "status with Pi Web's job not loaded: \"not loaded\", not the session-home or menu bar app lines" test "$out" = "not loaded"
+echo io.woowtech.pi-agent > "$W/launchd.loaded"
+out="$(mac status 2>&1)"
+WHY="$out"; check "status with the job loaded: only its own line" test "$out" = "$(printf '4242\t0\tio.woowtech.pi-agent')"
+: > "$W/launchctl.calls"
+out="$(mac restart 2>&1)"; rc=$?
+calls="$(grep -v '^list' "$W/launchctl.calls" | awk '{print $1}' | tr '\n' ' ')"
+WHY="rc=$rc $out; calls: $calls"; check "restart, the user's path: unload, waits while launchd still knows the job, then load -w; loaded again" \
+  bash -c '[ "$1" = 0 ] && [ "$2" = "unload print print print print load " ] && [ -f "$3" ] && ! printf "%s" "$4" | grep -q "failed"' _ "$rc" "$calls" "$W/launchd.loaded" "$out"
+: > "$W/launchctl.calls"
+out="$(EXTRA_ENV=PI_AGENT_LAUNCHD_EPHEMERAL=1 mac restart 2>&1)"; rc=$?
+calls="$(grep -v '^list' "$W/launchctl.calls" | awk '{print $1}' | tr '\n' ' ')"
+WHY="rc=$rc $out; calls: $calls"; check "restart, the ephemeral path: bootout, waits, then bootstrap; no \"Bootstrap failed: 5\"; loaded again" \
+  bash -c '[ "$1" = 0 ] && [ "$2" = "bootout print print print print bootstrap " ] && [ -f "$3" ] && ! printf "%s" "$4" | grep -q "Bootstrap failed"' _ "$rc" "$calls" "$W/launchd.loaded" "$out"
+out="$( (EXTRA_ENV=PI_AGENT_LAUNCHD_EPHEMERAL=1 mac stop; EXTRA_ENV=PI_AGENT_LAUNCHD_EPHEMERAL=1 mac start) 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "...the stand-in has launchd's race: stop then start at once (the order before 0.2.28) fails with \"Bootstrap failed: 5\"" \
+  bash -c '[ "$1" != 0 ] && printf "%s" "$2" | grep -q "Bootstrap failed: 5" && [ ! -f "$3" ]' _ "$rc" "$out" "$W/launchd.loaded"
+echo 0 > "$W/launchd.linger"; rm -f "$W/launchd.loaded"
+out="$(EXTRA_ENV=PI_AGENT_LAUNCHD_EPHEMERAL=1 mac restart 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "restart with no job loaded: the failed bootout does not end it, Pi Web's job is started" bash -c '[ "$1" = 0 ] && [ -f "$2" ]' _ "$rc" "$W/launchd.loaded"
 
 echo
 printf 'desktop controls: %s passed, %s failed\n' "$pass" "$fail"
