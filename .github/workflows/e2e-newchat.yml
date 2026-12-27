@@ -145,8 +145,8 @@ jobs:
       - name: Pi Web logs and the verdict
         run: |
           journalctl --user -u pi-web --no-pager -o short-iso 2>&1 | sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' > "$EVID/pi-web-journal.log" || true
-          for f in "$HOME/.local/share/pi-agent/logs/"*.log; do [ -f "$f" ] && sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' "$f" > "$EVID/log-$(basename "$f")"; done
-          logs="$EVID/pi-web-journal.log$(for f in "$EVID"/log-*.log; do [ -f "$f" ] && printf ',%s' "$f"; done)"
+          for f in "$HOME/.local/share/pi-agent/logs/"*.log; do if [ -f "$f" ]; then sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' "$f" > "$EVID/log-$(basename "$f")"; fi; done
+          logs="$EVID/pi-web-journal.log$(for f in "$EVID"/log-*.log; do if [ -f "$f" ]; then printf ',%s' "$f"; fi; done)"
           node harness/.github/e2e-newchat/verdict.mjs --out "$EVID" --expect-warning "${{ matrix.expect_warning }}" --logs "$logs" --cli "$EVID/cli" \
             --cli-expect "desktop-status=0,desktop-install=0,desktop-file-validate=0,port=0,remote-status=0,update-check=0,status=0,launcher=0,launcher-window=0"
       - name: Evidence (screenshots, receipts, redacted logs)
@@ -239,8 +239,8 @@ jobs:
           node harness/.github/e2e-newchat/newchat.mjs --url "$PIWEB_URL" --out "$EVID" --label "macos-15-${{ matrix.arch }}" || echo "driver exit $?"
       - name: Pi Web logs and the verdict
         run: |
-          for f in "$INSTALL/logs/"*.log; do [ -f "$f" ] && sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' "$f" > "$EVID/log-$(basename "$f")"; done
-          logs="$(for f in "$EVID"/log-*.log; do [ -f "$f" ] && printf '%s,' "$f"; done)"
+          for f in "$INSTALL/logs/"*.log; do if [ -f "$f" ]; then sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' "$f" > "$EVID/log-$(basename "$f")"; fi; done
+          logs="$(for f in "$EVID"/log-*.log; do if [ -f "$f" ]; then printf '%s,' "$f"; fi; done)"
           node harness/.github/e2e-newchat/verdict.mjs --out "$EVID" --expect-warning 0 --logs "${logs%,}" --cli "$EVID/cli" \
             --cli-expect "port=0,remote-status=0,update-check=0"
       - name: Stop the launchd job and remove the kept install
@@ -379,7 +379,7 @@ jobs:
           E=/mnt/c/e2e/evidence; H="$HOME/.local/share/pi-agent"
           export XDG_RUNTIME_DIR="/run/user/$(id -u)" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
           journalctl --user -u pi-web --no-pager -o short-iso 2>&1 | sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' > "$E/pi-web-journal.log" || true
-          for f in "$H/logs/"*.log; do [ -f "$f" ] && sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' "$f" > "$E/log-$(basename "$f")"; done
+          for f in "$H/logs/"*.log; do if [ -f "$f" ]; then sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' "$f" > "$E/log-$(basename "$f")"; fi; done
           cp "$HOME/mock-requests.log" "$E/mock-requests.log" 2>/dev/null || true
           ls -la "$E"
       - name: Verdict
