@@ -103,7 +103,7 @@ Opening the tray a second time opens Pi Web and leaves the running tray alone (o
 
 WSL stops a distribution a short time after the last Windows program that uses it ends; systemd services inside it,
 Pi Web's among them, do not count (on the GitHub Windows runner the idle distribution stopped after about
-@@IDLE_SECONDS@@ seconds). So the tray holds one `wsl.exe -d <distro> --exec /usr/bin/sleep infinity`. That process sits
+16 seconds). So the tray holds one `wsl.exe -d <distro> --exec /usr/bin/sleep infinity`. That process sits
 in a Windows Job Object with "kill on close" that only the tray holds: whether the tray quits, crashes or is ended in
 Task Manager, Windows ends that `wsl.exe`, and the distribution is no longer held. If it ends while the tray runs
 (`wsl --shutdown`, for one), the tray starts it again after 5 seconds, waiting up to 60 seconds while it keeps ending
@@ -116,7 +116,7 @@ Without the tray, keep a WSL terminal open while you use Pi Web, or start Pi Web
 
 | Situation | What happens / what to do |
 |---|---|
-| `wsl --shutdown` (or WSL updated itself) | The tray's keepalive ends; the tray starts it again within seconds, which starts the distribution; systemd (linger) starts `pi-web.service`. Pi Web answers again without touching the tray (on the GitHub runner: running again after @@SHUTDOWN_BACK@@ s, Pi Web answering @@SHUTDOWN_WEB@@ s later). Without the tray: open Ubuntu once, or run any `wsl -d <distro>` command |
+| `wsl --shutdown` (or WSL updated itself) | The tray's keepalive ends; the tray starts it again within seconds, which starts the distribution; systemd (linger) starts `pi-web.service`. Pi Web answers again without touching the tray (on the GitHub runner: running again after 7 s, Pi Web answering 10 s later). Without the tray: open Ubuntu once, or run any `wsl -d <distro>` command |
 | Windows restarted | With **Start Tray at Login** on, the tray starts at sign-in (`--login`: it opens no page), starts the distribution, and Pi Web comes up. Otherwise start the tray yourself. Not verified on a real restart (a GitHub runner cannot restart) |
 | Pi Web does not come back | **Show Pi Web Log**; then in Ubuntu `pi-agent status` and `pi-agent doctor`. `Linger=no` (`loginctl show-user "$USER" -p Linger`) means systemd starts Pi Web only while you have a terminal open: `sudo loginctl enable-linger "$USER"` |
 | "Pi Agent is not installed in …" | the tray found no `~/.local/share/pi-agent/bin/pi-agent` for that distribution and user: install Pi Agent there, or start the tray with the right `--distro` / `--user` |

@@ -16,8 +16,6 @@ name: Windows tray (WSL2)
 on:
   pull_request:
   workflow_dispatch:
-  push:
-    branches: [feat/windows-tray-wsl2-0228]  # iteration before the draft PR; removed before it opens
 permissions:
   contents: read
 env:
