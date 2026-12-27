@@ -82,3 +82,25 @@ function Save-Screen {
 function Get-WslClients {
     @(Get-CimInstance Win32_Process -Filter "Name = 'wsl.exe'" | Select-Object ProcessId, ParentProcessId, CommandLine)
 }
+
+# pi-agent ARGS inside WSL as the test user, in a wsl.exe of its own (as a WSL terminal would, not through the tray).
+# ~/pa.sh (written by the workflow) sets the user's systemd bus and runs the kit's pi-agent.
+function Invoke-PiAgent {
+    $out = & wsl.exe -d $Distro -u piuser --exec /home/piuser/pa.sh @args 2>&1
+    $code = $LASTEXITCODE
+    Write-Host "pi-agent $($args -join ' '): exit $code"
+    $out | ForEach-Object { Write-Host "  $_" }
+    return $code
+}
+
+# Seconds until the tray's state file passes $Test, or -1 after $Seconds.
+function Wait-TrayState {
+    param([string]$Dir, [scriptblock]$Test, [int]$Seconds)
+    $t0 = Get-Date
+    while (((Get-Date) - $t0).TotalSeconds -lt $Seconds) {
+        $st = Read-TrayState $Dir
+        if ($st -and (& $Test $st)) { return [int]((Get-Date) - $t0).TotalSeconds }
+        Start-Sleep -Seconds 2
+    }
+    return -1
+}

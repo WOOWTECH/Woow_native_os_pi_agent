@@ -332,36 +332,51 @@ namespace PiAgentTray
             watcher.Start();
         }
 
+        /// The wsl.exe is created suspended, put in the job, and only then resumed: there is no moment in which the tray
+        /// could end and leave a wsl.exe outside the job holding the distribution. It gets a hidden console of its own and
+        /// inherits no handle of the tray (sleep prints nothing; its exit code is logged by Watch).
         void Spawn()
         {
             var exe = Wsl.Exe;
-            var line = new StringBuilder();
-            foreach (var a in kit.KeepaliveArgs()) { if (line.Length > 0) line.Append(' '); line.Append(Wsl.Quote(a)); }
-            var info = new ProcessStartInfo(exe, line.ToString())
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
+            if (exe == null) throw new Win32Exception(2, "wsl.exe not found");
+            var line = new StringBuilder(Wsl.Quote(exe));
+            foreach (var a in kit.KeepaliveArgs()) { line.Append(' '); line.Append(Wsl.Quote(a)); }
             lock (gate)
             {
                 if (stopping) return;
-                var process = new Process { StartInfo = info };
-                process.Start();
-                process.StandardInput.Close();
-                // Nothing is printed by sleep; read anyway, so a message from wsl.exe cannot fill a pipe.
-                process.OutputDataReceived += (s, e) => { if (e.Data != null) log("[keepalive] " + e.Data); };
-                process.ErrorDataReceived += (s, e) => { if (e.Data != null) log("[keepalive] " + e.Data); };
-                process.BeginOutputReadLine();
-                process.BeginErrorReadLine();
-                if (JobOk && !Native.AssignProcessToJobObject(job, process.Handle))
-                    log("[tray] AssignProcessToJobObject failed (Windows error " + Marshal.GetLastWin32Error()
-                        + "): the keepalive outlives the tray if the tray ends without Quit");
+                var si = new Native.STARTUPINFO { cb = Marshal.SizeOf(typeof(Native.STARTUPINFO)) };
+                Native.PROCESS_INFORMATION pi;
+                if (!Native.CreateProcess(exe, line, IntPtr.Zero, IntPtr.Zero, false,
+                        Native.CREATE_SUSPENDED | Native.CREATE_NO_WINDOW, IntPtr.Zero, null, ref si, out pi))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                Process process = null;
+                var joined = false;
+                try
+                {
+                    joined = JobOk && Native.AssignProcessToJobObject(job, pi.hProcess);
+                    if (JobOk && !joined)
+                        log("[tray] AssignProcessToJobObject failed (Windows error " + Marshal.GetLastWin32Error()
+                            + "): the keepalive outlives the tray if the tray ends without Quit");
+                    process = Process.GetProcessById(pi.dwProcessId);
+                    var handle = process.Handle;  // Process keeps its own handle from now on: ExitCode stays readable
+                    if (handle == IntPtr.Zero || Native.ResumeThread(pi.hThread) == uint.MaxValue)
+                        throw new Win32Exception(Marshal.GetLastWin32Error());
+                }
+                catch (Exception e) when (e is Win32Exception || e is ArgumentException || e is InvalidOperationException)
+                {
+                    Native.TerminateProcess(pi.hProcess, 1);
+                    if (process != null) process.Dispose();
+                    throw new Win32Exception("the keepalive could not be started: " + e.Message);
+                }
+                finally
+                {
+                    Native.CloseHandle(pi.hThread);
+                    Native.CloseHandle(pi.hProcess);
+                }
                 current = process;
                 Starts++;
-                log("[keepalive] wsl.exe pid " + process.Id + " holds " + kit.Distro + " (start " + Starts + ")");
+                log("[keepalive] wsl.exe pid " + process.Id + " holds " + kit.Distro + " (start " + Starts + ", in the job before it ran: "
+                    + joined + ")");
             }
             var started = Started;
             if (started != null) started();

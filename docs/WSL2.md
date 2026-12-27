@@ -21,7 +21,10 @@ releases. Pi Agent Tray owns no server. It ships together with the macOS menu-ba
 - 托盤選單：打開 Pi Web、重新啟動／停止／啟動 Pi Web、顯示 Pi Web 紀錄、換連接埠、登入時啟動托盤、檢查更新、結束。
   每一項都是去叫 WSL 裡的 `pi-agent` 指令做，所以規則跟終端機裡一樣。
 - **「允許其他裝置連線」在 WSL2 上不提供**：托盤只會說明原因，不會打開。
-- 執行過 `wsl --shutdown` 之後，托盤會自己把 Linux 再叫起來，Pi Web 也會跟著回來，不用重開托盤。
+- 執行過 `wsl --shutdown` 之後，托盤會自己把 Linux 再叫起來，Pi Web 也會跟著回來，不用重開托盤
+  （就算用過 `pi-agent autostart off`，托盤也會幫你執行 `pi-agent start`）。
+- 選單上的狀態和連接埠每 30 秒、打開選單時、按「打開 Pi Web」前都會重新確認，所以你在終端機裡停掉 Pi Web 或換了連接埠，
+  托盤也會跟上。
 - 托盤**不會自己下載或安裝更新**：「檢查更新」只告訴你有沒有新版，更新要在 WSL 裡照版本頁面重跑安裝程式。
 - 目前的 `Pi Agent Tray.exe` 還沒有程式碼簽章，第一次執行 Windows 可能會跳 SmartScreen（按「其他資訊 → 仍要執行」）。
 
@@ -86,7 +89,7 @@ Left-click the icon to open Pi Web. Right-click for the menu:
 | Item | What it does |
 |---|---|
 | Open Pi Web | the Windows default browser at `http://localhost:<port>` (else `http://127.0.0.1:<port>`, whichever answers) |
-| Pi Web is running: … | the address, and whether Pi Web answers from Windows |
+| Pi Web is running: … | the address, and whether Pi Web answers from Windows; read again every 30 seconds, when the menu opens and before Open Pi Web, so a `pi-agent stop` or `pi-agent port` in a WSL terminal (or a crash) shows within that time |
 | Restart Pi Web | asks first (running conversations end), then `pi-agent restart` |
 | Stop Pi Web / Start Pi Web | `pi-agent stop` / `pi-agent start` |
 | Show Pi Web Log | the last 400 lines of `journalctl --user -u pi-web`, copied to `%LOCALAPPDATA%\Pi Agent Tray\pi-web.log` and opened in Notepad |
@@ -103,8 +106,9 @@ Opening the tray a second time opens Pi Web and leaves the running tray alone (o
 
 WSL stops a distribution a short time after the last Windows program that uses it ends; systemd services inside it,
 Pi Web's among them, do not count (on the GitHub Windows runner the idle distribution stopped after about
-16 seconds). So the tray holds one `wsl.exe -d <distro> --exec /usr/bin/sleep infinity`. That process sits
-in a Windows Job Object with "kill on close" that only the tray holds: whether the tray quits, crashes or is ended in
+15 seconds). So the tray holds one `wsl.exe -d <distro> --exec /usr/bin/sleep infinity`. That process sits
+in a Windows Job Object with "kill on close" that only the tray holds (it is created suspended and joins the job before
+it runs, so there is no moment in which it could be left outside): whether the tray quits, crashes or is ended in
 Task Manager, Windows ends that `wsl.exe`, and the distribution is no longer held. If it ends while the tray runs
 (`wsl --shutdown`, for one), the tray starts it again after 5 seconds, waiting up to 60 seconds while it keeps ending
 at once. The tray also takes the `Local\PiAgentWslKeepalive-<distro>` mutex, so the `keepalive.ps1` of the WSL2 preview
@@ -116,10 +120,11 @@ Without the tray, keep a WSL terminal open while you use Pi Web, or start Pi Web
 
 | Situation | What happens / what to do |
 |---|---|
-| `wsl --shutdown` (or WSL updated itself) | The tray's keepalive ends; the tray starts it again within seconds, which starts the distribution; systemd (linger) starts `pi-web.service`. Pi Web answers again without touching the tray (on the GitHub runner: running again after 7 s, Pi Web answering 10 s later). Without the tray: open Ubuntu once, or run any `wsl -d <distro>` command |
+| `wsl --shutdown` (or WSL updated itself) | The tray's keepalive ends; the tray starts it again within seconds, which starts the distribution; systemd (linger) starts `pi-web.service` when autostart is on, and when it is off (`pi-agent autostart off`) the tray runs `pi-agent start` once it sees Pi Web does not come back. Either way Pi Web answers again without touching the tray (on the GitHub runner: running again after about 7 s, Pi Web answering about 9 s later with autostart on). Without the tray: open Ubuntu once, or run any `wsl -d <distro>` command, and with autostart off also `pi-agent start` |
 | Windows restarted | With **Start Tray at Login** on, the tray starts at sign-in (`--login`: it opens no page), starts the distribution, and Pi Web comes up. Otherwise start the tray yourself. Not verified on a real restart (a GitHub runner cannot restart) |
 | Pi Web does not come back | **Show Pi Web Log**; then in Ubuntu `pi-agent status` and `pi-agent doctor`. `Linger=no` (`loginctl show-user "$USER" -p Linger`) means systemd starts Pi Web only while you have a terminal open: `sudo loginctl enable-linger "$USER"` |
 | "Pi Agent is not installed in …" | the tray found no `~/.local/share/pi-agent/bin/pi-agent` for that distribution and user: install Pi Agent there, or start the tray with the right `--distro` / `--user` |
+| Pi Agent installed under a custom `PI_AGENT_HOME` | not supported by the tray: it runs `wsl.exe --exec`, which reads no shell profile, so a `PI_AGENT_HOME` set in `~/.profile` or `~/.bashrc` is not seen and the tray looks only in `~/.local/share/pi-agent`. Install Pi Agent at the default place to use the tray |
 | Port taken | the tray refuses a port that Windows already uses or reserves; `pi-agent port` refuses one that Linux uses, and suggests a free one |
 
 ## Logging in to Claude Code and Codex (OAuth callbacks on localhost)
@@ -174,10 +179,12 @@ future work on that line.
 
 On GitHub's `windows-2025` runner with WSL 2 and Ubuntu 24.04 (`.github/workflows/windows-tray.yml`), with the kit of
 the commit under test installed inside WSL as a normal user: every menu action once through `--selftest` (status, open,
-restart with a new service process, stop and start, a port change and back with the old port closed, remote access
+restart with a new service process, stop and start, a port change and back with the old port closed, a stop, a start
+and a port change made outside the tray and shown by its status read, remote access
 shown as unavailable with the kit's reason, update-check, Start at Login written, read back and removed, the log copy,
-Quit ending the keepalive); the distribution stopping by itself without the tray and staying up with it; recovery after
-`wsl --shutdown`; a second tray only opening the page; the keepalive ending and the distribution stopping after the
+Quit ending the keepalive); the distribution stopping by itself without the tray and staying up with it; the running
+tray's 30-second status read following a stop and a port change made in WSL; recovery after `wsl --shutdown` with
+autostart off (the tray starts Pi Web); a second tray only opening the page; the keepalive ending and the distribution stopping after the
 tray was killed; and a browser on Windows opening Pi Web at the tray's address, with two new chats answered by a local
 mock model and no dependency warning.
 

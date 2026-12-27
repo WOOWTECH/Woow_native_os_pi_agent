@@ -5,10 +5,12 @@
 #   wsl2    windows-2025 + WSL 2 Ubuntu 24.04 (Vampire/setup-wsl): the kit of this commit installed inside WSL as a
 #           normal user, then the tray against it:
 #           - --selftest: every menu action once without dialogs (status, open, restart, stop, start, port change and
-#             back, remote access shown as unavailable, update-check, Start at Login, show log, quit);
-#           - keepalive: without the tray WSL stops the distribution (control); with the tray it stays Running; after
-#             wsl --shutdown the tray holds it again and Pi Web answers again; a second tray only opens the page; when
-#             the tray is killed, Windows ends its keepalive (Job Object) and the distribution is no longer held;
+#             back, a stop / start / port change made outside the tray and seen by its status read, remote access shown
+#             as unavailable, update-check, Start at Login, show log, quit);
+#           - keepalive: without the tray WSL stops the distribution (control); with the tray it stays Running; the
+#             running tray's 30 s status read follows a stop and a port change made in WSL; after wsl --shutdown with
+#             autostart off the tray holds it again and starts Pi Web; a second tray only opens the page; when the tray
+#             is killed, Windows ends its keepalive (Job Object) and the distribution is no longer held;
 #           - a browser on Windows opens Pi Web at the tray's address and two new chats get a reply with no dependency
 #             warning (the scripts of the e2e new-chat acceptance, .github/e2e-newchat, copied unchanged).
 # Evidence (reports, timeline, logs, screenshots) is uploaded as the tray-wsl2 artifact.
@@ -70,6 +72,8 @@ jobs:
   wsl2:
     name: Tray on Windows + WSL2 Ubuntu 24.04
     needs: build
+    # Pinned rather than windows-latest (the same image today): the keepalive timings and the WSL behaviour measured
+    # here belong to one image, and a later move of windows-latest should change them only with a commit that says so.
     runs-on: windows-2025
     timeout-minutes: 150
     steps:
@@ -150,6 +154,11 @@ jobs:
           E=/mnt/c/e2e/evidence; H="$HOME/.local/share/pi-agent"; N="$H/node/bin/node"
           export XDG_RUNTIME_DIR="/run/user/$(id -u)" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
           cp /mnt/c/e2e/harness/*.mjs "$HOME/"
+          # pi-agent for the steps that act as a WSL terminal would (Invoke-PiAgent in lib.ps1), not through the tray.
+          printf '%s\n' '#!/bin/sh' \
+            'export XDG_RUNTIME_DIR="/run/user/$(id -u)" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"' \
+            'exec "$HOME/.local/share/pi-agent/bin/pi-agent" "$@"' > "$HOME/pa.sh"
+          chmod 755 "$HOME/pa.sh"
           "$N" "$HOME/seed-mock.mjs" "$H/data" | tee "$E/seed.json"
           systemctl --user is-enabled pi-web.service | tee "$E/unit-enabled.txt"
           { echo "{"; echo "\"kitVersion\": \"$(cat "$H/VERSION" 2>/dev/null)\","
@@ -265,6 +274,35 @@ jobs:
           if ($seen.Count -eq 0) { throw "a second tray did not open Pi Web in the Windows browser" }
           "PIWEB_URL=$($st.url)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
 
+      - name: 'The running tray follows a stop and a port change made in WSL (its 30 s status read)'
+        shell: pwsh
+        run: |
+          . harness/.github/windows-tray/lib.ps1
+          $D = 'C:\e2e\tray-data'
+          $trayPid = [int](Get-Content C:\e2e\tray.pid)
+          $fail = @()
+          if ((Invoke-PiAgent stop) -ne 0) { $fail += 'pi-agent stop failed' }
+          $s = Wait-TrayState $D { param($st) -not $st.reachable } 90
+          Add-Timeline "outside: pi-agent stop in a WSL command; the tray shows Pi Web down after $s s (-1 = not within 90 s)"
+          if ($s -lt 0) { $fail += 'stop not seen' }
+          if ((Invoke-PiAgent start) -ne 0) { $fail += 'pi-agent start failed' }
+          $s = Wait-TrayState $D { param($st) $st.reachable } 150
+          Add-Timeline "outside: pi-agent start in a WSL command; the tray shows Pi Web answering after $s s"
+          if ($s -lt 0) { $fail += 'start not seen' }
+          if ((Invoke-PiAgent port 30142 '--restart') -ne 0) { $fail += 'pi-agent port 30142 failed' }
+          $s = Wait-TrayState $D { param($st) $st.reachable -and $st.url -match ':30142$' } 150
+          $st = Read-TrayState $D
+          Add-Timeline "outside: pi-agent port 30142 --restart in a WSL command; the tray's address is $($st.url) after $s s"
+          if ($s -lt 0) { $fail += 'port change not seen' }
+          Copy-Item "$D\state.json" "$E\tray-state-outside-port.json"
+          if ((Invoke-PiAgent port 30141 '--restart') -ne 0) { $fail += 'pi-agent port 30141 failed' }
+          $s = Wait-TrayState $D { param($st) $st.reachable -and $st.url -match ':30141$' } 150
+          $st = Read-TrayState $D
+          Add-Timeline "outside: pi-agent port 30141 --restart in a WSL command; the tray's address is $($st.url) after $s s; tray alive $(Test-Alive $trayPid)"
+          if ($s -lt 0) { $fail += 'port change back not seen' }
+          if ($st.url -ne $env:PIWEB_URL) { $fail += "address $($st.url) is not $env:PIWEB_URL again" }
+          if ($fail.Count -gt 0) { throw ($fail -join '; ') }
+
       - name: Mock model inside WSL (held by the tray now)
         shell: wsl-bash -u piuser {0}
         run: |
@@ -303,24 +341,34 @@ jobs:
           node harness/.github/e2e-newchat/verdict.mjs --out C:\e2e\evidence\newchat --expect-warning 0 --logs ($logs -join ',')
           exit $LASTEXITCODE
 
-      - name: 'wsl --shutdown while the tray runs: it holds WSL again and Pi Web answers again'
+      - name: 'wsl --shutdown while the tray runs (autostart off): it holds WSL again and starts Pi Web'
         shell: pwsh
         run: |
           . harness/.github/windows-tray/lib.ps1
           $trayPid = [int](Get-Content C:\e2e\tray.pid)
           $before = Read-TrayState 'C:\e2e\tray-data'
+          # Autostart off: systemd will not start Pi Web when WSL starts the distribution again, so only the tray can.
+          if ((Invoke-PiAgent autostart off) -ne 0) { throw "pi-agent autostart off failed" }
+          $logLines = @(Get-Content C:\e2e\tray-data\tray.log).Count
           & wsl.exe --shutdown
-          Add-Timeline "shutdown: wsl --shutdown done, distro $(Get-DistroState); keepalive pid was $($before.keepalivePid), starts $($before.keepaliveStarts)"
+          Add-Timeline "shutdown: autostart off, then wsl --shutdown done, distro $(Get-DistroState); keepalive pid was $($before.keepalivePid), starts $($before.keepaliveStarts)"
           $back = Wait-State 'Running' 240
           Add-Timeline "shutdown: distro Running again after $back s (the tray's keepalive started it)"
           $t0 = Get-Date; $web = $false
           while (-not $web -and ((Get-Date) - $t0).TotalSeconds -lt 240) { $web = Test-PiWeb $env:PIWEB_URL; if (-not $web) { Start-Sleep -Seconds 3 } }
-          Add-Timeline "shutdown: Pi Web answers again at $env:PIWEB_URL after $([int]((Get-Date) - $t0).TotalSeconds) s more: $web (systemd linger started the unit)"
+          Add-Timeline "shutdown: Pi Web answers again at $env:PIWEB_URL after $([int]((Get-Date) - $t0).TotalSeconds) s more: $web"
           Start-Sleep -Seconds 10
           $after = Read-TrayState 'C:\e2e\tray-data'
           Copy-Item C:\e2e\tray-data\state.json "$E\tray-state-after-shutdown.json"
+          $newLog = @(Get-Content C:\e2e\tray-data\tray.log | Select-Object -Skip $logLines)
+          $newLog | Out-File -Encoding utf8 "$E\tray-log-after-shutdown.txt"
+          $again = @($newLog | Where-Object { $_ -match 'the keepalive started again; checking Pi Web' }).Count
+          $started = @($newLog | Where-Object { $_ -match 'pi-agent start: exit 0' }).Count
+          Add-Timeline "shutdown: tray log since: keepalive started again $again, pi-agent start (exit 0) by the tray $started"
           Add-Timeline "shutdown: keepalive pid now $($after.keepalivePid), starts $($after.keepaliveStarts), in job $($after.keepaliveInJob); tray alive $(Test-Alive $trayPid)"
+          $null = Invoke-PiAgent autostart on
           if ($back -lt 0 -or -not $web -or $after.keepaliveStarts -lt 2 -or -not $after.keepaliveInJob -or -not (Test-Alive $trayPid)) { throw "no recovery after wsl --shutdown" }
+          if ($again -lt 1 -or $started -lt 1) { throw "with autostart off, Pi Web came back without the tray starting it" }
 
       - name: 'Tray killed: Windows ends its keepalive and WSL is no longer held'
         shell: pwsh

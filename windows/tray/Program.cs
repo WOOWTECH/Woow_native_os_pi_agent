@@ -6,6 +6,10 @@
 //                                             remote status, update-check, url), then it ends
 //   inside WSL: systemd --user pi-web.service, the kit's service, which the tray never runs or owns itself
 //
+// The status in the menu follows changes made outside the tray (pi-agent stop / port in a WSL terminal, a crash): it is
+// read again every 30 s, when the menu opens and before a page is opened; after each new start of the keepalive (wsl
+// --shutdown) the tray also runs pi-agent start if Pi Web does not come back by itself (pi-agent autostart off).
+//
 // Forked from upstream Pi Web's Windows launcher (packaging/windows/launcher/Program.cs, v0.25.0, 167d493, MIT,
 // (c) 2026 agegr; THIRD_PARTY_NOTICES.md). Upstream's app runs its own unpatched Pi Web with a Windows node.exe and
 // replaces it from upstream's releases; that must not happen to the kit (the Omnigent, Agent Connect and AI 帳號 parts
@@ -100,11 +104,15 @@ namespace PiAgentTray
         StreamWriter log;
         NotifyIcon tray;
         ToolStripMenuItem statusItem, restartItem, stopItem, startItem, portItem, remoteItem, loginItem, updateItem;
-        System.Windows.Forms.Timer updateTimer;
+        System.Windows.Forms.Timer updateTimer, statusTimer;
         Icon plainIcon, badgedIcon;
         UpdateInfo available;
-        volatile bool busy;
-        bool quitting;
+        // Kit calls run one at a time (work); actions counts the menu's commands queued or running (their items wait),
+        // polls the status reads queued or running (they never grey out the menu).
+        readonly object work = new object();
+        int actions, polls;
+        volatile bool quitting;
+        public const int StatusPollMs = 30000;
 
         public Kit Kit { get; private set; }
         public KeepAlive KeepAlive { get; private set; }
@@ -114,6 +122,9 @@ namespace PiAgentTray
         public bool Reachable { get; private set; }
         public string LastProblem { get; private set; }
         public ToolStripMenuItem RemoteItem { get { return remoteItem; } }
+        public string StatusText { get { return statusItem.Text; } }
+        public bool StartEnabled { get { return startItem.Enabled; } }
+        bool Busy { get { return Volatile.Read(ref actions) > 0; } }
         bool Quiet { get { return options.SelfTest != null || options.Screenshots != null; } }
         public ContextMenuStrip Menu { get { return tray == null ? null : tray.ContextMenuStrip; } }
 
@@ -173,7 +184,7 @@ namespace PiAgentTray
             keepaliveMutex = new Mutex(true, @"Local\PiAgentWslKeepalive-" + distro.Name, out created);
             if (!created) Log("[tray] a keepalive.ps1 of the WSL2 preview installer holds the distribution too; both are harmless");
             KeepAlive = new KeepAlive(Kit, Log);
-            KeepAlive.Started = WriteState;
+            KeepAlive.Started = KeepAliveStarted;
             KeepAlive.Start();
             if (!Quiet) LoginItem.Refresh();
 
@@ -183,8 +194,30 @@ namespace PiAgentTray
             {
                 Background(() => { Refresh(true); return (object)null; }, ignored => AfterFirstRefresh());
                 StartUpdateChecks(options.AtLogin ? 5 * 60 * 1000 : 10000);
+                statusTimer = new System.Windows.Forms.Timer { Interval = StatusPollMs };
+                statusTimer.Tick += (s, e) => Poll();
+                statusTimer.Start();
             }
             return true;
+        }
+
+        /// From the keepalive's watcher thread after each start of its wsl.exe. The first start is the tray's own (its
+        /// first Refresh follows); a later one means WSL stopped the distribution (wsl --shutdown, a crash) and started it
+        /// again: read the port again and start Pi Web if it does not come back by itself (pi-agent autostart off).
+        void KeepAliveStarted()
+        {
+            WriteState();
+            if (Quiet || KeepAlive == null || KeepAlive.Starts < 2 || quitting) return;
+            try
+            {
+                ui.BeginInvoke(new Action(() =>
+                {
+                    if (quitting) return;
+                    Log("[tray] the keepalive started again; checking Pi Web");
+                    Background(() => { Refresh(true); return (object)null; }, null);
+                }));
+            }
+            catch (InvalidOperationException) { }
         }
 
         bool Fatal(string message)
@@ -243,7 +276,7 @@ namespace PiAgentTray
             }
         }
 
-        static string UrlOfRunningTray()
+        public static string UrlOfRunningTray()
         {
             try
             {
@@ -270,6 +303,8 @@ namespace PiAgentTray
                 WriteState();
                 return;
             }
+            if (Port != null && Port != port) Log("[tray] the port is now " + port + " (was " + Port + ")");
+            if (Port != port) Url = null;
             Port = port;
             Url = Url ?? "http://localhost:" + port;
             if (WaitReachable(startIfDown ? 45000 : 5000)) { LastProblem = null; return; }
@@ -279,6 +314,42 @@ namespace PiAgentTray
             Log("[tray] pi-agent start: exit " + started.Code + " " + started.Text(3));
             if (WaitReachable(90000)) LastProblem = null;
             else LastProblem = L.T("notice.waiting", "http://localhost:" + port);
+        }
+
+        /// What the 30 s timer, the menu's opening and Open run (off the UI thread): the port again from pi-agent url and
+        /// whether Pi Web answers, without starting anything, so a stop or a port change made outside the tray shows.
+        /// The log and the state file change only when the status does (it runs every 30 s).
+        public void PollStatus()
+        {
+            var wasReachable = Reachable;
+            var wasUrl = Url;
+            var wasPort = Port;
+            var wasProblem = LastProblem;
+            RunResult r;
+            var port = Kit.Port(out r);
+            if (port == null)
+            {
+                LastProblem = r.Code == 127 ? L.T("error.noKit", Kit.Distro, r.Text(3)) : L.T("error.command", "url", r.Code.ToString(CultureInfo.InvariantCulture)) + "\n" + r.Text(5);
+                Reachable = false;
+            }
+            else
+            {
+                if (Port != port) Url = null;
+                Port = port;
+                // The address that answered before is kept while it answers, so the page does not move between origins.
+                if (Url != null && Probe.Answers(Url)) Reachable = true;
+                else
+                {
+                    var found = Probe.Find(port, 5000);
+                    Reachable = found != null;
+                    Url = found ?? "http://localhost:" + port;
+                }
+                if (Reachable) LastProblem = null;
+            }
+            if (Reachable == wasReachable && Url == wasUrl && Port == wasPort && LastProblem == wasProblem) return;
+            Log("[tray] status changed: port " + (wasPort ?? "-") + " -> " + (Port ?? "-") + ", Pi Web "
+                + (Reachable ? "answers at " + Url : "does not answer at " + (Url ?? "-")) + (port == null ? "; pi-agent url failed: " + r.Text(3) : ""));
+            WriteState();
         }
 
         public bool WaitReachable(int timeoutMs)
@@ -383,7 +454,7 @@ namespace PiAgentTray
         void BuildTray()
         {
             var menu = new ContextMenuStrip();
-            var open = menu.Items.Add(L.T("menu.open"), null, (s, e) => OpenUrl());
+            var open = menu.Items.Add(L.T("menu.open"), null, (s, e) => OpenFresh());
             open.Font = new Font(open.Font, FontStyle.Bold);
             statusItem = new ToolStripMenuItem(L.T("menu.status.checking")) { Enabled = false };
             menu.Items.Add(statusItem);
@@ -408,20 +479,21 @@ namespace PiAgentTray
             menu.Items.Add(updateItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(L.T("menu.quit"), null, (s, e) => ExitThread());
-            menu.Opening += (s, e) => RefreshMenu();
+            menu.Opening += (s, e) => { RefreshMenu(); Poll(); };
             RefreshMenu();
 
             plainIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             tray = new NotifyIcon { Icon = plainIcon, Text = L.T("app.name"), ContextMenuStrip = menu, Visible = true };
-            tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) OpenUrl(); };
+            tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) OpenFresh(); };
         }
 
-        void RefreshMenu()
+        public void RefreshMenu()
         {
             var where = Url ?? "http://localhost:" + (Port ?? "…");
             statusItem.Text = Port == null && LastProblem == null ? L.T("menu.status.checking")
                 : Reachable ? L.T("menu.status.running", where) : L.T("menu.status.down", where);
             portItem.Text = L.T("menu.port", Port ?? "…");
+            var busy = Busy;
             restartItem.Enabled = stopItem.Enabled = !busy && Port != null;
             startItem.Enabled = !busy && Port != null && !Reachable;
             portItem.Enabled = !busy && Port != null;
@@ -438,21 +510,45 @@ namespace PiAgentTray
             }
         }
 
-        /// Runs a blocking kit call off the UI thread, then `done` on the UI thread; one at a time.
-        void Background(Func<object> work, Action<object> done)
+        /// Runs a menu command's blocking kit calls off the UI thread, then `done` on the UI thread. Kit calls run one at a
+        /// time; the menu's commands stay greyed out until every queued one has ended.
+        void Background(Func<object> job, Action<object> done)
         {
-            busy = true;
+            Queue(job, done, true);
+        }
+
+        void Queue(Func<object> job, Action<object> done, bool action)
+        {
+            if (action) Interlocked.Increment(ref actions); else Interlocked.Increment(ref polls);
             ThreadPool.QueueUserWorkItem(ignored =>
             {
                 object result = null;
-                try { result = work(); }
+                try { if (!quitting) lock (work) { if (!quitting) result = job(); } }
                 catch (Exception e) { Log("[tray] " + e); }
-                ui.BeginInvoke(new Action(() =>
+                try
                 {
-                    busy = false;
-                    if (!quitting) { done(result); RefreshMenu(); }
-                }));
+                    ui.BeginInvoke(new Action(() =>
+                    {
+                        if (action) Interlocked.Decrement(ref actions); else Interlocked.Decrement(ref polls);
+                        if (!quitting) { if (done != null) done(result); RefreshMenu(); }
+                    }));
+                }
+                catch (InvalidOperationException) { }
             });
+        }
+
+        /// A status read in the background unless one is queued already or a command runs (it reads the status itself).
+        void Poll()
+        {
+            if (quitting || Volatile.Read(ref polls) > 0 || Busy) return;
+            Queue(() => { PollStatus(); return null; }, null, false);
+        }
+
+        /// Open Pi Web (the menu's first item, a click on the icon): the port read again first, so a port changed in a
+        /// terminal opens the new address.
+        void OpenFresh()
+        {
+            Queue(() => { PollStatus(); return null; }, ignored => OpenUrl(), false);
         }
 
         void AfterFirstRefresh()
@@ -546,7 +642,7 @@ namespace PiAgentTray
             updateTimer.Tick += (s, e) =>
             {
                 updateTimer.Interval = 24 * 60 * 60 * 1000;
-                if (busy) return;
+                if (Busy) return;
                 Background(() => { RunResult r; return CheckUpdates(out r); }, result =>
                 {
                     var info = result as UpdateInfo;
@@ -636,6 +732,7 @@ namespace PiAgentTray
             quitting = true;
             Log("[tray] quitting; the keepalive ends and WSL may stop " + (Kit == null ? "the distribution" : Kit.Distro) + " soon after");
             if (updateTimer != null) updateTimer.Stop();
+            if (statusTimer != null) statusTimer.Stop();
             if (KeepAlive != null) KeepAlive.Dispose();
             if (tray != null) tray.Visible = false;
             if (keepaliveMutex != null) { try { keepaliveMutex.ReleaseMutex(); } catch (ApplicationException) { } keepaliveMutex.Dispose(); }

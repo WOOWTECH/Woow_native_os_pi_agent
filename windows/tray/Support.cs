@@ -91,6 +91,36 @@ namespace PiAgentTray
         /// What the Run key holds now (the self-test reads it back).
         public static string RunValue { get { return Read(RunKey) as string; } }
 
+        /// The Run and StartupApproved values exactly as they are (value and kind), for the self-test to put back.
+        public static object[] Snapshot()
+        {
+            return new object[] { Read(RunKey), Kind(RunKey), Read(ApprovedKey), Kind(ApprovedKey) };
+        }
+
+        public static void Restore(object[] snapshot)
+        {
+            Put(RunKey, snapshot[0], (RegistryValueKind)snapshot[1]);
+            Put(ApprovedKey, snapshot[2], (RegistryValueKind)snapshot[3]);
+        }
+
+        static void Put(string path, object value, RegistryValueKind kind)
+        {
+            using (var key = Registry.CurrentUser.CreateSubKey(path))
+            {
+                if (value == null) key.DeleteValue(Settings.Name, false);
+                else key.SetValue(Settings.Name, value, kind);
+            }
+        }
+
+        static RegistryValueKind Kind(string path)
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(path))
+            {
+                if (key == null || key.GetValue(Settings.Name) == null) return RegistryValueKind.Unknown;
+                return key.GetValueKind(Settings.Name);
+            }
+        }
+
         /// The copy the user opened last is the one that starts (the folder may have moved).
         public static void Refresh()
         {
@@ -434,5 +464,52 @@ namespace PiAgentTray
 
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern bool CloseHandle(IntPtr handle);
+
+        // CreateProcess with CREATE_SUSPENDED, for the keepalive: it joins the tray's job before it runs (Wsl.cs).
+        public const uint CREATE_SUSPENDED = 0x00000004;
+        public const uint CREATE_NO_WINDOW = 0x08000000;
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct STARTUPINFO
+        {
+            public int cb;
+            public IntPtr lpReserved;
+            public IntPtr lpDesktop;
+            public IntPtr lpTitle;
+            public int dwX;
+            public int dwY;
+            public int dwXSize;
+            public int dwYSize;
+            public int dwXCountChars;
+            public int dwYCountChars;
+            public int dwFillAttribute;
+            public int dwFlags;
+            public short wShowWindow;
+            public short cbReserved2;
+            public IntPtr lpReserved2;
+            public IntPtr hStdInput;
+            public IntPtr hStdOutput;
+            public IntPtr hStdError;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct PROCESS_INFORMATION
+        {
+            public IntPtr hProcess;
+            public IntPtr hThread;
+            public int dwProcessId;
+            public int dwThreadId;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern bool CreateProcess(string applicationName, StringBuilder commandLine, IntPtr processAttributes,
+            IntPtr threadAttributes, bool inheritHandles, uint creationFlags, IntPtr environment, string currentDirectory,
+            ref STARTUPINFO startupInfo, out PROCESS_INFORMATION processInformation);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern uint ResumeThread(IntPtr thread);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern bool TerminateProcess(IntPtr process, uint exitCode);
     }
 }
