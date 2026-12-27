@@ -44,6 +44,10 @@ never an inherited `PI_WEB_PASSWORD`, `PI_WEB_HOSTNAME` or `PI_WEB_PORT`, never 
 `pi-agent` refuse to restart). The password reaches the command on its stdin only. One copy runs at a time (a lock in
 `~/Library/Application Support/Pi Agent/menu.lock`); opening the app again opens Pi Web.
 
+`pi-agent restart` on macOS waits for launchd between stop and start since 0.2.28: without that wait the menu's
+Restart (and every `--restart` of a port or remote-access change) could leave Pi Web stopped, because `launchctl bootout`
+returns before launchd has removed the job.
+
 ## Where it comes from
 
 `macos/tray/*.swift` is a fork of upstream pi-web's `packaging/macos/launcher` at v0.25.0 (MIT, Copyright (c) 2026 agegr;

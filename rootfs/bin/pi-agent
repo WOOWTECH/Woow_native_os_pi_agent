@@ -390,7 +390,17 @@ case "${1:-}" in
       else launchctl unload "$PLIST_FILE" 2>/dev/null || true; fi
     elif sd stop "$UNIT"; then :
     else pkill -f "pi-web/bin/pi-web.js" 2>/dev/null || true; fi ;;
-  restart) "$0" stop; "$0" start ;;
+  restart)
+    if is_mac; then
+      # launchctl bootout (and unload) can return before launchd has removed the job: a bootstrap right after fails with
+      # "Bootstrap failed: 5: Input/output error", the job goes away anyway, and Pi Web stays stopped (seen in CI with the
+      # menu bar app, 0.2.28). Stop (a job that is not loaded is fine), wait up to 30 s until launchd no longer knows the
+      # label, then start.
+      "$0" stop 2>/dev/null || true
+      n=0
+      while launchctl print "gui/$(id -u)/$PLIST" >/dev/null 2>&1 && [ "$n" -lt 150 ]; do sleep 0.2; n=$((n + 1)); done
+      "$0" start
+    else "$0" stop; "$0" start; fi ;;
   status)
     if is_mac; then launchctl list | grep "$PLIST" || echo "not loaded"
     else sd status "$UNIT" --no-pager || echo "not running under systemd"; fi ;;

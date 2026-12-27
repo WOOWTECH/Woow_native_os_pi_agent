@@ -40,8 +40,9 @@ No acceptance for a previous release transfers. The tests described
 below are limited to isolated processes and temporary installs.
 
 The source lock covers the same 70 installer inputs as 0.2.27; the rows
-of `VERSION` and `rootfs/bin/pi-agent` (the macOS answer of `pi-agent
-autostart` now names the menu bar app) moved with their bytes. The app's
+of `VERSION` and `rootfs/bin/pi-agent` (the macOS restart waits for
+launchd; the macOS answer of `pi-agent autostart` names the menu bar app)
+moved with their bytes. The app's
 sources (`macos/tray/`), its build script and its tests are not installer
 inputs: `install.sh` does not install the app, the pkg does. Its plugin
 identity (`pluginSha256`) and the expected installed Linux plugin members
@@ -75,8 +76,15 @@ upstream: the payload copy, the server process and the self-updater
 with `swiftc` and an ad-hoc signature. `scripts/build-macos-pkg.sh` builds
 it into `/Applications` next to `Pi Agent.command`, marks it not
 relocatable, signs it with `--sign-app` together with tmux, and allows
-exactly tmux and the app's binary as Mach-O files. `rootfs/bin/pi-agent`:
-the macOS answer of `pi-agent autostart` names the app.
+exactly tmux and the app's binary as Mach-O files.
+
+**`rootfs/bin/pi-agent`**: on macOS `restart` stops (a job that is not
+loaded is fine), waits up to 30 s until launchd no longer knows the label,
+then starts. Before, a bootstrap right after `launchctl bootout` failed
+with "Bootstrap failed: 5: Input/output error" and Pi Web stayed stopped
+(found by the menu's Restart in CI); every `--restart` of `pi-agent port`
+and `pi-agent remote` goes through it. The macOS answer of `pi-agent
+autostart` names the app.
 
 **Tests.** `tests/macos-tray.sh` (new): the strings tables, the absence of
 upstream's updater and server code, and the app against a stand-in

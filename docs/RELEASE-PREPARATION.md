@@ -14,7 +14,11 @@ archive are those of 0.2.27.
 - **`scripts/build-macos-tray.sh`** (new) and **`scripts/build-macos-pkg.sh`**: the app built with `swiftc` into
   `/Applications`, not relocatable, signed with `--sign-app` with tmux; tmux and the app's binary are the only Mach-O files.
   Building a pkg now needs `swiftc` (Xcode Command Line Tools) on the build Mac.
-- **`rootfs/bin/pi-agent`**: `pi-agent autostart` on macOS names the app.
+- **`rootfs/bin/pi-agent`**: **`pi-agent restart` on macOS waits for launchd** between stop and start (up to 30 s, until
+  `launchctl print gui/UID/LABEL` no longer knows the job). `launchctl bootout` can return before launchd has removed the
+  job; the bootstrap right after failed with "Bootstrap failed: 5: Input/output error" and Pi Web stayed stopped (CI run
+  52060241707, the menu's Restart; every `--restart` of `pi-agent port` and `pi-agent remote` goes through it). A stop of
+  a job that is not loaded no longer ends the restart. `pi-agent autostart` on macOS names the app.
 - **Tests**: `tests/macos-tray.sh`, `tests/macos-tray-live.sh`, the job "Menu bar app" of `macos-installer.yml` (arm64,
   x64), `tests/build-macos-pkg.sh`. See [TESTING.md](TESTING.md#0228).
 - **Installer inputs**: 70, as for 0.2.27; the rows of `VERSION` and `rootfs/bin/pi-agent` move.

@@ -214,7 +214,7 @@ jobs:
           sudo install -m 755 scripts/macos/Pi-Agent.command "/Applications/Pi Agent.command"
           codesign --verify --strict --verbose=2 "/Applications/Pi Agent.app" 2>&1 | tee "$EVID/codesign.txt"
           ls -la /Applications | grep -i 'pi agent' | tee "$EVID/applications.txt"
-      - name: Mock model, Pi pointed at it, the kept install started again under launchd
+      - name: Mock model, Pi pointed at it, the kept install started again under launchd (load -w)
         run: |
           keep="$RUNNER_TEMP/native-mac-install.json"
           install="$(node -p 'require(process.argv[1]).install' "$keep")"; account="$(node -p 'require(process.argv[1]).account' "$keep")"
@@ -223,8 +223,10 @@ jobs:
           { echo "INSTALL=$install"; echo "ACCOUNT=$account"; echo "SCRATCH=$scratch"; echo "LABEL=$label"; } >> "$GITHUB_ENV"
           nohup node .github/e2e-newchat/mock-openai.mjs 18080 127.0.0.1 "$EVID/mock-requests.log" >/dev/null 2>&1 < /dev/null &
           node .github/e2e-newchat/seed-mock.mjs "$install/data" | tee "$EVID/seed.json"
+          # As a user's install runs (launchctl load -w), not the installer test's ephemeral bootstrap: the menu's restarts
+          # then take the user's path. The runner is thrown away, and with it the launchd enable entry of this CI label.
           env -i HOME="$account" PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="$scratch/tmp" LANG=en_US.UTF-8 PI_AGENT_HOME="$install" \
-            PI_AGENT_LAUNCHD_LABEL="$label" PI_AGENT_LAUNCHD_EPHEMERAL=1 "$install/bin/pi-agent" start
+            PI_AGENT_LAUNCHD_LABEL="$label" "$install/bin/pi-agent" start
           url="$(env -i HOME="$account" PATH=/usr/bin:/bin PI_AGENT_HOME="$install" "$install/bin/pi-agent" url)"
           for _ in $(seq 1 90); do curl -fsS -o /dev/null "$url/api/home" && break; sleep 2; done
           curl -fsS -o /dev/null "$url/api/home"

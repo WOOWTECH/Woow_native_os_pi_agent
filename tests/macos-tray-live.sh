@@ -3,8 +3,9 @@
 #
 #   INSTALL=… ACCOUNT=… SCRATCH=… LABEL=… EVID=… APP="/Applications/Pi Agent.app" tests/macos-tray-live.sh
 #
-# The install is the one tests/macos-installer.mjs kept (scoped HOME, its own launchd label, ephemeral job), started
-# again under launchd. The app's --selftest chooses every menu item; a wrapper named by PI_AGENT_TRAY_CLI writes
+# The install is the one tests/macos-installer.mjs kept (scoped HOME, its own launchd label), started again under
+# launchd the way a user's install is (launchctl load -w, not the ephemeral bootstrap of the installer test), so the
+# menu's restarts take the user's path. The app's --selftest chooses every menu item; a wrapper named by PI_AGENT_TRAY_CLI writes
 # down each command the app runs, outside the app. While access from other devices is on (and after it is off), this
 # script checks Pi Web from the network side with curl. Then: Quit left Pi Web running; the menu in Chinese; the app
 # opened from /Applications by LaunchServices finds the install, opens Pi Web when opened again, and a second copy
@@ -41,7 +42,7 @@ echo "port $OLD_PORT -> $NEW_PORT"
 
 app_env() {
   env -i HOME="$ACCOUNT" PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="$SCRATCH/tmp" LANG=en_US.UTF-8 USER="$(id -un)" \
-    PI_AGENT_HOME="$INSTALL" PI_AGENT_LAUNCHD_LABEL="$LABEL" PI_AGENT_LAUNCHD_EPHEMERAL=1 "$@"
+    PI_AGENT_HOME="$INSTALL" PI_AGENT_LAUNCHD_LABEL="$LABEL" "$@"
 }
 # The PIDs of every running copy of the app (ps, not pgrep: the path has a space).
 app_pids() { ps -axo pid=,command= | grep -F 'MacOS/PiAgent' | grep -v grep | awk '{print $1}'; }
@@ -145,7 +146,7 @@ app_env "$BIN" --snapshot "$EVID/menu-en.json" > /dev/null 2>&1
 OTRACE="$EVID/tray-trace-open.txt"; : > "$OTRACE"
 set +e
 open --env HOME="$ACCOUNT" --env PI_AGENT_HOME="$INSTALL" --env PI_AGENT_LAUNCHD_LABEL="$LABEL" \
-     --env PI_AGENT_LAUNCHD_EPHEMERAL=1 --env PI_AGENT_TRAY_CLI="$WRAP" --env PI_AGENT_TRAY_TRACE="$OTRACE" "$APP" > "$EVID/open-env.log" 2>&1
+     --env PI_AGENT_TRAY_CLI="$WRAP" --env PI_AGENT_TRAY_TRACE="$OTRACE" "$APP" > "$EVID/open-env.log" 2>&1
 open_rc=$?
 i=0; while ! grep -qx status "$OTRACE" && [ "$i" -lt 30 ]; do sleep 1; i=$((i + 1)); done
 ps -axo pid,command | grep -F 'MacOS/PiAgent' | grep -v grep > "$EVID/ps-after-open.txt"
