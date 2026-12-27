@@ -69,8 +69,8 @@
       "path": "lib/pins.sh",
       "bytes": 8566,
       "mode": 420,
-      "sha256": "70f73bf0a84facff9f12320178c9c5efb5cb291e6a725ab8533f107f0ba20cf3",
-      "gitBlob": "be1e7ff6f8ede9081f3530f43c428551fba71f77"
+      "sha256": "72d302ac36957b43ed53b74af71820c784751235af5858d531c50f437fff3800",
+      "gitBlob": "4063bbbb4fd3d954c3ed6dfffbc611e07dac446a"
     },
     {
       "path": "lib/shared-helpers.mjs",
@@ -452,10 +452,10 @@
     },
     {
       "path": "rootfs/pi-web/native-ai-accounts.patch",
-      "bytes": 16347,
+      "bytes": 16979,
       "mode": 420,
-      "sha256": "d798b730a088b07b2edb112afa86ea05425b915052a10459f1f977ccc1b95dcd",
-      "gitBlob": "aa2c07d4eab1fb8f649646f0d2836a54deac67be"
+      "sha256": "46143bf0370e2c9f780dcdcf30896d77876b248f3baac8786d568515d63e8362",
+      "gitBlob": "b3ffeeb6ce6ca09588fd0c0df4e794e38a8c5a02"
     },
     {
       "path": "rootfs/share/pi-agent/pi-agent.svg",

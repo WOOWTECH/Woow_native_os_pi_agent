@@ -1,13 +1,13 @@
 {
-  "classification": "AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY",
+  "classification": "DRAFT_SOURCE_ONLY",
   "files": [
     {
-      "bytes": 17479,
-      "gitBlob": "d4d696cf10e80addd108e0e5f2018e367aabf24e",
+      "bytes": 18267,
+      "gitBlob": "5c093c752b7e6e930051226caba8512c59368459",
       "gitMode": "100644",
       "mode": 420,
       "path": ".github/workflows/deployment-ci.yml",
-      "sha256": "694e183a638bc1bd57da024c91173cbcc487918dad77bc9be9aa8342b71dd3d3"
+      "sha256": "bbced5c4ea9a6433b7d0db73f0b707204c8cc18901d99e2dda6fb6450ad2da77"
     },
     {
       "bytes": 8490,
@@ -42,12 +42,12 @@
       "sha256": "5f7a7f123557346ae2e375e30838af73a3dc04b1c7ca756bf8a190550ff79f77"
     },
     {
-      "bytes": 7838,
-      "gitBlob": "64d434002873e25de49ed6bbf89ff6443a09342d",
+      "bytes": 6721,
+      "gitBlob": "0b4a6076c8613d00ff879e6ab911190d5bad5266",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/OWNED-DRAFT-AUTHORITY-REVIEW.md",
-      "sha256": "4ef7ab78c5fc28778295671d17f1bcd569f60965f076918de4a9d9b7c4ba75ab"
+      "sha256": "b15597e7c1ef68a4b57a103436a14c705f68d275ed6c2d1a98ed883344c30423"
     },
     {
       "bytes": 36825,
@@ -99,11 +99,11 @@
     },
     {
       "bytes": 45130,
-      "gitBlob": "74164b7e19beea254fa06c8e08883e1678e63621",
+      "gitBlob": "3b541ffd8e20a89f2713a9ab3eec5048373047ad",
       "gitMode": "100644",
       "mode": 420,
       "path": "scripts/owned-ubuntu-acceptance-ci.py",
-      "sha256": "683e6e129ccf816072071672455d5de3b6769d9df31b7c443a3844c52dcb3981"
+      "sha256": "502ac1543a08b5290c51679079bdc072ad69d469f06cf6f2ec18d5cd1ae2f102"
     },
     {
       "bytes": 21273,
@@ -203,11 +203,11 @@
     },
     {
       "bytes": 67428,
-      "gitBlob": "faa743ad07024c6a71638187ceaf2f2412706d6c",
+      "gitBlob": "62d45687025cb9281dcdebc1b0904bd35de47191",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/owned_native_acceptance.py",
-      "sha256": "8be60afb5aac85f84cb1043b56dce1715b01ef3c8b4855856f3611fbcbd449ac"
+      "sha256": "ea52aa87f48f4972d3a30f466c61c08a8d50b52bd199439149126d0922d129b7"
     },
     {
       "bytes": 47284,
@@ -370,5 +370,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "7847571201ca52fd5ff56efd3e08e6c58c56d633132adc5836ea84f538248cb2"
+  "sourceRowsSha256": "1873d215eccad6bdd7dfcde730645fe6a732e9b670d7ea9acac6702bd9d2fc7c"
 }

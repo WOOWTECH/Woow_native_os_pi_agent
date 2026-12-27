@@ -35,7 +35,7 @@ MAX_PLUGIN_ENTRIES = 128
 MAX_PLUGIN_DEPTH = 32
 PLUGIN_SCAN_SECONDS = 10
 NOFOLLOW = os.O_NOFOLLOW
-SOURCE_LOCK_SHA = 'bbd777ba80f47c8fa316d952618917f8790afa48c445face7fbbf6299a581073'
+SOURCE_LOCK_SHA = 'e9e72244c6e975fa29443a53816f241efbffe88fc3896266aaa718e10ebafceb'
 INSTALL_STAGES = ('node', 'fetch', 'piweb', 'clis', 'shared', 'paseo', 'omnigent', 'wire')
 
 

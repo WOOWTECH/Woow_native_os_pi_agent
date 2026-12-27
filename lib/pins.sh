@@ -26,7 +26,7 @@ PIN_OMNIGENT_UI_SHA256=56e35da1da5404eb0202e449c43d6d892651d2a3e52f93d4c680c5c81
 # Native's own Pi Web patch, applied after the combined adapter above: Settings › AI 帳號 (rootfs/pi-web/
 # native-ai-accounts.patch; docs/AI-ACCOUNTS.md). install.sh refuses a patch with another sha256, and the prebuilt
 # artifact's receipt records it (lib/artifact-manifest.mjs), so a tree built without it is not installed.
-PIN_AI_ACCOUNTS_PATCH_SHA256=d798b730a088b07b2edb112afa86ea05425b915052a10459f1f977ccc1b95dcd
+PIN_AI_ACCOUNTS_PATCH_SHA256=46143bf0370e2c9f780dcdcf30896d77876b248f3baac8786d568515d63e8362
 PIN_OMNIGENT_PLUGIN_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-omnigent-plugin-${PIN_OMNIGENT_PLUGIN_VERSION}.tgz"
 
 # Agent Connect 0.1.34-antigravity.0 (native 0.2.27) declares the Pi SDK as a peer, not a dependency: Pi SDK 1.11 warned

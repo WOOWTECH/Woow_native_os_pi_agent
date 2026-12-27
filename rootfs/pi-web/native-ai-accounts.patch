@@ -60,7 +60,7 @@ diff --git a/app/settings.css b/app/settings.css
 index bacd29b..068fd3f 100644
 --- a/app/settings.css
 +++ b/app/settings.css
-@@ -2956,3 +2956,11 @@ select.mcp-add-input {
+@@ -2956,3 +2956,24 @@ select.mcp-add-input {
    flex-shrink: 0;
    min-width: 0;
  }
@@ -71,6 +71,19 @@ index bacd29b..068fd3f 100644
 +  width: 100%;
 +  height: 100%;
 +  border: 0;
++}
++
++/* Home "Get Started": the combined adapter puts its Omnigent note (#get-started-omnigent, .get-started-note) after
++   <GetStarted> inside .project-onboarding-page, a centred flex row, so the note stood beside the cards, pressed against
++   the last one. Let the row wrap: the cards keep their 820px column, the note takes a line of its own under them,
++   centred, at every width. Without the note (Podman, HA, PaaS) there is one line and nothing moves. */
++.project-onboarding-page {
++  flex-wrap: wrap;
++  align-content: center;
++}
++.project-onboarding-page > .get-started-note {
++  flex: 0 0 100%;
++  text-align: center;
 +}
 diff --git a/components/SettingsPanel.tsx b/components/SettingsPanel.tsx
 index 96e5bf7..bb56324 100644
