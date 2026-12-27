@@ -2,12 +2,12 @@
   "classification": "DRAFT_SOURCE_ONLY",
   "files": [
     {
-      "bytes": 18267,
-      "gitBlob": "5c093c752b7e6e930051226caba8512c59368459",
+      "bytes": 18533,
+      "gitBlob": "ad8e7fbe7ac0019ae98e31b5b2726ca67b96f073",
       "gitMode": "100644",
       "mode": 420,
       "path": ".github/workflows/deployment-ci.yml",
-      "sha256": "bbced5c4ea9a6433b7d0db73f0b707204c8cc18901d99e2dda6fb6450ad2da77"
+      "sha256": "164750b7489e5867b422831be148f7efd367eed413cc636a9418e9a3143fb6d4"
     },
     {
       "bytes": 8490,
@@ -370,5 +370,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "1873d215eccad6bdd7dfcde730645fe6a732e9b670d7ea9acac6702bd9d2fc7c"
+  "sourceRowsSha256": "875f9cd60d95143b8e25c20be40e7f290794f4b26ed61265be6447fd5ce6555e"
 }

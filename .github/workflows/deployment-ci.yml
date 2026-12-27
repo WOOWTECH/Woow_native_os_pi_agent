@@ -265,6 +265,8 @@ jobs:
       - name: Home "Get Started" in that build in a browser (the Omnigent note under the cards, centred; 1366, 1000, 390)
         timeout-minutes: 10
         run: |
+          # The zh-TW screenshots need a CJK font; the runner image has none (boxes instead of text). Layout is measured either way.
+          sudo apt-get install -y -qq fonts-noto-cjk >/dev/null || echo "fonts-noto-cjk not installed; zh-TW screenshots show boxes"
           PIWEB_TREE="$RUNNER_TEMP/pi-web" PLAYWRIGHT_MODULE="$RUNNER_TEMP/playwright/node_modules/playwright-core/index.mjs" \
             CHROMIUM_EXECUTABLE="$(command -v google-chrome)" EVIDENCE_DIR="$RUNNER_TEMP/home-get-started-evidence" \
             node --test --test-timeout=240000 tests/home-get-started-browser.mjs
