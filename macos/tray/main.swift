@@ -22,8 +22,11 @@ func L(_ key: String, _ args: String...) -> String {
     return args.isEmpty ? format : String(format: format, arguments: args)
 }
 
-/// What the menu shows, read when it opens.
+/// What the menu shows. Read off the main thread (AppDelegate.readState) when the menu opens, every 30 s and after
+/// each change; the menu shows the last one read meanwhile.
 struct TrayState {
+    /// false until the first read is done: the status line then says it is reading.
+    var read = false
     var installed = false
     var port = Kit.defaultPort
     var service = ServiceState()
@@ -65,8 +68,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private(set) var state = TrayState()
     private var availableUpdate: UpdateInfo?
     private var updateTimer: Timer?
+    private var statusTimer: Timer?
     private(set) var menuOpened = false
     private var lockFD: Int32 = -1
+
+    /// The status read (`pi-agent url`, `pi-agent status`, the port probe, lsof) runs here and never on the main thread,
+    /// so a `pi-agent` that hangs cannot freeze the menu: it opens with the last state and changes in place when the
+    /// read is done (each command at most Kit.statusTimeout seconds).
+    let statusQueue = DispatchQueue(label: "io.woowtech.pi-agent.menu.status")
+    private var refreshing = false
+    private var refreshWaiters: [() -> Void] = []
+    /// Tickets of the reads: a read that started earlier never replaces the state of one that started later.
+    private let readLock = NSLock()
+    private var readsStarted = 0
+    private var readApplied = 0
+    /// For --snapshot: when the app started, how long opening the menu took on the main thread while the first read
+    /// was still running, and when the first read was shown.
+    let launchedAt = Date()
+    private(set) var menuOpenMs: Int?
+    private(set) var firstReadMs: Int?
 
     init(kit: Kit, prompts: Prompts, selftest: SelfTest?, oneShot: (String, String)?, waitSeconds: Double) {
         self.kit = kit
@@ -89,15 +109,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(reopenRequested), name: Self.reopenNotification, object: nil)
         buildStatusItem()
-        refresh()
+        // Files only (no command): whether there is an install to control, so the menu is right before the first read.
+        state.installed = kit.installed
+        state.version = kit.version
+        refreshInBackground()
         if let oneShot {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.runOneShot(oneShot.mode, oneShot.path) }
+            if oneShot.mode == "snapshot" {
+                let began = Date()
+                menuNeedsUpdate(menu)
+                menuOpenMs = Int(Date().timeIntervalSince(began) * 1000)
+            }
+            // One look at the menu once the first read is shown.
+            refreshInBackground {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.runOneShot(oneShot.mode, oneShot.path) }
+            }
             return
         }
         if let selftest {
             selftest.start(app: self)
             return
         }
+        // The state also follows changes made in Terminal while the menu is closed (as the Windows tray does).
+        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.refreshInBackground() }
+        RunLoop.main.add(timer, forMode: .common)
+        statusTimer = timer
         // At login the network may not be up yet: the first quiet check after 5 minutes, then once a day.
         updateTimer = Timer.scheduledTimer(withTimeInterval: 5 * 60, repeats: false) { [weak self] _ in
             self?.quietUpdateCheck()
@@ -139,9 +174,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     // MARK: State
 
     /// Reads what the menu shows: the port and launchd's view through the command, whether Pi Web answers, and
-    /// the remote-access switch from its file.
-    func refresh() {
+    /// the remote-access switch from its file. It waits for the command (up to Kit.statusTimeout per call), so it
+    /// never runs on the main thread: statusQueue, the work queue after a change, or the selftest's thread.
+    func readState() -> TrayState {
+        dispatchPrecondition(condition: .notOnQueue(.main))
         var s = TrayState()
+        s.read = true
         s.installed = kit.installed
         if s.installed {
             s.port = kit.currentPort()
@@ -151,12 +189,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             s.remoteListening = s.answering && RemoteAccess.listening(port: s.port)
             s.version = kit.version
         }
+        return s
+    }
+
+    /// Any thread: the ticket of a read that starts now.
+    private func startRead() -> Int {
+        readLock.lock()
+        defer { readLock.unlock() }
+        readsStarted += 1
+        return readsStarted
+    }
+
+    /// Main thread: shows the state of read TICKET, unless a read that started later is shown already.
+    private func apply(_ s: TrayState, read ticket: Int) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard ticket > readApplied else { return }
+        readApplied = ticket
         state = s
+        if firstReadMs == nil { firstReadMs = Int(Date().timeIntervalSince(launchedAt) * 1000) }
+        updateMenuTitles()
+    }
+
+    /// Main thread: reads the state on statusQueue and shows it when done (an open menu changes in place). Returns at
+    /// once. Asked again while a read runs, it waits for that read; DONE runs on the main thread after it is shown.
+    func refreshInBackground(then done: (() -> Void)? = nil) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        if let done { refreshWaiters.append(done) }
+        guard !refreshing else { return }
+        refreshing = true
+        let ticket = startRead()
+        statusQueue.async {
+            let s = self.readState()
+            DispatchQueue.main.async {
+                self.refreshing = false
+                self.apply(s, read: ticket)
+                let waiters = self.refreshWaiters
+                self.refreshWaiters = []
+                waiters.forEach { $0() }
+            }
+        }
+    }
+
+    /// Not on the main thread: reads now and returns once the menu shows it (the selftest).
+    @discardableResult
+    func refreshNow() -> TrayState {
+        let ticket = startRead()
+        let s = readState()
+        DispatchQueue.main.sync { self.apply(s, read: ticket) }
+        return s
     }
 
     var statusText: String {
         if !state.installed { return L("status.notInstalled") }
         if busy { return L("status.working") }
+        if !state.read { return L("status.reading") }
         if state.answering {
             return state.remoteListening ? L("status.runningNetwork", state.port) : L("status.running", state.port)
         }
@@ -201,10 +287,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         statusItem = status
     }
 
-    /// Rebuilt each time the menu opens: the state, and the address lines while other devices may connect.
+    /// Each time the menu opens: the last state at once, and a new read off the main thread that changes the open
+    /// menu in place when it is done. Nothing here waits for `pi-agent`.
     func menuNeedsUpdate(_ menu: NSMenu) {
-        refresh()
         updateMenuTitles()
+        refreshInBackground()
     }
 
     func updateMenuTitles() {
@@ -352,9 +439,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 answering = Port.waitUntilAnswering(port, seconds: self.waitSeconds)
             }
             let result = call!
+            // The state after the change, read here (off the main thread) before the menu's items are released.
+            let ticket = self.startRead()
+            let after = self.readState()
             DispatchQueue.main.async {
                 self.busy = false
-                self.refresh()
+                self.apply(after, read: ticket)
                 self.updateMenuTitles()
                 if !result.ok { self.failed(result) }
                 else if !answering { self.prompts.notice(L("error.title"), L("error.notAnswering", port)) }
@@ -454,9 +544,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     // MARK: CI helpers (selftest.swift)
 
-    /// The menu as it would open now: id, title, enabled, checked, hidden.
+    /// The menu as it shows the last state read: id, title, enabled, checked, hidden.
     func menuSnapshot() -> [[String: Any]] {
-        menuNeedsUpdate(menu)
+        updateMenuTitles()
         return menu.items.map { entry in
             if entry.isSeparatorItem { return ["separator": true] }
             return ["id": entry.identifier?.rawValue ?? "", "title": entry.title,
@@ -465,9 +555,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
     }
 
-    /// Chooses the menu item ID as a click would: the menu brought up to date, then its action if enabled.
+    /// Chooses the menu item ID as a click would, on the last state read (the selftest reads it just before), then its
+    /// action if enabled.
     func invoke(_ id: String) -> [String: Any] {
-        menuNeedsUpdate(menu)
+        updateMenuTitles()
         guard let index = menu.items.firstIndex(where: { $0.identifier?.rawValue == id }) else {
             return ["item": id, "error": "no such menu item"]
         }
@@ -495,7 +586,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         switch mode {
         case "snapshot":
             let report: [String: Any] = ["installed": state.installed, "home": kit.home.path, "label": kit.label,
-                                         "menu": menuSnapshot(), "trace": kit.trace]
+                                         "menu": menuSnapshot(), "trace": kit.trace, "stateRead": state.read,
+                                         "menuOpenMs": menuOpenMs ?? -1, "firstReadMs": firstReadMs ?? -1]
             SelfTest.writeJSON(report, to: url)
             exit(0)
         default:

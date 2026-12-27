@@ -8,7 +8,7 @@
 # launchd is not used, no network. The real install is the CI job "Menu bar app" (macos-installer.yml).
 # Also: the strings tables have exactly the keys the sources ask for, the self-updater and the server process of
 # upstream's app are gone, the app with no install offers only setting it up, and the password reaches the command
-# on stdin only.
+# on stdin only; a pi-agent that hangs does not freeze the menu (the status is read off the main thread).
 set -u
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
@@ -75,6 +75,8 @@ cat > "$H/bin/pi-agent" <<'FAKE'
 #!/bin/bash
 H="$PI_AGENT_HOME"
 printf '%s\n' "$*" >> "$H/stand-in-calls"
+# A pi-agent that hangs (section 4): url and status never answer.
+if [ -f "$H/hang" ] && { [ "${1:-}" = url ] || [ "${1:-}" = status ]; }; then exec sleep 60; fi
 # What the app must never hand on: an inherited password or address, a port that would override the saved one, or
 # the marker that makes the real pi-agent refuse to restart.
 [ -z "${PI_WEB_PASSWORD:-}${PI_WEB_HOSTNAME:-}${PI_WEB_PORT:-}${PI_CODING_AGENT_DIR:-}" ] || echo "LEAKED ENVIRONMENT" >> "$H/stand-in-calls"
@@ -181,6 +183,28 @@ else no "the running copy opened Pi Web when the second one asked (reopen)" "$(t
 kill "$first" "$second" 2>/dev/null; sleep 2; kill -9 "$first" "$second" 2>/dev/null
 left="$(ps -axo pid=,command= | grep -F "$BIN" | grep -v grep)"
 if [ -z "$left" ]; then ok "no copy of the app is left running"; else no "no copy of the app is left running" "$left"; fi
+
+# 4. A pi-agent whose url and status hang: the menu opens at once with what it knows, the read runs off the main thread,
+#    each command is stopped after 5 s, and the menu then shows the state it could read.
+touch "$H/hang"; : > "$H/stand-in-calls"
+run_app 90 --snapshot "$W/hang.json"; rc=$?
+rm -f "$H/hang"
+if [ "$rc" = 0 ] && /usr/bin/python3 - "$W/hang.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert 0 <= d['menuOpenMs'] < 500, ('opening the menu waited', d['menuOpenMs'])
+calls = {tuple(c['args']): c for c in d['trace']}
+for name in ('url', 'status'):
+    c = calls[(name,)]
+    assert c['exit'] == 124 and 4000 <= c['ms'] <= 15000, (name, c['exit'], c['ms'])
+assert d['stateRead'] is True and 8000 <= d['firstReadMs'] <= 45000, (d['stateRead'], d['firstReadMs'])
+status = [i for i in d['menu'] if i.get('id') == 'status'][0]['title']
+assert 'Reading' not in status, status
+print('menu opened in %d ms while the read ran; url and status stopped after %d and %d ms; state shown after %d ms: %s' % (
+    d['menuOpenMs'], calls[('url',)]['ms'], calls[('status',)]['ms'], d['firstReadMs'], status))
+PY
+then ok "a hung pi-agent: the menu opens at once, each command is stopped after 5 s, then the state it could read"
+else no "a hung pi-agent: the menu opens at once, each command is stopped after 5 s, then the state it could read" "rc=$rc $(head -c 600 "$W/hang.json" 2>/dev/null)"; fi
 
 echo
 printf 'Pi Agent.app against a stand-in install: %s passed, %s failed\n' "$pass" "$fail"

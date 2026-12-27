@@ -45,10 +45,24 @@ enum RemoteAccess {
         process.standardOutput = out
         process.standardError = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
-        do { try process.run() } catch { return false }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        let text = String(decoding: data, as: UTF8.self)
+        let buffer = LockedData()
+        let eof = DispatchSemaphore(value: 0)
+        out.fileHandleForReading.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty { handle.readabilityHandler = nil; eof.signal(); return }
+            buffer.append(chunk)
+        }
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
+        do { try process.run() } catch { out.fileHandleForReading.readabilityHandler = nil; return false }
+        // At most Kit.statusTimeout: an lsof that hangs (a stale network mount) must not keep the status read waiting.
+        if exited.wait(timeout: .now() + Kit.statusTimeout) == .timedOut {
+            process.terminate()
+            _ = exited.wait(timeout: .now() + 2)
+        }
+        _ = eof.wait(timeout: .now() + 1)
+        out.fileHandleForReading.readabilityHandler = nil
+        let text = String(decoding: buffer.data, as: UTF8.self)
         return text.split(separator: "\n").contains { line in
             line == "n*:\(port)" || line == "n0.0.0.0:\(port)" || line == "n[::]:\(port)"
         }

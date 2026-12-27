@@ -5,7 +5,8 @@
 //   PI_AGENT_TRAY_TEST_PORT            the answer to Port…
 //   PI_AGENT_TRAY_TEST_PASSWORD_FILE   a file with the password for Allow Access from Other Devices
 //   PI_AGENT_TRAY_TEST_HTTP=1          also check Pi Web over 127.0.0.1 after each change (a real install)
-//   PI_AGENT_TRAY_TEST_SHOTS=DIR       screenshots of the open menu and of the screen after Open Pi Web
+//   PI_AGENT_TRAY_TEST_SHOTS=DIR       a screenshot of the screen after Open Pi Web, taken once a browser window shows the
+//                                      Pi Web page (its title), and the open menu (--screenshot-menu)
 //   PI_AGENT_TRAY_TEST_HANDSHAKE=DIR   with remote access on and off, write DIR/<name>.ready and wait for
 //                                      DIR/<name>.done (JSON) from a script that checks Pi Web from the network side
 //   PI_AGENT_TRAY_TEST_WAIT_S          how long a change waits for Pi Web to answer (0: not at all)
@@ -61,6 +62,8 @@ final class SelfTest {
     @discardableResult
     private func step(_ id: String) -> [String: Any] {
         guard let app else { return [:] }
+        // A click comes after the menu opened and read the state: read it now, then choose the item on it.
+        app.refreshNow()
         let traceBefore = app.kit.trace.count
         let dialogsBefore = (app.prompts as? ScriptedPrompts)?.dialogs.count ?? 0
         let started = Date()
@@ -84,7 +87,7 @@ final class SelfTest {
 
     private func state() -> TrayState {
         guard let app else { return TrayState() }
-        return onMain { app.refresh(); return app.state }
+        return app.refreshNow()
     }
 
     private func kitCommands(_ info: [String: Any]) -> [String] {
@@ -105,8 +108,20 @@ final class SelfTest {
         report["bundleIdentifier"] = Bundle.main.bundleIdentifier ?? ""
         report["bundlePath"] = Bundle.main.bundlePath
         report["appVersion"] = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        report["menuInitial"] = onMain { app.menuSnapshot() }
         let s0 = state()
+        report["menuInitial"] = onMain { app.menuSnapshot() }
+        // Opening the menu shows the last state and reads a new one on statusQueue: the main thread waits for no command.
+        var openMs: [Int] = []
+        for _ in 0..<5 {
+            openMs.append(onMain { () -> Int in
+                let began = Date()
+                app.menuNeedsUpdate(app.menu)
+                return Int(Date().timeIntervalSince(began) * 1000)
+            })
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        report["menuOpenMs"] = openMs
+        check("opening the menu waits for no command on the main thread (under 500 ms each)", (openMs.max() ?? 0) < 500, openMs)
         check("the menu found the install", s0.installed, app.kit.home.path)
         check("access from other devices is off at the start (the default)", !s0.remoteConfigured)
         if http { check("Pi Web answers on port \(s0.port) before the first item", s0.answering) }
@@ -115,7 +130,12 @@ final class SelfTest {
         var info = step("open")
         check("Open Pi Web runs `pi-agent open`", kitCommands(info) == ["open"] && kitExits(info) == [0], kitCommands(info))
         if shots != nil {
-            Thread.sleep(forTimeInterval: 8)
+            // The screenshot proves the page opened only once it has loaded: wait until a browser window's title is
+            // Pi Web's ("Pi Web", or "FOLDER - Pi Web"), then give it a moment to draw.
+            let seen = Self.waitForBrowserWindow(titled: "Pi Web", seconds: 90)
+            report["browserAfterOpen"] = seen.detail
+            check("a browser window shows the Pi Web page before the screenshot (its title)", seen.title != nil, seen.detail)
+            Thread.sleep(forTimeInterval: 2)
             shot("02-after-open-pi-web.png")
         }
 
@@ -273,6 +293,29 @@ final class SelfTest {
         do { try p.run() } catch { return 127 }
         p.waitUntilExit()
         return p.terminationStatus
+    }
+
+    /// Waits until an on-screen window's title contains TEXT: the page's title, which a browser shows only after it
+    /// loaded the page. Returns that window's owner and title, or nil with what was on screen at the end.
+    static func waitForBrowserWindow(titled text: String, seconds: Double) -> (title: String?, detail: [String: Any]) {
+        let began = Date()
+        var names: [String] = []
+        while true {
+            names = []
+            let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]]) ?? []
+            for w in list {
+                let owner = w[kCGWindowOwnerName as String] as? String ?? "?"
+                let name = w[kCGWindowName as String] as? String ?? ""
+                if !name.isEmpty { names.append("\(owner): \(name)") }
+                if name.contains(text) && owner != appName {
+                    return (name, ["owner": owner, "title": name, "seconds": Int(Date().timeIntervalSince(began))])
+                }
+            }
+            if Date().timeIntervalSince(began) > seconds { break }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return (nil, ["seconds": Int(seconds), "windows": Array(names.prefix(12))])
     }
 
     static func mode(_ path: String) -> String {

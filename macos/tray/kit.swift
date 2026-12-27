@@ -204,9 +204,13 @@ final class Kit {
 
     // MARK: What the menu shows
 
+    /// How long one status read may wait for the command. The menu never waits for it (main.swift reads off the main
+    /// thread); this only bounds how long a hung `pi-agent` keeps the shown state old.
+    static let statusTimeout: TimeInterval = 5
+
     /// The port of `pi-agent url` (the saved one, else 30141).
     func currentPort() -> String {
-        let call = run(["url"], timeout: 15, purpose: "refresh")
+        let call = run(["url"], timeout: Kit.statusTimeout, purpose: "refresh")
         if call.ok, let match = call.output.range(of: #":[0-9]{1,5}\s*$"#, options: .regularExpression) {
             let digits = call.output[match].dropFirst().trimmingCharacters(in: .whitespacesAndNewlines)
             if Port.check(digits) == nil { return digits }
@@ -214,9 +218,9 @@ final class Kit {
         return Kit.defaultPort
     }
 
-    /// `pi-agent status`: on macOS the line of `launchctl list` for the label, or "not loaded".
+    /// `pi-agent status`: on macOS the line of `launchctl list` whose label is exactly this one, or "not loaded".
     func serviceState() -> ServiceState {
-        let call = run(["status"], timeout: 15, purpose: "refresh")
+        let call = run(["status"], timeout: Kit.statusTimeout, purpose: "refresh")
         var state = ServiceState()
         for line in call.output.split(separator: "\n") {
             let fields = line.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)

@@ -6,6 +6,7 @@
 "status.notAnswering" = "Pi Web does not answer on port %@";
 "status.stopped" = "Pi Web is stopped";
 "status.working" = "Working…";
+"status.reading" = "Reading the state of Pi Web…";
 "menu.setup" = "Set Up Pi Agent…";
 "menu.open" = "Open Pi Web";
 "menu.restart" = "Restart Pi Web…";

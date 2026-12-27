@@ -4,13 +4,14 @@
 there, not a second Pi Web: Pi Web keeps running as the install's launchd agent (`io.woowtech.pi-agent`, started at login
 by `RunAtLoad`), and every menu item that changes something runs the install's own `pi-agent` command
 (docs/DESKTOP-CONTROLS.md), with the checks that command makes in Terminal. Quitting the app leaves Pi Web running.
-It ships together with the Windows tray of the same release (0.2.28), which is reviewed in its own pull request.
+It ships together with the Windows tray of the same release (0.2.28, docs/WSL2.md).
 
 ## 白話說明（繁體中文）
 
 - 安裝套件（.pkg）會把 **Pi Agent.app** 放在「應用程式」裡，和 Pi Agent.command 並排。打開後選單列會出現一個 π，
   沒有 Dock 圖示。
-- 選單第一行顯示 Pi Web 現在的狀態和連接埠（例如「Pi Web 執行中（連接埠 30141）」）。
+- 選單第一行顯示 Pi Web 現在的狀態和連接埠（例如「Pi Web 執行中（連接埠 30141）」）。狀態在背景讀取（打開選單時、每 30 秒、
+  每次變更後），選單會立刻打開，讀完再更新；就算 `pi-agent` 卡住，選單也不會跟著卡住。
 - 「打開 Pi Web」用預設瀏覽器打開；「重新啟動 Pi Web…」會先問你，因為重新啟動會中斷正在進行的對話。
 - 「連接埠：30141…」換連接埠；「允許其他裝置存取」**預設關閉**，第一次開要設一組至少 8 個字元的密碼，
   密碼存在安裝資料夾裡一個只有你能讀的檔案（0600），不會出現在指令列或設定檔。連線沒有加密，只在信任的網路或 VPN 上開。
@@ -24,7 +25,7 @@ It ships together with the Windows tray of the same release (0.2.28), which is r
 
 | Item | What it does |
 |---|---|
-| status line | `pi-agent url` (the port) and `pi-agent status` (launchd's line for the label), whether 127.0.0.1:PORT answers, and, with `lsof`, whether Pi Web listens on every interface |
+| status line | `pi-agent url` (the port) and `pi-agent status` (launchd's line for exactly this label), whether 127.0.0.1:PORT answers, and, with `lsof`, whether Pi Web listens on every interface. Read off the main thread when the menu opens, every 30 s and after each change; the menu opens at once with the last state and changes in place when the read is done, and each command of the read is stopped after 5 s, so a `pi-agent` that hangs cannot freeze the menu |
 | Open Pi Web | `pi-agent open` |
 | Restart Pi Web… / Start Pi Web | asks first, then `pi-agent restart`; `pi-agent start` when launchd has no agent loaded |
 | Show Pi Web Log | reveals `$PI_AGENT_HOME/logs/pi-web.log` in Finder |
@@ -46,7 +47,25 @@ never an inherited `PI_WEB_PASSWORD`, `PI_WEB_HOSTNAME` or `PI_WEB_PORT`, never 
 
 `pi-agent restart` on macOS waits for launchd between stop and start since 0.2.28: without that wait the menu's
 Restart (and every `--restart` of a port or remote-access change) could leave Pi Web stopped, because `launchctl bootout`
-returns before launchd has removed the job.
+returns before launchd has removed the job. `pi-agent status` on macOS prints only the `launchctl list` line whose label
+is exactly the install's (before 0.2.28 a prefix match also printed `io.woowtech.pi-agent.session-home` and the app's
+`application.io.woowtech.pi-agent.menu.*` lines, instead of "not loaded" when Pi Web's job was not loaded).
+
+### Test hooks in the shipped app
+
+The app that users get carries the hooks its CI uses: `--selftest OUT`, `--snapshot OUT`, `--screenshot-menu OUT` and
+the environment variable `PI_AGENT_TRAY_CLI` (with the `PI_AGENT_TRAY_TEST_*` answers of `--selftest`). They stay in, so
+that CI tests the same binary the pkg installs, and they give nobody anything they do not already have:
+
+- The three flags act only when they are on the app's command line. Finder, the Dock, the login item and LaunchServices
+  start the app without arguments; whoever can start it with arguments is the same user, who can run `pi-agent` in
+  Terminal directly. `--selftest` chooses menu items with scripted answers, which changes the install exactly as those
+  clicks would (port, restart, access from other devices only with a password file that user names); the other two only
+  read and write the report or screenshot named. No report holds a password (tests/macos-tray.sh checks it).
+- `PI_AGENT_TRAY_CLI` replaces the install's `pi-agent` only with an absolute path to a regular, executable file owned
+  by the same user that neither group nor others can write (`Kit.ownedAndPrivate`): another account cannot plant one,
+  and the same user could run that file anyway. The app opened from Finder or at login gets no shell environment.
+- The `PI_AGENT_TRAY_TEST_*` variables are read only together with `--selftest`, `--snapshot` or `--screenshot-menu`.
 
 ## Where it comes from
 
@@ -75,15 +94,22 @@ maintainer builds (`release.yml` builds pkgs on `workflow_dispatch`); a tag does
   and the calls are exactly `open`, `port 30155 --restart`, `open`, `start`, `remote password --stdin`,
   `remote on --restart`, `remote off --restart`, `update-check --json`; the password is in no argument, report or output;
   an inherited `PI_WEB_PASSWORD` does not reach the command; one instance, and the running copy opens Pi Web when opened
-  again.
+  again; a stand-in whose `url` and `status` hang: the menu still opens at once (`menuOpenMs` under 500 ms on the main
+  thread while the read runs), each command is stopped after 5 s, and the menu then shows what it could read.
 - `tests/macos-tray-live.sh`, the CI job "Menu bar app" of `macos-installer.yml` on macos-15 (arm64) and macos-15-intel
   (x64): a real install of the checkout (`tests/macos-installer.mjs`), the app copied to `/Applications` next to
   `Pi Agent.command`, the same `--selftest` with each command written down by a wrapper outside the app (`restart` this
-  time), Pi Web checked over 127.0.0.1 after each change, and from the network side with curl while access is on (307 to
+  time; opening the menu five times, each under 500 ms on the main thread; the screenshot after Open Pi Web taken only
+  once a browser window's title is Pi Web's, so it shows the page loaded), Pi Web checked over 127.0.0.1 after each change, and from the network side with curl while access is on (307 to
   `/login`, 401, 200 with the password) and after it is off (refused); screenshots of the menu (English, remote on,
   Chinese); Quit leaves Pi Web answering; the app opened by LaunchServices finds the install, opens Pi Web when opened
   again, a second copy leaves; then two new chats in Pi Web and the settings tabs with no dependency warning
   (`.github/e2e-newchat`, the scripts of the 0.2.27 acceptance draft).
+- `tests/macos-launchd-restart.sh`, in the same job before the app: `pi-agent restart` three times on the ephemeral
+  launchd path (`launchctl bootstrap` / `bootout`, where "Bootstrap failed: 5" was seen), each time a new Pi Web process
+  that answers; the order before the fix (stop and start at once) is run once for comparison and only recorded.
+  `tests/desktop-controls.sh` (section J, any OS) checks `pi-agent status` and both restart paths against a stand-in
+  launchctl that keeps a booted-out job for a moment.
 - `tests/build-macos-pkg.sh`: the app is in the pkg next to `Pi Agent.command`, of the pkg's architecture, sealed,
   runnable by other users, with the pkg's version, and not relocatable.
 

@@ -6,6 +6,7 @@
 "status.notAnswering" = "Pi Web 在連接埠 %@ 沒有回應";
 "status.stopped" = "Pi Web 已停止";
 "status.working" = "處理中…";
+"status.reading" = "正在讀取 Pi Web 的狀態…";
 "menu.setup" = "設定 Pi Agent…";
 "menu.open" = "打開 Pi Web";
 "menu.restart" = "重新啟動 Pi Web…";
