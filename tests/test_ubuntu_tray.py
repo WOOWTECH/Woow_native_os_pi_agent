@@ -213,7 +213,7 @@ class Words(unittest.TestCase):
         used = set(re.findall(r'T\("([a-zA-Z]+\.[a-zA-Z]+)"', body)) | set(re.findall(r'\("([a-z]+\.[a-zA-Z]+)",?\)?', body))
         for key in used:
             if key.split(".")[0] in ("status", "menu", "port", "login", "remote", "remoteOff", "restart", "update",
-                                     "button", "error", "app"):
+                                     "button", "error", "app", "deps", "switch"):
                 self.assertIn(key, tray.EN, "%s is used but not in the tables" % key)
 
     def test_the_same_placeholders(self):
@@ -225,8 +225,8 @@ class Words(unittest.TestCase):
         for word in ("連接埠", "紀錄", "托盤", "裝置", "密碼"):
             self.assertIn(word, chinese)
         for char in "设这们启关闭络访问认证录选项输检无应软件档端口":
-            if char in "端口":
-                continue  # Traditional too; 連接埠 is checked above
+            if char in "端口件":
+                continue  # Traditional too; 連接埠 is checked above, and 套件 is the Taiwan word for a package
             self.assertNotIn(char, chinese, "simplified character %s" % char)
         self.assertNotIn("Mac", chinese)
         self.assertNotIn("Mac", "".join(tray.EN.values()))
@@ -403,6 +403,41 @@ def alive(pid):
         return False
 
 
+class Packages(unittest.TestCase):
+    def test_missing_packages_and_the_apt_command(self):
+        try:
+            import gi  # noqa: F401
+            have_gi = True
+        except ImportError:
+            have_gi = False
+        if have_gi:
+            self.assertEqual(tray.missing_packages(None, None), ["gir1.2-gtk-3.0", "gir1.2-ayatanaappindicator3-0.1"])
+            self.assertEqual(tray.missing_packages(object(), None), ["gir1.2-ayatanaappindicator3-0.1"])
+            self.assertEqual(tray.missing_packages(object(), object()), [])
+        else:
+            self.assertEqual(tray.missing_packages(None, None), list(tray.PACKAGES))
+        self.assertEqual(tray.apt_command(["gir1.2-ayatanaappindicator3-0.1"]),
+                         "sudo apt install gir1.2-ayatanaappindicator3-0.1")
+
+    def test_missing_packages_flag_prints_one_line(self):
+        import subprocess
+        done = subprocess.run(["/usr/bin/python3", "-I", SOURCE, "--missing-packages"], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, timeout=60, env={"PATH": "/usr/bin:/bin", "HOME": "/nonexistent"})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        words = done.stdout.decode().split()
+        self.assertTrue(set(words) <= set(tray.PACKAGES), words)
+        self.assertEqual(done.stdout.decode().count("\n"), 1)
+
+    def test_on_path(self):
+        d = tempfile.mkdtemp(prefix="pa-tray-path.")
+        self.addCleanup(shutil.rmtree, d, True)
+        self.assertFalse(tray.on_path("pkexec", {"PATH": d}))
+        with open(os.path.join(d, "pkexec"), "w") as handle:
+            handle.write("#!/bin/sh\n")
+        os.chmod(os.path.join(d, "pkexec"), 0o755)
+        self.assertTrue(tray.on_path("pkexec", {"PATH": "relative:" + d}))
+
+
 class Spawn(unittest.TestCase):
     def test_timeout_stops_the_group_and_nothing_else(self):
         with tempfile.TemporaryDirectory() as d:
@@ -523,6 +558,22 @@ class Menu(unittest.TestCase):
         self.assertEqual(labels["port"], "Port: %s…" % port)
         self.assertEqual(labels["version"], "Pi Agent 0.2.28")
         self.assertEqual(labels["quit"], "Quit Pi Agent Tray")
+        # The switches say their state in words: GNOME Shell's AppIndicator extension draws no check marks.
+        self.assertEqual(labels["remote"], "Allow Access from Other Devices: Off")
+        self.assertEqual(labels["login"], "Start Tray at Login: Off")
+        self.assertEqual([e["checked"] for e in model if e["id"] in ("remote", "login")], [False, False],
+                         "still check items, for the desktops that draw the mark")
+        autostart = os.path.join(f.env["XDG_CONFIG_HOME"], "autostart")
+        os.makedirs(autostart)
+        with open(os.path.join(autostart, "pi-agent-tray.desktop"), "w") as handle:
+            handle.write("[Desktop Entry]\nType=Application\nName=Pi Agent Tray\nX-Pi-Agent-Home=%s\n" % f.pa)
+        model = front.call_sync(core.menu_model)
+        login = next(e for e in model if e["id"] == "login")
+        self.assertEqual((login["label"], login["checked"]), ("Start Tray at Login: On", True))
+        zh = tray.TrayCore(core.kit, core.prompts, front, tray.Words("zh-Hant"), data_dir=None)
+        zh.state = core.state
+        labels = {e["id"]: e.get("label") for e in front.call_sync(zh.menu_model)}
+        self.assertEqual((labels["remote"], labels["login"]), ("允許其他裝置存取：關", "登入時啟動托盤：開"))
         setup = next(e for e in model if e["id"] == "setup")
         self.assertFalse(setup["visible"])
         os.remove(os.path.join(f.state, "running"))
@@ -551,6 +602,7 @@ class Menu(unittest.TestCase):
         ids = [e["id"] for e in model]
         self.assertIn("password", ids, "Change Password… while access is on")
         self.assertTrue(next(e for e in model if e["id"] == "remote")["checked"])
+        self.assertEqual(next(e for e in model if e["id"] == "remote")["label"], "Allow Access from Other Devices: On")
         self.assertFalse(any(i.startswith("copy:") for i in ids), "no Copy line while Pi Web listens on 127.0.0.1 only")
 
     def test_not_installed(self):
@@ -655,6 +707,38 @@ class Menu(unittest.TestCase):
         core.work.drain()
         self.assertEqual(f.actions(), ["remote on --restart"], "with a saved password none is asked for or sent")
         self.assertNotIn("password", [d["dialog"] for d in core.prompts.dialogs])
+
+    def test_the_port_dialog_probes_off_the_main_thread(self):
+        # The check whether the port is in use (a connection attempt, up to half a second) never runs on the main thread:
+        # the in-use check asserts it, and an assertion there reaches the caller (the test would fail).
+        f = Fixture(self)
+        f.touch("running", "4242")
+        busy = socket.socket()
+        busy.bind(("127.0.0.1", 0))
+        busy.listen()
+        self.addCleanup(busy.close)
+        taken = str(busy.getsockname()[1])
+        answers = os.path.join(f.dir, "answers.json")
+        with open(answers, "w") as handle:
+            json.dump({"port": taken}, handle)
+        os.chmod(answers, 0o600)
+        core, front = make_core(f, {"PI_AGENT_TRAY_TEST_ANSWERS": answers})
+        core.refresh_now()
+        front.call_sync(lambda: core.activate("port"))
+        core.work.drain()
+        self.assertEqual(f.actions(), [], "a port in use is refused in the dialog")
+        self.assertEqual(core.prompts.dialogs[-1].get("refused"), "Port %s is in use or reserved. Choose another one." % taken)
+        probed = []
+        real = tray.answers
+
+        def spy(host, port, timeout=0.5):
+            probed.append(threading.get_ident() == front.ident)
+            return real(host, port, timeout)
+        tray.answers = spy
+        self.addCleanup(setattr, tray, "answers", real)
+        front.call_sync(lambda: core.activate("port"))
+        core.work.drain()
+        self.assertTrue(probed and not any(probed), "the port was probed on the main thread: %s" % probed)
 
     def test_answers_file_must_be_private(self):
         f = Fixture(self)

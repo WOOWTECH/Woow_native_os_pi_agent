@@ -21,8 +21,11 @@ Ubuntu tray (a panel indicator, "Ubuntu tray" below) gives Ubuntu desktops the s
 - `pi-agent open`：在瀏覽器打開 Pi Web；WSL2 上也會用 Windows 的瀏覽器開。
 - Ubuntu 桌面：安裝時偵測到桌面環境，會在應用程式選單放一個「Pi Agent」圖示（點了就是 `pi-agent open`）。
   0.2.28 起還多一個「Pi Agent 托盤」：在上方面板放一個 π，選單和 Mac 選單列一樣（狀態、打開、重新啟動、紀錄、
-  允許其他裝置存取、連接埠、登入時啟動托盤、檢查更新、結束）。要先裝 Ubuntu 的套件
-  `sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1`（Ubuntu 桌面版通常已經有）。
+  允許其他裝置存取、連接埠、登入時啟動托盤、檢查更新、結束）。**要先裝一個 Ubuntu 套件**：Ubuntu 22.04、24.04
+  桌面版預設**沒有** `gir1.2-ayatanaappindicator3-0.1`。安裝程式偵測到少了會印出要執行的那一行：
+  `sudo apt install gir1.2-ayatanaappindicator3-0.1`（少了別的也會一起列出）；也可以執行 `pi-agent tray deps`，
+  或直接從應用程式選單點「Pi Agent 托盤」再按「安裝套件…」，兩種都會跳出 Ubuntu 的視窗問你的密碼，裝好托盤就出現。
+  選單上的開關直接寫狀態（「允許其他裝置存取：開／關」「登入時啟動托盤：開／關」），因為 GNOME 面板不畫勾勾。
   結束托盤不會停掉 Pi Web；「登入時啟動托盤」只管托盤自己。
   `pi-agent autostart on|off` 決定 Pi Web 服務要不要自己啟動（不會在登入時自動開瀏覽器）。關掉之後，重裝或升級
   也會維持關閉（第一次安裝才會預設打開）。
@@ -43,12 +46,15 @@ pi-agent desktop install|remove|status   # Linux desktops: the applications-menu
 pi-agent autostart on|off|status         # Linux/WSL2: whether the systemd --user unit starts by itself
 pi-agent tray [start]                    # Ubuntu desktops (0.2.28): start the panel indicator
 pi-agent tray login on|off|status        # whether the tray starts when you log in (an XDG autostart entry)
+pi-agent tray deps [--print]             # install the tray's missing Ubuntu packages (pkexec asks for the password)
 ```
 
 A command that changes a setting saves it, says that a restart of Pi Web ends the conversations that are running in it
 and has to be run from a terminal on that machine, and then restarts only when you answer `y` on a terminal or pass
 `--restart`. Inside Pi Agent (its terminal, a conversation, an Omnigent host: `PI_CODING_AGENT_DIR` is set there) it
-never restarts, even with `--restart`.
+never restarts, even with `--restart`. After a restart, `pi-agent port N` waits until Pi Web answers on 127.0.0.1:N (up to
+180 s, `PI_AGENT_PORT_WAIT_S`) and exits 1 with the reason when it does not, above all when Pi Web came back on the old
+port.
 
 ## Where the settings live
 
@@ -72,7 +78,14 @@ inherit the `PI_WEB_PORT` Pi Web was started with; after `pi-agent port N` there
 run from the same terminal would otherwise put it back. There the saved port stays and the installer logs a WARN
 (`pi-agent port N` changes the port from anywhere). `pi-agent port N`
 changes the file and this install's unit or plist (never another install's: it compares `PI_AGENT_HOME`) and reloads
-systemd. `pi-web-start.sh`, `pi-agent open`/`url` and `pi-agent-session-home(-macos)` read the saved port; an explicit
+systemd. **Which unit file.** The installer writes the units, and `pi-agent port` edits `pi-web.service`, in the folder the
+systemd `--user` manager reads: `$XDG_CONFIG_HOME/systemd/user` when the manager has `XDG_CONFIG_HOME` (its own
+environment, which can differ from the shell's), else `~/.config/systemd/user` (`pi-agent-settings.sh`,
+`pa_set_systemd_user_dir`, which asks the manager for its `UnitPath`). `pi-agent port` edits the file systemd actually
+loaded (`FragmentPath`) when there is one; when systemd knows `pi-web.service` but no file of it can be found, it says so
+and exits 1 instead of saving a port Pi Web would not use. Before native 0.2.28 the installer always wrote
+`~/.config/systemd/user` while `pi-agent port` edited `$XDG_CONFIG_HOME/systemd/user`: with `XDG_CONFIG_HOME` set, the port
+was saved, the unit was not, and Pi Web restarted on the old port without a word. `pi-web-start.sh`, `pi-agent open`/`url` and `pi-agent-session-home(-macos)` read the saved port; an explicit
 `PI_WEB_PORT` in the environment wins for that one run, as before. A port must be 1024-65535 and not one of the Fetch
 standard's bad ports (the list of upstream's `port.swift`: 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000,
 6566, 6665-6669, 6679, 6697, 10080).
@@ -177,10 +190,23 @@ something runs the install's own `pi-agent` command with the checks it makes in 
 
 It is one Python 3 file that uses only Ubuntu's own packages: `python3-gi`, GTK 3 (`gir1.2-gtk-3.0`) and the AppIndicator
 library (`gir1.2-ayatanaappindicator3-0.1`, Ubuntu 22.04 and later; the older `gir1.2-appindicator3-0.1` is taken when
-that is the one there). No pip, no virtual environment, nothing the installer adds to the system: Ubuntu Desktop ships
-these packages and the AppIndicator extension of its panel; on another desktop install them with `sudo apt install
-python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1`. Without them the tray says what to install (a dialog when
-started from the applications menu, a line on stderr at login) and exits; Pi Agent itself keeps working.
+that is the one there). No pip, no virtual environment. **The package has to be installed**: Ubuntu Desktop 22.04 and
+24.04 ship `python3-gi`, `gir1.2-gtk-3.0` and the AppIndicator extension of the GNOME panel, but **not**
+`gir1.2-ayatanaappindicator3-0.1` (it is not in the desktop images' package lists; `ubuntu-desktop` and
+`ubuntu-desktop-minimal` do not pull it in). The installer never installs a system package itself; three ways, each of
+which names exactly the packages that are missing on that machine (`pi-agent-tray --missing-packages`):
+
+- `install.sh` in a desktop session prints the one-line command, `sudo apt install gir1.2-ayatanaappindicator3-0.1`, when
+  it writes the tray's launcher, and again at its end;
+- `pi-agent tray deps` installs them with `apt-get` through `pkexec`, which asks for the password in a window of the
+  desktop (in a terminal without a desktop agent, on the terminal). It never runs `sudo`: without `pkexec` it prints the
+  `sudo apt install …` command and exits 1; `pi-agent tray deps --print` only prints it;
+- starting Pi Agent Tray from the applications menu without them shows a dialog with the exact command (selectable, to
+  copy) and an **Install Packages…** button that runs `pi-agent tray deps` and then starts the tray. At login (`--login`)
+  it writes the command to stderr and exits; Pi Agent itself keeps working either way.
+
+On another distribution or desktop, install `python3-gi`, GTK 3's and the AppIndicator library's GObject introspection
+data, and a StatusNotifier host (on GNOME without Ubuntu's: `gnome-shell-extension-appindicator`).
 `pi-agent-tray --check` tells whether they can be loaded. Only on Linux: the wire stage of `install.sh` installs the tray
 and its two icons (`share/pi-agent/pi-agent-tray.png`, `pi-agent-tray-update.png`, 48x48, drawn by `scripts/make-tray-icons.py`) when `OS` is `linux`, never on WSL2
 (Windows has `Pi Agent Tray.exe`) or macOS (`Pi Agent.app`).
@@ -191,18 +217,20 @@ and its two icons (`share/pi-agent/pi-agent-tray.png`, `pi-agent-tray-update.png
 | Open Pi Web | `pi-agent open` (xdg-open); a command that is still running after 30 s is left alone, since the opener can be the browser itself |
 | Restart Pi Web… / Start Pi Web | asks first, then `pi-agent restart`; `pi-agent start` when Pi Web does not run (for example after `pi-agent stop` in a terminal, which the status read shows within 30 s) |
 | Show Pi Web Log | the last 400 lines of `journalctl --user -u pi-web` (or `$PI_AGENT_HOME/logs/pi-web.log` without the journal) copied to `~/.cache/pi-agent-tray/pi-web.log` (0600) and opened with the default text viewer |
-| Allow Access from Other Devices | on: a password typed twice when the install has no usable one (`pi-agent remote password --stdin`), then `pi-agent remote on --restart`, which refuses when a condition does not hold; off: asks, then `pi-agent remote off --restart`. While on: one "Copy http://ADDRESS:PORT" line per network address (to the clipboard), and Change Password… (`pi-agent remote password --stdin`, then `pi-agent restart`) |
-| Port: N… | the port dialog (1024-65535, not a bad port, not in use), then `pi-agent port N --restart`, then `pi-agent open` at the new address |
-| Start Tray at Login | `pi-agent tray login on|off`: the XDG autostart entry `~/.config/autostart/pi-agent-tray.desktop` (`Exec=.../pi-agent-tray --login`, which opens no page), for the tray only: Pi Web itself follows `pi-agent autostart` |
+| Allow Access from Other Devices: On / Off | on: a password typed twice when the install has no usable one (`pi-agent remote password --stdin`), then `pi-agent remote on --restart`, which refuses when a condition does not hold; off: asks, then `pi-agent remote off --restart`. While on: one "Copy http://ADDRESS:PORT" line per network address (to the clipboard), and Change Password… (`pi-agent remote password --stdin`, then `pi-agent restart`) |
+| Port: N… | the port dialog (1024-65535, not a bad port, not in use: checked off the main thread, the dialog stays drawn), then `pi-agent port N --restart`, then `pi-agent open` at the new address |
+| Start Tray at Login: On / Off | `pi-agent tray login on|off`: the XDG autostart entry `~/.config/autostart/pi-agent-tray.desktop` (`Exec=.../pi-agent-tray --login`, which opens no page), for the tray only: Pi Web itself follows `pi-agent autostart` |
 | Pi Agent VERSION | opens the kit's releases page |
 | Check for Updates… | `pi-agent update-check --json`: up to date, or the release and its page; nothing is downloaded. Once a day, quietly (the first time 5 minutes after the start), the icon gets a red dot when there is a newer release |
 | Quit Pi Agent Tray | ends the tray; Pi Web keeps running |
 
-The changing items (Restart, Allow Access, Change Password, Port) are greyed out and the status line says "Working…" while
-a change runs; one change runs at a time. A middle click on the icon opens Pi Web where the panel supports it.
+The two switches say their state in words ("Allow Access from Other Devices: On", "登入時啟動托盤：關") and are check items
+as well: GNOME Shell's AppIndicator extension (Ubuntu's panel) draws no check marks in an indicator's menu (a plain GTK
+check item shows none either), while xfce4-panel and KDE do. The changing items (Restart, Allow Access, Change Password,
+Port) are greyed out and the status line says "Working…" while a change runs; one change runs at a time. A middle click on the icon opens Pi Web where the panel supports it.
 
 **Which install.** `PI_AGENT_HOME` when set, else the install the file belongs to (`bin/pi-agent-tray` next to
-`bin/pi-agent`), else the `PI_AGENT_HOME` of `~/.config/systemd/user/pi-web.service`, else `~/.local/share/pi-agent`.
+`bin/pi-agent`), else the `PI_AGENT_HOME` of `$XDG_CONFIG_HOME/systemd/user/pi-web.service` (`~/.config` without it), else `~/.local/share/pi-agent`.
 Without an install the menu offers only Set Up Pi Agent… (the kit's README). **What the command gets**: a plain `PATH` and
 only `HOME`, `LANG`, `PI_AGENT_HOME` and `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `LC_*`, `LANGUAGE`, `XDG_*_HOME`,
 `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`, `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`, `XDG_CURRENT_DESKTOP`,
@@ -230,15 +258,22 @@ read or write it, since it may hold a password), and `PI_AGENT_TRAY_CLI` replace
 absolute path to a regular, executable file of the same user that neither group nor others can write.
 
 **Tests.** `tests/test_ubuntu_tray.py` and `tests/ubuntu-tray.sh` (offline; the GTK part under Xvfb when `python3-gi` is
-installed) and the job "Tray on ubuntu-24.04 / ubuntu-22.04" of `.github/workflows/ubuntu-tray.yml`: a real install of
+installed) and two jobs of `.github/workflows/ubuntu-tray.yml`. "Tray on ubuntu-24.04 / ubuntu-22.04": a real install of
 the checkout, the tray's `--selftest` against it, then the real indicator in xfce4-panel (the StatusNotifier host) under
 Xvfb and `dbus-run-session`, every item clicked through `com.canonical.dbusmenu` with its effect checked outside the
 tray, screenshots of the panel and the open menu in English and Traditional Chinese, and two new chats in Pi Web with no
-dependency warning. See docs/TESTING.md, 0.2.28 part 3.
+dependency warning. "GNOME live on ubuntu-24.04" (`tests/ubuntu-tray-gnome-live.py`): Ubuntu's own desktop as far as a
+runner allows it -- GNOME Shell 46 in the Ubuntu session (`gnome-session --session=ubuntu` under `systemd --user`,
+ubuntu-appindicators) on Xvfb, a normal user without sudo, and the stock package set of Ubuntu Desktop, that is **without**
+`gir1.2-ayatanaappindicator3-0.1`: `install.sh` must print the apt command, the tray started from Activities must offer
+Install Packages…, which installs it with `pkexec` (in CI a polkit rule, `/etc/polkit-1/rules.d/49-pi-agent-tray-ci.rules`,
+answers yes for that user and `/usr/bin/apt-get` only, instead of a person typing the password into GNOME's dialog), then
+the real mouse clicks through the menu GNOME Shell draws (items found by OCR), the dialogs answered with the keyboard,
+both switches read back in words, autostart across a log out and in, Quit leaving Pi Web running, the menu in Traditional
+Chinese, and two new chats with no warning. See docs/TESTING.md, 0.2.28 part 3.
 
-**Not verified.** A person clicking the menu on a real Ubuntu desktop (GNOME Shell's AppIndicator extension, the default
-panel of Ubuntu Desktop: CI uses xfce4-panel, which reads the same StatusNotifierItem and dbusmenu interfaces); Wayland
-sessions (CI runs X11 under Xvfb; the indicator itself speaks D-Bus only, the dialogs are GTK 3, which runs on Wayland);
+**Not verified.** A person clicking the menu on a real Ubuntu desktop with a real login (CI runs GNOME Shell on Xvfb
+without a display manager; the polkit dialog is replaced by a rule there); Wayland sessions (CI runs X11 under Xvfb; the indicator itself speaks D-Bus only, the dialogs are GTK 3, which runs on Wayland);
 Settings → Omnigent on Ubuntu 22.04 (it shows `DEPENDENCIES_MISSING` there: the Omnigent plugin wants tmux 3.3 or later and 22.04 ships 3.2a; the tray itself works on 22.04, docs/TESTING.md 0.2.28 part 3); other desktops (KDE Plasma reads StatusNotifierItem natively; desktops without a StatusNotifier host show nothing, and
 Ubuntu's AppIndicator library then falls back to the old XEmbed tray where there is one).
 

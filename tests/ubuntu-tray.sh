@@ -7,7 +7,10 @@
 #   B  pi-agent desktop install|remove|status and pi-agent tray login on|off|status with the tray in the install: the
 #      launcher next to the applications-menu entry, the autostart entry only when turned on (Exec ... --login),
 #      desktop-file-validate on both, another install's entries left alone, a moved home refreshed by desktop install;
-#      without the tray in bin/ nothing changes from 0.2.26; pi-agent tray without a desktop session refuses
+#      without the tray in bin/ nothing changes from 0.2.26; pi-agent tray without a desktop session refuses; no
+#      temporary file left when an entry cannot be written; pi-agent tray deps against a stand-in tray and pkexec (the
+#      exact apt-get command through pkexec, never sudo: without pkexec or when the prompt is cancelled it prints the
+#      sudo command and exits 1), and desktop install's one-line apt command for what is missing
 #   C  the wire stage installs the tray and its two icons on Linux only (not on WSL2 or macOS)
 #   D  with GTK 3 (python3-gi) and Xvfb: --check, then --selftest and --snapshot of the real GTK front against the
 #      stand-in, under Xvfb and a D-Bus session of their own (UBUNTU_TRAY_GTK_REQUIRED=1 turns the SKIP into a FAIL)
@@ -112,6 +115,58 @@ else
   WHY="rc=$rc $out"; check "pi-agent tray without a desktop session refuses (exit 1) and says why" bash -c '[ "$1" = 1 ] && printf "%s" "$2" | grep -q "no desktop session"' _ "$rc" "$out"
   out="$(pa tray bogus 2>&1)"; rc=$?
   WHY="rc=$rc $out"; check "pi-agent tray with an unknown word: usage, exit 2" test "$rc" = 2
+  # An entry that cannot be written (here: no room in the file, EFBIG with SIGXFSZ ignored) leaves no temporary file.
+  rm -f "$AF"
+  out="$(env -i HOME="$H" PATH="/usr/bin:/bin" PI_AGENT_HOME="$PA" LANG=C.UTF-8 /bin/bash -c 'trap "" XFSZ; ulimit -f 0; exec /bin/bash "$1" tray login on' _ "$PA/bin/pi-agent" 2>&1)"; rc=$?
+  WHY="rc=$rc $out $(ls -a "$(dirname "$AF")" 2>&1 | tr '\n' ' ')"
+  check "an autostart entry that cannot be written: exit 1, no entry and no .tmp.<pid> file left" bash -c '[ "$1" = 1 ] && [ ! -e "$2" ] && ! ls -a "$(dirname "$2")" | grep -q "\.tmp\."' _ "$rc" "$AF"
+  rm -f "$TF"
+  out="$(env -i HOME="$H" PATH="/usr/bin:/bin" PI_AGENT_HOME="$PA" LANG=C.UTF-8 /bin/bash -c 'trap "" XFSZ; ulimit -f 0; exec /bin/bash "$1" desktop install' _ "$PA/bin/pi-agent" 2>&1)"; rc=$?
+  WHY="rc=$rc $out $(ls -a "$(dirname "$TF")" 2>&1 | tr '\n' ' ')"
+  check "...the same for desktop install (menu entry and launcher): no .tmp.<pid> file left" bash -c '[ "$1" != 0 ] && ! ls -a "$(dirname "$2")" | grep -q "\.tmp\."' _ "$rc" "$TF"
+  pa desktop remove > /dev/null 2>&1
+
+  # pi-agent tray deps, against a stand-in tray (which packages are missing: $W/deps/missing) and stand-in pkexec and sudo
+  # that note their arguments. The real tray's answer depends on this machine's packages.
+  DPA="$W/deps-pa"; D="$W/deps"; mkdir -p "$DPA/bin" "$DPA/share/pi-agent" "$D/bin"
+  cp "$PA/bin/pi-agent" "$PA/bin/pi-agent-settings.sh" "$DPA/bin/"
+  printf '#!/bin/bash\ncase "$1" in\n  --missing-packages) cat "%s/missing" 2>/dev/null || echo ;;\n  --check) [ -s "%s/missing" ] && { echo "pi-agent-tray: missing" >&2; exit 2; }; echo ok ;;\nesac\n' "$D" "$D" > "$DPA/bin/pi-agent-tray"
+  chmod 755 "$DPA/bin/pi-agent-tray"
+  printf '#!/bin/bash\necho "pkexec $*" >> "%s/calls"\n[ -e "%s/pkexec-cancel" ] && exit 126\n: > "%s/missing"\nexit 0\n' "$D" "$D" "$D" > "$D/bin/pkexec"
+  printf '#!/bin/bash\necho "sudo $*" >> "%s/calls"\nexit 0\n' "$D" > "$D/bin/sudo"
+  chmod 755 "$D/bin/pkexec" "$D/bin/sudo"
+  mkdir -p "$D/nopk-sudo-only"; ln -s "$D/bin/sudo" "$D/nopk-sudo-only/sudo"
+  # A PATH without any pkexec: every program of /usr/bin and /bin but that one.
+  NOPK="$W/nopk-bin"; mkdir -p "$NOPK"
+  for f in /usr/bin/* /bin/*; do n="${f##*/}"; [ "$n" = pkexec ] || [ -e "$NOPK/$n" ] || ln -s "$f" "$NOPK/$n"; done
+  dpa() { env -i HOME="$H" PATH="${DPATH:-$D/bin:/usr/bin:/bin}" PI_AGENT_HOME="$DPA" LANG=C.UTF-8 /bin/bash "$DPA/bin/pi-agent" "$@"; }
+  : > "$D/missing"; : > "$D/calls"
+  out="$(dpa tray deps 2>&1)"; rc=$?
+  WHY="rc=$rc $out"; check "tray deps with nothing missing: says so, exit 0, no pkexec" bash -c '[ "$1" = 0 ] && printf "%s" "$2" | grep -q "are installed" && [ ! -s "$3" ]' _ "$rc" "$out" "$D/calls"
+  echo "gir1.2-ayatanaappindicator3-0.1" > "$D/missing"
+  out="$(dpa tray deps --print 2>&1)"; rc=$?
+  WHY="rc=$rc $out"; check "tray deps --print: only the one-line command" test "$rc" = 0 -a "$out" = "sudo apt install gir1.2-ayatanaappindicator3-0.1"
+  APTGET="$(command -v apt-get 2>/dev/null || true)"
+  if [ -n "$APTGET" ]; then
+    out="$(dpa tray deps 2>&1)"; rc=$?
+    WHY="rc=$rc $out calls: $(cat "$D/calls")"; check "tray deps: pkexec $APTGET install -y --no-install-recommends gir1.2-ayatanaappindicator3-0.1, then the tray's check passes (exit 0); no sudo" bash -c '[ "$1" = 0 ] && grep -qx "pkexec $3 install -y --no-install-recommends gir1.2-ayatanaappindicator3-0.1" "$2" && ! grep -q "^sudo" "$2"' _ "$rc" "$D/calls" "$APTGET"
+    echo "gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1" > "$D/missing"; touch "$D/pkexec-cancel"; : > "$D/calls"
+    out="$(dpa tray deps 2>&1)"; rc=$?
+    WHY="rc=$rc $out"; check "the password prompt cancelled (pkexec 126): exit 1, the sudo command to run instead, sudo itself never run" bash -c '[ "$1" = 1 ] && printf "%s" "$2" | grep -q "cancelled or refused" && printf "%s" "$2" | grep -q "sudo apt install gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1" && ! grep -q "^sudo" "$3"' _ "$rc" "$out" "$D/calls"
+    rm -f "$D/pkexec-cancel"; : > "$D/calls"
+    out="$(DPATH="$D/nopk-sudo-only:$NOPK" dpa tray deps 2>&1)"; rc=$?
+    WHY="rc=$rc $out"; check "no pkexec on the machine: exit 1 with the sudo command; nothing run" bash -c '[ "$1" = 1 ] && printf "%s" "$2" | grep -q "pkexec is not installed" && printf "%s" "$2" | grep -q "sudo apt install gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1" && [ ! -s "$3" ]' _ "$rc" "$out" "$D/calls"
+  else
+    skip "tray deps with apt-get (no apt-get on this machine)"
+  fi
+  echo "gir1.2-ayatanaappindicator3-0.1; rm -rf /" > "$D/missing"
+  out="$(dpa tray deps 2>&1)"; rc=$?
+  WHY="rc=$rc $out"; check "a name that is not one of the tray's packages is refused (nothing passed to apt-get)" bash -c '[ "$1" = 1 ] && ! grep -q "rm" "$2"' _ "$rc" "$D/calls"
+  echo "gir1.2-ayatanaappindicator3-0.1" > "$D/missing"
+  out="$(dpa desktop install 2>&1)"; rc=$?
+  WHY="rc=$rc $out"; check "desktop install with the package missing: the exact one-line apt command and pi-agent tray deps, as WARN lines" bash -c '[ "$1" = 0 ] && printf "%s" "$2" | grep -q "WARN:   sudo apt install gir1.2-ayatanaappindicator3-0.1$" && printf "%s" "$2" | grep -q "WARN: or run pi-agent tray deps"' _ "$rc" "$out"
+  dpa desktop remove > /dev/null 2>&1
+
   rm -f "$PA/bin/pi-agent-tray"
   out="$(pa tray login on 2>&1)"; rc=$?
   WHY="rc=$rc $out"; check "pi-agent tray login on without the tray in the install refuses" bash -c '[ "$1" = 1 ] && [ ! -e "$2" ]' _ "$rc" "$AF"

@@ -202,7 +202,9 @@ script (a new check in `tests/ubuntu-tray.sh`); the head after it runs every wor
 **Correction by the non-author review (head `e75135a`).** "No dependency warning" holds on 24.04 only. On every 22.04
 run (`52165100482`, `52166588842`, `52168589516`) the screenshot `newchat/05-settings-Omnigent.png` shows Settings →
 Omnigent with "上一個 Omnigent 步驟因錯誤而中止" and `DEPENDENCIES_MISSING`; the new-chat check read that tab before it had
-loaded (75 characters) and so counted 0. The likely cause is the kit on 22.04, not the tray: the Omnigent plugin wants tmux
+loaded (75 characters) and so counted 0. The cause is the kit on 22.04, not the tray, confirmed by the plugin's own state
+in the follow-up run `52173388421` (`omnigent-state.txt` on 22.04: issue `DEPENDENCIES_MISSING`, every detail the
+requirement "tmux >=3.3", the runner's tmux 3.2a; 24.04 with tmux 3.4 has no issue): the Omnigent plugin wants tmux
 3.3 or later for the native engines (`installer.mjs` of plugin 0.3.51) and Ubuntu 22.04 ships 3.2a. A new step of the
 workflow now writes the plugin's own state (phase, issue, details, the runner's tmux) to `omnigent-state.txt` and the
 summary, accepts `DEPENDENCIES_MISSING` only when every detail is the tmux requirement on a tmux older than 3.3, and fails

@@ -49,6 +49,11 @@ tray = importlib.util.module_from_spec(spec)
 loader.exec_module(tray)
 EN, ZH = tray.Words("en"), tray.Words("zh-Hant")
 
+
+def switch(words, key, on):
+    """The label of a switch, which says its state in words ("Allow Access from Other Devices: On")."""
+    return words(key, words("switch.on" if on else "switch.off"))
+
 CHECKS = []
 REPORT = {"checks": CHECKS, "home": PA, "panel": os.environ.get("PANEL", "")}
 T0 = time.monotonic()
@@ -542,15 +547,18 @@ def phase_menu():
         REPORT["layoutInitial"] = layout
         labels = [i["label"] for i in layout if i["type"] != "separator" and i["visible"]]
         port = kit_port()
-        want = [EN("status.running", port), EN("menu.open"), EN("menu.restart"), EN("menu.showLog"), EN("remote.menu"),
-                EN("port.menu", port), EN("login.menu"), EN("menu.version", t.state()["state"]["version"]),
+        want = [EN("status.running", port), EN("menu.open"), EN("menu.restart"), EN("menu.showLog"),
+                switch(EN, "remote.menu", False), EN("port.menu", port), switch(EN, "login.menu", False),
+                EN("menu.version", t.state()["state"]["version"]),
                 EN("update.checkMenu"), EN("menu.quit")]
         check("the menu over D-Bus, in order: %s" % " | ".join(want), labels == want, labels)
         checks = {i["label"]: i for i in layout}
-        check("...two switches (checkmarks), both off: access from other devices and the tray at login",
-              checks.get(EN("remote.menu"), {}).get("toggle") == "checkmark" and not checks[EN("remote.menu")]["checked"]
-              and checks.get(EN("login.menu"), {}).get("toggle") == "checkmark" and not checks[EN("login.menu")]["checked"],
-              [checks.get(EN("remote.menu")), checks.get(EN("login.menu"))])
+        r_off, l_off = switch(EN, "remote.menu", False), switch(EN, "login.menu", False)
+        check("...two switches, both off, saying so in words (\"...: Off\") and as checkmarks: access from other devices "
+              "and the tray at login",
+              checks.get(r_off, {}).get("toggle") == "checkmark" and not checks[r_off]["checked"]
+              and checks.get(l_off, {}).get("toggle") == "checkmark" and not checks[l_off]["checked"],
+              [checks.get(r_off), checks.get(l_off)])
         check("...the status line cannot be clicked", checks.get(labels[0], {}).get("enabled") is False)
 
         menu_shots("en", EN)
@@ -615,8 +623,10 @@ def phase_menu():
         REPORT["layoutRemoteOn"] = layout
         copies = [i for i in layout if i["label"].startswith("Copy http://")]
         want_copies = [EN("remote.copy", "http://%s:%s" % (a, port)) for a in tray.addresses()]
-        check("...the menu: the switch on, a Copy line per network address, Change Password…",
-              wait_for(lambda: [i for i in t.item.layout() if i["label"] == EN("remote.menu")][0]["checked"], 20)
+        check("...the menu: the switch on (\"Allow Access from Other Devices: On\", checked), a Copy line per network "
+              "address, Change Password…",
+              wait_for(lambda: [i for i in t.item.layout() if i["label"] == switch(EN, "remote.menu", True)][0]["checked"],
+                       20)
               and [i["label"] for i in copies] == want_copies and bool(copies), [i["label"] for i in copies])
         menu_shots("en-remote-on", EN)
         if copies:
@@ -645,7 +655,8 @@ def phase_menu():
               "nothing answers from the network side", "access from other devices: off" in out and ok
               and answers(port), [out[-300:], detail])
         check("...the switch is off again and the Copy lines are gone",
-              wait_for(lambda: not [i for i in t.item.layout() if i["label"] == EN("remote.menu")][0]["checked"]
+              wait_for(lambda: not [i for i in t.item.layout() if i["label"] == switch(EN, "remote.menu", False)][0][
+                  "checked"]
                        and not any(i["label"].startswith("Copy ") for i in t.item.layout()), 20))
 
         autostart = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "autostart",
@@ -658,13 +669,15 @@ def phase_menu():
               "this install's), desktop-file-validate accepts it",
               made and ("Exec=%s --login" % TRAY) in text.splitlines() and ("X-Pi-Agent-Home=" + PA) in text.splitlines()
               and rc == 0 and not validate.strip(), [text, validate])
-        check("...and the menu shows it checked",
-              wait_for(lambda: [i for i in t.item.layout() if i["label"] == EN("login.menu")][0]["checked"], 20))
+        check("...and the menu shows it: \"Start Tray at Login: On\", checked",
+              wait_for(lambda: [i for i in t.item.layout() if i["label"] == switch(EN, "login.menu", True)][0]["checked"],
+                       20))
         shutil.copy(autostart, os.path.join(EVID, "autostart-pi-agent-tray.desktop")) if made else None
         t.click("login")
         check("Start Tray at Login off: the entry is removed, the menu shows it unchecked",
               wait_for(lambda: not os.path.exists(autostart), 20)
-              and wait_for(lambda: not [i for i in t.item.layout() if i["label"] == EN("login.menu")][0]["checked"], 20))
+              and wait_for(lambda: not [i for i in t.item.layout() if i["label"] == switch(EN, "login.menu", False)][0][
+                  "checked"], 20))
 
         count = len(dialogs())
         t.click("update")
@@ -736,8 +749,9 @@ def phase_chinese():
         port = kit_port()
         labels = [i["label"] for i in t.item.layout() if i["type"] != "separator" and i["visible"]]
         REPORT["layoutZh"] = labels
-        want = [ZH("status.running", port), ZH("menu.open"), ZH("menu.restart"), ZH("menu.showLog"), ZH("remote.menu"),
-                ZH("port.menu", port), ZH("login.menu"), ZH("menu.version", t.state()["state"]["version"]),
+        want = [ZH("status.running", port), ZH("menu.open"), ZH("menu.restart"), ZH("menu.showLog"),
+                switch(ZH, "remote.menu", False), ZH("port.menu", port), switch(ZH, "login.menu", False),
+                ZH("menu.version", t.state()["state"]["version"]),
                 ZH("update.checkMenu"), ZH("menu.quit")]
         check("the menu over D-Bus in Chinese: %s" % " | ".join(want), labels == want, labels)
         menu_shots("zh-Hant", ZH)

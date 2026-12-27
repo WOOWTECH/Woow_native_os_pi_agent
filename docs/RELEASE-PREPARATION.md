@@ -79,9 +79,12 @@ Omnigent 0.23.0 and Node 22.23.4 are those of 0.2.27.
 
 - **`linux/tray/pi-agent-tray` (new)**: a panel indicator for Ubuntu desktops, the Mac menu item for item (status and
   port, Open Pi Web, Restart / Start, Show Pi Web Log, Allow Access from Other Devices with its Copy lines and Change
-  Password…, Port…, Start Tray at Login, Pi Agent VERSION, Check for Updates…, Quit), English and Taiwan Chinese. One
-  Python 3 file on Ubuntu's own `python3-gi`, GTK 3 and `gir1.2-ayatanaappindicator3-0.1` (or the older AppIndicator3);
-  no pip, no virtual environment; without them it says what to install and exits. Every change through the install's
+  Password…, Port…, Start Tray at Login, Pi Agent VERSION, Check for Updates…, Quit), English and Taiwan Chinese; the
+  two switches say their state in words ("…: On / Off", "…：開／關"), since GNOME Shell's AppIndicator extension draws no
+  check marks. One Python 3 file on Ubuntu's own `python3-gi`, GTK 3 and `gir1.2-ayatanaappindicator3-0.1` (or the older
+  AppIndicator3); no pip, no virtual environment. Ubuntu Desktop 22.04 and 24.04 do not install
+  `gir1.2-ayatanaappindicator3-0.1`: started from the applications menu without it, the tray shows the exact apt command
+  and an Install Packages… button (`pi-agent tray deps`, then the tray starts). Every change through the install's
   `pi-agent`; the status read on a thread of its own (start, every 30 s, after each change), each command stopped after
   5 s with its process group (its leader not reaped before the signals, so nothing outside it is signalled); `pi-agent
   open` left running after 30 s (the opener can be the browser); one change at a time, the changing items greyed out
@@ -90,7 +93,12 @@ Omnigent 0.23.0 and Node 22.23.4 are those of 0.2.27.
   start opens Pi Web); Quit stops nothing. Two icons `linux/tray/pi-agent-tray.png` and `pi-agent-tray-update.png` (PNG, which a panel draws without an SVG loader; drawn by `scripts/make-tray-icons.py`; the
   daily update check's red dot). `--selftest`, `--snapshot`, `--screenshot-menu`, `--test-answers` and
   `PI_AGENT_TRAY_CLI` stay in the shipped file, with the Mac app's rules (DESKTOP-CONTROLS.md, "Ubuntu tray").
-- **`rootfs/bin/pi-agent`**: `pi-agent tray [start]` and `pi-agent tray login on|off|status` (the XDG autostart entry
+- **`rootfs/bin/pi-agent`**: `pi-agent tray deps [--print]` (the missing packages with `apt-get` through `pkexec`, which
+  asks for the password in a window; never `sudo`: without `pkexec` it prints the `sudo apt install` line), `pi-agent
+  port N --restart` now waits until Pi Web answers on N and exits 1 otherwise, and the unit it edits is the one systemd
+  loaded, in the folder the `systemd --user` manager reads (with `XDG_CONFIG_HOME` set, 0.2.26 and 0.2.27 saved the port
+  but left the unit, and Pi Web came back on the old port without a word; `install.sh` and `pi-agent` now share
+  `pa_set_systemd_user_dir`); `pi-agent tray [start]` and `pi-agent tray login on|off|status` (the XDG autostart entry
   `~/.config/autostart/pi-agent-tray.desktop`, `Exec=... --login`, for the tray only); `pi-agent desktop install` adds
   the launcher `pi-agent-tray.desktop` when the tray is in the install (and names the missing packages), `remove`
   removes the launcher and the autostart entry, `status` lists them; another install's entries are left alone
@@ -98,11 +106,16 @@ Omnigent 0.23.0 and Node 22.23.4 are those of 0.2.27.
   (it refused 1.5; no key of 1.5 is used).
 - **`install.sh`**: the wire stage installs `bin/pi-agent-tray` and the two icons on Linux only (`wire_linux_tray`; not on
   WSL2 or macOS); the service stage's `pi-agent desktop install` (desktop session or `PI_AGENT_DESKTOP=install`, as in
-  0.2.26) adds the launcher. Start at login is never turned on by the installer.
+  0.2.26) adds the launcher and prints the one-line `sudo apt install …` of the tray's missing packages, which the end of
+  the installer repeats. Start at login is never turned on by the installer. The service stage writes the units into
+  `pa_set_systemd_user_dir` (the manager's `XDG_CONFIG_HOME/systemd/user`, else `~/.config/systemd/user`).
 - **Tests**: `tests/test_ubuntu_tray.py` and `tests/ubuntu-tray.sh` (offline), `tests/ubuntu-tray-live.sh` /
   `tests/ubuntu-tray-live.py` and `.github/workflows/ubuntu-tray.yml` (ubuntu-24.04 and ubuntu-22.04: a real install,
   the tray's self-test, every item clicked through `com.canonical.dbusmenu` in xfce4-panel under Xvfb with its effect
-  checked, screenshots in English and Chinese, two new chats with no warning). See [TESTING.md](TESTING.md#0228).
+  checked, screenshots in English and Chinese, two new chats with no warning), and the job "GNOME live on ubuntu-24.04"
+  (`tests/ubuntu-tray-gnome-live.py`: GNOME Shell 46 in the Ubuntu session on Xvfb, a normal user, the stock packages
+  without `gir1.2-ayatanaappindicator3-0.1`, Install Packages… through `pkexec` with a CI polkit rule, real mouse clicks
+  through the menu GNOME draws, autostart across a log out and in). See [TESTING.md](TESTING.md#0228).
 
 **Both**
 

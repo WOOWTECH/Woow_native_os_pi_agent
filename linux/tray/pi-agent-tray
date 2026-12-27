@@ -7,12 +7,15 @@
 # access from other devices, the update check, the tray's own start at login. Quitting the tray leaves Pi Web running.
 #
 # Ubuntu's own packages only: python3-gi, GTK 3 (gir1.2-gtk-3.0) and the AppIndicator library
-# (gir1.2-ayatanaappindicator3-0.1, or the older gir1.2-appindicator3-0.1). No pip, no virtual environment. Without the
-# indicator library it says what to install and exits; Pi Agent itself keeps working (pi-agent open).
+# (gir1.2-ayatanaappindicator3-0.1, or the older gir1.2-appindicator3-0.1). No pip, no virtual environment. Ubuntu
+# Desktop 22.04 and 24.04 do not install gir1.2-ayatanaappindicator3-0.1: without it the tray shows the exact apt command
+# and offers to install the packages (`pi-agent tray deps`, which asks for the password through pkexec), then starts; Pi
+# Agent itself keeps working without the tray (pi-agent open).
 #
 #   pi-agent-tray                 the indicator (one copy per user; a second start opens Pi Web and leaves)
 #   pi-agent-tray --login         the same, from the XDG autostart entry (pi-agent tray login on)
 #   pi-agent-tray --check         whether GTK 3 and the indicator library can be loaded (exit 0), else what is missing (2)
+#   pi-agent-tray --missing-packages   the Ubuntu packages to install for the tray, on one line (empty when none)
 #   pi-agent-tray --selftest OUT  CI: choose every menu item with scripted answers, write a JSON report, quit
 #   pi-agent-tray --snapshot OUT  CI: the menu after the first status read, as JSON, then quit
 #   pi-agent-tray --screenshot-menu OUT.png   CI: pop the menu up as GTK draws it and save a picture of the screen
@@ -53,17 +56,18 @@ PASSWORD_MIN = 8            # pi-agent-settings.sh's PA_SET_PASSWORD_MIN
 STATUS_TIMEOUT = 5          # one status command at most; the menu never waits for it
 STATUS_POLL_S = 30          # the status follows changes made in a terminal
 KILL_GRACE_S = 2            # SIGTERM, then SIGKILL to the process group of a command that ran out of time
-USAGE = ("usage: pi-agent-tray [--login] [--check]\n"
+USAGE = ("usage: pi-agent-tray [--login] [--check] [--missing-packages]\n"
          "  the panel indicator of this Pi Agent install (docs/DESKTOP-CONTROLS.md, Ubuntu tray); test modes: --selftest OUT,\n"
          "  --snapshot OUT, --screenshot-menu OUT.png, --test-answers\n")
-APT_HINT = "sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1"
+# The Ubuntu packages of the tray, in the order they depend on each other (rootfs/bin/pi-agent's `tray deps` accepts
+# only these names).
+PACKAGES = ("python3-gi", "gir1.2-gtk-3.0", "gir1.2-ayatanaappindicator3-0.1")
 
 # ---------------------------------------------------------------------------------------------------------- words ---
 # English and Traditional Chinese (Taiwan terms: 資料夾, 紀錄, 連接埠, 托盤), the Mac app's tables with "this computer" for
 # "this Mac" and the Windows tray's "托盤". Keys: every T("...") of this file; tests/test_ubuntu_tray.py checks both
 # tables have exactly those.
 EN = {
-    "app.tray": "Pi Agent Tray",
     "status.notInstalled": "Pi Agent is not set up on this computer",
     "status.running": "Pi Web is running on port %s",
     "status.runningNetwork": "Pi Web is running on port %s (other devices allowed)",
@@ -86,9 +90,11 @@ EN = {
                    "address and do not move.",
     "port.invalid": "Enter a number from 1024 to 65535.",
     "port.unavailable": "Port %s is in use or reserved. Choose another one.",
-    "login.menu": "Start Tray at Login",
+    "login.menu": "Start Tray at Login: %s",
+    "switch.on": "On",
+    "switch.off": "Off",
     "login.failed": "Pi Agent could not change this setting",
-    "remote.menu": "Allow Access from Other Devices",
+    "remote.menu": "Allow Access from Other Devices: %s",
     "remote.copy": "Copy %s",
     "remote.changeMenu": "Change Password…",
     "remote.title": "Allow access from other devices?",
@@ -132,10 +138,21 @@ EN = {
     "error.noLog": "There is no Pi Web log to show yet.",
     "error.noIndicator": "The Pi Agent tray needs GTK 3 and the AppIndicator library of Ubuntu: %s. Pi Agent itself keeps "
                          "working (pi-agent open opens Pi Web).",
+    "deps.title": "Pi Agent Tray needs Ubuntu packages that are not installed",
+    "deps.detail": "Missing: %s.\n\nInstall them here: Ubuntu asks for your password in a window of its own. Or in a "
+                   "terminal:\n\n%s\n\nPi Agent itself keeps working (pi-agent open opens Pi Web).",
+    "deps.detailNoInstall": "Missing: %s.\n\nInstall them in a terminal:\n\n%s\n\nPi Agent itself keeps working "
+                            "(pi-agent open opens Pi Web).",
+    "deps.install": "Install Packages…",
+    "deps.close": "Close",
+    "deps.working": "Installing %s…",
+    "deps.workingDetail": "Ubuntu asks for your password in a window of its own. The tray starts when the packages are "
+                          "installed.",
+    "deps.failedTitle": "The packages were not installed",
+    "deps.failedDetail": "%s\n\nIn a terminal:\n\n%s",
 }
 
 ZH = {
-    "app.tray": "Pi Agent 托盤",
     "status.notInstalled": "這台電腦還沒有設定 Pi Agent",
     "status.running": "Pi Web 執行中（連接埠 %s）",
     "status.runningNetwork": "Pi Web 執行中（連接埠 %s，允許其他裝置）",
@@ -157,9 +174,11 @@ ZH = {
                    "以及瀏覽器為 Pi Web 儲存的內容（例如主題）都屬於舊位址，不會帶過來。",
     "port.invalid": "請輸入 1024 到 65535 之間的數字。",
     "port.unavailable": "連接埠 %s 已被占用或被保留，請換一個。",
-    "login.menu": "登入時啟動托盤",
+    "login.menu": "登入時啟動托盤：%s",
+    "switch.on": "開",
+    "switch.off": "關",
     "login.failed": "Pi Agent 無法更改這項設定",
-    "remote.menu": "允許其他裝置存取",
+    "remote.menu": "允許其他裝置存取：%s",
     "remote.copy": "複製 %s",
     "remote.changeMenu": "更改密碼…",
     "remote.title": "允許其他裝置存取？",
@@ -199,6 +218,16 @@ ZH = {
     "error.noLog": "目前還沒有 Pi Web 紀錄可以顯示。",
     "error.noIndicator": "Pi Agent 托盤需要 GTK 3 和 Ubuntu 的 AppIndicator 程式庫：%s。Pi Agent 本身照常運作"
                          "（pi-agent open 會打開 Pi Web）。",
+    "deps.title": "Pi Agent 托盤需要的 Ubuntu 套件還沒安裝",
+    "deps.detail": "缺少：%s。\n\n可以在這裡安裝：Ubuntu 會另外開一個視窗要你輸入密碼。也可以在終端機執行：\n\n%s\n\n"
+                   "Pi Agent 本身照常運作（pi-agent open 會打開 Pi Web）。",
+    "deps.detailNoInstall": "缺少：%s。\n\n請在終端機執行：\n\n%s\n\nPi Agent 本身照常運作（pi-agent open 會打開 Pi Web）。",
+    "deps.install": "安裝套件…",
+    "deps.close": "關閉",
+    "deps.working": "正在安裝 %s…",
+    "deps.workingDetail": "Ubuntu 會另外開一個視窗要你輸入密碼。套件裝好後托盤就會啟動。",
+    "deps.failedTitle": "套件沒有裝好",
+    "deps.failedDetail": "%s\n\n請在終端機執行：\n\n%s",
 }
 
 
@@ -723,12 +752,26 @@ class ScriptedPrompts:
         self._record({"dialog": "confirm", "title": title, "answer": button if yes else "cancel"})
         return yes
 
-    def ask_port(self, title, detail, button, initial, validate):
+    def ask_port(self, title, detail, button, initial, validate, in_use=None):
         port = self._answers().get("port")
         if not isinstance(port, str):
             self._record({"dialog": "port", "title": title, "initial": initial, "answer": "cancel"})
             return None
         problem = validate(port)
+        if not problem and in_use is not None:
+            box = {}
+
+            def body():
+                try:
+                    box["problem"] = in_use(port)
+                except Exception as error:  # carried to the caller
+                    box["error"] = error
+            probe = threading.Thread(target=body, daemon=True)
+            probe.start()
+            probe.join(30)
+            if "error" in box:
+                raise box["error"]
+            problem = box.get("problem")
         if problem:
             self._record({"dialog": "port", "title": title, "initial": initial, "answer": port, "refused": problem})
             return None
@@ -748,10 +791,10 @@ class ScriptedPrompts:
                       "answer": "(%d characters, typed twice)" % len(password)})
         return password
 
-    def notice(self, title, detail):
+    def notice(self, title, detail, selectable=False):
         self._record({"dialog": "notice", "title": title, "detail": redacted(detail)})
 
-    def choose(self, title, detail, buttons):
+    def choose(self, title, detail, buttons, selectable=False):
         try:
             index = max(0, min(len(buttons) - 1, int(self._answers().get("updateChoice", 1))))
         except (TypeError, ValueError):
@@ -932,6 +975,7 @@ class TrayCore:
         """The menu as it shows the last state read: id, label, enabled, checked (None: not a switch), visible."""
         s, T = self.state, self.T
         installed, free = s.installed, s.installed and not self.busy
+        login = self.kit.login_enabled
 
         def item(id_, label, enabled=True, checked=None, visible=True, data=None):
             return {"id": id_, "label": label, "enabled": bool(enabled), "checked": checked, "visible": visible,
@@ -949,7 +993,8 @@ class TrayCore:
             item("restart", T("menu.restart") if self.pi_web_running else T("menu.start"), enabled=free),
             item("log", T("menu.showLog"), enabled=installed),
             {"id": "sep1", "separator": True},
-            item("remote", T("remote.menu"), enabled=free, checked=s.remote_configured),
+            item("remote", T("remote.menu", T("switch.on") if s.remote_configured else T("switch.off")), enabled=free,
+                 checked=s.remote_configured),
         ]
         if s.remote_configured and installed:
             if s.remote_listening:
@@ -959,7 +1004,7 @@ class TrayCore:
             model.append(item("password", T("remote.changeMenu"), enabled=free))
         model += [
             item("port", T("port.menu", s.port), enabled=free),
-            item("login", T("login.menu"), enabled=installed, checked=self.kit.login_enabled),
+            item("login", T("login.menu", T("switch.on") if login else T("switch.off")), enabled=installed, checked=login),
             {"id": "sep2", "separator": True},
             item("version", T("menu.version", s.version)),
             item("update", update_label, enabled=installed and not self.checking),
@@ -1066,13 +1111,16 @@ class TrayCore:
 
         def validate(text):
             problem = port_problem_key(text)
-            if problem:
-                return self.T(*problem)
+            return self.T(*problem) if problem else None
+
+        def in_use(text):
+            # A connection attempt waits up to half a second: never on the main thread (the dialog stays drawn).
+            assert not self.front.on_main_thread(), "the port is never probed on the main thread"
             if text != current and answers("127.0.0.1", text):
                 return self.T("port.unavailable", text)
             return None
         chosen = self.prompts.ask_port(self.T("port.title"), self.T("port.detail"), self.T("remote.changeButton"),
-                                       current, validate)
+                                       current, validate, in_use)
         if not chosen or chosen == current:
             return
         self.change(["port", chosen, "--restart"], chosen, then=lambda ok: ok and self.open_pi_web())
@@ -1290,6 +1338,10 @@ class SelfTest:
         return info
 
     @staticmethod
+    def label(model, id_):
+        return next((e.get("label") for e in model if e.get("id") == id_), None)
+
+    @staticmethod
     def commands(info):
         return [" ".join(c["args"]) for c in info.get("kit", [])]
 
@@ -1384,6 +1436,8 @@ class SelfTest:
         self.check("the menu shows access from other devices on", s.remote_configured, s.as_dict())
         model = core.front.call_sync(core.menu_model)
         self.check("...with Change Password…", any(e.get("id") == "password" for e in model))
+        self.check("...and the switch says it in words (no desktop has to draw the check mark)",
+                   self.label(model, "remote") == T("remote.menu", T("switch.on")), self.label(model, "remote"))
         if self.http:
             self.check("Pi Web listens on every interface", s.remote_listening, s.as_dict())
             self.check("...with a Copy line per network address",
@@ -1403,6 +1457,8 @@ class SelfTest:
                    self.commands(info))
         s = core.refresh_now()
         self.check("the menu shows access from other devices off", not s.remote_configured, s.as_dict())
+        label = self.label(core.front.call_sync(core.menu_model), "remote")
+        self.check("...in words too", label == T("remote.menu", T("switch.off")), label)
         if self.http:
             self.check("Pi Web listens on 127.0.0.1 only again", s.answering and not s.remote_listening, s.as_dict())
         answer = self.wait_handshake("remote-off")
@@ -1424,6 +1480,9 @@ class SelfTest:
         self.check("Start Tray at Login runs pi-agent tray login %s" % ("off" if was else "on"),
                    self.commands(info) == ["tray login %s" % ("off" if was else "on")], self.commands(info))
         self.check("...and the autostart entry follows", core.kit.login_enabled != was, core.kit.autostart_file)
+        label = self.label(core.front.call_sync(core.menu_model), "login")
+        self.check("...and the item says it in words", label == T("login.menu", T("switch.off" if was else "switch.on")),
+                   label)
         info = self.step("login")
         self.check("again: pi-agent tray login %s" % ("on" if was else "off"),
                    self.commands(info) == ["tray login %s" % ("on" if was else "off")], self.commands(info))
@@ -1478,6 +1537,62 @@ def load_indicator():
         except (ImportError, ValueError) as error:
             problems.append("%s: %s" % (name, error))
     return None, None, "; ".join(problems)
+
+
+def missing_packages(gtk, indicator_module):
+    """The Ubuntu packages to install so that GTK 3 (GTK, what load_gtk gave) and the indicator library
+    (INDICATOR_MODULE, what load_indicator gave) load: all three without python3-gi, else the ones whose typelib is
+    missing."""
+    try:
+        import gi
+    except ImportError:
+        return list(PACKAGES)
+    missing = []
+    if gtk is None:
+        missing.append("gir1.2-gtk-3.0")
+    if indicator_module is None:
+        missing.append("gir1.2-ayatanaappindicator3-0.1")
+    return missing
+
+
+def apt_command(packages):
+    return "sudo apt install " + " ".join(packages)
+
+
+def on_path(name, env):
+    for folder in (env.get("PATH") or "/usr/bin:/bin").split(":"):
+        if folder.startswith("/") and os.access(os.path.join(folder, name), os.X_OK):
+            return True
+    return False
+
+
+def offer_packages(gtk, words, env, argv, missing):
+    """Started from the applications menu without the indicator library: the exact apt command, and a button that runs
+    `pi-agent tray deps` (pkexec asks for the password in a window of the desktop's) and starts the tray again when it
+    worked. Returns the exit code when the tray does not start."""
+    T = words
+    prompts = GtkPrompts(gtk, T)
+    command = apt_command(missing)
+    names = ", ".join(missing)
+    kit = Kit(env, own_path=os.path.abspath(__file__))
+    can_install = kit.installed and on_path("pkexec", env) and env.get("PI_AGENT_TRAY_DEPS_TRIED") != "1"
+    if not can_install:
+        prompts.notice(T("deps.title"), T("deps.detailNoInstall", names, command), selectable=True)
+        return 2
+    choice = prompts.choose(T("deps.title"), T("deps.detail", names, command), [T("deps.install"), T("deps.close")],
+                            selectable=True)
+    if choice != 0:
+        return 2
+    call = prompts.while_working(T("deps.working", names), T("deps.workingDetail"),
+                                 lambda: kit.run(["tray", "deps"], timeout=1800))
+    if call.ok:
+        # A new process: GObject introspection does not look for a typelib again once it has failed to find it.
+        os.environ["PI_AGENT_TRAY_DEPS_TRIED"] = "1"
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os.execv(sys.executable, [sys.executable, "-I", os.path.abspath(__file__)] + list(argv[1:]))
+    prompts.notice(T("deps.failedTitle"), T("deps.failedDetail", call.tail, command), selectable=True)
+    return 2
 
 
 class GtkFront:
@@ -1660,15 +1775,59 @@ class GtkPrompts:
         self.Gtk = gtk[0]
         self.T = words
 
-    def _dialog(self, kind, title, detail):
+    def _dialog(self, kind, title, detail, selectable=False):
         Gtk = self.Gtk
         dialog = Gtk.MessageDialog(message_type=kind, buttons=Gtk.ButtonsType.NONE, text=title)
         if detail:
             dialog.format_secondary_text(detail)
+        if selectable:
+            # The command can be selected and copied into a terminal.
+            for child in dialog.get_message_area().get_children():
+                if isinstance(child, Gtk.Label) and child.get_text() == detail:
+                    child.set_selectable(True)
         dialog.set_title(APP_NAME)
         dialog.set_keep_above(True)
         dialog.set_position(Gtk.WindowPosition.CENTER)
         return dialog
+
+    def _focus_default(self, dialog, response):
+        """The default button has the focus when the dialog shows (a selectable label would take it, all selected)."""
+        button = dialog.get_widget_for_response(response)
+        if button is not None:
+            dialog.connect("map", lambda *_: button.grab_focus())
+
+    def run_off_main(self, fn):
+        """FN on a thread of its own while GTK keeps drawing; its result (or its exception)."""
+        Gtk = self.Gtk
+        box, done = {}, threading.Event()
+
+        def body():
+            try:
+                box["value"] = fn()
+            except Exception as error:  # carried to the caller
+                box["error"] = error
+            finally:
+                done.set()
+        threading.Thread(target=body, daemon=True, name="pi-agent-tray-probe").start()
+        while not done.is_set():
+            while Gtk.events_pending():
+                Gtk.main_iteration_do(False)
+            done.wait(0.03)
+        if "error" in box:
+            raise box["error"]
+        return box.get("value")
+
+    def while_working(self, title, detail, fn):
+        """A note without buttons while FN runs off the main thread (not kept above: the password window must show)."""
+        Gtk = self.Gtk
+        dialog = self._dialog(Gtk.MessageType.INFO, title, detail)
+        dialog.set_keep_above(False)
+        dialog.set_deletable(False)
+        dialog.show_all()
+        try:
+            return self.run_off_main(fn)
+        finally:
+            dialog.destroy()
 
     def confirm(self, title, detail, button):
         Gtk = self.Gtk
@@ -1702,13 +1861,20 @@ class GtkPrompts:
         area.show_all()
         return dialog, entries, problem
 
-    def ask_port(self, title, detail, button, initial, validate):
+    def ask_port(self, title, detail, button, initial, validate, in_use=None):
         Gtk = self.Gtk
         dialog, entries, problem = self._form(title, detail, button, [("", initial, False)])
         try:
             while dialog.run() == Gtk.ResponseType.OK:
                 text = entries[0].get_text().strip()
                 why = validate(text)
+                if not why and in_use is not None:
+                    problem.set_text("")
+                    dialog.set_sensitive(False)
+                    try:
+                        why = self.run_off_main(lambda: in_use(text))
+                    finally:
+                        dialog.set_sensitive(True)
                 if not why:
                     return text
                 problem.set_text(why)
@@ -1731,19 +1897,22 @@ class GtkPrompts:
         finally:
             dialog.destroy()
 
-    def notice(self, title, detail):
+    def notice(self, title, detail, selectable=False):
         Gtk = self.Gtk
-        dialog = self._dialog(Gtk.MessageType.INFO, title, detail)
+        dialog = self._dialog(Gtk.MessageType.INFO, title, detail, selectable)
         dialog.add_button(self.T("button.ok"), Gtk.ResponseType.OK)
+        dialog.set_default_response(Gtk.ResponseType.OK)
+        self._focus_default(dialog, Gtk.ResponseType.OK)
         dialog.run()
         dialog.destroy()
 
-    def choose(self, title, detail, buttons):
+    def choose(self, title, detail, buttons, selectable=False):
         Gtk = self.Gtk
-        dialog = self._dialog(Gtk.MessageType.INFO, title, detail)
+        dialog = self._dialog(Gtk.MessageType.INFO, title, detail, selectable)
         for index, label in enumerate(buttons):
             dialog.add_button(label, index)
         dialog.set_default_response(0)
+        self._focus_default(dialog, 0)
         answer = dialog.run()
         dialog.destroy()
         return answer if isinstance(answer, int) and 0 <= answer < len(buttons) else len(buttons) - 1
@@ -1799,11 +1968,16 @@ def main(argv):
         return 0
     gtk, gtk_problem = load_gtk()
     module, name, indicator_problem = load_indicator()
+    missing = missing_packages(gtk, module)
+    hint = apt_command(missing or PACKAGES)
+    if "--missing-packages" in argv:
+        sys.stdout.write(" ".join(missing) + "\n")
+        return 0
     if "--check" in argv:
         if gtk and module:
             sys.stdout.write("pi-agent-tray: GTK 3 and %s are there\n" % name)
             return 0
-        sys.stderr.write("pi-agent-tray: %s\n  (%s)\n" % (T("error.noIndicator", APT_HINT),
+        sys.stderr.write("pi-agent-tray: %s\n  (%s)\n" % (T("error.noIndicator", hint),
                                                          "; ".join(p for p in (gtk_problem, indicator_problem) if p)))
         return 2
     selftest_out = argument_after(argv, "--selftest")
@@ -1812,16 +1986,16 @@ def main(argv):
     scripted = bool(selftest_out or snapshot_out or shot_out or "--test-answers" in argv)
     at_login = "--login" in argv
     if gtk is None:
-        sys.stderr.write("pi-agent-tray: %s\n  (%s)\n" % (T("error.noIndicator", APT_HINT), gtk_problem))
+        sys.stderr.write("pi-agent-tray: %s\n  (%s)\n" % (T("error.noIndicator", hint), gtk_problem))
         return 2
     Gtk, Gdk, GLib, Gio = gtk
     if not Gtk.init_check(argv)[0]:
         sys.stderr.write("pi-agent-tray: no desktop session to show the tray in (DISPLAY or WAYLAND_DISPLAY)\n")
         return 2
     if module is None and not (selftest_out or snapshot_out or shot_out):
-        sys.stderr.write("pi-agent-tray: %s\n  (%s)\n" % (T("error.noIndicator", APT_HINT), indicator_problem))
+        sys.stderr.write("pi-agent-tray: %s\n  (%s)\n" % (T("error.noIndicator", hint), indicator_problem))
         if not at_login and "--test-answers" not in argv:
-            GtkPrompts(gtk, T).notice(T("app.tray"), T("error.noIndicator", APT_HINT))
+            return offer_packages(gtk, T, env, argv, missing)
         return 2
     test_env = env if scripted else {k: v for k, v in env.items() if not k.startswith("PI_AGENT_TRAY_TEST_")}
     kit = Kit(env, own_path=os.path.abspath(__file__))

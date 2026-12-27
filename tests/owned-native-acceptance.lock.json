@@ -39,10 +39,10 @@
     },
     {
       "path": "install.sh",
-      "bytes": 94685,
+      "bytes": 96181,
       "mode": 493,
-      "sha256": "04e11a6a918fedf208b7add1171b10773e2b29ebac4d5096b2b0fe7667c79b3e",
-      "gitBlob": "94f771eabdc10c6c6d5996bb5ad55af32fd6e87c"
+      "sha256": "838582d2ed5fe1d6fd6594cbf613b6a3840e3862da0846ae68573ca20829d10f",
+      "gitBlob": "feac5a20d9ce933481f646d69a3f1e0fe67379fd"
     },
     {
       "path": "lib/artifact-manifest.mjs",
@@ -130,10 +130,10 @@
     },
     {
       "path": "linux/tray/pi-agent-tray",
-      "bytes": 89139,
+      "bytes": 97935,
       "mode": 493,
-      "sha256": "e24f0c4f560a2f786e51bbbf2aacff2341cebc6b6a4454d7d767fe6ef39645d4",
-      "gitBlob": "57bc0d2b6a0855c9f23a04557b3c7b32fd560ab9"
+      "sha256": "e6698d66ec36d4009e27bf78bf25c2ca052b55198a46bf5155b837e115f8500a",
+      "gitBlob": "e08289ce53b4772cec0c56bc80dfa377cb6b5e0b"
     },
     {
       "path": "linux/tray/pi-agent-tray-update.png",
@@ -291,10 +291,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent",
-      "bytes": 32081,
+      "bytes": 38039,
       "mode": 493,
-      "sha256": "fb86b1e2440fc0d494e67e7adb314bce2cfa9c041754b8068376f2aeb57f2342",
-      "gitBlob": "41c3452388f0061b323f6b9aa0eac607d5fbf48b"
+      "sha256": "bf32d0e6fe29c93c2d70d51fa92cf8bc8117e798133ce375f23029242fc69af7",
+      "gitBlob": "aa5e15695701e4892842f9cd2a8a47003bb569ae"
     },
     {
       "path": "rootfs/bin/pi-agent-adopt-logins",
@@ -375,10 +375,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent-settings.sh",
-      "bytes": 13169,
+      "bytes": 14523,
       "mode": 420,
-      "sha256": "3d02527dad4e7c29e5332a2d72d87c3012a998e5e8052c488522c728f546deac",
-      "gitBlob": "91bc020128cae97661d37271c5412b34fe029004"
+      "sha256": "a5e05e943777d0a8a9dc1de1d42943de6fad69c71f9dc9d3bdf78fdb0a374c4e",
+      "gitBlob": "a2385ff3c6ca419e1138b2d95a280c1ce7cf04e4"
     },
     {
       "path": "rootfs/bin/pi-agent-share-state.mjs",
