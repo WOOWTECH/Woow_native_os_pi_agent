@@ -263,9 +263,29 @@ class Checks(unittest.TestCase):
         s = tray.ServiceState.parse("     Active: inactive (dead)\nnot running under systemd\n")
         self.assertEqual((s.active, s.running), ("inactive", False))
         s = tray.ServiceState.parse("     Active: failed (Result: exit-code)\n")
-        self.assertEqual((s.active, s.running), ("failed", False))
+        self.assertEqual((s.active, s.sub, s.running), ("failed", "Result: exit-code", False))
+        s = tray.ServiceState.parse("     Active: activating (auto-restart) (Result: exit-code) since x\n")
+        self.assertEqual((s.active, s.sub, s.running), ("activating", "auto-restart", True))
         s = tray.ServiceState.parse("not running under systemd\n")
         self.assertEqual((s.active, s.systemd, s.running), ("unknown", False, False))
+
+    def test_status_line_for_each_systemd_state(self):
+        f = Fixture(self)
+        core, front = make_core(f)
+        core.state.read, core.state.installed, core.state.port = True, True, "30141"
+        for active, sub, want in (("active", "running", "Pi Web is starting on port 30141…"),
+                                  ("activating", "start", "Pi Web is starting on port 30141…"),
+                                  ("activating", "auto-restart", "Pi Web does not answer on port 30141"),
+                                  ("deactivating", "stop-sigterm", "Pi Web does not answer on port 30141"),
+                                  ("failed", "Result: exit-code", "Pi Web is stopped"),
+                                  ("inactive", "dead", "Pi Web is stopped"),
+                                  ("unknown", "", "Pi Web is stopped")):
+            core.state.service = tray.ServiceState(active, None, True, sub)
+            self.assertEqual(core.status_text(), want, (active, sub))
+        core.state.answering = True
+        self.assertEqual(core.status_text(), "Pi Web is running on port 30141")
+        core.state.remote_listening = True
+        self.assertEqual(core.status_text(), "Pi Web is running on port 30141 (other devices allowed)")
 
     def test_update_info(self):
         info = tray.UpdateInfo.parse('pi-agent: x\n{"installed":"0.2.28","latest":"0.2.29","updateAvailable":true,'

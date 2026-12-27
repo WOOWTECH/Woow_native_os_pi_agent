@@ -168,12 +168,11 @@ def write_private(path, data):
 # ------------------------------------------------------------------------------------------------- screenshots ---
 def screenshot(name, crop=None):
     path = os.path.join(SHOTS, name)
-    rc, out = sh("import", "-window", "root", path, timeout=60)
-    if rc != 0:
-        log("screenshot %s failed: %s" % (name, out[-300:]))
+    args = ["import", "-window", "root"] + (["-crop", crop, "+repage"] if crop else []) + [path]
+    rc, out = sh(*args, timeout=60)
+    if rc != 0 or not os.path.isfile(path) or os.path.getsize(path) == 0:
+        log("screenshot %s failed (exit %d): %s" % (name, rc, out[-300:]))
         return None
-    if crop:
-        sh("convert", path, "-crop", crop, "+repage", path, timeout=60)
     return path
 
 
@@ -513,8 +512,14 @@ def phase_menu():
         check("...pi-agent restart: a new Pi Web process answers", main_pid() not in ("", "0", pid) and answers(port),
               [pid, main_pid()])
 
+        # The first time on an install without a password: the tray asks for one (typed twice) before it turns access on.
+        try:
+            os.remove(os.path.join(PA, "remote-access-password"))
+        except FileNotFoundError:
+            pass
         password = "tray-dbus-pass-%d" % os.getpid()
         t.answer(password=password)
+        count = len(dialogs())
         t.click("remote")
         t.idle()
         wait_for(lambda: answers(port) and tray.listening_everywhere(port), 90)
@@ -522,6 +527,9 @@ def phase_menu():
         check("Allow Access from Other Devices on: pi-agent remote password --stdin, remote on --restart; the "
               "setting is on and Pi Web listens on every interface",
               "ON in the settings" in out and tray.listening_everywhere(port), out[-600:])
+        asked = [d for d in dialogs()[count:] if d["dialog"] == "password"]
+        check("...the password was asked for (typed twice) because the install had none", bool(asked)
+              and asked[0].get("answer", "").startswith("(%d characters" % len(password)), asked)
         ok, detail = network_side(port, password, True)
         check("...from the network side: / 307 to /login, /api/home 401, 200 with the password", ok, detail)
         wait_for(lambda: t.dbus_item("password") is not None, 30)
@@ -547,8 +555,9 @@ def phase_menu():
         wait_for(lambda: answers(port), 90)
         new_ok, new_detail = network_side(port, password2, True)
         old = [http_code("http://%s:%s/api/home" % (ip, port), password).split()[0] for ip in lan_ips()]
+        # The old one: 401, or 429 once Pi Web throttles the failed logins of that address.
         check("Change Password…: remote password --stdin, restart; the new password is taken, the old one refused",
-              new_ok and old and all(c == "401" for c in old) and main_pid() != pid, [new_detail, old])
+              new_ok and old and all(c in ("401", "429") for c in old) and main_pid() != pid, [new_detail, old])
         t.click("remote")
         t.idle()
         wait_for(lambda: answers(port) and not tray.listening_everywhere(port), 90)

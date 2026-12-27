@@ -47,7 +47,7 @@ jobs:
           if apt-cache show xfce4-statusnotifier-plugin > /dev/null 2>&1; then extra=xfce4-statusnotifier-plugin; fi
           sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1 \
             xvfb xfce4-panel $extra dbus-x11 dbus-user-session xdotool imagemagick xclip desktop-file-utils fonts-noto-cjk \
-            libglib2.0-bin xdg-utils at-spi2-core 2>&1 | tail -5
+            libglib2.0-bin xdg-utils at-spi2-core librsvg2-common 2>&1 | tail -5
           { lsb_release -ds; /usr/bin/python3 --version; dpkg-query -W -f '${Package} ${Version}\n' python3-gi gir1.2-ayatanaappindicator3-0.1 libayatana-appindicator3-1 xfce4-panel $extra google-chrome-stable 2>/dev/null; } | tee "$EVID/packages.txt"
       - name: Offline (words, checks, every item against a stand-in, the GTK front under Xvfb, desktop entries, wire stage)
         timeout-minutes: 10
@@ -67,6 +67,7 @@ jobs:
           XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user is-system-running || true
           loginctl show-user "$USER" -p Linger | tee "$EVID/linger.txt"
       - name: Install the kit of this commit (./install.sh, every stage, as a desktop session would)
+        id: install
         timeout-minutes: 60
         env:
           PI_AGENT_DESKTOP: install
@@ -115,11 +116,11 @@ jobs:
           EOF
           exit "$rc"
       - name: Playwright (the runner's Google Chrome)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         timeout-minutes: 5
         run: npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund "playwright-core@$PW_VERSION"
       - name: After the tray's changes, two new chats in Pi Web and the settings tabs, no warning
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         timeout-minutes: 15
         run: |
           H="$HOME/.local/share/pi-agent"

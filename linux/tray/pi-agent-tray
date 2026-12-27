@@ -461,15 +461,15 @@ def unit_home(unit_file):
 class ServiceState:
     """`pi-agent status` on Linux: systemctl --user status pi-web (or "not running under systemd")."""
 
-    def __init__(self, active="unknown", pid=None, systemd=False):
-        self.active, self.pid, self.systemd = active, pid, systemd
+    def __init__(self, active="unknown", pid=None, systemd=False, sub=""):
+        self.active, self.pid, self.systemd, self.sub = active, pid, systemd, sub
 
     @classmethod
     def parse(cls, text):
         state = cls()
-        match = re.search(r"^\s*Active:\s+([a-z-]+)", text, re.M)
+        match = re.search(r"^\s*Active:\s+([a-z-]+)(?:\s+\(([^)]*)\))?", text, re.M)
         if match:
-            state.active, state.systemd = match.group(1), True
+            state.active, state.systemd, state.sub = match.group(1), True, match.group(2) or ""
         elif re.search(r"^\s*Loaded:\s+", text, re.M):
             state.systemd = True
         pid = re.search(r"^\s*Main PID:\s+([0-9]+)", text, re.M)
@@ -915,9 +915,11 @@ class TrayCore:
             return T("status.reading")
         if s.answering:
             return T("status.runningNetwork", s.port) if s.remote_listening else T("status.running", s.port)
-        if s.service.running:
+        # systemd's view when nothing answers: started and coming up; waiting to start again after an exit (auto-restart)
+        # or going down; else stopped (inactive, or failed: Node ends with 143 on the SIGTERM of `pi-agent stop` too).
+        if s.service.active == "active" or (s.service.active == "activating" and s.service.sub == "start"):
             return T("status.starting", s.port)
-        if s.service.active == "failed":
+        if s.service.running or s.service.active == "deactivating":
             return T("status.notAnswering", s.port)
         return T("status.stopped")
 

@@ -321,7 +321,7 @@ cmd_desktop() {
       {
         echo "[Desktop Entry]"
         echo "Type=Application"
-        echo "Version=1.5"
+        echo "Version=1.4"
         echo "Name=Pi Agent"
         echo "GenericName=AI coding agent"
         echo "GenericName[zh_TW]=AI 程式助理"
@@ -375,7 +375,7 @@ tray_write_entry() {
   {
     echo "[Desktop Entry]"
     echo "Type=Application"
-    echo "Version=1.5"
+    echo "Version=1.4"
     echo "Name=Pi Agent Tray"
     echo "Name[zh_TW]=Pi Agent 托盤"
     echo "GenericName=Pi Web status and controls"

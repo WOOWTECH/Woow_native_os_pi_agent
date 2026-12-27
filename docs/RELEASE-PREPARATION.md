@@ -2,13 +2,14 @@
 
 ## 0.2.28
 
-Changes from 0.2.27: the desktop apps of the plan for upstream Pi Web's desktop features, both controls of the kit's own
+Changes from 0.2.27: the desktop apps of the plan for upstream Pi Web's desktop features, all controls of the kit's own
 service: the macOS menu bar app `Pi Agent.app` (stage 3, [MACOS-MENU-BAR-APP.md](MACOS-MENU-BAR-APP.md), pull request
-42) and the Windows tray `Pi Agent Tray.exe` for Pi Agent on WSL2 (stage 5, [WSL2.md](WSL2.md), pull request 43), and
-the macOS fix of `pi-agent restart` that the menu's CI found. The two pull requests were reviewed apart and are combined
+42), the Windows tray `Pi Agent Tray.exe` for Pi Agent on WSL2 (stage 5, [WSL2.md](WSL2.md), pull request 43) and,
+in part 3 of the candidate, the Ubuntu tray `pi-agent-tray` (the panel indicator, [DESKTOP-CONTROLS.md](DESKTOP-CONTROLS.md#ubuntu-tray-native-0228)),
+and the macOS fix of `pi-agent restart` that the menu's CI found. The two pull requests were reviewed apart and are combined
 on one head, the 0.2.28 candidate; they stay open as history until 0.2.28 ships. AI agents wrote it and AI agents
-checked it; no person has read it. Apart from `VERSION` and `rootfs/bin/pi-agent`, nothing that `install.sh` installs
-changes: Pi Web 0.25.0 (`167d493f`), the combined adapter `56e35da1...`, the AI 帳號 patch `d798b730...`, the plugins
+checked it; no person has read it. Apart from `VERSION`, `rootfs/bin/pi-agent`, `install.sh`'s wire stage and the new
+`linux/tray/` files (Linux only), nothing that `install.sh` installs changes: Pi Web 0.25.0 (`167d493f`), the combined adapter `56e35da1...`, the AI 帳號 patch `d798b730...`, the plugins
 (Omnigent `0.3.51-antigravity.0`, Agent Connect `0.1.34-antigravity.0`), the shared runtime, the desktop controls,
 Omnigent 0.23.0 and Node 22.23.4 are those of 0.2.27.
 
@@ -74,17 +75,51 @@ Omnigent 0.23.0 and Node 22.23.4 are those of 0.2.27.
   `wsl --shutdown` and a Windows restart, OAuth callbacks on localhost for the Claude Code and Codex logins, access
   from other devices, updating and removing.
 
+**Ubuntu: Pi Agent Tray (part 3 of the candidate)**
+
+- **`linux/tray/pi-agent-tray` (new)**: a panel indicator for Ubuntu desktops, the Mac menu item for item (status and
+  port, Open Pi Web, Restart / Start, Show Pi Web Log, Allow Access from Other Devices with its Copy lines and Change
+  Password…, Port…, Start Tray at Login, Pi Agent VERSION, Check for Updates…, Quit), English and Taiwan Chinese. One
+  Python 3 file on Ubuntu's own `python3-gi`, GTK 3 and `gir1.2-ayatanaappindicator3-0.1` (or the older AppIndicator3);
+  no pip, no virtual environment; without them it says what to install and exits. Every change through the install's
+  `pi-agent`; the status read on a thread of its own (start, every 30 s, after each change), each command stopped after
+  5 s with its process group (its leader not reaped before the signals, so nothing outside it is signalled); `pi-agent
+  open` left running after 30 s (the opener can be the browser); one change at a time, the changing items greyed out
+  while it runs and no status read meanwhile; the password only on the command's stdin; the command's environment
+  without `PI_WEB_PASSWORD`, `PI_WEB_HOSTNAME`, `PI_WEB_PORT` and `PI_CODING_AGENT_DIR`; one copy per user (a second
+  start opens Pi Web); Quit stops nothing. Two icons `linux/tray/pi-agent-tray.svg` and `pi-agent-tray-update.svg` (the
+  daily update check's red dot). `--selftest`, `--snapshot`, `--screenshot-menu`, `--test-answers` and
+  `PI_AGENT_TRAY_CLI` stay in the shipped file, with the Mac app's rules (DESKTOP-CONTROLS.md, "Ubuntu tray").
+- **`rootfs/bin/pi-agent`**: `pi-agent tray [start]` and `pi-agent tray login on|off|status` (the XDG autostart entry
+  `~/.config/autostart/pi-agent-tray.desktop`, `Exec=... --login`, for the tray only); `pi-agent desktop install` adds
+  the launcher `pi-agent-tray.desktop` when the tray is in the install (and names the missing packages), `remove`
+  removes the launcher and the autostart entry, `status` lists them; another install's entries are left alone
+  (`X-Pi-Agent-Home=`). The desktop entries now say `Version=1.4`, which Ubuntu 22.04's `desktop-file-validate` knows
+  (it refused 1.5; no key of 1.5 is used).
+- **`install.sh`**: the wire stage installs `bin/pi-agent-tray` and the two icons on Linux only (`wire_linux_tray`; not on
+  WSL2 or macOS); the service stage's `pi-agent desktop install` (desktop session or `PI_AGENT_DESKTOP=install`, as in
+  0.2.26) adds the launcher. Start at login is never turned on by the installer.
+- **Tests**: `tests/test_ubuntu_tray.py` and `tests/ubuntu-tray.sh` (offline), `tests/ubuntu-tray-live.sh` /
+  `tests/ubuntu-tray-live.py` and `.github/workflows/ubuntu-tray.yml` (ubuntu-24.04 and ubuntu-22.04: a real install,
+  the tray's self-test, every item clicked through `com.canonical.dbusmenu` in xfce4-panel under Xvfb with its effect
+  checked, screenshots in English and Chinese, two new chats with no warning). See [TESTING.md](TESTING.md#0228).
+
 **Both**
 
 - `.github/e2e-newchat/*.mjs` (two new chats with no dependency warning), copied unchanged from the draft acceptance
-  pull request 41, is used by both apps' CI.
-- **Installer inputs**: 70, as for 0.2.27; the rows of `VERSION` and `rootfs/bin/pi-agent` move. The apps' sources,
-  build scripts, workflows and tests are not installer inputs: `install.sh` installs neither app.
+  pull request 41, is used by both apps' CI (and by the Ubuntu tray's).
+- **Installer inputs**: 73 (70 of 0.2.27 and the three files of `linux/tray/`); the rows of `VERSION`, `install.sh` and
+  `rootfs/bin/pi-agent` move. The Mac and Windows apps' sources, build scripts, workflows and tests are not installer
+  inputs: `install.sh` installs neither of those apps.
 - **Upgrade from 0.2.27**: `./install.sh` from the 0.2.28 checkout with the 0.2.28 Pi Web artifact keeps everything else
   and brings the new `pi-agent` (the macOS restart fix). On a Mac the pkg adds `/Applications/Pi Agent.app`; an install
-  made with `./install.sh` has no app. On Windows, put `Pi Agent Tray.exe` in a folder you keep and start it. **Way
-  back**: on a Mac delete `/Applications/Pi Agent.app` (Pi Web and `Pi Agent.command` are not affected); on Windows quit
-  the tray, turn off its Start at Login and delete the exe (Pi Agent inside WSL is not touched); reinstalling 0.2.27
+  made with `./install.sh` has no app. On Windows, put `Pi Agent Tray.exe` in a folder you keep and start it. On an
+  Ubuntu desktop the upgrade adds `bin/pi-agent-tray` and its launcher (in a desktop session; else `pi-agent desktop
+  install`). **Way back**: on a Mac delete `/Applications/Pi Agent.app` (Pi Web and `Pi Agent.command` are not
+  affected); on Windows quit the tray, turn off its Start at Login and delete the exe (Pi Agent inside WSL is not
+  touched); on Ubuntu quit the tray and run `pi-agent tray login off` (reinstalling 0.2.27 leaves `bin/pi-agent-tray`
+  and the launcher, which keep working with 0.2.27's `pi-agent` except Start Tray at Login, whose command 0.2.27 lacks:
+  delete `~/.local/share/applications/pi-agent-tray.desktop` and `bin/pi-agent-tray` by hand); reinstalling 0.2.27
   brings back its `pi-agent`.
 
 ### Before tagging 0.2.28
@@ -104,6 +139,9 @@ Omnigent 0.23.0 and Node 22.23.4 are those of 0.2.27.
 - A real Windows 10 or 11 PC is **not tested for 0.2.28** (the repository owner's decision of 2026-12-27); the release
   notes say so: the tray icon and menu clicked by a person, SmartScreen, Start at Login across a sign-in, a restart,
   sleep and resume, ARM64, and a Claude Code or Codex login through the OAuth callback on localhost.
+- The Ubuntu tray: CI clicks every item through the panel's D-Bus interface in xfce4-panel on ubuntu-24.04 and 22.04;
+  a person clicks it once on a real Ubuntu Desktop (GNOME Shell with Ubuntu's AppIndicator extension, X11 and Wayland)
+  before the tag, or the release notes say that this was not done. The non-author review of the candidate covers part 3.
 
 ## 0.2.27
 
