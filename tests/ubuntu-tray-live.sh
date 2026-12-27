@@ -56,7 +56,7 @@ cat > "$CONF/xfce4-panel.xml" <<EOF
   </property>
 </channel>
 EOF
-xfce4-panel --disable-wm-check > "$EVID/xfce4-panel.log" 2>&1 &
+PANEL_DEBUG=systray xfce4-panel --disable-wm-check > "$EVID/xfce4-panel.log" 2>&1 &
 PIDS="$PIDS $!"
 watcher=""
 for _ in $(seq 1 60); do

@@ -1,9 +1,10 @@
 # Testing / QA
 
-## 0.2.28: the macOS menu bar app and the Windows tray (the combined candidate)
+## 0.2.28: the macOS menu bar app, the Windows tray and the Ubuntu tray (the combined candidate)
 
 The two parts were built and reviewed in their own pull requests (42 and 43); their records follow unchanged. The
-combined candidate and its runs are recorded under "The combined candidate" below.
+combined candidate and its runs are recorded under "The combined candidate" below; part 3, the Ubuntu tray, built on the
+candidate in its own pull request, under "Part 3" at the end of this section.
 
 ### Part 1: the macOS menu bar app (Pi Agent.app, pull request 42)
 
@@ -152,6 +153,31 @@ builds of either app.
   Run anyway in WSL2.md, the release notes and the README; a real Windows PC is not tested for 0.2.28 and the items are
   listed (SmartScreen, Start at Login across a sign-in, a restart, sleep and resume, ARM64, the localhost OAuth
   callback).
+
+### Part 3: the Ubuntu tray (branch `feat/0.2.28-ubuntu-tray`, draft pull request into the candidate)
+
+`linux/tray/pi-agent-tray`, `pi-agent tray`, the tray's desktop entries and the wire stage (docs/DESKTOP-CONTROLS.md,
+"Ubuntu tray"). The GTK front needs `python3-gi` and an X server: on the Linux integrator host (Debian 12 in a container,
+no `python3-gi`, no `desktop-file-validate`, another Pi Web on 127.0.0.1:30141) only the parts without GTK run, every
+suite alone under the memory, time, process and file-size guard; everything else on GitHub's runners.
+
+| What | Result |
+|---|---|
+| `python3 -B tests/test_ubuntu_tray.py` (the words and Taiwan terms, ports, passwords, systemd states and the status line, `update-check` JSON, the socket tables, the command's environment without `PI_WEB_PASSWORD`/`PI_WEB_HOSTNAME`/`PI_WEB_PORT`/`PI_CODING_AGENT_DIR`, which install, the stand-in rule, a timed-out command stopped with its process group and nothing else, `open` left running, every menu item against a stand-in `pi-agent` in the `--selftest` order with exactly its commands, a hung `pi-agent`, busy, cancelled dialogs, a readable answers file refused, the update badge, Quit, the lock) | 31 OK |
+| `bash tests/ubuntu-tray.sh` (A: the above; B: `pi-agent desktop` and `pi-agent tray login` with the tray in the install; C: the wire stage on linux / wsl / macos; D: skipped here, no GTK) | 32 passed, 4 SKIP (no `desktop-file-validate`), D skipped |
+| `bash tests/desktop-controls.sh` (the 0.2.26 controls with the changed `pi-agent`) | 107 passed, 1 SKIP (no `desktop-file-validate`) |
+| `python3 -B tests/test_owned_native_acceptance.py` (installer inputs 73: the three files of `linux/tray/`) | 46 OK |
+| `python3 -B tests/test_owned_ci_authority.py` | 80 run: 1 fail on purpose (the review page has no owner acceptance for 0.2.28) and 1 error from the guard (`test_artifact_512_mib_cap_rejects_sparse_oversize_before_read`, `EFBIG` under the 300 MiB file limit), as before |
+
+On GitHub's runners, `.github/workflows/ubuntu-tray.yml`, job "Tray on ubuntu-24.04" (Python 3.12, xfce4-panel 4.18
+with its systray plugin as the StatusNotifier host) and "Tray on ubuntu-22.04" (Python 3.10, xfce4-panel 4.16 with
+`xfce4-statusnotifier-plugin` 0.2.3); the branch ran the workflow on each push before the pull request was opened:
+
+| Run (commit) | What it found |
+|---|---|
+| `52158766133` (`7ebe674`) | 24.04: offline 43 of 43; the kit of the commit installed with `./install.sh` (every stage, `PI_AGENT_DESKTOP=install`: both desktop entries written); the tray's `--selftest` against the install 40 of 40 (Pi Web over 127.0.0.1 after each change, the network side by curl); the indicator over D-Bus 44 of 47; two new chats with no warning PASS. The three failures were the test's: with the self-test's password still usable the menu rightly asked for none (the old expectation), Pi Web's throttle answered 429 to the old password, and a unit that failed after `pi-agent stop` (Node exits 143 on SIGTERM) showed "does not answer" where "stopped" is right (fixed in the tray). 22.04: `desktop-file-validate` 0.26 refused `Version=1.5` (the entries now say 1.4). The panel drew no icon: no SVG loader on the runner (`librsvg2-common` added) |
+| `52160199660` (`32c601b`) | both green: offline 43 of 43, `--selftest` 40 of 40, D-Bus 48 of 48, new chats PASS on each. The screenshots showed the icon on 22.04 with the update badge, and none on 24.04 |
+| `52161420961` (`c7bf3a1`) | icons by absolute path: neither panel drew one (the new check "the icon is drawn there" failed 3 times on each); back to names in `IconThemePath`, the badge by an icon swap instead of an attention icon, icon themes on the runner |
 
 ## 0.2.27: Agent Connect 0.1.34-antigravity.0 and Omnigent plugin 0.3.51-antigravity.0 (no dependency warning in Pi Web)
 

@@ -413,6 +413,70 @@ def dialogs():
         return []
 
 
+# ------------------------------------------------------------------------------------------------- icon probe ---
+PROBE = r"""
+import sys
+import gi
+module = None
+for name in ("AyatanaAppIndicator3", "AppIndicator3"):
+    try:
+        gi.require_version(name, "0.1")
+        module = __import__("gi.repository." + name, fromlist=[name])
+        break
+    except (ImportError, ValueError):
+        pass
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gtk
+icon, folder = sys.argv[1], sys.argv[2]
+category = module.IndicatorCategory.APPLICATION_STATUS
+if folder:
+    indicator = module.Indicator.new_with_path("pi-agent-icon-probe", icon, category, folder)
+else:
+    indicator = module.Indicator.new("pi-agent-icon-probe", icon, category)
+indicator.set_status(module.IndicatorStatus.ACTIVE)
+menu = Gtk.Menu()
+item = Gtk.MenuItem(label="probe")
+menu.append(item)
+item.show()
+indicator.set_menu(menu)
+GLib.timeout_add_seconds(30, Gtk.main_quit)
+Gtk.main()
+"""
+
+
+def icon_probe():
+    """Which icon forms this panel draws (a record, not a check): the tray's SVG and a PNG of it, each by name in an
+    IconThemePath folder and by absolute path, shown by a throwaway indicator one after the other."""
+    folder = os.path.join(WORK, "icon-probe")
+    os.makedirs(folder, exist_ok=True)
+    source = os.path.join(PA, "share", "pi-agent", "pi-agent-tray.svg")
+    shutil.copy(source, os.path.join(folder, "probe-svg.svg"))
+    sh("convert", "-background", "none", "-density", "384", source, "-resize", "48x48",
+       "PNG32:" + os.path.join(folder, "probe-png.png"), timeout=60)
+    results = []
+    for label, icon, path in (("tray-icon-by-name", "pi-agent-tray", os.path.join(PA, "share", "pi-agent")),
+                              ("svg-by-name", "probe-svg", folder), ("png-by-name", "probe-png", folder),
+                              ("svg-by-path", os.path.join(folder, "probe-svg.svg"), ""),
+                              ("png-by-path", os.path.join(folder, "probe-png.png"), "")):
+        process = subprocess.Popen(["/usr/bin/python3", "-I", "-c", PROBE, icon, path], stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.STDOUT)
+        time.sleep(4)
+        geo = panel_geometry() or (0, 0, 1280, 32)
+        x, y, w, h = geo
+        shot = screenshot("probe-%s.png" % label, "%dx%d+%d+%d" % (min(w, 1280), h + 8, x, y))
+        share = dark_pixels(shot, "%dx%d+0+0" % (h + 8, h)) if shot else -1
+        process.terminate()
+        try:
+            process.wait(10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+        results.append({"form": label, "darkShare": share, "drawn": share > 0.1})
+        log("icon probe: %s drawn=%s (%.2f)" % (label, share > 0.1, share))
+        time.sleep(1.5)
+    REPORT["iconProbe"] = results
+    save()
+
+
 # ------------------------------------------------------------------------------------------------------- phases ---
 def phase_selftest():
     log("== 1. --selftest against the install (Pi Web over 127.0.0.1, the network side by curl)")
@@ -688,6 +752,10 @@ def main():
     rc, out = sh(TRAY, "--check")
     check("pi-agent-tray --check: GTK 3 and the AppIndicator library", rc == 0, out.strip())
     REPORT["check"] = out.strip()
+    try:
+        icon_probe()
+    except Exception as error:
+        log("icon probe failed: %r" % (error,))
     try:
         phase_selftest()
     except Exception as error:
