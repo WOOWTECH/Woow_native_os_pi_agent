@@ -30,8 +30,6 @@ jobs:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, ubuntu-22.04]
-    env:
-      EVID: ${{ runner.temp }}/evidence
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,6 +40,7 @@ jobs:
       - name: Ubuntu's packages of the tray, the desktop of the test (Xvfb, xfce4-panel) and its tools
         timeout-minutes: 15
         run: |
+          EVID="$RUNNER_TEMP/evidence"; echo "EVID=$EVID" >> "$GITHUB_ENV"
           mkdir -p "$EVID"
           sudo apt-get update -qq
           extra=""
