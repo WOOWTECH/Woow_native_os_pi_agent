@@ -1,0 +1,1900 @@
+#!/usr/bin/python3 -I
+# Pi Agent Tray: the panel indicator of a Pi Agent install on an Ubuntu desktop (native kit, docs/DESKTOP-CONTROLS.md,
+# "Ubuntu tray"). The Linux side of the macOS menu bar app (macos/tray) and the Windows tray (windows/tray) of 0.2.28.
+#
+# It starts nothing of its own. Pi Web runs as the install's systemd --user unit (pi-web.service), and every change goes
+# through the install's own `pi-agent` command, with the checks it makes in a terminal: start and restart, the port,
+# access from other devices, the update check, the tray's own start at login. Quitting the tray leaves Pi Web running.
+#
+# Ubuntu's own packages only: python3-gi, GTK 3 (gir1.2-gtk-3.0) and the AppIndicator library
+# (gir1.2-ayatanaappindicator3-0.1, or the older gir1.2-appindicator3-0.1). No pip, no virtual environment. Without the
+# indicator library it says what to install and exits; Pi Agent itself keeps working (pi-agent open).
+#
+#   pi-agent-tray                 the indicator (one copy per user; a second start opens Pi Web and leaves)
+#   pi-agent-tray --login         the same, from the XDG autostart entry (pi-agent tray login on)
+#   pi-agent-tray --check         whether GTK 3 and the indicator library can be loaded (exit 0), else what is missing (2)
+#   pi-agent-tray --selftest OUT  CI: choose every menu item with scripted answers, write a JSON report, quit
+#   pi-agent-tray --snapshot OUT  CI: the menu after the first status read, as JSON, then quit
+#   pi-agent-tray --screenshot-menu OUT.png   CI: pop the menu up as GTK draws it and save a picture of the screen
+#   pi-agent-tray --test-answers  CI: the real indicator, its dialogs answered from PI_AGENT_TRAY_TEST_* (driven over D-Bus)
+#
+# The test hooks stay in the shipped file for the reason docs/MACOS-MENU-BAR-APP.md gives for the Mac app's: the flags act
+# only when they are on the command line (the launcher and the autostart entry pass none but --login), the
+# PI_AGENT_TRAY_TEST_* variables are read only together with one of the test flags, and PI_AGENT_TRAY_CLI replaces the
+# install's pi-agent only with an absolute path to a regular, executable file of the same user that nobody else can write.
+#
+# MIT, like the kit. The menu, its words and its safety rules follow macos/tray (a fork of upstream pi-web's launcher,
+# MIT, Copyright (c) 2026 agegr); no code of upstream's is in this file.
+
+import fcntl
+import json
+import os
+import queue
+import re
+import signal
+import socket
+import stat
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+APP_NAME = "Pi Agent"
+INDICATOR_ID = "pi-agent-tray"
+RELEASES_URL = "https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases"
+SETUP_URL = "https://github.com/WOOWTECH/Woow_native_os_pi_agent#readme"
+KIT_URL_PREFIX = "https://github.com/WOOWTECH/Woow_native_os_pi_agent/"
+DEFAULT_PORT = "30141"
+# The Fetch standard's bad ports (pi-agent-settings.sh, PA_SET_BAD_PORTS, has the same list).
+BAD_PORTS = {1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697,
+             10080}
+PASSWORD_MIN = 8            # pi-agent-settings.sh's PA_SET_PASSWORD_MIN
+STATUS_TIMEOUT = 5          # one status command at most; the menu never waits for it
+STATUS_POLL_S = 30          # the status follows changes made in a terminal
+KILL_GRACE_S = 2            # SIGTERM, then SIGKILL to the process group of a command that ran out of time
+USAGE = ("usage: pi-agent-tray [--login] [--check]\n"
+         "  the panel indicator of this Pi Agent install (docs/DESKTOP-CONTROLS.md, Ubuntu tray); test modes: --selftest OUT,\n"
+         "  --snapshot OUT, --screenshot-menu OUT.png, --test-answers\n")
+APT_HINT = "sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1"
+
+# ---------------------------------------------------------------------------------------------------------- words ---
+# English and Traditional Chinese (Taiwan terms: 資料夾, 紀錄, 連接埠, 托盤), the Mac app's tables with "this computer" for
+# "this Mac" and the Windows tray's "托盤". Keys: every T("...") of this file; tests/test_ubuntu_tray.py checks both
+# tables have exactly those.
+EN = {
+    "app.tray": "Pi Agent Tray",
+    "status.notInstalled": "Pi Agent is not set up on this computer",
+    "status.running": "Pi Web is running on port %s",
+    "status.runningNetwork": "Pi Web is running on port %s (other devices allowed)",
+    "status.starting": "Pi Web is starting on port %s…",
+    "status.notAnswering": "Pi Web does not answer on port %s",
+    "status.stopped": "Pi Web is stopped",
+    "status.working": "Working…",
+    "status.reading": "Reading the state of Pi Web…",
+    "menu.setup": "Set Up Pi Agent…",
+    "menu.open": "Open Pi Web",
+    "menu.restart": "Restart Pi Web…",
+    "menu.start": "Start Pi Web",
+    "menu.showLog": "Show Pi Web Log",
+    "menu.quit": "Quit Pi Agent Tray",
+    "menu.version": "Pi Agent %s",
+    "port.menu": "Port: %s…",
+    "port.title": "Change the port?",
+    "port.detail": "Pi Web restarts at the new address, and conversations running in Pi Web and Omnigent stop. Bookmarks, "
+                   "an installed Pi Web app and what the browser saved for Pi Web (such as the theme) belong to the old "
+                   "address and do not move.",
+    "port.invalid": "Enter a number from 1024 to 65535.",
+    "port.unavailable": "Port %s is in use or reserved. Choose another one.",
+    "login.menu": "Start Tray at Login",
+    "login.failed": "Pi Agent could not change this setting",
+    "remote.menu": "Allow Access from Other Devices",
+    "remote.copy": "Copy %s",
+    "remote.changeMenu": "Change Password…",
+    "remote.title": "Allow access from other devices?",
+    "remote.detail": "Anyone on your network who has the password can then use Pi Agent on this computer, including "
+                     "running commands as you. The connection is plain HTTP and not encrypted: turn this on only on a "
+                     "network you trust, or over a VPN.\n\nPi Web restarts and the conversations running in it stop. "
+                     "Every browser, this computer's too, signs in with the password.",
+    "remote.turnOn": "Turn On",
+    "remote.password": "Password (at least %s characters)",
+    "remote.repeat": "Type the password again",
+    "remote.tooShort": "The password needs at least %s characters.",
+    "remote.mismatch": "The two passwords are not the same.",
+    "remote.changeTitle": "Change the password?",
+    "remote.changeDetail": "Pi Web restarts, the conversations running in it stop, and every browser signs in again.",
+    "remote.changeButton": "Change",
+    "remoteOff.title": "Turn off access from other devices?",
+    "remoteOff.detail": "Pi Web restarts, and then only this computer can open it. Conversations running in Pi Web and "
+                        "Omnigent stop.",
+    "remoteOff.button": "Turn Off",
+    "restart.title": "Restart Pi Web?",
+    "restart.detail": "Conversations running in Pi Web and Omnigent stop. Pi Web comes back at the same address.",
+    "restart.button": "Restart",
+    "update.checkMenu": "Check for Updates…",
+    "update.checking": "Checking for Updates…",
+    "update.upToDate": "Pi Agent %s is up to date",
+    "update.checkFailed": "Pi Agent could not check for updates",
+    "update.menu": "Pi Agent %s Is Available…",
+    "update.title": "Pi Agent %s is available",
+    "update.detail": "This computer has Pi Agent %s. This tray does not download or install anything: read what changed on "
+                     "the release page, then run install.sh from the new release (pi-agent update-check in a terminal "
+                     "shows the commands). An update keeps your data, the port and the setting for other devices.",
+    "update.openPage": "Open Release Page",
+    "update.later": "Later",
+    "button.ok": "OK",
+    "button.cancel": "Cancel",
+    "error.title": "Pi Agent could not do that",
+    "error.kitFailed": "pi-agent %s ended with exit code %s.",
+    "error.notAnswering": "Pi Web does not answer on port %s yet. Show Pi Web Log tells why.",
+    "error.notInstalled": "No Pi Agent install was found (%s). Install it with install.sh of a Pi Agent release: the "
+                          "setup page opens.",
+    "error.noLog": "There is no Pi Web log to show yet.",
+    "error.noIndicator": "The Pi Agent tray needs GTK 3 and the AppIndicator library of Ubuntu: %s. Pi Agent itself keeps "
+                         "working (pi-agent open opens Pi Web).",
+}
+
+ZH = {
+    "app.tray": "Pi Agent 托盤",
+    "status.notInstalled": "這台電腦還沒有設定 Pi Agent",
+    "status.running": "Pi Web 執行中（連接埠 %s）",
+    "status.runningNetwork": "Pi Web 執行中（連接埠 %s，允許其他裝置）",
+    "status.starting": "Pi Web 正在啟動（連接埠 %s）…",
+    "status.notAnswering": "Pi Web 在連接埠 %s 沒有回應",
+    "status.stopped": "Pi Web 已停止",
+    "status.working": "處理中…",
+    "status.reading": "正在讀取 Pi Web 的狀態…",
+    "menu.setup": "設定 Pi Agent…",
+    "menu.open": "打開 Pi Web",
+    "menu.restart": "重新啟動 Pi Web…",
+    "menu.start": "啟動 Pi Web",
+    "menu.showLog": "顯示 Pi Web 紀錄",
+    "menu.quit": "結束 Pi Agent 托盤",
+    "menu.version": "Pi Agent %s",
+    "port.menu": "連接埠：%s…",
+    "port.title": "更改連接埠？",
+    "port.detail": "Pi Web 會以新位址重新啟動，Pi Web 和 Omnigent 裡正在執行的對話會停止。書籤、已安裝的 Pi Web 網頁應用程式，"
+                   "以及瀏覽器為 Pi Web 儲存的內容（例如主題）都屬於舊位址，不會帶過來。",
+    "port.invalid": "請輸入 1024 到 65535 之間的數字。",
+    "port.unavailable": "連接埠 %s 已被占用或被保留，請換一個。",
+    "login.menu": "登入時啟動托盤",
+    "login.failed": "Pi Agent 無法更改這項設定",
+    "remote.menu": "允許其他裝置存取",
+    "remote.copy": "複製 %s",
+    "remote.changeMenu": "更改密碼…",
+    "remote.title": "允許其他裝置存取？",
+    "remote.detail": "開啟後，同一個網路中知道密碼的人都能使用這台電腦上的 Pi Agent，包括以你的身分執行指令。連線是一般的 "
+                     "HTTP，沒有加密：只在你信任的網路中開啟，或透過 VPN 使用。\n\nPi Web 會重新啟動，正在執行的對話會停止。"
+                     "所有瀏覽器（包括這台電腦上的）都要用密碼登入。",
+    "remote.turnOn": "開啟",
+    "remote.password": "密碼（至少 %s 個字元）",
+    "remote.repeat": "再輸入一次密碼",
+    "remote.tooShort": "密碼至少需要 %s 個字元。",
+    "remote.mismatch": "兩次輸入的密碼不一致。",
+    "remote.changeTitle": "更改密碼？",
+    "remote.changeDetail": "Pi Web 會重新啟動，正在執行的對話會停止，所有瀏覽器都要重新登入。",
+    "remote.changeButton": "更改",
+    "remoteOff.title": "關閉其他裝置存取？",
+    "remoteOff.detail": "Pi Web 會重新啟動，之後只有這台電腦能打開它。Pi Web 和 Omnigent 裡正在執行的對話會停止。",
+    "remoteOff.button": "關閉",
+    "restart.title": "重新啟動 Pi Web？",
+    "restart.detail": "Pi Web 和 Omnigent 裡正在執行的對話會停止，Pi Web 會在同一個位址回來。",
+    "restart.button": "重新啟動",
+    "update.checkMenu": "檢查更新…",
+    "update.checking": "正在檢查更新…",
+    "update.upToDate": "Pi Agent %s 已是最新版本",
+    "update.checkFailed": "Pi Agent 無法檢查更新",
+    "update.menu": "Pi Agent %s 已推出…",
+    "update.title": "Pi Agent %s 已推出",
+    "update.detail": "這台電腦裝的是 Pi Agent %s。這個托盤不會下載或安裝任何東西：請先到版本頁面看更新了什麼，再從新版本執行 "
+                     "install.sh（在終端機執行 pi-agent update-check 會列出指令）。更新會保留你的資料、連接埠和其他裝置存取的設定。",
+    "update.openPage": "打開版本頁面",
+    "update.later": "稍後",
+    "button.ok": "好",
+    "button.cancel": "取消",
+    "error.title": "Pi Agent 無法完成這個動作",
+    "error.kitFailed": "pi-agent %s 結束，結束代碼 %s。",
+    "error.notAnswering": "Pi Web 在連接埠 %s 還沒有回應。「顯示 Pi Web 紀錄」可以看到原因。",
+    "error.notInstalled": "找不到 Pi Agent 的安裝（%s）。請用 Pi Agent 版本裡的 install.sh 安裝：會打開設定說明頁面。",
+    "error.noLog": "目前還沒有 Pi Web 紀錄可以顯示。",
+    "error.noIndicator": "Pi Agent 托盤需要 GTK 3 和 Ubuntu 的 AppIndicator 程式庫：%s。Pi Agent 本身照常運作"
+                         "（pi-agent open 會打開 Pi Web）。",
+}
+
+
+def pick_language(env):
+    """zh-Hant for Traditional Chinese locales (zh_TW, zh_HK, zh_MO, zh-Hant), else English; PI_AGENT_TRAY_LANG=en|zh-Hant
+    overrides it (CI and screenshots), as in the Windows tray."""
+    forced = env.get("PI_AGENT_TRAY_LANG", "")
+    if forced in ("en", "zh-Hant"):
+        return forced
+    for name in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
+        value = env.get(name, "")
+        if not value:
+            continue
+        first = value.split(":")[0].replace("-", "_").lower()
+        if first.startswith(("zh_tw", "zh_hk", "zh_mo")) or "hant" in first:
+            return "zh-Hant"
+        return "en"
+    return "en"
+
+
+class Words:
+    def __init__(self, language):
+        self.language = language
+        self.table = ZH if language == "zh-Hant" else EN
+
+    def __call__(self, key, *args):
+        text = self.table.get(key) or EN.get(key) or key
+        return text % tuple(str(a) for a in args) if args else text
+
+
+def missing_keys():
+    """Every key of one table is in the other (the self-test checks it)."""
+    return sorted(["zh-Hant:" + k for k in EN if k not in ZH] + ["en:" + k for k in ZH if k not in EN])
+
+
+# ------------------------------------------------------------------------------------------------------ the port ---
+def port_problem_key(text):
+    """None for a port Pi Web may use, else ("port.invalid",) or ("port.unavailable", text)."""
+    if not text or not text.isascii() or not text.isdigit() or text.startswith("0"):
+        return ("port.invalid",)
+    number = int(text)
+    if not 1024 <= number <= 65535:
+        return ("port.invalid",)
+    if number in BAD_PORTS:
+        return ("port.unavailable", text)
+    return None
+
+
+def answers(host, port, timeout=0.5):
+    """Whether something accepts a connection on HOST:PORT within TIMEOUT seconds."""
+    try:
+        number = int(port)
+    except (TypeError, ValueError):
+        return False
+    try:
+        with socket.create_connection((host, number), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def wait_until_answering(port, seconds):
+    deadline = time.monotonic() + seconds
+    while True:
+        if answers("127.0.0.1", port):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.5)
+
+
+def listening_everywhere(port, proc_net="/proc/net"):
+    """Whether the running Pi Web takes connections from the network: a listener on every interface (0.0.0.0 or ::) on
+    PORT, read from the kernel's socket tables (no command, no connection to a network address)."""
+    try:
+        want = "%04X" % int(port)
+    except (TypeError, ValueError):
+        return False
+    for name, any_address in (("tcp", "0" * 8), ("tcp6", "0" * 32)):
+        try:
+            with open(os.path.join(proc_net, name), encoding="ascii", errors="replace") as handle:
+                lines = handle.read().splitlines()[1:]
+        except OSError:
+            continue
+        for line in lines:
+            fields = line.split()
+            if len(fields) < 4 or ":" not in fields[1]:
+                continue
+            address, hex_port = fields[1].rsplit(":", 1)
+            if fields[3] == "0A" and hex_port.upper() == want and address == any_address:
+                return True
+    return False
+
+
+def addresses():
+    """The IPv4 addresses other devices can reach: interfaces that are up and running, not loopback."""
+    found = []
+    try:
+        names = [name for _, name in socket.if_nameindex()]
+    except OSError:
+        return found
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        for name in names:
+            request = struct.pack("256s", name.encode()[:15])
+            try:
+                flags = struct.unpack("H", fcntl.ioctl(probe.fileno(), 0x8913, request)[16:18])[0]  # SIOCGIFFLAGS
+            except OSError:
+                continue
+            if not flags & 0x1 or not flags & 0x40 or flags & 0x8:  # IFF_UP, IFF_RUNNING, IFF_LOOPBACK
+                continue
+            try:
+                address = socket.inet_ntoa(fcntl.ioctl(probe.fileno(), 0x8915, request)[20:24])  # SIOCGIFADDR
+            except OSError:
+                continue
+            if address not in found and not address.startswith("127."):
+                found.append(address)
+    finally:
+        probe.close()
+    return found
+
+
+def password_problem_key(password, password2):
+    if len(password) < PASSWORD_MIN:
+        return ("remote.tooShort", PASSWORD_MIN)
+    if password != password2:
+        return ("remote.mismatch",)
+    return None
+
+
+REDACT = re.compile(r"[A-Za-z0-9_-]{32,}")
+
+
+def redacted(text):
+    """Long tokens out of anything kept (the command prints no password, but a log line might carry a token)."""
+    return REDACT.sub("<redacted>", text)
+
+
+def owned_and_private(path, need_exec=True):
+    """A file this tray trusts: a regular file of this user that neither group nor others can change."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o022:
+        return False
+    return os.access(path, os.X_OK) if need_exec else True
+
+
+# -------------------------------------------------------------------------------------------- running a command ---
+class Call:
+    def __init__(self, args, status, output, timed_out=False, left_running=False):
+        self.args, self.status, self.output = list(args), status, output
+        self.timed_out, self.left_running = timed_out, left_running
+
+    @property
+    def ok(self):
+        return self.status == 0
+
+    @property
+    def tail(self):
+        lines = [line for line in self.output.split("\n") if line.strip()]
+        return "\n".join(lines[-8:])
+
+
+def _exited(pid):
+    """Whether child PID has ended, without reaping it: while it is an unreaped zombie its process ID, which is also the
+    ID of the process group it leads, cannot be given to another process, so a signal to that group reaches only what
+    this command started."""
+    try:
+        return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+    except ChildProcessError:
+        return True
+
+
+def spawn(argv, env, cwd, stdin=None, timeout=60.0, kill_on_timeout=True):
+    """Runs ARGV in a session (and process group) of its own; returns (status, output, timed_out, left_running).
+
+    The output is read by a thread from a pipe until the command itself ends, not until the pipe closes: a program the
+    command leaves behind (a browser xdg-open started) may hold the pipe for hours. After TIMEOUT seconds a command with
+    KILL_ON_TIMEOUT is stopped together with what it started (SIGTERM to its process group, SIGKILL after the grace);
+    without it (pi-agent open, whose opener can be the browser itself) it is left running and reaped in the background.
+    Nothing outside that group is ever signalled."""
+    process = subprocess.Popen(argv, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, cwd=cwd,
+                               start_new_session=True, close_fds=True)
+    buffer = bytearray()
+    guard = threading.Lock()
+
+    def reader():
+        try:
+            while True:
+                chunk = os.read(process.stdout.fileno(), 65536)
+                if not chunk:
+                    break
+                with guard:
+                    buffer.extend(chunk)
+                    if len(buffer) > 262144:
+                        del buffer[:len(buffer) - 262144]
+        except OSError:
+            pass
+
+    thread = threading.Thread(target=reader, daemon=True)
+    thread.start()
+    if stdin is not None:
+        try:
+            process.stdin.write(stdin)
+            process.stdin.close()
+        except (BrokenPipeError, OSError):
+            pass
+    deadline = time.monotonic() + timeout
+    while not _exited(process.pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    timed_out = not _exited(process.pid)
+    left_running = False
+    if timed_out and kill_on_timeout:
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            pass
+        grace = time.monotonic() + KILL_GRACE_S
+        while not _exited(process.pid) and time.monotonic() < grace:
+            time.sleep(0.05)
+        # Still the same group: its leader is not reaped yet.
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        status = process.wait()
+    elif timed_out:
+        left_running = True
+        threading.Thread(target=process.wait, daemon=True).start()
+        status = 0
+    else:
+        status = process.wait()
+    thread.join(0.5)
+    with guard:
+        output = bytes(buffer).decode("utf-8", "replace")
+    return status, output, timed_out, left_running
+
+
+# ----------------------------------------------------------------------------------------------------- the install ---
+def unit_home(unit_file):
+    """The PI_AGENT_HOME a systemd unit was written for (both spellings of install.sh's pa_unit_env)."""
+    try:
+        with open(unit_file, encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                line = line.rstrip("\n")
+                if not re.match(r'^Environment="?PI_AGENT_HOME=', line):
+                    continue
+                value = line[len("Environment="):]
+                if value.startswith('"') and value.endswith('"'):
+                    value = value[1:-1].replace("%%", "%").replace('\\"', '"').replace("\\\\", "\\")
+                return value[len("PI_AGENT_HOME="):]
+    except OSError:
+        pass
+    return None
+
+
+class ServiceState:
+    """`pi-agent status` on Linux: systemctl --user status pi-web (or "not running under systemd")."""
+
+    def __init__(self, active="unknown", pid=None, systemd=False):
+        self.active, self.pid, self.systemd = active, pid, systemd
+
+    @classmethod
+    def parse(cls, text):
+        state = cls()
+        match = re.search(r"^\s*Active:\s+([a-z-]+)", text, re.M)
+        if match:
+            state.active, state.systemd = match.group(1), True
+        elif re.search(r"^\s*Loaded:\s+", text, re.M):
+            state.systemd = True
+        pid = re.search(r"^\s*Main PID:\s+([0-9]+)", text, re.M)
+        if pid:
+            state.pid = pid.group(1)
+        return state
+
+    @property
+    def running(self):
+        return self.active in ("active", "activating", "reloading")
+
+
+class UpdateInfo:
+    """`pi-agent update-check --json`: {"installed","latest","updateAvailable","url"}."""
+
+    def __init__(self, installed, latest, available, url):
+        self.installed, self.latest, self.available, self.url = installed, latest, available, url
+
+    @classmethod
+    def parse(cls, text):
+        lines = [line for line in text.split("\n") if line.startswith("{")]
+        if not lines:
+            return None
+        try:
+            data = json.loads(lines[-1])
+        except ValueError:
+            return None
+        if not isinstance(data, dict) or not isinstance(data.get("latest"), str) \
+                or not isinstance(data.get("updateAvailable"), bool):
+            return None
+        url = data.get("url")
+        # Only the kit's own releases are opened.
+        if not isinstance(url, str) or not url.startswith(KIT_URL_PREFIX):
+            url = None
+        installed = data.get("installed") if isinstance(data.get("installed"), str) else "?"
+        return cls(installed, data["latest"], data["updateAvailable"], url)
+
+
+class Kit:
+    """The Pi Agent install this tray controls, and the one way it changes it: the install's own `pi-agent` command
+    (rootfs/bin/pi-agent). The tray only reads, to show them, the settings files pi-agent-settings.sh documents
+    (remote-access, remote-access-password, VERSION) and the tray's own autostart entry."""
+
+    PASSED = ("USER", "LOGNAME", "SHELL", "TMPDIR", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "LANGUAGE", "XDG_DATA_HOME",
+              "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY",
+              "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "BROWSER",
+              "PI_AGENT_UPDATE_URL", "PI_AGENT_TRAY_TRACE")
+
+    def __init__(self, env=None, own_path=None):
+        env = dict(os.environ if env is None else env)
+        self.env = env
+        home = env.get("HOME", "")
+        self.user_home = home if home.startswith("/") else os.path.expanduser("~")
+        config = env.get("XDG_CONFIG_HOME", "")
+        self.config_home = config if config.startswith("/") else os.path.join(self.user_home, ".config")
+        data = env.get("XDG_DATA_HOME", "")
+        self.data_home = data if data.startswith("/") else os.path.join(self.user_home, ".local", "share")
+        self.home = self.locate_home(own_path)
+        stand_in = env.get("PI_AGENT_TRAY_CLI", "")
+        if stand_in.startswith("/") and owned_and_private(stand_in):
+            self.cli, self.cli_is_stand_in = stand_in, True
+        else:
+            own = os.path.join(self.home, "bin", "pi-agent")
+            self.cli = own if os.path.isfile(own) and os.access(own, os.X_OK) else None
+            self.cli_is_stand_in = False
+        self._lock = threading.Lock()
+        self._calls = []
+
+    def locate_home(self, own_path):
+        """PI_AGENT_HOME when set; else the install this file belongs to ($PI_AGENT_HOME/bin/pi-agent-tray next to
+        bin/pi-agent); else the one the systemd unit was written for; else the default ~/.local/share/pi-agent."""
+        value = self.env.get("PI_AGENT_HOME", "")
+        if value.startswith("/"):
+            return value
+        if own_path:
+            bin_dir = os.path.dirname(os.path.realpath(own_path))
+            if os.path.basename(bin_dir) == "bin" and os.path.isfile(os.path.join(bin_dir, "pi-agent")):
+                return os.path.dirname(bin_dir)
+        unit = unit_home(os.path.join(self.config_home, "systemd", "user", "pi-web.service"))
+        if unit and unit.startswith("/"):
+            return unit
+        return os.path.join(self.data_home, "pi-agent")
+
+    @property
+    def installed(self):
+        return self.cli is not None
+
+    @property
+    def log_file(self):
+        return os.path.join(self.home, "logs", "pi-web.log")
+
+    @property
+    def autostart_file(self):
+        return os.path.join(self.config_home, "autostart", "pi-agent-tray.desktop")
+
+    @property
+    def icon_dir(self):
+        return os.path.join(self.home, "share", "pi-agent")
+
+    def child_environment(self):
+        """What the command gets: a plain PATH and only these names of the tray's environment. Never a PI_WEB_PASSWORD or
+        PI_WEB_HOSTNAME the tray may have inherited, never PI_WEB_PORT (the saved port decides), never PI_CODING_AGENT_DIR
+        (which makes pi-agent refuse to restart)."""
+        e = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME": self.user_home,
+             "LANG": self.env.get("LANG", "C.UTF-8"), "PI_AGENT_HOME": self.home}
+        for name in self.PASSED:
+            if name in self.env:
+                e[name] = self.env[name]
+        return e
+
+    def run(self, args, stdin=None, timeout=60.0, purpose="action", kill_on_timeout=True):
+        """Runs `pi-agent ARGS`; STDIN is the only way a password reaches it (never argv, never the environment)."""
+        if self.cli is None:
+            call = Call(args, 127, "pi-agent not found under %s/bin" % self.home)
+            self._record(call, purpose, 0)
+            return call
+        started = time.monotonic()
+        try:
+            status, output, timed_out, left = spawn([self.cli] + list(args), self.child_environment(), self.home
+                                                    if os.path.isdir(self.home) else "/", stdin, timeout,
+                                                    kill_on_timeout)
+        except OSError as error:
+            status, output, timed_out, left = 126, str(error), False, False
+        if timed_out and not left:
+            output += "\n(stopped after %d seconds)" % timeout
+        call = Call(args, status, output, timed_out, left)
+        self._record(call, purpose, int((time.monotonic() - started) * 1000))
+        return call
+
+    def _record(self, call, purpose, ms):
+        with self._lock:
+            self._calls.append({"args": call.args, "exit": call.status, "ms": ms, "purpose": purpose,
+                                "timedOut": call.timed_out, "leftRunning": call.left_running,
+                                "output": redacted(call.output[-1500:])})
+
+    @property
+    def trace(self):
+        """Every command the tray ran, in order (never the stdin of a call)."""
+        with self._lock:
+            return list(self._calls)
+
+    # What the menu shows (each read at most STATUS_TIMEOUT; never on the main thread).
+    def current_port(self):
+        call = self.run(["url"], timeout=STATUS_TIMEOUT, purpose="refresh")
+        if call.ok:
+            match = re.search(r":([0-9]{1,5})\s*$", call.output)
+            if match and port_problem_key(match.group(1)) is None:
+                return match.group(1)
+        return DEFAULT_PORT
+
+    def service_state(self):
+        return ServiceState.parse(self.run(["status"], timeout=STATUS_TIMEOUT, purpose="refresh").output)
+
+    def _first_line(self, name):
+        path = os.path.join(self.home, name)
+        if os.path.islink(path):
+            return None
+        try:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                return handle.readline().strip()
+        except OSError:
+            return None
+
+    @property
+    def remote_configured(self):
+        """pi-agent-settings.sh's pa_set_remote_configured: the file says "on"."""
+        return self._first_line("remote-access") == "on"
+
+    @property
+    def password_usable(self):
+        """pi-agent-settings.sh's pa_set_password_problem, read only: a regular file of this user, mode 600 or 400, at
+        least 8 bytes. Its content is never read here."""
+        try:
+            st = os.lstat(os.path.join(self.home, "remote-access-password"))
+        except OSError:
+            return False
+        return stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() and stat.S_IMODE(st.st_mode) in (0o600, 0o400) \
+            and st.st_size >= PASSWORD_MIN
+
+    @property
+    def version(self):
+        return self._first_line("VERSION") or "?"
+
+    @property
+    def login_enabled(self):
+        """The tray's XDG autostart entry is there and is this install's (`pi-agent tray login on` writes it)."""
+        try:
+            with open(self.autostart_file, encoding="utf-8", errors="replace") as handle:
+                text = handle.read()
+        except OSError:
+            return False
+        lines = text.splitlines()
+        return "X-Pi-Agent-Home=" + self.home in lines and "Hidden=true" not in lines
+
+
+# ----------------------------------------------------------------------------------------------------- dialogs ---
+class ScriptedPrompts:
+    """The test modes' answers, read again at each dialog: the JSON file PI_AGENT_TRAY_TEST_ANSWERS ({"port", "password",
+    "confirm", "updateChoice"}; this user's file that nobody else can read or write, since it may hold a password), else
+    PI_AGENT_TRAY_TEST_PORT, the password from the file PI_AGENT_TRAY_TEST_PASSWORD_FILE (never from the environment
+    itself), every confirmation yes, an update offer answered with PI_AGENT_TRAY_TEST_UPDATE_CHOICE (0 open the page,
+    1 later). Each dialog is recorded (and appended to PI_AGENT_TRAY_TEST_DIALOGS as a JSON line), without the
+    password."""
+
+    def __init__(self, env, words):
+        self.env, self.T = env, words
+        self._lock = threading.Lock()
+        self.dialogs = []
+
+    def _answers(self):
+        answers = {}
+        path = self.env.get("PI_AGENT_TRAY_TEST_ANSWERS", "")
+        if path.startswith("/") and owned_and_private(path, need_exec=False) \
+                and not stat.S_IMODE(os.lstat(path).st_mode) & 0o077:
+            try:
+                with open(path, encoding="utf-8") as handle:
+                    loaded = json.load(handle)
+                if isinstance(loaded, dict):
+                    answers = loaded
+            except (OSError, ValueError):
+                pass
+        if "port" not in answers and self.env.get("PI_AGENT_TRAY_TEST_PORT"):
+            answers["port"] = self.env["PI_AGENT_TRAY_TEST_PORT"]
+        if "password" not in answers and self.env.get("PI_AGENT_TRAY_TEST_PASSWORD_FILE"):
+            try:
+                with open(self.env["PI_AGENT_TRAY_TEST_PASSWORD_FILE"], encoding="utf-8") as handle:
+                    answers["password"] = handle.readline().rstrip("\n")
+            except OSError:
+                pass
+        if "updateChoice" not in answers:
+            try:
+                answers["updateChoice"] = int(self.env.get("PI_AGENT_TRAY_TEST_UPDATE_CHOICE", "1"))
+            except ValueError:
+                answers["updateChoice"] = 1
+        return answers
+
+    def _record(self, entry):
+        entry["at"] = time.time()
+        with self._lock:
+            self.dialogs.append(entry)
+        path = self.env.get("PI_AGENT_TRAY_TEST_DIALOGS", "")
+        if path.startswith("/"):
+            try:
+                with open(path, "a", encoding="utf-8") as handle:
+                    handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            except OSError:
+                pass
+
+    def confirm(self, title, detail, button):
+        yes = self._answers().get("confirm", True) is not False
+        self._record({"dialog": "confirm", "title": title, "answer": button if yes else "cancel"})
+        return yes
+
+    def ask_port(self, title, detail, button, initial, validate):
+        port = self._answers().get("port")
+        if not isinstance(port, str):
+            self._record({"dialog": "port", "title": title, "initial": initial, "answer": "cancel"})
+            return None
+        problem = validate(port)
+        if problem:
+            self._record({"dialog": "port", "title": title, "initial": initial, "answer": port, "refused": problem})
+            return None
+        self._record({"dialog": "port", "title": title, "initial": initial, "answer": port})
+        return port
+
+    def ask_password(self, title, detail, button):
+        password = self._answers().get("password")
+        if not isinstance(password, str):
+            self._record({"dialog": "password", "title": title, "answer": "cancel"})
+            return None
+        problem = password_problem_key(password, password)
+        if problem:
+            self._record({"dialog": "password", "title": title, "refused": self.T(*problem)})
+            return None
+        self._record({"dialog": "password", "title": title,
+                      "answer": "(%d characters, typed twice)" % len(password)})
+        return password
+
+    def notice(self, title, detail):
+        self._record({"dialog": "notice", "title": title, "detail": redacted(detail)})
+
+    def choose(self, title, detail, buttons):
+        try:
+            index = max(0, min(len(buttons) - 1, int(self._answers().get("updateChoice", 1))))
+        except (TypeError, ValueError):
+            index = len(buttons) - 1
+        self._record({"dialog": "choose", "title": title, "detail": redacted(detail), "buttons": buttons,
+                      "answer": buttons[index]})
+        return index
+
+
+# ----------------------------------------------------------------------------------------------------- the tray ---
+class TrayState:
+    def __init__(self):
+        self.read = False          # false until the first read is done: the status line says it is reading
+        self.installed = False
+        self.port = DEFAULT_PORT
+        self.service = ServiceState()
+        self.answering = False
+        self.remote_configured = False
+        self.remote_listening = False
+        self.version = "?"
+        self.addresses = []
+
+    def as_dict(self):
+        return {"read": self.read, "installed": self.installed, "port": self.port, "serviceActive": self.service.active,
+                "servicePid": self.service.pid, "answering": self.answering, "remoteConfigured": self.remote_configured,
+                "remoteListening": self.remote_listening, "version": self.version, "addresses": self.addresses}
+
+
+class Worker:
+    """One change at a time: jobs run here, in order, off the main thread (the Mac app's work queue)."""
+
+    def __init__(self):
+        self.jobs = queue.Queue()
+        self.idle = threading.Condition()
+        self.pending = 0
+        threading.Thread(target=self._loop, daemon=True, name="pi-agent-tray-work").start()
+
+    def submit(self, job):
+        with self.idle:
+            self.pending += 1
+        self.jobs.put(job)
+
+    def _loop(self):
+        while True:
+            job = self.jobs.get()
+            try:
+                job()
+            except Exception as error:  # a job must never end the worker
+                sys.stderr.write("pi-agent-tray: job failed: %r\n" % (error,))
+            finally:
+                with self.idle:
+                    self.pending -= 1
+                    self.idle.notify_all()
+
+    def drain(self, timeout=600):
+        deadline = time.monotonic() + timeout
+        with self.idle:
+            while self.pending and time.monotonic() < deadline:
+                self.idle.wait(0.2)
+        return self.pending == 0
+
+
+class TrayCore:
+    """What the tray shows and does, without GTK: the GTK front (GtkFront) draws menu_model() and calls activate(); the
+    tests drive it with a stand-in front. Every method is called on the main thread unless it says otherwise."""
+
+    def __init__(self, kit, prompts, front, words, wait_seconds=90.0, data_dir=None):
+        self.kit, self.prompts, self.front, self.T = kit, prompts, front, words
+        self.wait_seconds = wait_seconds
+        self.data_dir = data_dir
+        self.state = TrayState()
+        self.state.installed = kit.installed
+        self.state.version = kit.version
+        self.busy = False
+        self.checking = False
+        self.available_update = None
+        self.badge = False
+        self.work = Worker()
+        self.refreshing = False
+        self.refresh_waiters = []
+        self._read_lock = threading.Lock()
+        self.reads_started = 0
+        self.read_applied = 0
+        self.launched = time.monotonic()
+        self.first_read_ms = None
+        self.quitting = False
+        self.events = []           # what the tray opened, copied and showed (the self-test reads it)
+
+    # State
+    def read_state(self):
+        """Reads what the menu shows: the port and systemd's view through the command, whether Pi Web answers, and the
+        remote-access switch from its file. Waits for the command (up to STATUS_TIMEOUT per call), so never on the main
+        thread."""
+        assert not self.front.on_main_thread(), "the status is never read on the main thread"
+        s = TrayState()
+        s.read = True
+        s.installed = self.kit.installed
+        if s.installed:
+            s.port = self.kit.current_port()
+            s.service = self.kit.service_state()
+            s.answering = answers("127.0.0.1", s.port)
+            s.remote_configured = self.kit.remote_configured
+            s.remote_listening = s.answering and listening_everywhere(s.port)
+            s.version = self.kit.version
+            s.addresses = addresses() if s.remote_listening else []
+        return s
+
+    def start_read(self):
+        with self._read_lock:
+            self.reads_started += 1
+            return self.reads_started
+
+    def apply(self, s, ticket):
+        """Shows the state of read TICKET, unless a read that started later is shown already."""
+        if ticket <= self.read_applied:
+            return
+        self.read_applied = ticket
+        self.state = s
+        if self.first_read_ms is None:
+            self.first_read_ms = int((time.monotonic() - self.launched) * 1000)
+        self.update_menu()
+
+    def refresh_in_background(self, done=None):
+        """Reads the state on a thread and shows it when done. Returns at once. While a change runs (busy), the timer
+        and opening the menu read nothing: the change reads the state itself when its command is done."""
+        if self.busy and done is None:
+            return
+        if done is not None:
+            self.refresh_waiters.append(done)
+        if self.refreshing:
+            return
+        self.refreshing = True
+        ticket = self.start_read()
+
+        def body():
+            s = self.read_state()
+
+            def show():
+                self.refreshing = False
+                self.apply(s, ticket)
+                waiters, self.refresh_waiters = self.refresh_waiters, []
+                for waiter in waiters:
+                    waiter()
+            self.front.post(show)
+        threading.Thread(target=body, daemon=True, name="pi-agent-tray-status").start()
+
+    def refresh_now(self):
+        """Not on the main thread: reads now and returns once the menu shows it (the self-test)."""
+        ticket = self.start_read()
+        s = self.read_state()
+        self.front.call_sync(lambda: self.apply(s, ticket))
+        return s
+
+    def status_text(self):
+        s, T = self.state, self.T
+        if not s.installed:
+            return T("status.notInstalled")
+        if self.busy:
+            return T("status.working")
+        if not s.read:
+            return T("status.reading")
+        if s.answering:
+            return T("status.runningNetwork", s.port) if s.remote_listening else T("status.running", s.port)
+        if s.service.running:
+            return T("status.starting", s.port)
+        if s.service.active == "failed":
+            return T("status.notAnswering", s.port)
+        return T("status.stopped")
+
+    @property
+    def pi_web_running(self):
+        return self.state.answering or self.state.service.running
+
+    # Menu
+    def menu_model(self):
+        """The menu as it shows the last state read: id, label, enabled, checked (None: not a switch), visible."""
+        s, T = self.state, self.T
+        installed, free = s.installed, s.installed and not self.busy
+
+        def item(id_, label, enabled=True, checked=None, visible=True, data=None):
+            return {"id": id_, "label": label, "enabled": bool(enabled), "checked": checked, "visible": visible,
+                    "data": data}
+        if self.checking:
+            update_label = T("update.checking")
+        elif self.available_update:
+            update_label = T("update.menu", self.available_update.latest)
+        else:
+            update_label = T("update.checkMenu")
+        model = [
+            item("status", self.status_text(), enabled=False),
+            item("setup", T("menu.setup"), visible=not installed),
+            item("open", T("menu.open"), enabled=installed),
+            item("restart", T("menu.restart") if self.pi_web_running else T("menu.start"), enabled=free),
+            item("log", T("menu.showLog"), enabled=installed),
+            {"id": "sep1", "separator": True},
+            item("remote", T("remote.menu"), enabled=free, checked=s.remote_configured),
+        ]
+        if s.remote_configured and installed:
+            if s.remote_listening:
+                for address in s.addresses:
+                    url = "http://%s:%s" % (address, s.port)
+                    model.append(item("copy:" + url, T("remote.copy", url), data=url))
+            model.append(item("password", T("remote.changeMenu"), enabled=free))
+        model += [
+            item("port", T("port.menu", s.port), enabled=free),
+            item("login", T("login.menu"), enabled=installed, checked=self.kit.login_enabled),
+            {"id": "sep2", "separator": True},
+            item("version", T("menu.version", s.version)),
+            item("update", update_label, enabled=installed and not self.checking),
+            {"id": "sep3", "separator": True},
+            item("quit", T("menu.quit")),
+        ]
+        return model
+
+    def update_menu(self):
+        self.front.render(self.menu_model())
+        self.write_state()
+
+    def menu_opened(self):
+        """Each time the menu opens: the last state at once, and a new read off the main thread."""
+        self.update_menu()
+        self.refresh_in_background()
+
+    def activate(self, id_, data=None):
+        """A click on menu item ID (only when it is enabled: the front checks the model)."""
+        actions = {"setup": self.open_setup, "open": self.open_pi_web, "restart": self.restart_pi_web,
+                   "log": self.show_log, "remote": self.toggle_remote, "password": self.change_password,
+                   "port": self.change_port, "login": self.toggle_login, "version": self.open_releases,
+                   "update": self.update_clicked, "quit": self.quit}
+        if id_.startswith("copy:"):
+            return self.copy_address(data or id_[5:])
+        action = actions.get(id_)
+        if action:
+            action()
+
+    # Actions
+    def open_setup(self):
+        self.prompts.notice(self.T("error.title"), self.T("error.notInstalled", self.kit.home))
+        self.front.open_uri(SETUP_URL)
+        self.events.append({"opened": SETUP_URL})
+
+    def open_pi_web(self):
+        """`pi-agent open`: the page in the default browser, at the port the install uses."""
+        if not self.kit.installed:
+            return self.open_setup()
+
+        def job():
+            call = self.kit.run(["open"], timeout=30, kill_on_timeout=False)
+            if not call.ok:
+                self.front.post(lambda: self.failed(call))
+        self.work.submit(job)
+
+    def show_log(self):
+        """Pi Web's journal (or its log file without systemd), copied to a file of the tray's and opened."""
+        def job():
+            path = self.save_log()
+            if path:
+                self.front.post(lambda: (self.front.show_file(path), self.events.append({"shownLog": path})))
+            else:
+                self.front.post(lambda: self.prompts.notice(self.T("error.title"), self.T("error.noLog")))
+        self.work.submit(job)
+
+    def save_log(self):
+        text = ""
+        try:
+            done = subprocess.run(["journalctl", "--user", "-u", "pi-web", "--no-pager", "-n", "400", "-o", "short-iso"],
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30,
+                                  env=self.kit.child_environment(), start_new_session=True)
+            text = done.stdout.decode("utf-8", "replace")
+            if "-- No entries --" in text and len(text.splitlines()) <= 1:
+                text = ""
+        except (OSError, subprocess.SubprocessError):
+            text = ""
+        if not text.strip():
+            if not os.path.isfile(self.kit.log_file):
+                return None
+            if self.data_dir is None:
+                return self.kit.log_file
+            try:
+                with open(self.kit.log_file, encoding="utf-8", errors="replace") as handle:
+                    text = "".join(handle.readlines()[-400:])
+            except OSError:
+                return None
+        if self.data_dir is None:
+            return None
+        path = os.path.join(self.data_dir, "pi-web.log")
+        try:
+            fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write("# Pi Web's log (%s), copied by Pi Agent Tray at %s\n" % (self.kit.home,
+                             time.strftime("%Y-%m-%d %H:%M:%S")))
+                handle.write(text)
+            os.replace(path + ".tmp", path)
+        except OSError:
+            return None
+        return path
+
+    def restart_pi_web(self):
+        """`pi-agent restart` (it ends the running conversations, so it asks first), or `pi-agent start` when Pi Web
+        does not run."""
+        if not self.pi_web_running:
+            return self.change(["start"], self.state.port)
+        if not self.prompts.confirm(self.T("restart.title"), self.T("restart.detail"), self.T("restart.button")):
+            return
+        self.change(["restart"], self.state.port)
+
+    def change_port(self):
+        """`pi-agent port N --restart`, then the page at the new address (the open pages belong to the old one)."""
+        current = self.state.port
+
+        def validate(text):
+            problem = port_problem_key(text)
+            if problem:
+                return self.T(*problem)
+            if text != current and answers("127.0.0.1", text):
+                return self.T("port.unavailable", text)
+            return None
+        chosen = self.prompts.ask_port(self.T("port.title"), self.T("port.detail"), self.T("remote.changeButton"),
+                                       current, validate)
+        if not chosen or chosen == current:
+            return
+        self.change(["port", chosen, "--restart"], chosen, then=lambda ok: ok and self.open_pi_web())
+
+    def copy_address(self, url):
+        self.front.copy(url)
+        self.events.append({"copied": url})
+
+    def toggle_remote(self):
+        """On: a password first when the install has no usable one (`pi-agent remote password --stdin`), then `pi-agent
+        remote on --restart`, which refuses when any condition does not hold. Off: `pi-agent remote off --restart`."""
+        port = self.state.port
+        if self.state.remote_configured:
+            if not self.prompts.confirm(self.T("remoteOff.title"), self.T("remoteOff.detail"),
+                                        self.T("remoteOff.button")):
+                return self.update_menu()
+            return self.change(["remote", "off", "--restart"], port)
+        password = None
+        if not self.kit.password_usable:
+            password = self.prompts.ask_password(self.T("remote.title"), self.T("remote.detail"),
+                                                 self.T("remote.turnOn"))
+            if password is None:
+                return self.update_menu()
+        elif not self.prompts.confirm(self.T("remote.title"), self.T("remote.detail"), self.T("remote.turnOn")):
+            return self.update_menu()
+        self.change(["remote", "on", "--restart"], port, password=password)
+
+    def change_password(self):
+        """`pi-agent remote password --stdin`, then `pi-agent restart`: Pi Web reads the password at its start."""
+        password = self.prompts.ask_password(self.T("remote.changeTitle"), self.T("remote.changeDetail"),
+                                             self.T("remote.changeButton"))
+        if password is not None:
+            self.change(["restart"], self.state.port, password=password)
+
+    def change(self, args, port, password=None, then=None):
+        """Runs a command that changes something, with the menu's changing items waiting; then waits for Pi Web to
+        answer on PORT. With PASSWORD, `pi-agent remote password --stdin` comes first and must succeed."""
+        self.busy = True
+        self.update_menu()
+
+        def job():
+            call = None
+            if password is not None:
+                saved = self.kit.run(["remote", "password", "--stdin"], stdin=(password + "\n").encode(), timeout=30)
+                if not saved.ok:
+                    call = saved
+            if call is None:
+                call = self.kit.run(args, timeout=240)
+            answering = True
+            if call.ok and self.wait_seconds > 0:
+                answering = wait_until_answering(port, self.wait_seconds)
+            # The state after the change, read here (off the main thread) before the items are released.
+            ticket = self.start_read()
+            after = self.read_state()
+
+            def done():
+                self.busy = False
+                self.apply(after, ticket)
+                self.update_menu()
+                if not call.ok:
+                    self.failed(call)
+                elif not answering:
+                    self.prompts.notice(self.T("error.title"), self.T("error.notAnswering", port))
+                if then:
+                    then(call.ok)
+            self.front.post(done)
+        self.work.submit(job)
+
+    def failed(self, call):
+        name = " ".join(call.args[:2])
+        self.prompts.notice(self.T("error.title"), self.T("error.kitFailed", name, call.status) + "\n\n" + call.tail)
+
+    def toggle_login(self):
+        """`pi-agent tray login on|off`: the XDG autostart entry of this tray (not of Pi Web, which systemd starts)."""
+        want = "off" if self.kit.login_enabled else "on"
+
+        def job():
+            call = self.kit.run(["tray", "login", want], timeout=30)
+
+            def done():
+                self.update_menu()
+                if not call.ok:
+                    self.prompts.notice(self.T("login.failed"), call.tail)
+            self.front.post(done)
+        self.work.submit(job)
+
+    def open_releases(self):
+        self.front.open_uri(RELEASES_URL)
+        self.events.append({"opened": RELEASES_URL})
+
+    def update_clicked(self):
+        """`pi-agent update-check --json`, which asks the kit's releases on GitHub. It never downloads or installs
+        anything; an update is the release page and the kit's own update path."""
+        self.checking = True
+        self.update_menu()
+
+        def job():
+            call = self.kit.run(["update-check", "--json"], timeout=60)
+            info = UpdateInfo.parse(call.output) if call.ok else None
+
+            def done():
+                self.checking = False
+                if info is None:
+                    self.update_menu()
+                    return self.prompts.notice(self.T("update.checkFailed"), call.tail)
+                self.available_update = info if info.available else None
+                self.set_badge(False)
+                self.update_menu()
+                if not info.available:
+                    return self.prompts.notice(self.T("update.upToDate", info.installed), "")
+                choice = self.prompts.choose(self.T("update.title", info.latest), self.T("update.detail", info.installed),
+                                             [self.T("update.openPage"), self.T("update.later")])
+                if choice == 0:
+                    url = info.url or RELEASES_URL
+                    self.front.open_uri(url)
+                    self.events.append({"opened": url})
+            self.front.post(done)
+        self.work.submit(job)
+
+    def quiet_update_check(self):
+        """The daily check: a dot on the panel icon when there is a newer release, nothing else."""
+        if not self.kit.installed or self.checking or self.quitting:
+            return
+
+        def job():
+            call = self.kit.run(["update-check", "--json"], timeout=60, purpose="daily")
+            info = UpdateInfo.parse(call.output) if call.ok else None
+            if info and info.available:
+                def done():
+                    self.available_update = info
+                    self.update_menu()
+                    self.set_badge(True)
+                self.front.post(done)
+        self.work.submit(job)
+
+    def set_badge(self, on):
+        self.badge = on
+        self.front.set_badge(on)
+
+    def quit(self):
+        """Ends the tray; Pi Web keeps running (nothing is stopped, the running command of a change goes on)."""
+        self.quitting = True
+        self.write_state()
+        self.front.quit()
+
+    def write_state(self):
+        """state.json in the tray's data folder: what the menu shows now (CI waits on it; no password, no token)."""
+        if not self.data_dir:
+            return
+        data = {"pid": os.getpid(), "home": self.kit.home, "busy": self.busy, "checking": self.checking,
+                "readsApplied": self.read_applied, "loginEnabled": self.kit.login_enabled, "badge": self.badge,
+                "quitting": self.quitting, "language": self.T.language, "updated": time.time(),
+                "status": self.status_text(), "state": self.state.as_dict(),
+                "menu": [{k: v for k, v in entry.items() if k != "data"} for entry in self.menu_model()]}
+        path = os.path.join(self.data_dir, "state.json")
+        try:
+            fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(data, handle, ensure_ascii=False, indent=1)
+            os.replace(path + ".tmp", path)
+        except OSError:
+            pass
+
+
+# ------------------------------------------------------------------------------------------------------- self-test ---
+class SelfTest:
+    """--selftest OUT: every menu item chosen as a click would, with scripted answers, and which command of the install
+    each one ran. With PI_AGENT_TRAY_TEST_HTTP=1 Pi Web is checked over 127.0.0.1 after each change (a real install);
+    with PI_AGENT_TRAY_TEST_HANDSHAKE=DIR, with remote access on and off, DIR/<name>.ready is written and DIR/<name>.done
+    (JSON from a script that checks Pi Web from the network side) awaited. The order of the Mac app's: Open Pi Web,
+    Port…, Restart (Start when Pi Web does not run), Allow Access on, the same off, Check for Updates, Start at Login on
+    and off; then the report, then Quit."""
+
+    def __init__(self, core, out, env):
+        self.core, self.out, self.env = core, out, env
+        self.http = env.get("PI_AGENT_TRAY_TEST_HTTP") == "1"
+        self.handshake = env.get("PI_AGENT_TRAY_TEST_HANDSHAKE", "")
+        self.steps, self.checks = [], []
+        self.report = {}
+
+    def check(self, name, ok, detail=None):
+        entry = {"check": name, "ok": bool(ok)}
+        if detail is not None:
+            entry["detail"] = detail
+        self.checks.append(entry)
+        sys.stderr.write("selftest: %s  %s\n" % ("PASS" if ok else "FAIL", name))
+
+    def step(self, id_):
+        core = self.core
+        core.refresh_now()
+        before = len(core.kit.trace)
+        dialogs_before = len(getattr(core.prompts, "dialogs", []))
+        started = time.monotonic()
+
+        def click():
+            entry = next((e for e in core.menu_model() if e.get("id") == id_), None)
+            if entry is None:
+                return {"item": id_, "error": "no such menu item"}
+            enabled = entry["enabled"] and entry["visible"]
+            info = {"item": id_, "title": entry["label"], "enabled": enabled, "checkedBefore": entry["checked"]}
+            if enabled:
+                core.activate(id_, entry.get("data"))
+            return info
+        info = self.core.front.call_sync(click)
+        for _ in range(3):
+            core.work.drain()
+            core.front.call_sync(lambda: None)
+        trace = core.kit.trace[before:]
+        info["kit"] = [c for c in trace if c["purpose"] != "refresh"]
+        info["dialogs"] = list(getattr(core.prompts, "dialogs", []))[dialogs_before:]
+        info["seconds"] = int(time.monotonic() - started)
+        self.steps.append(info)
+        self.check("menu item '%s' is there and enabled" % id_, info.get("enabled") is True, info.get("title", ""))
+        sys.stderr.write("selftest: step %s: %s\n" % (id_, [" ".join(c["args"]) for c in info["kit"]]))
+        return info
+
+    @staticmethod
+    def commands(info):
+        return [" ".join(c["args"]) for c in info.get("kit", [])]
+
+    def wait_handshake(self, name, timeout=180):
+        if not self.handshake:
+            return None
+        with open(os.path.join(self.handshake, name + ".ready"), "w", encoding="utf-8") as handle:
+            handle.write(json.dumps({"port": self.core.state.port}) + "\n")
+        done = os.path.join(self.handshake, name + ".done")
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if os.path.exists(done):
+                try:
+                    with open(done, encoding="utf-8") as handle:
+                        return json.load(handle)
+                except (OSError, ValueError):
+                    pass
+            time.sleep(0.5)
+        return {"ok": False, "detail": "no answer from the network-side script within %d s" % timeout}
+
+    def run(self):
+        core = self.core
+        try:
+            self.body()
+        except Exception as error:  # the report says what broke
+            self.check("the self-test ran to the end", False, repr(error))
+        ok = all(c["ok"] for c in self.checks)
+        self.report.update({"ok": ok, "checks": self.checks, "steps": self.steps, "trace": core.kit.trace,
+                            "dialogs": list(getattr(core.prompts, "dialogs", [])), "events": core.events,
+                            "missingKeys": missing_keys()})
+        tmp = self.out + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(self.report, handle, ensure_ascii=False, indent=1)
+        os.replace(tmp, self.out)
+        core.front.call_sync(core.quit)
+        return 0 if ok else 1
+
+    def body(self):
+        core, T = self.core, self.core.T
+        self.report.update({"home": core.kit.home, "cliIsStandIn": core.kit.cli_is_stand_in, "language": T.language,
+                            "indicator": getattr(core.front, "indicator_name", None), "pid": os.getpid()})
+        self.check("the English and Chinese tables have the same keys", not missing_keys(), missing_keys())
+        s0 = core.refresh_now()
+        self.report["stateInitial"] = s0.as_dict()
+        self.report["menuInitial"] = core.front.call_sync(core.menu_model)
+        self.check("the first read found the install", s0.installed, core.kit.home)
+        # Opening the menu shows the last state and starts a read: the main thread waits for no command.
+        open_ms = []
+        for _ in range(5):
+            def opened():
+                began = time.monotonic()
+                core.menu_opened()
+                return int((time.monotonic() - began) * 1000)
+            open_ms.append(core.front.call_sync(opened))
+            time.sleep(0.2)
+        self.report["menuOpenMs"] = open_ms
+        self.check("opening the menu takes under 500 ms on the main thread (5 times)", max(open_ms) < 500, open_ms)
+        core.work.drain()
+
+        info = self.step("open")
+        self.check("Open Pi Web runs pi-agent open", self.commands(info) == ["open"], self.commands(info))
+
+        new_port = self.env.get("PI_AGENT_TRAY_TEST_PORT")
+        if new_port:
+            old = core.state.port
+            info = self.step("port")
+            want = ["port %s --restart" % new_port, "open"]
+            self.check("Port… runs pi-agent port N --restart, then pi-agent open", self.commands(info) == want,
+                       self.commands(info))
+            s = core.refresh_now()
+            self.check("the menu shows the new port", s.port == new_port, s.port)
+            if self.http:
+                self.check("Pi Web answers on the new port", answers("127.0.0.1", new_port), new_port)
+                self.check("...and no longer on the old one", not answers("127.0.0.1", old), old)
+
+        running = core.state.answering or core.state.service.running
+        pid_before = core.state.service.pid
+        info = self.step("restart")
+        want = ["restart"] if running else ["start"]
+        self.check("Restart (or Start) runs pi-agent %s" % want[0], self.commands(info) == want, self.commands(info))
+        if self.http:
+            s = core.refresh_now()
+            self.check("Pi Web answers after the restart", s.answering, s.as_dict())
+            if pid_before and s.service.pid:
+                self.check("...as a new process", s.service.pid != pid_before, [pid_before, s.service.pid])
+
+        had_password = core.kit.password_usable
+        info = self.step("remote")
+        want = (["remote on --restart"] if had_password else ["remote password --stdin", "remote on --restart"])
+        self.check("Allow Access on runs %s" % " + ".join(want), self.commands(info) == want, self.commands(info))
+        s = core.refresh_now()
+        self.check("the menu shows access from other devices on", s.remote_configured, s.as_dict())
+        model = core.front.call_sync(core.menu_model)
+        self.check("...with Change Password…", any(e.get("id") == "password" for e in model))
+        if self.http:
+            self.check("Pi Web listens on every interface", s.remote_listening, s.as_dict())
+            self.check("...with a Copy line per network address",
+                       [e["id"] for e in model if e.get("id", "").startswith("copy:")] ==
+                       ["copy:http://%s:%s" % (a, s.port) for a in s.addresses] and bool(s.addresses), s.addresses)
+            copies = [e for e in model if e.get("id", "").startswith("copy:")]
+            if copies:
+                info = self.step(copies[0]["id"])
+                self.check("Copy puts the address on the clipboard",
+                           {"copied": copies[0]["data"]} in core.events, core.events[-1:])
+        answer = self.wait_handshake("remote-on")
+        if answer is not None:
+            self.check("from the network side with access on (307 to /login, 401, 200 with the password)",
+                       answer.get("ok") is True, answer.get("detail"))
+        info = self.step("remote")
+        self.check("Allow Access off runs pi-agent remote off --restart", self.commands(info) == ["remote off --restart"],
+                   self.commands(info))
+        s = core.refresh_now()
+        self.check("the menu shows access from other devices off", not s.remote_configured, s.as_dict())
+        if self.http:
+            self.check("Pi Web listens on 127.0.0.1 only again", s.answering and not s.remote_listening, s.as_dict())
+        answer = self.wait_handshake("remote-off")
+        if answer is not None:
+            self.check("from the network side with access off (refused)", answer.get("ok") is True, answer.get("detail"))
+
+        info = self.step("update")
+        self.check("Check for Updates runs pi-agent update-check --json", self.commands(info) == ["update-check --json"],
+                   self.commands(info))
+        titles = [d.get("title", "") for d in info.get("dialogs", [])]
+        latest = core.available_update.latest if core.available_update else None
+        self.check("...and says whether there is a newer release", any(
+            d.get("dialog") == "notice" and d.get("title", "").startswith(T("update.upToDate", "").split("%")[0][:9])
+            or d.get("dialog") == "choose" and latest and d.get("title") == T("update.title", latest)
+            for d in info.get("dialogs", [])), titles)
+
+        was = core.kit.login_enabled
+        info = self.step("login")
+        self.check("Start Tray at Login runs pi-agent tray login %s" % ("off" if was else "on"),
+                   self.commands(info) == ["tray login %s" % ("off" if was else "on")], self.commands(info))
+        self.check("...and the autostart entry follows", core.kit.login_enabled != was, core.kit.autostart_file)
+        info = self.step("login")
+        self.check("again: pi-agent tray login %s" % ("on" if was else "off"),
+                   self.commands(info) == ["tray login %s" % ("on" if was else "off")], self.commands(info))
+        self.check("...and the autostart entry is as it was", core.kit.login_enabled == was, core.kit.autostart_file)
+
+        info = self.step("log")
+        self.check("Show Pi Web Log shows a copy of the log", any("shownLog" in e for e in core.events) or
+                   any(d.get("dialog") == "notice" for d in info.get("dialogs", [])), core.events[-1:])
+
+        secrets = []
+        for name in ("PI_AGENT_TRAY_TEST_PASSWORD_FILE",):
+            path = self.env.get(name)
+            if path:
+                try:
+                    with open(path, encoding="utf-8") as handle:
+                        secrets.append(handle.readline().rstrip("\n"))
+                except OSError:
+                    pass
+        text = json.dumps({"trace": core.kit.trace, "dialogs": getattr(core.prompts, "dialogs", []),
+                           "steps": self.steps})
+        self.check("the password is in no argument, no output and no dialog record",
+                   all(not p or p not in text for p in secrets) and
+                   all(p not in " ".join(" ".join(c["args"]) for c in core.kit.trace) for p in secrets if p))
+        self.report["stateFinal"] = core.refresh_now().as_dict()
+
+
+# -------------------------------------------------------------------------------------------------------- GTK front ---
+def load_gtk():
+    """(Gtk, Gdk, GLib, Gio) or a message why not."""
+    try:
+        import gi
+        gi.require_version("Gtk", "3.0")
+        gi.require_version("Gdk", "3.0")
+        from gi.repository import Gdk, Gio, GLib, Gtk
+        return (Gtk, Gdk, GLib, Gio), None
+    except (ImportError, ValueError) as error:
+        return None, str(error)
+
+
+def load_indicator():
+    """The AppIndicator module and its name: Ayatana's (Ubuntu 22.04 and later), else the older Canonical one."""
+    try:
+        import gi
+    except ImportError as error:
+        return None, None, str(error)
+    problems = []
+    for name in ("AyatanaAppIndicator3", "AppIndicator3"):
+        try:
+            gi.require_version(name, "0.1")
+            module = __import__("gi.repository." + name, fromlist=[name])
+            return module, name, None
+        except (ImportError, ValueError) as error:
+            problems.append("%s: %s" % (name, error))
+    return None, None, "; ".join(problems)
+
+
+class GtkFront:
+    """The indicator and its GTK menu (exported over D-Bus as com.canonical.dbusmenu by the AppIndicator library), the
+    dialogs, the clipboard and the opener."""
+
+    def __init__(self, gtk, indicator_module, indicator_name, icon_dir):
+        self.Gtk, self.Gdk, self.GLib, self.Gio = gtk
+        self.main_ident = threading.get_ident()
+        self.core = None
+        self.indicator_name = indicator_name
+        self.updating = False
+        self.widgets = {}
+        self.detail_ids = []
+        self.menu = self.Gtk.Menu()
+        self.menu.connect("show", lambda *_: self.core and self.core.menu_opened())
+        self.indicator = None
+        icon, attention = "pi-agent-tray", "pi-agent-tray-update"
+        if not os.path.isfile(os.path.join(icon_dir, icon + ".svg")):
+            icon = attention = "utilities-terminal"
+        if indicator_module is not None:
+            module = indicator_module
+            self.indicator = module.Indicator.new_with_path(INDICATOR_ID, icon,
+                                                            module.IndicatorCategory.APPLICATION_STATUS, icon_dir)
+            self.indicator.set_title(APP_NAME)
+            self.indicator.set_attention_icon_full(attention, APP_NAME)
+            self.indicator.set_status(module.IndicatorStatus.ACTIVE)
+            self.status_enum = module.IndicatorStatus
+
+    def attach(self, core):
+        self.core = core
+        T = core.T
+        for entry in core.menu_model():
+            if entry.get("id", "").startswith("copy:") or entry.get("id") == "password":
+                continue
+            if entry.get("separator"):
+                widget = self.Gtk.SeparatorMenuItem()
+            elif entry["checked"] is not None:
+                widget = self.Gtk.CheckMenuItem(label=entry["label"])
+            else:
+                widget = self.Gtk.MenuItem(label=entry["label"])
+            if not entry.get("separator"):
+                widget.connect("activate", self.on_activate, entry["id"])
+            self.widgets[entry["id"]] = widget
+            self.menu.append(widget)
+        self.widgets["quit"].set_tooltip_text(T("menu.quit"))
+        self.menu.show_all()
+        if self.indicator is not None:
+            self.indicator.set_menu(self.menu)
+            self.indicator.set_secondary_activate_target(self.widgets["open"])
+        self.render(core.menu_model())
+
+    def on_activate(self, widget, id_):
+        if self.updating or self.core is None:
+            return
+        entry = next((e for e in self.core.menu_model() if e.get("id") == id_), None)
+        if entry is None or not entry["enabled"] or not entry["visible"]:
+            return self.render(self.core.menu_model())
+        self.core.activate(id_, entry.get("data"))
+        self.render(self.core.menu_model())
+
+    def render(self, model):
+        if not self.widgets:
+            return
+        self.updating = True
+        try:
+            details = [e for e in model if e.get("id", "").startswith("copy:") or e.get("id") == "password"]
+            wanted = [(e["id"], e["label"]) for e in details]
+            if wanted != [(i, w.get_label()) for i, w in self.detail_ids]:
+                for _, widget in self.detail_ids:
+                    self.menu.remove(widget)
+                    widget.destroy()
+                self.detail_ids = []
+                position = self.menu.get_children().index(self.widgets["remote"]) + 1
+                for entry in details:
+                    widget = self.Gtk.MenuItem(label=entry["label"])
+                    widget.connect("activate", self.on_activate, entry["id"])
+                    self.menu.insert(widget, position)
+                    widget.show()
+                    position += 1
+                    self.detail_ids.append((entry["id"], widget))
+            for entry in model:
+                if entry.get("separator"):
+                    continue
+                widget = self.widgets.get(entry["id"]) or dict(self.detail_ids).get(entry["id"])
+                if widget is None:
+                    continue
+                if widget.get_label() != entry["label"]:
+                    widget.set_label(entry["label"])
+                widget.set_sensitive(entry["enabled"])
+                widget.set_visible(entry["visible"])
+                if entry["checked"] is not None and widget.get_active() != entry["checked"]:
+                    widget.set_active(entry["checked"])
+        finally:
+            self.updating = False
+
+    def on_main_thread(self):
+        return threading.get_ident() == self.main_ident
+
+    def post(self, fn):
+        def once():
+            fn()
+            return False
+        self.GLib.idle_add(once)
+
+    def call_sync(self, fn):
+        if self.on_main_thread():
+            return fn()
+        done = threading.Event()
+        box = {}
+
+        def once():
+            try:
+                box["value"] = fn()
+            except Exception as error:  # carried to the caller
+                box["error"] = error
+            done.set()
+            return False
+        self.GLib.idle_add(once)
+        done.wait()
+        if "error" in box:
+            raise box["error"]
+        return box.get("value")
+
+    def open_uri(self, uri):
+        try:
+            self.Gio.AppInfo.launch_default_for_uri(uri, None)
+        except Exception:  # no handler: the address is in the tray's log
+            subprocess.Popen(["xdg-open", uri], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+
+    def show_file(self, path):
+        self.open_uri(self.Gio.File.new_for_path(path).get_uri())
+
+    def copy(self, text):
+        clipboard = self.Gtk.Clipboard.get(self.Gdk.SELECTION_CLIPBOARD)
+        clipboard.set_text(text, -1)
+        clipboard.store()
+
+    def set_badge(self, on):
+        if self.indicator is not None:
+            self.indicator.set_status(self.status_enum.ATTENTION if on else self.status_enum.ACTIVE)
+
+    def quit(self):
+        if self.indicator is not None:
+            self.indicator.set_status(self.status_enum.PASSIVE)
+        self.Gtk.main_quit()
+
+    def popup_for_screenshot(self):
+        """Pops the menu up as GTK draws it, near the top right corner of the screen (--screenshot-menu)."""
+        window = self.Gtk.Window(type=self.Gtk.WindowType.POPUP)
+        window.set_default_size(1, 1)
+        screen = window.get_screen()
+        window.move(max(0, screen.get_width() - 420), 0)
+        window.show()
+        rect = self.Gdk.Rectangle()
+        rect.x, rect.y, rect.width, rect.height = 0, 0, 1, 1
+        self.menu.popup_at_rect(window.get_window(), rect, self.Gdk.Gravity.SOUTH_WEST, self.Gdk.Gravity.NORTH_WEST,
+                                None)
+        return window
+
+    def screenshot(self, path):
+        root = self.Gdk.get_default_root_window()
+        pixbuf = self.Gdk.pixbuf_get_from_window(root, 0, 0, root.get_width(), root.get_height())
+        if pixbuf is None:
+            return False
+        pixbuf.savev(path, "png", [], [])
+        return True
+
+
+class GtkPrompts:
+    """The dialogs on the screen (GTK 3): a question with Cancel, the port field, the password typed twice, a notice."""
+
+    def __init__(self, gtk, words):
+        self.Gtk = gtk[0]
+        self.T = words
+
+    def _dialog(self, kind, title, detail):
+        Gtk = self.Gtk
+        dialog = Gtk.MessageDialog(message_type=kind, buttons=Gtk.ButtonsType.NONE, text=title)
+        if detail:
+            dialog.format_secondary_text(detail)
+        dialog.set_title(APP_NAME)
+        dialog.set_keep_above(True)
+        dialog.set_position(Gtk.WindowPosition.CENTER)
+        return dialog
+
+    def confirm(self, title, detail, button):
+        Gtk = self.Gtk
+        dialog = self._dialog(Gtk.MessageType.QUESTION, title, detail)
+        dialog.add_button(self.T("button.cancel"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(button, Gtk.ResponseType.OK)
+        dialog.set_default_response(Gtk.ResponseType.OK)
+        answer = dialog.run()
+        dialog.destroy()
+        return answer == Gtk.ResponseType.OK
+
+    def _form(self, title, detail, button, fields):
+        Gtk = self.Gtk
+        dialog = self._dialog(Gtk.MessageType.QUESTION, title, detail)
+        dialog.add_button(self.T("button.cancel"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(button, Gtk.ResponseType.OK)
+        dialog.set_default_response(Gtk.ResponseType.OK)
+        area = dialog.get_message_area()
+        entries = []
+        for label, text, secret in fields:
+            if label:
+                area.pack_start(Gtk.Label(label=label, xalign=0), False, False, 0)
+            entry = Gtk.Entry()
+            entry.set_text(text)
+            entry.set_visibility(not secret)
+            entry.set_activates_default(True)
+            area.pack_start(entry, False, False, 0)
+            entries.append(entry)
+        problem = Gtk.Label(xalign=0)
+        area.pack_start(problem, False, False, 0)
+        area.show_all()
+        return dialog, entries, problem
+
+    def ask_port(self, title, detail, button, initial, validate):
+        Gtk = self.Gtk
+        dialog, entries, problem = self._form(title, detail, button, [("", initial, False)])
+        try:
+            while dialog.run() == Gtk.ResponseType.OK:
+                text = entries[0].get_text().strip()
+                why = validate(text)
+                if not why:
+                    return text
+                problem.set_text(why)
+            return None
+        finally:
+            dialog.destroy()
+
+    def ask_password(self, title, detail, button):
+        Gtk = self.Gtk
+        dialog, entries, problem = self._form(title, detail, button, [
+            (self.T("remote.password", PASSWORD_MIN), "", True), (self.T("remote.repeat"), "", True)])
+        try:
+            while dialog.run() == Gtk.ResponseType.OK:
+                first, second = entries[0].get_text(), entries[1].get_text()
+                why = password_problem_key(first, second)
+                if not why:
+                    return first
+                problem.set_text(self.T(*why))
+            return None
+        finally:
+            dialog.destroy()
+
+    def notice(self, title, detail):
+        Gtk = self.Gtk
+        dialog = self._dialog(Gtk.MessageType.INFO, title, detail)
+        dialog.add_button(self.T("button.ok"), Gtk.ResponseType.OK)
+        dialog.run()
+        dialog.destroy()
+
+    def choose(self, title, detail, buttons):
+        Gtk = self.Gtk
+        dialog = self._dialog(Gtk.MessageType.INFO, title, detail)
+        for index, label in enumerate(buttons):
+            dialog.add_button(label, index)
+        dialog.set_default_response(0)
+        answer = dialog.run()
+        dialog.destroy()
+        return answer if isinstance(answer, int) and 0 <= answer < len(buttons) else len(buttons) - 1
+
+
+# ------------------------------------------------------------------------------------------------------------ start ---
+def data_directory(env, home):
+    """The tray's own folder (log copy, state.json, tray.log): PI_AGENT_TRAY_DATA, else ~/.cache/pi-agent-tray."""
+    value = env.get("PI_AGENT_TRAY_DATA", "")
+    if not value.startswith("/"):
+        cache = env.get("XDG_CACHE_HOME", "")
+        value = os.path.join(cache if cache.startswith("/") else os.path.join(home, ".cache"), "pi-agent-tray")
+    try:
+        os.makedirs(value, mode=0o700, exist_ok=True)
+    except OSError:
+        return None
+    return value
+
+
+def take_single_instance_lock(env, data_dir):
+    """A lock held while the tray runs (the kernel drops it at exit): $XDG_RUNTIME_DIR/pi-agent-tray.lock, else in the
+    tray's data folder. None when another copy holds it."""
+    runtime = env.get("XDG_RUNTIME_DIR", "")
+    folder = runtime if runtime.startswith("/") and os.path.isdir(runtime) else data_dir
+    if not folder:
+        return -1
+    try:
+        fd = os.open(os.path.join(folder, "pi-agent-tray.lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
+                     0o600)
+    except OSError:
+        return -1
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        return None
+    return fd
+
+
+def argument_after(argv, flag):
+    if flag in argv:
+        index = argv.index(flag)
+        if index + 1 < len(argv):
+            return argv[index + 1]
+    return None
+
+
+def main(argv):
+    env = dict(os.environ)
+    T = Words(pick_language(env))
+    if "--help" in argv or "-h" in argv:
+        sys.stdout.write(USAGE)
+        return 0
+    gtk, gtk_problem = load_gtk()
+    module, name, indicator_problem = load_indicator()
+    if "--check" in argv:
+        if gtk and module:
+            sys.stdout.write("pi-agent-tray: GTK 3 and %s are there\n" % name)
+            return 0
+        sys.stderr.write("pi-agent-tray: %s\n  (%s)\n" % (T("error.noIndicator", APT_HINT),
+                                                         "; ".join(p for p in (gtk_problem, indicator_problem) if p)))
+        return 2
+    selftest_out = argument_after(argv, "--selftest")
+    snapshot_out = argument_after(argv, "--snapshot")
+    shot_out = argument_after(argv, "--screenshot-menu")
+    scripted = bool(selftest_out or snapshot_out or shot_out or "--test-answers" in argv)
+    at_login = "--login" in argv
+    if gtk is None:
+        sys.stderr.write("pi-agent-tray: %s\n  (%s)\n" % (T("error.noIndicator", APT_HINT), gtk_problem))
+        return 2
+    Gtk, Gdk, GLib, Gio = gtk
+    if not Gtk.init_check(argv)[0]:
+        sys.stderr.write("pi-agent-tray: no desktop session to show the tray in (DISPLAY or WAYLAND_DISPLAY)\n")
+        return 2
+    if module is None and not (selftest_out or snapshot_out or shot_out):
+        sys.stderr.write("pi-agent-tray: %s\n  (%s)\n" % (T("error.noIndicator", APT_HINT), indicator_problem))
+        if not at_login and "--test-answers" not in argv:
+            GtkPrompts(gtk, T).notice(T("app.tray"), T("error.noIndicator", APT_HINT))
+        return 2
+    test_env = env if scripted else {k: v for k, v in env.items() if not k.startswith("PI_AGENT_TRAY_TEST_")}
+    kit = Kit(env, own_path=os.path.abspath(__file__))
+    data_dir = data_directory(env, kit.user_home)
+    lock = None
+    if not (snapshot_out or shot_out):
+        lock = take_single_instance_lock(env, data_dir)
+        if lock is None:
+            # Opened again: this copy opens the page (as the Mac app and the Windows tray do) and leaves.
+            sys.stderr.write("pi-agent-tray: already running; opening Pi Web\n")
+            if not at_login and kit.installed:
+                kit.run(["open"], timeout=30, kill_on_timeout=False)
+            return 0
+    prompts = ScriptedPrompts(test_env, T) if scripted else GtkPrompts(gtk, T)
+    try:
+        wait = float(test_env.get("PI_AGENT_TRAY_TEST_WAIT_S", "90")) if scripted else 90.0
+    except ValueError:
+        wait = 90.0
+    front = GtkFront(gtk, module, name, kit.icon_dir)
+    core = TrayCore(kit, prompts, front, T, wait_seconds=wait, data_dir=data_dir)
+    front.attach(core)
+    if data_dir:
+        try:
+            with open(os.path.join(data_dir, "tray.log"), "a", encoding="utf-8") as handle:
+                handle.write("%s start pid %d home %s indicator %s args %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"),
+                             os.getpid(), kit.home, name, " ".join(a for a in argv[1:] if not a.startswith("/"))))
+        except OSError:
+            pass
+    for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, lambda *_: (core.quit(), False)[1])
+    result = {"code": 0}
+    if snapshot_out:
+        began = time.monotonic()
+        core.menu_opened()
+        menu_open_ms = int((time.monotonic() - began) * 1000)
+
+        def snapshot():
+            report = {"installed": kit.installed, "home": kit.home, "menu": core.menu_model(), "trace": kit.trace,
+                      "stateRead": core.state.read, "menuOpenMs": menu_open_ms, "firstReadMs": core.first_read_ms,
+                      "indicator": name, "language": T.language, "status": core.status_text()}
+            with open(snapshot_out, "w", encoding="utf-8") as handle:
+                json.dump(report, handle, ensure_ascii=False, indent=1)
+            Gtk.main_quit()
+        core.refresh_in_background(lambda: GLib.timeout_add(500, lambda: (snapshot(), False)[1]))
+    elif shot_out:
+        holder = {}
+
+        def take():
+            holder["ok"] = front.screenshot(shot_out)
+            result["code"] = 0 if holder["ok"] else 1
+            Gtk.main_quit()
+            return False
+
+        def pop():
+            holder["window"] = front.popup_for_screenshot()
+            GLib.timeout_add(1500, take)
+            return False
+        core.refresh_in_background(lambda: GLib.timeout_add(500, pop))
+    elif selftest_out:
+        test = SelfTest(core, selftest_out, test_env)
+        core.refresh_in_background()
+
+        def run_test():
+            result["code"] = test.run()
+        threading.Thread(target=run_test, daemon=True, name="pi-agent-tray-selftest").start()
+    else:
+        core.refresh_in_background()
+        GLib.timeout_add_seconds(STATUS_POLL_S, lambda: (core.refresh_in_background(), not core.quitting)[1])
+
+        def daily():
+            core.quiet_update_check()
+            GLib.timeout_add_seconds(24 * 3600, lambda: (core.quiet_update_check(), not core.quitting)[1])
+            return False
+        # At login the network may not be up yet: the first quiet check after 5 minutes, then once a day.
+        GLib.timeout_add_seconds(5 * 60, daily)
+    Gtk.main()
+    if lock not in (None, -1):
+        os.close(lock)
+    return result["code"]
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

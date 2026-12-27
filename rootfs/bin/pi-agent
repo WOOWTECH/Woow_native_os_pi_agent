@@ -4,7 +4,7 @@
 #
 # Since 0.2.26 also the controls of upstream Pi Web's desktop app, for every platform (docs/DESKTOP-CONTROLS.md):
 # `port`, `remote`, `update-check`, `open` with the WSL openers, `desktop` (the Linux applications-menu entry) and
-# `autostart`. Their settings live in files under $PI_AGENT_HOME (pi-agent-settings.sh), so a reinstall keeps them.
+# `autostart`; since 0.2.28 `tray` (the Ubuntu panel indicator and its start at login). Their settings live in files under $PI_AGENT_HOME (pi-agent-settings.sh), so a reinstall keeps them.
 set -euo pipefail
 
 SELF="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"
@@ -335,17 +335,123 @@ cmd_desktop() {
         echo "StartupNotify=false"
         echo "X-Pi-Agent-Home=$PI_AGENT_HOME"
       } > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$DESKTOP_FILE"
-      say "applications menu: Pi Agent ($DESKTOP_FILE) opens Pi Web in the browser" ;;
+      say "applications menu: Pi Agent ($DESKTOP_FILE) opens Pi Web in the browser"
+      tray_install_launcher ;;
     remove)
-      if [ ! -e "$DESKTOP_FILE" ]; then say "no applications-menu entry to remove"; return 0; fi
+      local rc=0
+      tray_remove_entries || rc=1
+      if [ ! -e "$DESKTOP_FILE" ]; then say "no applications-menu entry to remove"; return "$rc"; fi
       desktop_is_ours || { err "$DESKTOP_FILE is not this install's; left as it is"; exit 1; }
       rm -f "$DESKTOP_FILE"
-      say "removed the applications-menu entry $DESKTOP_FILE" ;;
+      say "removed the applications-menu entry $DESKTOP_FILE"
+      return "$rc" ;;
     status)
       if desktop_is_ours; then say "applications menu: Pi Agent is there ($DESKTOP_FILE)"
       elif [ -e "$DESKTOP_FILE" ]; then say "applications menu: $DESKTOP_FILE belongs to another install"
-      else say "applications menu: no entry (pi-agent desktop install adds it)"; fi ;;
+      else say "applications menu: no entry (pi-agent desktop install adds it)"; fi
+      tray_status ;;
     *) err "usage: pi-agent desktop {install|remove|status}"; exit 2 ;;
+  esac
+}
+
+# --------------------------------------------------------------------------------------------------------- tray ---
+# The Ubuntu tray (linux/tray/pi-agent-tray, native 0.2.28; docs/DESKTOP-CONTROLS.md "Ubuntu tray"): a panel indicator that
+# calls this command for every change. `pi-agent desktop install` adds its launcher next to the applications-menu entry;
+# `pi-agent tray login on` writes the XDG autostart entry that starts the tray (never Pi Web, which systemd starts, and
+# never a browser) when the user logs in. Both carry X-Pi-Agent-Home, so another install's are never touched.
+TRAY_BIN="$SELF/pi-agent-tray"
+TRAY_DESKTOP_FILE="$DESKTOP_DIR/pi-agent-tray.desktop"
+TRAY_AUTOSTART_FILE="${XDG_CONFIG_HOME:-${HOME:-}/.config}/autostart/pi-agent-tray.desktop"
+tray_here() { [ -f "$TRAY_BIN" ] && [ -x "$TRAY_BIN" ] && ! is_mac && [ "$(pa_os_here)" = linux ]; }
+pa_os_here() { if [ -n "$HAVE_SETTINGS" ]; then pa_set_os; elif grep -qiE '(microsoft|wsl)' /proc/version 2>/dev/null; then echo wsl; else echo linux; fi; }
+tray_is_ours() { [ -f "$1" ] && grep -qxF "X-Pi-Agent-Home=$PI_AGENT_HOME" "$1"; }
+# tray_write_entry FILE login|menu: the launcher (applications menu) or the autostart entry (--login: opens no page).
+tray_write_entry() {
+  local file="$1" kind="$2" icon tmp
+  icon="$PI_AGENT_HOME/share/pi-agent/pi-agent.svg"
+  [ -f "$icon" ] || icon=utilities-terminal
+  mkdir -p "$(dirname "$file")"
+  tmp="$file.tmp.$$"
+  {
+    echo "[Desktop Entry]"
+    echo "Type=Application"
+    echo "Version=1.5"
+    echo "Name=Pi Agent Tray"
+    echo "Name[zh_TW]=Pi Agent 托盤"
+    echo "GenericName=Pi Web status and controls"
+    echo "GenericName[zh_TW]=Pi Web 狀態與控制"
+    echo "Comment=Pi Web's status, port and access from other devices in the panel"
+    echo "Comment[zh_TW]=在面板顯示 Pi Web 的狀態、連接埠和其他裝置存取"
+    if [ "$kind" = login ]; then echo "Exec=$(desktop_escape_exec "$TRAY_BIN") --login"
+    else echo "Exec=$(desktop_escape_exec "$TRAY_BIN")"; fi
+    echo "Icon=$icon"
+    echo "Terminal=false"
+    echo "Categories=Development;"
+    echo "Keywords=pi;agent;tray;indicator;"
+    echo "StartupNotify=false"
+    if [ "$kind" = login ]; then echo "X-GNOME-Autostart-enabled=true"; fi
+    echo "X-Pi-Agent-Home=$PI_AGENT_HOME"
+  } > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$file"
+}
+tray_libraries_hint() {
+  "$TRAY_BIN" --check >/dev/null 2>&1 && return 0
+  say "the tray needs Ubuntu's GTK 3 and AppIndicator libraries: sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1"
+}
+# Called by `desktop install`: the launcher, and a fresh autostart entry when one of this install's is there (a moved home).
+tray_install_launcher() {
+  tray_here || return 0
+  if [ -e "$TRAY_DESKTOP_FILE" ] && ! tray_is_ours "$TRAY_DESKTOP_FILE"; then err "$TRAY_DESKTOP_FILE exists and is not this install's; left as it is"; return 0; fi
+  tray_write_entry "$TRAY_DESKTOP_FILE" menu || { err "could not write $TRAY_DESKTOP_FILE"; return 0; }
+  say "applications menu: Pi Agent Tray ($TRAY_DESKTOP_FILE) puts Pi Web's status and controls in the panel"
+  if tray_is_ours "$TRAY_AUTOSTART_FILE"; then tray_write_entry "$TRAY_AUTOSTART_FILE" login || true; fi
+  tray_libraries_hint
+}
+# Called by `desktop remove`: this install's launcher and autostart entry; 1 when one of them is another install's.
+tray_remove_entries() {
+  local f rc=0
+  for f in "$TRAY_DESKTOP_FILE" "$TRAY_AUTOSTART_FILE"; do
+    [ -e "$f" ] || continue
+    if tray_is_ours "$f"; then rm -f "$f"; say "removed $f"
+    else err "$f is not this install's; left as it is"; rc=1; fi
+  done
+  return "$rc"
+}
+tray_status() {
+  tray_here || return 0
+  if tray_is_ours "$TRAY_DESKTOP_FILE"; then say "applications menu: Pi Agent Tray is there ($TRAY_DESKTOP_FILE)"
+  else say "applications menu: no Pi Agent Tray entry (pi-agent desktop install adds it)"; fi
+  if tray_is_ours "$TRAY_AUTOSTART_FILE"; then say "tray at login: on ($TRAY_AUTOSTART_FILE)"
+  elif [ -e "$TRAY_AUTOSTART_FILE" ]; then say "tray at login: $TRAY_AUTOSTART_FILE belongs to another install"
+  else say "tray at login: off"; fi
+}
+cmd_tray() {
+  local sub="${1:-start}"
+  if is_mac; then err "the tray is for Linux desktops; on a Mac use /Applications/Pi Agent.app (the menu bar)"; exit 1; fi
+  if [ "$(pa_os_here)" != linux ]; then err "the tray is for Linux desktops; on WSL2 use Pi Agent Tray.exe on Windows (docs/WSL2.md)"; exit 1; fi
+  [ -x "$TRAY_BIN" ] || { err "no tray in this install ($TRAY_BIN); run ./install.sh from the Pi Agent checkout"; exit 1; }
+  case "$sub" in
+    start|"")
+      [ "$#" -le 1 ] || { err "usage: pi-agent tray [start]"; exit 2; }
+      if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then err "no desktop session here (DISPLAY or WAYLAND_DISPLAY): the tray shows in a desktop's panel"; exit 1; fi
+      if command -v setsid >/dev/null 2>&1; then setsid -f "$TRAY_BIN" >/dev/null 2>&1 < /dev/null
+      else nohup "$TRAY_BIN" >/dev/null 2>&1 < /dev/null & fi
+      say "started Pi Agent Tray ($TRAY_BIN); quitting it leaves Pi Web running" ;;
+    login)
+      shift
+      case "${1:-status}" in
+        on)  if [ -e "$TRAY_AUTOSTART_FILE" ] && ! tray_is_ours "$TRAY_AUTOSTART_FILE"; then err "$TRAY_AUTOSTART_FILE exists and is not this install's; left as it is"; exit 1; fi
+             tray_write_entry "$TRAY_AUTOSTART_FILE" login || { err "could not write $TRAY_AUTOSTART_FILE"; exit 1; }
+             say "tray at login: on ($TRAY_AUTOSTART_FILE starts the tray when you log in; Pi Web itself follows pi-agent autostart)" ;;
+        off) if [ ! -e "$TRAY_AUTOSTART_FILE" ]; then say "tray at login: off"; return 0; fi
+             tray_is_ours "$TRAY_AUTOSTART_FILE" || { err "$TRAY_AUTOSTART_FILE is not this install's; left as it is"; exit 1; }
+             rm -f "$TRAY_AUTOSTART_FILE"
+             say "tray at login: off (removed $TRAY_AUTOSTART_FILE)" ;;
+        status) if tray_is_ours "$TRAY_AUTOSTART_FILE"; then say "tray at login: on ($TRAY_AUTOSTART_FILE)"
+                elif [ -e "$TRAY_AUTOSTART_FILE" ]; then say "tray at login: $TRAY_AUTOSTART_FILE belongs to another install"
+                else say "tray at login: off"; fi ;;
+        *) err "usage: pi-agent tray login {on|off|status}"; exit 2 ;;
+      esac ;;
+    *) err "usage: pi-agent tray [start] | pi-agent tray login {on|off|status}"; exit 2 ;;
   esac
 }
 
@@ -419,11 +525,12 @@ case "${1:-}" in
   update-check) shift; cmd_update_check "$@" ;;
   desktop) shift; cmd_desktop "$@" ;;
   autostart) shift; cmd_autostart "$@" ;;
+  tray) shift; cmd_tray "$@" ;;
   # Read-only check that the Omnigent host builds its conversation folders in a real directory and that the newest
   # Codex, Pi and Antigravity conversation has its tool relay (pi-agent-doctor.mjs; docs/OPERATIONS-GOTCHAS.md section 28).
   doctor) shift; exec "$SELF/pi-agent-doctor" "$@" ;;
   # Opt-in: remove the Paseo speech models an earlier Agent Connect downloaded, only while voice dictation is off; shows
   # the size and asks first (pi-agent-doctor.mjs, "leftover speech models"; README "語音聽寫").
   prune-speech-models) shift; exec "$SELF/pi-agent-doctor" prune-speech-models "$@" ;;
-  *) echo "usage: pi-agent {start|stop|restart|status|logs|open|url|port|remote|update-check|desktop|autostart|doctor|prune-speech-models}"; exit 1 ;;
+  *) echo "usage: pi-agent {start|stop|restart|status|logs|open|url|port|remote|update-check|desktop|autostart|tray|doctor|prune-speech-models}"; exit 1 ;;
 esac

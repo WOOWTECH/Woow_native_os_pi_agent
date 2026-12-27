@@ -990,6 +990,20 @@ wire_retire_stale_logins() {
     || warn "pi-agent-adopt-logins --retire-stale-only failed; run $PA_BIN_DIR/pi-agent-adopt-logins --undo once (docs/MACOS.md)"
 }
 
+# The Ubuntu tray (0.2.28, docs/DESKTOP-CONTROLS.md "Ubuntu tray"): the panel indicator and its two icons, on Linux only
+# (WSL2 has Pi Agent Tray.exe on Windows, macOS has Pi Agent.app). The service stage's `pi-agent desktop install` adds its
+# launcher in a desktop session; it needs Ubuntu's python3-gi and AppIndicator packages only when someone starts it, so
+# nothing here installs a package or fails the install.
+wire_linux_tray() {
+  [ "$OS" = linux ] || return 0
+  mkdir -p "$PI_AGENT_HOME/share/pi-agent"
+  install -m 0755 "$HERE/linux/tray/pi-agent-tray" "$PA_BIN_DIR/pi-agent-tray"
+  local f
+  for f in pi-agent-tray.svg pi-agent-tray-update.svg; do
+    install -m 0644 "$HERE/linux/tray/$f" "$PI_AGENT_HOME/share/pi-agent/$f"
+  done
+}
+
 stage_wire() {
   log "stage wire — install scripts + symlinks"
   mkdirs
@@ -1022,6 +1036,7 @@ stage_wire() {
   if [ -f "$HERE/VERSION" ]; then install -m 0644 "$HERE/VERSION" "$PI_AGENT_HOME/VERSION"; fi
   mkdir -p "$PI_AGENT_HOME/share/pi-agent"
   install -m 0644 "$HERE/rootfs/share/pi-agent/pi-agent.svg" "$PI_AGENT_HOME/share/pi-agent/pi-agent.svg"
+  wire_linux_tray
   # Host name: the plugin patch (also applied by `fetch`; a no-op when already
   # there, which is what makes this cover an install fetched before it existed)
   # and a unique default name when the install has none. An existing name is
@@ -1203,9 +1218,10 @@ service_port() {
   printf '%s\n' "$p"
 }
 
-# The applications-menu entry on a Linux desktop (docs/DESKTOP-CONTROLS.md): only when this runs in a desktop session,
-# or when PI_AGENT_DESKTOP=install asks for it; PI_AGENT_DESKTOP=skip never. `pi-agent desktop install|remove` does the
-# same by hand. Never on WSL2 (Windows opens the page) or macOS (Pi Agent.command), and never a failed install.
+# The applications-menu entry on a Linux desktop (docs/DESKTOP-CONTROLS.md), and since 0.2.28 the launcher of the Ubuntu
+# tray next to it: only when this runs in a desktop session, or when PI_AGENT_DESKTOP=install asks for it;
+# PI_AGENT_DESKTOP=skip never. `pi-agent desktop install|remove` does the same by hand. The tray's start at login is
+# never turned on here: that is the user's switch in its menu (pi-agent tray login on). Never on WSL2 (Windows opens the page) or macOS (Pi Agent.command), and never a failed install.
 service_desktop_entry() {
   local want="${PI_AGENT_DESKTOP:-auto}"
   case "$want" in auto|install|skip) ;; *) warn "PI_AGENT_DESKTOP must be auto, install or skip, not '$want'; no applications-menu entry"; return 0 ;; esac

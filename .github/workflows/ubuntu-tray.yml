@@ -1,0 +1,147 @@
+# The Ubuntu tray of Pi Agent (linux/tray/pi-agent-tray, docs/DESKTOP-CONTROLS.md "Ubuntu tray"), native 0.2.28.
+#
+#   tray    ubuntu-24.04 and ubuntu-22.04 (Python 3.12 and 3.10, xfce4-panel 4.18 and 4.16):
+#           - offline (tests/ubuntu-tray.sh with GTK required): the words, the checks, every menu item against a stand-in
+#             pi-agent, the GTK front's --selftest and --snapshot under Xvfb, pi-agent desktop / tray login, the wire stage;
+#           - the kit of this commit installed as the runner's user (./install.sh, every stage, systemd --user with linger,
+#             PI_AGENT_DESKTOP=install), the mock model, then tests/ubuntu-tray-live.sh under dbus-run-session: Xvfb, xfce4-panel
+#             as the StatusNotifier host, the tray's --selftest against the install (and the network side), then the real
+#             indicator clicked item by item through com.canonical.dbusmenu with each effect checked outside the tray,
+#             screenshots of the panel icon and the open menu in English and Traditional Chinese, a stop made in a terminal
+#             followed by the tray, one copy only, Quit leaving Pi Web running;
+#           - two new chats in Pi Web with no dependency warning (.github/e2e-newchat, the scripts of the 0.2.27 acceptance).
+# Evidence (reports, logs, screenshots) is uploaded as tray-ubuntu-<release>.
+name: Ubuntu tray
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [feat/0.2.28-ubuntu-tray]
+permissions:
+  contents: read
+env:
+  PW_VERSION: 1.55.0
+jobs:
+  tray:
+    name: Tray on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-22.04]
+    env:
+      EVID: ${{ runner.temp }}/evidence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Ubuntu's packages of the tray, the desktop of the test (Xvfb, xfce4-panel) and its tools
+        timeout-minutes: 15
+        run: |
+          mkdir -p "$EVID"
+          sudo apt-get update -qq
+          extra=""
+          if apt-cache show xfce4-statusnotifier-plugin > /dev/null 2>&1; then extra=xfce4-statusnotifier-plugin; fi
+          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1 \
+            xvfb xfce4-panel $extra dbus-x11 dbus-user-session xdotool imagemagick xclip desktop-file-utils fonts-noto-cjk \
+            libglib2.0-bin xdg-utils at-spi2-core 2>&1 | tail -5
+          { lsb_release -ds; /usr/bin/python3 --version; dpkg-query -W -f '${Package} ${Version}\n' python3-gi gir1.2-ayatanaappindicator3-0.1 libayatana-appindicator3-1 xfce4-panel $extra google-chrome-stable 2>/dev/null; } | tee "$EVID/packages.txt"
+      - name: Offline (words, checks, every item against a stand-in, the GTK front under Xvfb, desktop entries, wire stage)
+        timeout-minutes: 10
+        env:
+          UBUNTU_TRAY_GTK_REQUIRED: '1'
+          DESKTOP_FILE_VALIDATE_REQUIRED: '1'
+        run: |
+          set +e
+          bash tests/ubuntu-tray.sh 2>&1 | tee "$EVID/offline.log"; exit "${PIPESTATUS[0]}"
+      - name: systemd --user for the runner's user (linger)
+        timeout-minutes: 5
+        run: |
+          sudo loginctl enable-linger "$USER"
+          uid="$(id -u)"
+          for _ in $(seq 1 60); do [ -S "/run/user/$uid/systemd/private" ] && break; sleep 1; done
+          echo "XDG_RUNTIME_DIR=/run/user/$uid" >> "$GITHUB_ENV"
+          XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user is-system-running || true
+          loginctl show-user "$USER" -p Linger | tee "$EVID/linger.txt"
+      - name: Install the kit of this commit (./install.sh, every stage, as a desktop session would)
+        timeout-minutes: 60
+        env:
+          PI_AGENT_DESKTOP: install
+        run: |
+          set +e
+          ./install.sh 2>&1 | sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' > "$EVID/installer.log"; rc=${PIPESTATUS[0]}
+          tail -25 "$EVID/installer.log"
+          [ "$rc" = 0 ] || exit "$rc"
+          set -e
+          H="$HOME/.local/share/pi-agent"
+          ls -la "$H/bin/pi-agent-tray" "$H/share/pi-agent" "$HOME/.local/share/applications" | tee "$EVID/installed-files.txt"
+          cp "$HOME/.local/share/applications/pi-agent-tray.desktop" "$EVID/launcher-pi-agent-tray.desktop"
+          desktop-file-validate "$HOME/.local/share/applications/pi-agent-tray.desktop"
+          cmp linux/tray/pi-agent-tray "$H/bin/pi-agent-tray"
+          echo "kit VERSION: $(cat "$H/VERSION"); Pi Web $(node -p "require('$H/piweb/lib/node_modules/@agegr/pi-web/package.json').version")" | tee "$EVID/identity.txt"
+      - name: Mock model, Pi pointed at it, Pi Web restarted
+        timeout-minutes: 5
+        run: |
+          H="$HOME/.local/share/pi-agent"
+          setsid nohup node .github/e2e-newchat/mock-openai.mjs 18080 127.0.0.1 "$EVID/mock-requests.log" > /dev/null 2>&1 < /dev/null &
+          for _ in $(seq 1 20); do curl -fsS -o /dev/null http://127.0.0.1:18080/v1/models && break; sleep 1; done
+          node .github/e2e-newchat/seed-mock.mjs "$H/data" | tee "$EVID/seed.json"
+          "$H/bin/pi-agent" restart
+          for _ in $(seq 1 90); do curl -fsS -o /dev/null http://127.0.0.1:30141/api/home && break; sleep 2; done
+          curl -fsS -o /dev/null http://127.0.0.1:30141/api/home
+          systemctl --user is-active pi-web.service
+      - name: The tray against the install (selftest, every item over D-Bus, screenshots, Quit)
+        timeout-minutes: 30
+        env:
+          UPDATE_JSON: ${{ runner.temp }}/releases-latest.json
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The kit's newest release as GitHub's API answers this run's token (unauthenticated calls from a runner are
+          # rate-limited); the tray's update check reads it through PI_AGENT_UPDATE_URL.
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" -o "$UPDATE_JSON" || rm -f "$UPDATE_JSON"
+          unset GH_TOKEN
+          rc=0
+          dbus-run-session -- bash tests/ubuntu-tray-live.sh || rc=$?
+          python3 - "$EVID/tray-live.json" <<'EOF' >> "$GITHUB_STEP_SUMMARY" || true
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          print("### Ubuntu tray (%s panel plugin)\n\n| check | result |\n|---|---|" % d.get("panel"))
+          for c in d["checks"]:
+              print("| %s | %s |" % (c["check"].replace("|", "/"), "pass" if c["ok"] else "**FAIL**"))
+          EOF
+          exit "$rc"
+      - name: Playwright (the runner's Google Chrome)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund "playwright-core@$PW_VERSION"
+      - name: After the tray's changes, two new chats in Pi Web and the settings tabs, no warning
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: |
+          H="$HOME/.local/share/pi-agent"
+          url="$("$H/bin/pi-agent" url)"
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs"
+          mkdir -p "$EVID/newchat"
+          node .github/e2e-newchat/newchat.mjs --url "$url" --out "$EVID/newchat" --channel chrome --label "tray-${{ matrix.runner }}-after-menu" || echo "driver exit $?"
+          journalctl --user -u pi-web --no-pager -o short-iso 2>&1 | sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' > "$EVID/newchat/pi-web-journal.log" || true
+          for f in "$H/logs/"*.log; do if [ -f "$f" ]; then sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' "$f" > "$EVID/newchat/log-$(basename "$f")"; fi; done
+          logs="$EVID/newchat/pi-web-journal.log$(for f in "$EVID"/newchat/log-*.log; do if [ -f "$f" ]; then printf ',%s' "$f"; fi; done)"
+          node .github/e2e-newchat/verdict.mjs --out "$EVID/newchat" --expect-warning 0 --logs "$logs"
+      - name: Stop what the job started
+        if: ${{ always() }}
+        run: |
+          pkill -f 'e2e-newchat/mock-openai.mjs' 2>/dev/null || true
+          pkill -f e2e-chrome 2>/dev/null || true
+          rm -rf "$EVID/work"
+      - name: Evidence (reports, logs, screenshots)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tray-ubuntu-${{ matrix.runner }}
+          path: ${{ runner.temp }}/evidence
+          retention-days: 14

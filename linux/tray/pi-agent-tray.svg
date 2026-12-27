@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Pi Agent Tray: the panel icon of the Ubuntu tray (linux/tray). Made for this kit; MIT like the kit. A white pi on the
+     dark square of the applications-menu icon, so that it reads on light and dark panels alike. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22">
+  <rect x="1" y="1" width="20" height="20" rx="4.5" fill="#1f2a44"/>
+  <path d="M5.5 7.2h11" stroke="#ffffff" stroke-width="2" stroke-linecap="round" fill="none"/>
+  <path d="M8.7 7.5v8.3" stroke="#ffffff" stroke-width="2" stroke-linecap="round" fill="none"/>
+  <path d="M13.6 7.5v7c0 1.1.6 1.6 1.6 1.6" stroke="#ffffff" stroke-width="2" stroke-linecap="round" fill="none"/>
+</svg>
