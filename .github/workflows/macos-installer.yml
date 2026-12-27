@@ -235,8 +235,15 @@ jobs:
         timeout-minutes: 30
         env:
           APP: /Applications/Pi Agent.app
+          UPDATE_JSON: ${{ runner.temp }}/releases-latest.json
+          GH_TOKEN: ${{ github.token }}
         run: |
           pkill -f 'MacOS/PiAgent' 2>/dev/null || true
+          # The kit's newest release as GitHub's API answers this run's token (unauthenticated calls from a runner are
+          # rate-limited); the menu's update check reads it through PI_AGENT_UPDATE_URL.
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" -o "$UPDATE_JSON" || rm -f "$UPDATE_JSON"
+          unset GH_TOKEN
           bash tests/macos-tray-live.sh
       - name: Playwright (bundled Chromium)
         if: always() && env.INSTALL != ''

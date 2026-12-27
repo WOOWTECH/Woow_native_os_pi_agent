@@ -40,9 +40,15 @@ OLD_PORT="$(env -i HOME="$ACCOUNT" PATH=/usr/bin:/bin PI_AGENT_HOME="$INSTALL" "
 NEW_PORT="$("$INSTALL/node/bin/node" -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
 echo "port $OLD_PORT -> $NEW_PORT"
 
+# UPDATE_JSON: the kit's releases/latest as GitHub's API answered the workflow's token. Unauthenticated calls from a
+# shared runner address are rate-limited (run 52062573191: pi-agent update-check exit 1 in 121 ms), so the menu's
+# update check reads that same answer from a file (PI_AGENT_UPDATE_URL, which pi-agent takes for tests and the app
+# passes on); without it the command asks GitHub itself.
+UPDATE_ENV=""
+[ -n "${UPDATE_JSON:-}" ] && [ -s "$UPDATE_JSON" ] && UPDATE_ENV="PI_AGENT_UPDATE_URL=file://$UPDATE_JSON"
 app_env() {
   env -i HOME="$ACCOUNT" PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="$SCRATCH/tmp" LANG=en_US.UTF-8 USER="$(id -un)" \
-    PI_AGENT_HOME="$INSTALL" PI_AGENT_LAUNCHD_LABEL="$LABEL" "$@"
+    PI_AGENT_HOME="$INSTALL" PI_AGENT_LAUNCHD_LABEL="$LABEL" $UPDATE_ENV "$@"
 }
 # The PIDs of every running copy of the app (ps, not pgrep: the path has a space).
 app_pids() { ps -axo pid=,command= | grep -F 'MacOS/PiAgent' | grep -v grep | awk '{print $1}'; }
@@ -131,6 +137,10 @@ code="$(curl -s -o /dev/null -m 10 -w '%{http_code}' "http://127.0.0.1:$NEW_PORT
 record 1 "Quit left Pi Web running: 127.0.0.1:$NEW_PORT/api/home answers 200 after the app ended" "$([ "$code" = 200 ]; echo $?)" "HTTP $code"
 record 1 "no copy of the app is left running" "$(! app_pids | grep -q .; echo $?)" "$(app_pids | tr '\n' ' ')"
 record 1 "the saved port is $NEW_PORT and the plist has it" "$([ "$(cat "$INSTALL/pi-web-port")" = "$NEW_PORT" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:PI_WEB_PORT' "$ACCOUNT/Library/LaunchAgents/$LABEL.plist")" = "$NEW_PORT" ]; echo $?)"
+record 1 "the update check asked the kit's releases (pi-agent's own URL, or GitHub's answer for it)" \
+  "$(grep -q '^UPDATE_URL="${PI_AGENT_UPDATE_URL:-https://api.github.com/repos/WOOWTECH/Woow_native_os_pi_agent/releases/latest}"$' "$INSTALL/bin/pi-agent" \
+     && /usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); s=[x for x in d["steps"] if x["item"]=="update"][0]; o=s["kit"][0]["output"]; j=json.loads(o.strip().splitlines()[-1]); assert j["url"].startswith("https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/")' "$EVID/selftest.json"; echo $?)" \
+  "${UPDATE_ENV:-GitHub asked directly}"
 record 0 "Open Pi Web started the default browser (Safari)" "$(pgrep -x Safari >/dev/null; echo $?)"
 
 # --- 2. the menu in Chinese (macOS language zh-Hant) -----------------------------------------------------------------

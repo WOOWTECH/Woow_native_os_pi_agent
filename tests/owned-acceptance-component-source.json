@@ -10,12 +10,12 @@
       "sha256": "694e183a638bc1bd57da024c91173cbcc487918dad77bc9be9aa8342b71dd3d3"
     },
     {
-      "bytes": 15169,
-      "gitBlob": "9ceb4a8f80426e59e640f99a9c8a3c61207df779",
+      "bytes": 15726,
+      "gitBlob": "b9c2ca8c66c1aa56176acd90e180c3c5cdc731e6",
       "gitMode": "100644",
       "mode": 420,
       "path": ".github/workflows/macos-installer.yml",
-      "sha256": "5575c64717c77b7872d069c705c193a4c2755fc5a4e006dd67a991590a6ff345"
+      "sha256": "a6f6010d9bfd37028aada98e1b62d48c356821ae2e4aacd66af9115bce608d59"
     },
     {
       "bytes": 3768,
@@ -370,5 +370,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "12d7294f4e6ec1ae97c4c1a374966657c043f8182b3a928674c1c1bcd225d420"
+  "sourceRowsSha256": "6fd1397fced9fb9f7920e0dea6e4b30459bd6134639161374cdb5ec54f110d63"
 }
