@@ -164,7 +164,7 @@ suite alone under the memory, time, process and file-size guard; everything else
 | What | Result |
 |---|---|
 | `python3 -B tests/test_ubuntu_tray.py` (the words and Taiwan terms, ports, passwords, systemd states and the status line, `update-check` JSON, the socket tables, the command's environment without `PI_WEB_PASSWORD`/`PI_WEB_HOSTNAME`/`PI_WEB_PORT`/`PI_CODING_AGENT_DIR`, which install, the stand-in rule, a timed-out command stopped with its process group and nothing else, `open` left running, every menu item against a stand-in `pi-agent` in the `--selftest` order with exactly its commands, a hung `pi-agent`, busy, cancelled dialogs, a readable answers file refused, the update badge, Quit, the lock) | 31 OK |
-| `bash tests/ubuntu-tray.sh` (A: the above; B: `pi-agent desktop` and `pi-agent tray login` with the tray in the install; C: the wire stage on linux / wsl / macos; D: skipped here, no GTK) | 32 passed, 4 SKIP (no `desktop-file-validate`), D skipped |
+| `bash tests/ubuntu-tray.sh` (A: the above; B: `pi-agent desktop` and `pi-agent tray login` with the tray in the install; C: the wire stage on linux / wsl / macos, the icons and their generator; D: skipped here, no GTK) | 33 passed, 4 SKIP (no `desktop-file-validate`), D skipped |
 | `bash tests/desktop-controls.sh` (the 0.2.26 controls with the changed `pi-agent`) | 107 passed, 1 SKIP (no `desktop-file-validate`) |
 | `python3 -B tests/test_owned_native_acceptance.py` (installer inputs 73: the three files of `linux/tray/`) | 46 OK |
 | `python3 -B tests/test_owned_ci_authority.py` | 80 run: 1 fail on purpose (the review page has no owner acceptance for 0.2.28) and 1 error from the guard (`test_artifact_512_mib_cap_rejects_sparse_oversize_before_read`, `EFBIG` under the 300 MiB file limit), as before |
@@ -178,6 +178,24 @@ with its systray plugin as the StatusNotifier host) and "Tray on ubuntu-22.04" (
 | `52158766133` (`7ebe674`) | 24.04: offline 43 of 43; the kit of the commit installed with `./install.sh` (every stage, `PI_AGENT_DESKTOP=install`: both desktop entries written); the tray's `--selftest` against the install 40 of 40 (Pi Web over 127.0.0.1 after each change, the network side by curl); the indicator over D-Bus 44 of 47; two new chats with no warning PASS. The three failures were the test's: with the self-test's password still usable the menu rightly asked for none (the old expectation), Pi Web's throttle answered 429 to the old password, and a unit that failed after `pi-agent stop` (Node exits 143 on SIGTERM) showed "does not answer" where "stopped" is right (fixed in the tray). 22.04: `desktop-file-validate` 0.26 refused `Version=1.5` (the entries now say 1.4). The panel drew no icon: no SVG loader on the runner (`librsvg2-common` added) |
 | `52160199660` (`32c601b`) | both green: offline 43 of 43, `--selftest` 40 of 40, D-Bus 48 of 48, new chats PASS on each. The screenshots showed the icon on 22.04 with the update badge, and none on 24.04 |
 | `52161420961` (`c7bf3a1`) | icons by absolute path: neither panel drew one (the new check "the icon is drawn there" failed 3 times on each); back to names in `IconThemePath`, the badge by an icon swap instead of an attention icon, icon themes on the runner |
+| `52162506462` (`7f4e1df`), `52163572904` (`9ec8a22`) | still no icon in either panel; everything else passed. A probe (a throwaway indicator showing an SVG and a PNG, each by name in an icon folder and by absolute path) found 22.04 drawing only the PNGs and 24.04 drawing nothing, xfce4-panel 4.18 logging "Finishing on error" for every item |
+| `52165100482` (`8237eb6`) | **both green, the icon drawn**: the tray's icons are PNG now (`scripts/make-tray-icons.py`, no SVG loader needed), and the panel's test configuration no longer sets `dark-mode`; with that the probe drew all five forms on both runners, SVG too, so which difference had hidden the icon in the earlier runs was not isolated. Offline 44 of 44 each; `--selftest` against the install 40 of 40 each; over D-Bus 51 of 51 each (the item registered with the panel's StatusNotifierWatcher, Id `pi-agent-tray`, category ApplicationStatus, our icon in the install's folder, no attention icon; the menu in order; Open Pi Web, Port… to 30156 and back to 30141 with the page reopened at the new address, Restart with "Working…" and the changing items greyed out while it ran and a new Pi Web process after, access from other devices on (password asked because the install had none; 307 to `/login`, 401, 200 with the password from the runner's addresses; one Copy line per address, the clipboard holds it), Change Password… (new taken, old refused), off (nothing answers from the network side), Start Tray at Login on and off (the autostart entry, `desktop-file-validate`), Check for Updates… (GitHub's answer for the run's token), Show Pi Web Log (the journal copied 0600), Pi Agent VERSION (the releases page), `pi-agent stop` in a terminal shown within the 30 s read and Start from the menu, a second tray only opens Pi Web, Quit leaves Pi Web active and answering; the same menu in Chinese); two new chats and the settings tabs with no dependency warning (page / console / logs 0 / 0 / 0) on each |
+
+Screenshots of that run (artifacts `tray-ubuntu-ubuntu-24.04` and `tray-ubuntu-ubuntu-22.04`): `panel-en.png`,
+`panel-en-remote-on.png`, `panel-zh-Hant.png` (the π in the panel), `menu-en.png`, `menu-en-remote-on.png` (the switch on, a
+Copy line, Change Password…), `menu-zh-Hant.png` (the menu as the panel draws it, opened by a click on the icon),
+`menu-gtk-*.png` (as GTK draws it, `--screenshot-menu`), `after-open-pi-web.png` (Pi Web in the browser that Open Pi Web
+started), `probe-*.png`.
+
+**The owned-acceptance pin chain.** `regen.py installer --add linux/tray/pi-agent-tray --add linux/tray/pi-agent-tray.png
+--add linux/tray/pi-agent-tray-update.png --write` from the candidate's lock (73 rows; `install.sh` and
+`rootfs/bin/pi-agent` moved), `regen.py chain --classification DRAFT_SOURCE_ONLY --write` (38 component rows), then check
+mode: nothing to change. The pull request runs every workflow again on its head.
+
+Not run: a person clicking the tray on a real Ubuntu Desktop (GNOME Shell with Ubuntu's AppIndicator extension; CI uses
+xfce4-panel, which reads the same StatusNotifierItem and dbusmenu interfaces), a Wayland session, KDE Plasma, the daily
+quiet update check across a real day (its badge is tested against the stand-in), the dialogs themselves typed into by a
+person (CI answers them through `--test-answers`).
 
 ## 0.2.27: Agent Connect 0.1.34-antigravity.0 and Omnigent plugin 0.3.51-antigravity.0 (no dependency warning in Pi Web)
 

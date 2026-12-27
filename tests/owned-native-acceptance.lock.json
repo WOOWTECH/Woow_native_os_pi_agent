@@ -130,10 +130,10 @@
     },
     {
       "path": "linux/tray/pi-agent-tray",
-      "bytes": 89220,
+      "bytes": 89139,
       "mode": 493,
-      "sha256": "c69d5571a3f334bd0239086f9cee4bf7435a711203bf27a870630158a2840e5f",
-      "gitBlob": "43c5ce7702937e51a92f49285da230a53cfcd6b1"
+      "sha256": "e24f0c4f560a2f786e51bbbf2aacff2341cebc6b6a4454d7d767fe6ef39645d4",
+      "gitBlob": "57bc0d2b6a0855c9f23a04557b3c7b32fd560ab9"
     },
     {
       "path": "linux/tray/pi-agent-tray-update.png",

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The Ubuntu tray's two panel icons, linux/tray/pi-agent-tray.png and pi-agent-tray-update.png (48x48 RGBA): a white pi on
 the dark square of the applications-menu icon, the second with the red dot of the daily update check. Drawn here on a
-22-unit grid with no library (PNG rather than SVG: xfce4-panel 4.16 drew no SVG from an IconThemePath folder).
+22-unit grid with no library (PNG: a StatusNotifier host draws it without an SVG loader).
 
   python3 scripts/make-tray-icons.py linux/tray
 """

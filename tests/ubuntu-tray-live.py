@@ -197,8 +197,7 @@ def dark_pixels(path, region):
 
 
 def panel_geometry():
-    """The host's window: xfce4-panel's top panel, or stalonetray (the XEmbed tray that snixembed puts the items in)."""
-    tray_window = os.environ.get("PANEL_CLASS") == "stalonetray"
+    """The host's window: xfce4-panel's top panel."""
     rc, out = sh("xdotool", "search", "--onlyvisible", "--class", os.environ.get("PANEL_CLASS", "xfce4-panel"), timeout=30)
     best = None
     for wid in out.split():
@@ -208,8 +207,6 @@ def panel_geometry():
             x, y, w, h = (int(values[k]) for k in ("X", "Y", "WIDTH", "HEIGHT"))
         except (KeyError, ValueError):
             continue
-        if tray_window and h <= 64:
-            return (x, y, max(w, 240), h)
         if w >= 200 and h <= 64 and (best is None or w > best[2]):
             best = (x, y, w, h)
     return best
