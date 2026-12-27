@@ -1,32 +1,31 @@
-# Source authority of 0.2.27: review of the bundled Agent Connect and Omnigent plugin that end Pi Web's dependency warning
+# Source authority of 0.2.28: review of the macOS menu bar app (Pi Agent.app)
 
 **No person has reviewed the source changes in this release.**
 
 ## Review record
 
-Last reviewed commit: `3ed18f4f850b9e421c91d1be05ae026d1fa8884a`
+Not complete at this commit: the recorded classification is still `DRAFT_SOURCE_ONLY`.
 
-Accepted by the repository owner on 2026-12-27 for native 0.2.27 only,
-on the basis of the non-author AI reviews of the source named above in
-pull request 40, knowing that no person reviewed the source. The owner
-gave this acceptance in writing on 2026-12-27 (Taipei): by deciding that
-the Agent Connect warning shown in every new Pi Web chat is fixed at the
-source, and, after the non-author reviews of the commit above had passed,
-by answering in the same session "I accept 0.2.27, and authorize you to
-write the acceptance on my behalf and publish it". The agent wrote this
-sentence on the owner's behalf; an AI agent wrote it and no person
-reviewed it. The acceptance before the tag is the genuine owned Ubuntu CI
-run on the pull request head in place of a throwaway Ubuntu host; the
-warning was checked with the Pi SDK 1.11 resource loader, not in a new
-chat of a running Pi Web, and a real Mac, WSL2 and an Ubuntu desktop
-session were not tried. The owner authorized merge and publication only
-if existing policy permits them and every necessary check passes.
+## Owner acceptance: placeholder
 
-The source classification is `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY`.
+**OWNER ACCEPTANCE REQUIRED BEFORE TAG.** This section is a placeholder
+written by the integrator. It is not an acceptance and no one has accepted
+0.2.28. After the non-author reviews of the final pull request head, the
+repository owner, or someone the owner names in writing, replaces the
+review record above with the last reviewed commit and the owner's
+acceptance sentence for native 0.2.28, sets the classification to
+`AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and freezes again (below). Until
+then the owned Ubuntu target and `release` refuse this source, and the
+authority test of the review page fails on purpose.
+
+0.2.28 has two parts, each in its own pull request so that they can be
+reviewed apart: this macOS menu bar app, and the Windows tray. They ship
+together as 0.2.28; the one merged second takes the other's changes to
+this page, `VERSION` and the pin chain, and is frozen again.
 
 ## Scope and release requirements
 
-The starting point is v0.2.26. The following requirements are carried
+The starting point is v0.2.27. The following requirements are carried
 forward verbatim from that tag. All three apply to this release.
 
 1. AI reviewers that did not write the change review the whole difference from `main`. Every confirmed finding is fixed,
@@ -40,50 +39,65 @@ forward verbatim from that tag. All three apply to this release.
 No acceptance for a previous release transfers. The tests described
 below are limited to isolated processes and temporary installs.
 
-The source lock covers the same 70 installer inputs as 0.2.26; the rows of
-`VERSION`, `lib/pins.sh`, `candidate-packages/manifest.json` and the four
-`rootfs/bin/omnigent-plugin-*-patch.mjs` moved with their bytes, and the
-rows of the two replaced archives name the new files. Its plugin identity
-(`pluginSha256`) and the expected installed Linux plugin members follow the
-new Omnigent plugin archive. The component freeze covers the same files as
-for 0.2.26; the rows that moved are listed by the pin chain's
-recomputation in `docs/TESTING.md`. Any change after the last review, outside this page and the four
+The source lock covers the same 70 installer inputs as 0.2.27; the rows
+of `VERSION` and `rootfs/bin/pi-agent` (the macOS restart waits for
+launchd; the macOS answer of `pi-agent autostart` names the menu bar app)
+moved with their bytes. The app's
+sources (`macos/tray/`), its build script and its tests are not installer
+inputs: `install.sh` does not install the app, the pkg does. Its plugin
+identity (`pluginSha256`) and the expected installed Linux plugin members
+are unchanged (no bundled archive changed). The component freeze covers the
+same files as for 0.2.27; the rows that moved (among them
+`.github/workflows/macos-installer.yml`, `scripts/build-macos-pkg.sh` and
+`tests/build-macos-pkg.sh`) are listed by the pin chain's recomputation in
+`docs/TESTING.md`. Any change after the last review, outside this page and the four
 generated review files allowed by the controller, requires another review.
 The controller rejects draft authority before running the owned target or
 building a tag.
 
 ## Changes and evidence
 
-**Agent Connect 0.1.33-antigravity.0 -> 0.1.34-antigravity.0.** Pi SDK 1.11's
-resource loader (Pi Web 0.25.0) warns, in every new conversation, about an
-extension package that lists a package the host provides under
-`dependencies` ("Host-provided extension packages must be declared in
-peerDependencies with a "*" range, not dependencies:
-@earendil-works/pi-coding-agent"). 0.1.34-antigravity.0 lists
-`@earendil-works/pi-coding-agent` only under `peerDependencies` (`"*"`) and
-`devDependencies`; a new `src/host-sdk.mjs` finds the host's SDK when a plain
-import finds none. In the kit the plugins' `node_modules` is a link to Pi
-Web's, so the plain import finds Pi Web's SDK, as before. Its host patch
-(`32bc3ffd...`) and runtime lock (`650ff475...`) are unchanged.
+**Pi Agent.app** (`macos/tray/*.swift`, new; docs/MACOS-MENU-BAR-APP.md):
+the menu bar control of the install, forked from upstream pi-web's
+`packaging/macos/launcher` at v0.25.0 (MIT, Copyright (c) 2026 agegr;
+`macos/tray/THIRD_PARTY_NOTICES`, copied into the app). It starts nothing
+of its own: every item that changes something runs the install's
+`pi-agent` command (`open`, `restart` or `start`, `port N --restart`,
+`remote password --stdin`, `remote on|off --restart`, `update-check
+--json`), with a plain `PATH` and a short list of environment names (never
+an inherited `PI_WEB_PASSWORD`, `PI_WEB_HOSTNAME`, `PI_WEB_PORT` or
+`PI_CODING_AGENT_DIR`); the password reaches it on stdin only. Removed from
+upstream: the payload copy, the server process and the self-updater
+(including the `replaceItemAt` swap in `main.swift`). Start at login is
+`SMAppService.mainApp`, for the app only. Bundle identifier
+`io.woowtech.pi-agent.menu`, macOS 13 or later, English and Taiwan Chinese.
 
-**Omnigent plugin 0.3.50-antigravity.0 -> 0.3.51-antigravity.0**, the
-pairing only: the combined adapter's metadata names Agent Connect
-0.1.34-antigravity.0 and its archive; `combined.adapter.patch`
-(`56e35da1...`) and `adapter.patch` are byte for byte those of 0.3.50, and
-no plugin source file changed, so the four install-time plugin patches
-apply as before (their version lists add 0.3.51-antigravity.0).
+**Build and package**: `scripts/build-macos-tray.sh` (new) builds the app
+with `swiftc` and an ad-hoc signature. `scripts/build-macos-pkg.sh` builds
+it into `/Applications` next to `Pi Agent.command`, marks it not
+relocatable, signs it with `--sign-app` together with tmux, and allows
+exactly tmux and the app's binary as Mach-O files.
 
-Both archives were packed from the squash merges on their `main` with `git
-archive` and `npm pack --ignore-scripts` under `umask 022`, twice, with the
-same bytes (docs/RELEASE-PREPARATION.md, 0.2.27).
+**`rootfs/bin/pi-agent`**: on macOS `restart` stops (a job that is not
+loaded is fine), waits up to 30 s until launchd no longer knows the label,
+then starts. Before, a bootstrap right after `launchctl bootout` failed
+with "Bootstrap failed: 5: Input/output error" and Pi Web stayed stopped
+(found by the menu's Restart in CI); every `--restart` of `pi-agent port`
+and `pi-agent remote` goes through it. The macOS answer of `pi-agent
+autostart` names the app.
 
-**Tests.** `tests/artifact-manifest.test.mjs` gains a check that no vendored
-package lists one of the SDK's host-provided packages under its
-dependencies and that a Pi extension declares a Pi SDK peer; against the
-archives of v0.2.26 it fails on Agent Connect 0.1.33-antigravity.0. The
-paired-archive test, `tests/plugin-patch-coverage.mjs` (0.3.50 read from
-v0.2.26) and the plugin identity of the owned driver follow. See
-`docs/TESTING.md` for the checks of this tree.
+**Tests.** `tests/macos-tray.sh` (new): the strings tables, the absence of
+upstream's updater and server code, and the app against a stand-in
+`pi-agent` (the exact commands of each menu item, the password on stdin
+only, the environment not handed on, one instance). `tests/macos-tray-live.sh`
+(new) and the job "Menu bar app" of `macos-installer.yml`, arm64 and x64:
+the app in `/Applications` against a real install of the checkout, every
+menu item through its `--selftest` with the commands written down outside
+the app, Pi Web over 127.0.0.1 and from the network side, menu
+screenshots, Quit leaves Pi Web running, then two new chats in Pi Web
+without the dependency warning (`.github/e2e-newchat`, copied from the
+0.2.27 acceptance draft). `tests/build-macos-pkg.sh` checks the app in the
+pkg. See `docs/TESTING.md` for the checks of this tree.
 
 ### Bundled components
 
@@ -93,22 +107,22 @@ v0.2.26) and the plugin identity of the owned driver follow. See
 | Omnigent plugin | 0.3.51-antigravity.0 | `d0a69190d89388526d18142b1af119bdf73528de` (PR #49, squash-merged) | `91230ff0f675ad1ca4769561c160edb6fb641dfe5b2e7edf330939523a95c195` |
 | Shared runtime | 0.1.7-antigravity.1 | `1a1c1772c0b607856d6fb2d1576da01a3d2208ab` | `103184cedd040cb7361300479ac623593fb1baa6789bbf45e43f3742ac4a6b61` |
 
-The shared runtime is unchanged from 0.2.26. The official Runtime releases
+No bundled component changed from 0.2.27. The official Runtime releases
 are not bundled; `lib/shared-releases.json` names them, unchanged.
 
 ## Known limits
 
-Not run: a Mac, WSL2, a user's machine, a real upgrade from 0.2.26 on a host
-and the way back to it, and a new conversation in a running Pi Web of this
-kit with the new plugins (Pi SDK 1.11's loader was run on both archives
-laid out as the `wire` stage does, without a Pi Web server: no warning;
-the archives of v0.2.26 the same way: the warning). The two archives are not released
-separately; they are bound by the sha256 in `lib/pins.sh` and
-`candidate-packages/manifest.json`.
+Not run: a Mac of a person, with the menu clicked by mouse (CI chooses the
+same items through the app's `--selftest`; the dialogs are scripted
+there), a Developer ID signed and notarized app (the app is ad-hoc signed;
+the signing Mac's secrets are not available to CI), Gatekeeper on another
+Mac, and "Open This Menu at Login" as a requirement (SMAppService's answer
+on the GitHub runner is recorded, not required). The app is installed only
+by the pkg; an install made with `./install.sh` has no app.
 
 The limitations recorded in the section “Known limits” of this page at tag
-v0.2.26 continue to apply. That record can be read with
-`git show v0.2.26:docs/OWNED-DRAFT-AUTHORITY-REVIEW.md`.
+v0.2.27 continue to apply. That record can be read with
+`git show v0.2.27:docs/OWNED-DRAFT-AUTHORITY-REVIEW.md`.
 
 ## For a person who reviews it later
 

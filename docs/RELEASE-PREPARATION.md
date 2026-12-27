@@ -1,5 +1,39 @@
 # Native release preparation
 
+## 0.2.28
+
+Changes from 0.2.27: stage 3 of the plan, the macOS menu bar app `Pi Agent.app` (docs/MACOS-MENU-BAR-APP.md). The
+Windows tray (stage 5) is the other part of 0.2.28, in its own pull request; the two ship together, and the one merged
+second takes the other's `VERSION`, review page and pin chain and is frozen again. AI agents wrote it and AI agents
+checked it; no person has read it. Pi Web 0.25.0, the plugins, the AI 帳號 patch, the desktop controls and every bundled
+archive are those of 0.2.27.
+
+- **`macos/tray/*.swift`** (new), forked from upstream pi-web's `packaging/macos/launcher` at v0.25.0 (MIT, notice in
+  `macos/tray/THIRD_PARTY_NOTICES`): a control of the install's launchd agent through `pi-agent`; the payload copy, the
+  server process and the self-updater (with the `replaceItemAt` swap) removed. English and Taiwan Chinese.
+- **`scripts/build-macos-tray.sh`** (new) and **`scripts/build-macos-pkg.sh`**: the app built with `swiftc` into
+  `/Applications`, not relocatable, signed with `--sign-app` with tmux; tmux and the app's binary are the only Mach-O files.
+  Building a pkg now needs `swiftc` (Xcode Command Line Tools) on the build Mac.
+- **`rootfs/bin/pi-agent`**: **`pi-agent restart` on macOS waits for launchd** between stop and start (up to 30 s, until
+  `launchctl print gui/UID/LABEL` no longer knows the job). `launchctl bootout` can return before launchd has removed the
+  job; the bootstrap right after failed with "Bootstrap failed: 5: Input/output error" and Pi Web stayed stopped (CI run
+  52060241707, the menu's Restart; every `--restart` of `pi-agent port` and `pi-agent remote` goes through it). A stop of
+  a job that is not loaded no longer ends the restart. `pi-agent autostart` on macOS names the app.
+- **Tests**: `tests/macos-tray.sh`, `tests/macos-tray-live.sh`, the job "Menu bar app" of `macos-installer.yml` (arm64,
+  x64), `tests/build-macos-pkg.sh`. See [TESTING.md](TESTING.md#0228).
+- **Installer inputs**: 70, as for 0.2.27; the rows of `VERSION` and `rootfs/bin/pi-agent` move.
+- **Upgrade from 0.2.27**: nothing changes for an install made with `./install.sh` except `pi-agent`'s message; the
+  pkg adds the app. **Way back**: delete `/Applications/Pi Agent.app` (Pi Web and `Pi Agent.command` are not affected).
+
+### Before tagging 0.2.28
+
+- The repository owner's acceptance sentence for 0.2.28 must be in [the review record](OWNED-DRAFT-AUTHORITY-REVIEW.md),
+  with the classification `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and the review files frozen again, after both parts
+  (this app and the Windows tray) are merged. Keep the existing review and CI requirements. The tag must have the same
+  tree as the reviewed and tested pull request head.
+- A person clicks every menu item once on a real Mac (arm64; Intel if one is online) and takes screenshots for the
+  acceptance page; signing the app with a Developer ID and notarizing a pkg that contains it happen on the signing Mac.
+
 ## 0.2.27
 
 Changes from 0.2.26: the two bundled plugins are replaced so that Pi Web no longer shows, in every new conversation, the

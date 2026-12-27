@@ -22,6 +22,23 @@ acceptance require separate host evidence.
 | **macOS** (Intel x86_64, 13.7 + 15.4 verified) | ✅ installs end to end with no compiler, Omnigent dependencies complete · since v0.2.5 · see [`docs/MACOS.md`](docs/MACOS.md#intel-macs-x86_64) |
 | **Windows (WSL2)** | ⏳ reuses the Linux path |
 
+**0.2.28 adds Pi Agent.app, a menu bar control on macOS** (draft; the Windows
+tray of the same release is reviewed in its own pull request). The macOS pkg
+puts `/Applications/Pi Agent.app` next to `Pi Agent.command`: a π in the menu
+bar with the status and port of Pi Web, Open Pi Web, Restart, Port…, Allow
+Access from Other Devices (off by default, password 0600), Check for Updates…
+(the kit's releases; nothing is downloaded), Open This Menu at Login, and Quit
+(Pi Web keeps running). Every item runs the install's own `pi-agent` command;
+the app starts no server of its own. It is a fork of upstream Pi Web's macOS
+launcher (MIT) without its self-updater. Not signed with a Developer ID yet.
+See [docs/MACOS-MENU-BAR-APP.md](docs/MACOS-MENU-BAR-APP.md).
+
+白話摘要：
+
+- 0.2.28 在 Mac 的選單列加了一個 π（Pi Agent.app）：看 Pi Web 狀態、打開、重新啟動、換連接埠、允許其他裝置存取（預設關）、檢查更新（只告訴你，不自動下載）。
+- 它只是遙控器：所有動作都交給既有的 `pi-agent` 指令，結束選單不會停掉 Pi Web。
+- 還沒有 Apple 簽章；GitHub 的 Mac 上自動測過每個選單項目，真機還要點過一次。
+
 **0.2.27 removes the warning that Pi Web showed in every new conversation**:
 "Host-provided extension packages must be declared in peerDependencies with a
 "*" range, not dependencies: @earendil-works/pi-coding-agent. Installed copies
