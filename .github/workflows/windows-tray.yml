@@ -23,7 +23,7 @@ permissions:
 env:
   PW_VERSION: 1.55.0
   PI_WEB_VERSION: 0.25.0
-  # The release whose prebuilt Pi Web this commit's lib/pins.sh still names (checked in the install step).
+  # The release whose prebuilt Pi Web is used when this commit's VERSION, pins and Pi Web patch are still its own.
   PIWEB_RELEASE: v0.2.27
 jobs:
   build:
@@ -98,6 +98,11 @@ jobs:
           curl -fsIL -o /dev/null "$art" && curl -fsIL -o /dev/null "$art.sha256" || art=""
           printf 'KIT_REPO=https://github.com/%s\nKIT_REF=%s\nPIWEB_ART=%s\nPIWEB_RELEASE=%s\n' "$GITHUB_REPOSITORY" "$HEAD_SHA" "$art" "$PIWEB_RELEASE" > /c/e2e/kit.env
           cat /c/e2e/kit.env | tee /c/e2e/evidence/kit-source.txt
+      - name: No Edge first-run page over the screenshots (machine policy of the runner)
+        shell: pwsh
+        run: |
+          New-Item -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Force | Out-Null
+          Set-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name HideFirstRunExperience -Value 1 -Type DWord
       - uses: Vampire/setup-wsl@v7
         with:
           distribution: Ubuntu-24.04
@@ -135,7 +140,8 @@ jobs:
           git rev-parse HEAD | tee "$E/kit-commit.txt"
           git fetch -q origin "refs/tags/$PIWEB_RELEASE:refs/tags/$PIWEB_RELEASE"
           # The prebuilt Pi Web of that release fits only while the pins and the Pi Web patch are the same.
-          if [ -n "$PIWEB_ART" ] && git diff --quiet "$PIWEB_RELEASE" HEAD -- lib/pins.sh rootfs/pi-web; then
+          # Its receipt names the native VERSION too, so a new VERSION builds Pi Web from source (about 15 minutes).
+          if [ -n "$PIWEB_ART" ] && git diff --quiet "$PIWEB_RELEASE" HEAD -- VERSION lib/pins.sh rootfs/pi-web candidate-packages; then
             export PI_AGENT_PIWEB_ARTIFACT="$PIWEB_ART"; echo "Pi Web: prebuilt $PIWEB_ART" | tee -a "$E/kit-source.txt"
           else echo "Pi Web: built from source" | tee -a "$E/kit-source.txt"; fi
           ./install.sh 2>&1 | tee "$E/installer.log"
@@ -178,6 +184,23 @@ jobs:
           $lines -join "`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
           if ($p.ExitCode -ne 0 -or -not $r.ok) { throw "tray self-test failed (exit $($p.ExitCode))" }
 
+      - name: Tray --screenshots (the menu and the dialogs as drawn on the runner's desktop, zh-Hant and en)
+        shell: pwsh
+        run: |
+          . harness/.github/windows-tray/lib.ps1
+          Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          $env:PI_AGENT_TRAY_DATA = 'C:\e2e\tray-screens'
+          foreach ($lang in @('zh-Hant', 'en')) {
+            $env:PI_AGENT_TRAY_LANG = $lang
+            $p = Start-Process -FilePath $Tray -ArgumentList '--distro', $Distro, '--user', 'piuser', '--screenshots', "$E\screens" -PassThru
+            $null = $p.Handle
+            if (-not $p.WaitForExit(600000)) { Stop-Process -Id $p.Id -Force; throw "screenshots ($lang) did not end" }
+            "screenshots $lang exit $($p.ExitCode)"
+            if ($p.ExitCode -ne 0) { Get-Content C:\e2e\tray-screens\tray.log -Tail 20; throw "screenshots ($lang) failed" }
+          }
+          Copy-Item C:\e2e\tray-screens\tray.log "$E\tray-screens.log" -ErrorAction SilentlyContinue
+          Get-ChildItem "$E\screens" | Select-Object Name, Length | Format-Table -AutoSize
+
       - name: 'Keepalive control: without the tray, WSL stops the distribution'
         shell: pwsh
         run: |
@@ -202,6 +225,7 @@ jobs:
           $idle = [int](Get-Content C:\e2e\idle-stop-seconds.txt)
           $env:PI_AGENT_TRAY_DATA = 'C:\e2e\tray-data'
           $env:PI_AGENT_TRAY_LANG = 'zh-Hant'
+          Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           $t = Start-Process -FilePath $Tray -ArgumentList '--distro', $Distro, '--user', 'piuser' -PassThru
           Set-Content -Path C:\e2e\tray.pid -Value $t.Id
           Add-Timeline "tray: started pid $($t.Id) (distro was $(Get-DistroState))"
@@ -211,9 +235,13 @@ jobs:
           if (-not $st -or -not $st.reachable) { throw "the tray did not report Pi Web reachable within 240 s" }
           Add-Timeline "tray: Pi Web answers at $($st.url); keepalive wsl.exe $($st.keepalivePid) in job $($st.keepaliveInJob); distro $(Get-DistroState)"
           if (-not $st.keepaliveInJob) { throw "the keepalive is not in the tray's job" }
-          Start-Sleep -Seconds 8
-          Get-BrowserWith ([uri]$st.url).Port | Format-List | Out-File -Encoding utf8 "$E\tray-start-browser-processes.txt"
+          $port = ([uri]$st.url).Port
+          $seen = @(); for ($i = 0; $i -lt 20 -and $seen.Count -eq 0; $i++) { Start-Sleep -Seconds 1; $seen = Get-BrowserWith $port }
+          $seen | Format-List | Out-File -Encoding utf8 "$E\tray-start-browser-processes.txt"
+          Add-Timeline "tray: the Windows default browser opened $($st.url): $($seen.Count) process(es) $(($seen | ForEach-Object { $_.Name + ' ' + $_.ProcessId }) -join ', ')"
+          Start-Sleep -Seconds 6
           [void](Save-Screen "$E\11-tray-started.png")
+          if ($seen.Count -eq 0) { throw "starting the tray did not open Pi Web in the Windows browser" }
           $hold = [Math]::Max(2 * $idle + 30, 150)
           $t0 = Get-Date; $bad = 0
           while (((Get-Date) - $t0).TotalSeconds -lt $hold) {
@@ -224,13 +252,19 @@ jobs:
           }
           Add-Timeline "tray holds: $hold s checked (idle stop without the tray was $idle s); bad samples $bad"
           if ($bad -gt 0) { throw "the distribution or Pi Web went down while the tray ran" }
+          Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
           $second = Start-Process -FilePath $Tray -PassThru
           $null = $second.Handle
           $ended = $second.WaitForExit(30000)
           Add-Timeline "second tray pid $($second.Id): ended $ended, exit $(if ($ended) { $second.ExitCode } else { '-' }); first tray alive $(Test-Alive $t.Id)"
           if (-not $ended -or $second.ExitCode -ne 0 -or -not (Test-Alive $t.Id)) { throw "a second tray did not just open the page and exit" }
-          Start-Sleep -Seconds 5
-          Get-BrowserWith ([uri]$st.url).Port | Format-List | Out-File -Encoding utf8 "$E\second-tray-browser-processes.txt"
+          $seen = @(); for ($i = 0; $i -lt 20 -and $seen.Count -eq 0; $i++) { Start-Sleep -Seconds 1; $seen = Get-BrowserWith $port }
+          $seen | Format-List | Out-File -Encoding utf8 "$E\second-tray-browser-processes.txt"
+          Add-Timeline "second tray: the Windows browser opened Pi Web: $($seen.Count) process(es)"
+          Start-Sleep -Seconds 4
+          [void](Save-Screen "$E\12-second-tray-opened-page.png")
+          if ($seen.Count -eq 0) { throw "a second tray did not open Pi Web in the Windows browser" }
           "PIWEB_URL=$($st.url)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
 
       - name: Mock model inside WSL (held by the tray now)

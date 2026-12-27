@@ -268,6 +268,9 @@ namespace PiAgentTray
         public int Starts { get; private set; }
         public bool JobOk { get; private set; }
 
+        /// Called after each start of the keepalive (the tray rewrites its state file).
+        public Action Started;
+
         public KeepAlive(Kit kit, Action<string> log)
         {
             this.kit = kit;
@@ -360,6 +363,8 @@ namespace PiAgentTray
                 Starts++;
                 log("[keepalive] wsl.exe pid " + process.Id + " holds " + kit.Distro + " (start " + Starts + ")");
             }
+            var started = Started;
+            if (started != null) started();
         }
 
         /// As keepalive.ps1: wait 5 s before starting it again, doubling up to 60 s while it keeps ending within 10 s.

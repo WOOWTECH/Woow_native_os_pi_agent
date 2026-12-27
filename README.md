@@ -20,7 +20,27 @@ acceptance require separate host evidence.
 | **Linux** (Ubuntu/Debian; dnf-based best-effort) | ✅ installed + running + browser-verified · 24/24 smoke |
 | **macOS** (arm64, 26.4 verified) | ✅ installed + running under launchd · 24/24 smoke · see [`docs/MACOS.md`](docs/MACOS.md) |
 | **macOS** (Intel x86_64, 13.7 + 15.4 verified) | ✅ installs end to end with no compiler, Omnigent dependencies complete · since v0.2.5 · see [`docs/MACOS.md`](docs/MACOS.md#intel-macs-x86_64) |
-| **Windows (WSL2)** | ⏳ reuses the Linux path |
+| **Windows (WSL2)** | ⏳ reuses the Linux path; since 0.2.28 the **Pi Agent Tray.exe** tray for the Windows side · see [`docs/WSL2.md`](docs/WSL2.md) |
+
+**0.2.28 adds the Windows tray for Pi Agent on WSL2** (and, in a separate pull
+request of the same release, the macOS menu-bar app). `Pi Agent Tray.exe` keeps
+the WSL distribution running while it runs (WSL otherwise stops it seconds
+after the last Windows program that uses it ends, and Pi Web with it), opens Pi
+Web in the Windows browser at `http://localhost:<port>`, and drives the kit's
+own service inside WSL through `pi-agent`: restart, stop and start, the port,
+the update check (it opens the release page; it never downloads or installs),
+Start at Login for the tray, and access from other devices shown as not
+available on WSL2. It is forked from upstream Pi Web's Windows app (MIT), but
+runs no Pi Web of its own. Nothing changes inside the Linux install: Pi Web
+0.25.0, the plugins, the AI 帳號 patch and the desktop controls are those of
+0.2.27. See [`docs/WSL2.md`](docs/WSL2.md) and the
+[release notes](docs/RELEASE-PREPARATION.md#0228).
+
+白話摘要（0.2.28 Windows 托盤）：
+
+- 新增 Windows 的「Pi Agent 托盤」：開著它，WSL 裡的 Linux 和 Pi Web 就會一直開著；結束托盤後 Linux 會自己停。
+- 托盤可以打開 Pi Web、重新啟動／停止／啟動、換連接埠、檢查更新（只開版本頁面，不會自己下載）、設定登入時啟動托盤；WSL2 上不提供其他裝置連線。
+- WSL 裡的 Pi Agent 本身沒有改；說明在 `docs/WSL2.md`。
 
 **0.2.27 removes the warning that Pi Web showed in every new conversation**:
 "Host-provided extension packages must be declared in peerDependencies with a

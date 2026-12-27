@@ -1,5 +1,61 @@
 # Native release preparation
 
+## 0.2.28
+
+Changes from 0.2.27: the Windows tray for Pi Agent on WSL2 (this part, pull request "Windows tray") and the macOS
+menu-bar app (a separate pull request of the same release; each describes its own part, and they ship together as
+0.2.28). Stages 5 and 3 of the plan for upstream Pi Web's desktop features. AI agents wrote it and AI agents checked it;
+no person has read it. Nothing that `install.sh` installs changes apart from `VERSION`: Pi Web 0.25.0 (`167d493f`), the
+combined adapter `56e35da1...`, the AI 帳號 patch `d798b730...`, the plugins (Omnigent `0.3.51-antigravity.0`, Agent
+Connect `0.1.34-antigravity.0`), the shared runtime, the desktop controls, Omnigent 0.23.0 and Node 22.23.4 are those of
+0.2.27.
+
+- **`windows/tray/` (new): `Pi Agent Tray.exe`**, C# 7.3 for .NET Framework 4.8 (in Windows 10 1903+ and 11; one exe,
+  nothing to install; .NET 8 would need a runtime or a large self-contained build, and its support ended in November
+  2026). Forked from upstream Pi Web's `packaging/windows/launcher` at v0.25.0 (`167d493`, MIT, notice in
+  `windows/tray/THIRD_PARTY_NOTICES.md`) into a controller of the kit's service: it runs no Pi Web and replaces nothing.
+  - Keepalive: one `wsl.exe -d <distro> --exec /usr/bin/sleep infinity` in a kill-on-close Job Object that only the tray
+    holds, started again with a back-off (5 s, doubling to 60 s) when it ends; it also takes the
+    `Local\PiAgentWslKeepalive-<distro>` mutex of the WSL2 preview line's `keepalive.ps1`.
+  - Every action through the kit's own command inside WSL (`wsl.exe -d <distro> [-u <user>] --exec /bin/sh -c ...
+    pi-agent <args>`, with the user's systemd bus exported): `url`, `start`, `stop`, `restart`, `port <N> --restart`
+    (after a Windows-side check that the port is free and not reserved), `remote status` (the menu item explains why
+    access from other devices is not available on WSL2; it is never a switch), `update-check --json` (the release page;
+    nothing is downloaded), and the journal for Show Pi Web Log.
+  - Open Pi Web at `http://localhost:<port>` (`http://127.0.0.1:<port>` only when localhost does not answer), one tray
+    per user (a second start opens the page), Start at Login in `HKCU\...\Run` with Task Manager's StartupApproved,
+    English and Traditional Chinese (Taiwan), `--distro` / `--user` (saved), `--selftest` and `--screenshots` for CI.
+  - Removed from upstream's app: the bundled Node and Pi Web, owning the server process, the DPAPI remote-access
+    password and the network switch, the download of upstream's zip.
+- **`.github/workflows/windows-tray.yml` (new)**: builds the exe on `windows-latest` (target framework read back) and
+  drives it on `windows-2025` with WSL 2 Ubuntu 24.04 against this commit's kit installed inside WSL: the self-test of
+  every action, pictures of the menu and dialogs, the keepalive (control without the tray, held with it, back after
+  `wsl --shutdown`, released when the tray is killed), a second tray, and two new chats from a Windows browser at the
+  tray's address with no dependency warning (`.github/e2e-newchat/*.mjs`, copied unchanged from the draft acceptance
+  pull request #41). See [TESTING.md](TESTING.md#0228).
+- **`docs/WSL2.md` (new)**: installing on WSL2 with systemd and linger, the tray, the keepalive, recovery after
+  `wsl --shutdown` and a Windows restart, OAuth callbacks on localhost for the Claude Code and Codex logins, access
+  from other devices, updating and removing.
+- **Installer inputs**: 70, as for 0.2.27; only the row of `VERSION` moves.
+- **Upgrade from 0.2.27**: inside WSL nothing is needed beyond `VERSION` (rerunning `install.sh` from the 0.2.28 checkout
+  with the 0.2.28 Pi Web artifact keeps everything else); on Windows, put `Pi Agent Tray.exe` in a folder you keep and
+  start it. **Way back**: quit the tray, turn off its Start at Login and delete the exe; Pi Agent inside WSL is not
+  touched.
+
+### Before tagging 0.2.28
+
+- The repository owner's acceptance sentence for 0.2.28 must be in
+  [the review record](OWNED-DRAFT-AUTHORITY-REVIEW.md), with the classification
+  `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and the review files frozen again, after both pull requests of 0.2.28 are on
+  one head (the second to merge rebases on the first and recomputes the pin chain). Keep the existing review and CI
+  requirements. The tag must have the same tree as the reviewed and tested pull request head.
+- Decide how the tray is published: `release.yml` does not build or attach `Pi Agent Tray.exe` yet. Either attach the
+  unsigned exe built by `windows-tray.yml` (SmartScreen warns), or sign it first with the existing Windows signing flow
+  (eSigner, `WOOW TECH CO., LTD.`) and attach the signed one.
+- The release workflow builds the three Pi Web artifacts again for 0.2.28 (receipts naming 0.2.28).
+- A real Windows 10 or 11 PC: the tray icon and menu clicked by a person, SmartScreen, Start at Login across a sign-in
+  and a restart, sleep and resume, and a Claude Code or Codex login through the localhost callback.
+
 ## 0.2.27
 
 Changes from 0.2.26: the two bundled plugins are replaced so that Pi Web no longer shows, in every new conversation, the

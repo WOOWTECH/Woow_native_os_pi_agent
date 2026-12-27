@@ -14,7 +14,8 @@
 // side check, Start at Login in the Run key (with StartupApproved), the daily update check with a red dot, the dialogs.
 //
 // Arguments: --distro NAME and --user NAME (saved for the next starts), --login (from the Run key: opens no page),
-// --selftest REPORT.json [--selftest-port N] (exercise every action without dialogs, write a report, quit; CI).
+// --selftest REPORT.json [--selftest-port N] (exercise every action without dialogs, write a report, quit; CI),
+// --screenshots DIR (draw the menu and the dialogs on the desktop, save pictures of them, quit; CI).
 
 using System;
 using System.Collections.Generic;
@@ -37,6 +38,7 @@ namespace PiAgentTray
         public string User;
         public string SelfTest;
         public string SelfTestPort = "30142";
+        public string Screenshots;
         public readonly List<string> Unknown = new List<string>();
 
         public static Options Parse(string[] args)
@@ -51,6 +53,7 @@ namespace PiAgentTray
                 else if (a == "--user") o.User = value();
                 else if (a == "--selftest") o.SelfTest = value();
                 else if (a == "--selftest-port") o.SelfTestPort = value();
+                else if (a == "--screenshots") o.Screenshots = value();
                 else o.Unknown.Add(a);
             }
             return o;
@@ -68,6 +71,7 @@ namespace PiAgentTray
             var app = new TrayApp(options);
             if (!app.Start()) return app.ExitCode;
             if (options.SelfTest != null) return new SelfTest(app, options).Run();
+            if (options.Screenshots != null) return new Screens(app, options.Screenshots).Run();
             Application.Run(app);
             return app.ExitCode;
         }
@@ -90,6 +94,7 @@ namespace PiAgentTray
         readonly Options options;
         readonly Control ui = new Control();
         readonly object gate = new object();
+        readonly object stateGate = new object();
         Mutex single;
         Mutex keepaliveMutex;
         StreamWriter log;
@@ -109,7 +114,8 @@ namespace PiAgentTray
         public bool Reachable { get; private set; }
         public string LastProblem { get; private set; }
         public ToolStripMenuItem RemoteItem { get { return remoteItem; } }
-        bool Quiet { get { return options.SelfTest != null; } }
+        bool Quiet { get { return options.SelfTest != null || options.Screenshots != null; } }
+        public ContextMenuStrip Menu { get { return tray == null ? null : tray.ContextMenuStrip; } }
 
         public static string Version
         {
@@ -167,6 +173,7 @@ namespace PiAgentTray
             keepaliveMutex = new Mutex(true, @"Local\PiAgentWslKeepalive-" + distro.Name, out created);
             if (!created) Log("[tray] a keepalive.ps1 of the WSL2 preview installer holds the distribution too; both are harmless");
             KeepAlive = new KeepAlive(Kit, Log);
+            KeepAlive.Started = WriteState;
             KeepAlive.Start();
             if (!Quiet) LoginItem.Refresh();
 
@@ -229,8 +236,11 @@ namespace PiAgentTray
             sb.Append("  \"jobOk\": ").Append(Json.Bool(KeepAlive != null && KeepAlive.JobOk)).Append(",\n");
             sb.Append("  \"problem\": ").Append(Json.Str(LastProblem)).Append(",\n");
             sb.Append("  \"updated\": ").Append(Json.Str(DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture))).Append("\n}\n");
-            try { Json.WriteAtomic(StatePath, sb.ToString()); }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Log("[tray] state file: " + e.Message); }
+            lock (stateGate)
+            {
+                try { Json.WriteAtomic(StatePath, sb.ToString()); }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Log("[tray] state file: " + e.Message); }
+            }
         }
 
         static string UrlOfRunningTray()

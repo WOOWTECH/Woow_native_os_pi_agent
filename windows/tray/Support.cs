@@ -165,21 +165,25 @@ namespace PiAgentTray
     /// distribution's localhost to Windows' localhost (NAT mode's localhostForwarding, or mirrored networking).
     static class Probe
     {
-        /// The address that answers, http://localhost:PORT or else http://127.0.0.1:PORT, or null.
+        /// The address that answers, or null: http://localhost:PORT, the address the tray opens, as soon as it answers;
+        /// http://127.0.0.1:PORT only when it alone has answered for 10 s (localhost can resolve to ::1 first, which WSL
+        /// may forward a moment later than 127.0.0.1), so the page does not flip between two origins (cookies, theme).
         public static string Find(string port, int timeoutMs)
         {
             var until = DateTime.UtcNow.AddMilliseconds(timeoutMs);
-            do
+            DateTime? loopbackSince = null;
+            while (true)
             {
-                foreach (var host in new[] { "localhost", "127.0.0.1" })
+                if (Answers("http://localhost:" + port)) return "http://localhost:" + port;
+                if (Answers("http://127.0.0.1:" + port))
                 {
-                    var url = "http://" + host + ":" + port;
-                    if (Answers(url)) return url;
+                    if (loopbackSince == null) loopbackSince = DateTime.UtcNow;
+                    if ((DateTime.UtcNow - loopbackSince.Value).TotalSeconds >= 10 || DateTime.UtcNow >= until) return "http://127.0.0.1:" + port;
                 }
-                if (DateTime.UtcNow >= until) break;
+                else loopbackSince = null;
+                if (DateTime.UtcNow >= until) return null;
                 System.Threading.Thread.Sleep(1000);
-            } while (DateTime.UtcNow < until);
-            return null;
+            }
         }
 
         /// Any HTTP answer from Pi Web's /api/home (200, or a redirect to /login or 401 behind a password) counts.
@@ -210,14 +214,18 @@ namespace PiAgentTray
     {
         public static int Show(string title, string text, params string[] buttons)
         {
-            using (var form = NewForm())
-            {
-                var layout = NewLayout(form, title, text);
-                var result = buttons.Length - 1;
-                AddButtons(form, layout, buttons, index => result = index);
-                form.ShowDialog();
-                return result;
-            }
+            var result = buttons.Length - 1;
+            using (var form = Build(title, text, buttons, index => result = index)) form.ShowDialog();
+            return result;
+        }
+
+        /// The dialog of Show, not shown yet (the screenshots draw it without waiting for a click).
+        public static Form Build(string title, string text, string[] buttons, Action<int> chosen)
+        {
+            var form = NewForm();
+            var layout = NewLayout(form, title, text);
+            AddButtons(form, layout, buttons, chosen);
+            return form;
         }
 
         public static Form NewForm()
@@ -293,21 +301,28 @@ namespace PiAgentTray
     /// A port that is free on the Windows side, or the current one unchanged (upstream's PortDialog).
     static class PortDialog
     {
+        public static Form Build(string title, string detail, string button, string text, string problem, Action<int> chosen, out TextBox box)
+        {
+            var form = Dialog.NewForm();
+            var layout = Dialog.NewLayout(form, title, detail);
+            if (problem != null) Dialog.AddProblem(layout, problem);
+            box = new TextBox { Text = text, Width = 300, Margin = new Padding(0, 12, 0, 0) };
+            layout.Controls.Add(box);
+            Dialog.AddButtons(form, layout, new[] { button, L.T("button.cancel") }, chosen);
+            form.ActiveControl = box;
+            return form;
+        }
+
         public static string Ask(string title, string detail, string button, string initial, string current)
         {
             var text = initial;
             string problem = null;
             while (true)
             {
-                using (var form = Dialog.NewForm())
+                var ok = false;
+                TextBox box;
+                using (var form = Build(title, detail, button, text, problem, index => ok = index == 0, out box))
                 {
-                    var layout = Dialog.NewLayout(form, title, detail);
-                    if (problem != null) Dialog.AddProblem(layout, problem);
-                    var box = new TextBox { Text = text, Width = 300, Margin = new Padding(0, 12, 0, 0) };
-                    layout.Controls.Add(box);
-                    var ok = false;
-                    Dialog.AddButtons(form, layout, new[] { button, L.T("button.cancel") }, index => ok = index == 0);
-                    form.ActiveControl = box;
                     form.ShowDialog();
                     if (!ok) return null;
                     text = box.Text.Trim();
