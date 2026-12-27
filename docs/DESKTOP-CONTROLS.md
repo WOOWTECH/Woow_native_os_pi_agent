@@ -6,7 +6,7 @@ That app cannot be used with Pi Agent as it is: it brings its own, unpatched Pi 
 AI 帳號), keeps its data in `~/.pi/agent`, runs the server itself next to the kit's systemd or launchd service, uses the
 same port 30141, and replaces itself with upstream's next release. Pi Agent 0.2.26 brings the same controls to the kit's
 own service as `pi-agent` commands, on macOS, Ubuntu and WSL2, and an applications-menu entry on Ubuntu desktops. The
-Mac menu-bar app and the Windows tray come in later releases and will call these commands.
+Mac menu bar app of 0.2.28 (docs/MACOS-MENU-BAR-APP.md) calls these commands; the Windows tray comes with it.
 
 ## 白話說明（繁體中文）
 
@@ -168,5 +168,5 @@ its password with everything else.
 
 ## Not in this release
 
-The Mac menu-bar app, the Windows tray, access from other devices on WSL2, importing the login shell's environment, the
+The Mac menu bar app and the Windows tray (0.2.28; docs/MACOS-MENU-BAR-APP.md), access from other devices on WSL2, importing the login shell's environment, the
 upstream app's bundled Node and slimmed tree, and its self-updater (see the plan's table of upstream's desktop features).

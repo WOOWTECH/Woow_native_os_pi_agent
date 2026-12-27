@@ -1,5 +1,17 @@
 # Testing / QA
 
+## 0.2.28: macOS menu bar app (Pi Agent.app)
+
+The app needs macOS: it is built and run only on GitHub's macOS runners (job "Menu bar app" of `macos-installer.yml`,
+macos-15 arm64 and macos-15-intel x64), from the pull request head. On the Linux integrator host only the source checks
+of `tests/macos-tray.sh` and the suites below run (a container on a shared machine, every suite under a memory, time,
+process and file-size guard).
+
+| What | Result |
+|---|---|
+| `bash tests/macos-tray.sh` on Linux (source checks only: the strings tables have exactly the keys of the sources, Taiwan terms, no updater or server code of upstream's app, the MIT notice, no PlistBuddy/launchctl/settings writes) | 7 passed, the app part skipped (needs macOS) |
+| CI "Menu bar app" / arm64 and x64 | see the pull request: `tests/macos-tray.sh` with the app against a stand-in install, then `tests/macos-tray-live.sh` against a real install of the checkout, then two new chats in Pi Web (`.github/e2e-newchat`) |
+
 ## 0.2.27: Agent Connect 0.1.34-antigravity.0 and Omnigent plugin 0.3.51-antigravity.0 (no dependency warning in Pi Web)
 
 On one Linux x64 host (a container on a shared machine: Node 22, `umask 022`, a temporary `HOME` and `TMPDIR`, no

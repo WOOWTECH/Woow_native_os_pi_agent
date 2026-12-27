@@ -1,0 +1,163 @@
+#!/bin/bash
+# Pi Agent.app against a real install of this checkout (CI job "Menu bar app", macos-installer.yml).
+#
+#   INSTALL=… ACCOUNT=… SCRATCH=… LABEL=… EVID=… APP="/Applications/Pi Agent.app" tests/macos-tray-live.sh
+#
+# The install is the one tests/macos-installer.mjs kept (scoped HOME, its own launchd label, ephemeral job), started
+# again under launchd. The app's --selftest chooses every menu item; a wrapper named by PI_AGENT_TRAY_CLI writes
+# down each command the app runs, outside the app. While access from other devices is on (and after it is off), this
+# script checks Pi Web from the network side with curl. Then: Quit left Pi Web running; the menu in Chinese; the app
+# opened from /Applications by LaunchServices finds the install, opens Pi Web when opened again, and a second copy
+# leaves. Results in $EVID/tray-live.json; exit 1 when a required check fails.
+set -u
+: "${INSTALL:?}" "${ACCOUNT:?}" "${SCRATCH:?}" "${LABEL:?}" "${EVID:?}" "${APP:?}"
+BIN="$APP/Contents/MacOS/PiAgent"
+mkdir -p "$EVID"
+RESULTS="$EVID/tray-live.ndjson"; : > "$RESULTS"
+pass=0; fail=0
+record() {   # record REQUIRED(1|0) NAME OK(0|1) DETAIL
+  local status=PASS
+  if [ "$3" != 0 ]; then status=$([ "$1" = 1 ] && echo FAIL || echo INFO); fi
+  printf '  %s  %s%s\n' "$status" "$2" "${4:+  ($4)}"
+  /usr/bin/python3 -c 'import json,sys; print(json.dumps({"check":sys.argv[1],"ok":sys.argv[2]=="0","required":sys.argv[3]=="1","detail":sys.argv[4]}))' \
+    "$2" "$3" "$1" "${4:-}" >> "$RESULTS"
+  if [ "$3" = 0 ]; then pass=$((pass + 1)); elif [ "$1" = 1 ]; then fail=$((fail + 1)); fi
+}
+
+# The wrapper that writes down the app's commands (arguments only; the password comes on stdin and is not read here).
+WRAP="$SCRATCH/trace-pi-agent"
+cat > "$WRAP" <<'W'
+#!/bin/bash
+printf '%s\n' "$*" >> "$PI_AGENT_TRAY_TRACE"
+exec "$PI_AGENT_HOME/bin/pi-agent" "$@"
+W
+chmod 755 "$WRAP"
+PWFILE="$SCRATCH/tray-password"
+( umask 077; printf 'tray-%s\n' "$(openssl rand -hex 12)" > "$PWFILE" )
+PW="$(head -n 1 "$PWFILE")"
+OLD_PORT="$(env -i HOME="$ACCOUNT" PATH=/usr/bin:/bin PI_AGENT_HOME="$INSTALL" "$INSTALL/bin/pi-agent" url | sed 's/.*://')"
+NEW_PORT="$("$INSTALL/node/bin/node" -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
+echo "port $OLD_PORT -> $NEW_PORT"
+
+app_env() {
+  env -i HOME="$ACCOUNT" PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="$SCRATCH/tmp" LANG=en_US.UTF-8 USER="$(id -un)" \
+    PI_AGENT_HOME="$INSTALL" PI_AGENT_LAUNCHD_LABEL="$LABEL" PI_AGENT_LAUNCHD_EPHEMERAL=1 "$@"
+}
+
+# --- the network side of access from other devices -----------------------------------------------------------------
+HS="$SCRATCH/handshake"; mkdir -p "$HS"
+lan_ips() { ifconfig 2>/dev/null | awk '/inet /{print $2}' | grep -v '^127\.' | awk '!seen[$0]++'; }
+network_check() {   # network_check NAME PORT -> HS/NAME.done
+  local name="$1" port="$2" ip page api authed ok=true detail=""
+  for ip in $(lan_ips); do
+    page="$(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}' "http://$ip:$port/" 2>/dev/null)"
+    api="$(curl -s -o /dev/null -m 10 -w '%{http_code}' "http://$ip:$port/api/home" 2>/dev/null)"
+    authed="$(printf 'user = "pi:%s"\n' "$PW" | curl -s -o /dev/null -m 10 -w '%{http_code}' -K - "http://$ip:$port/api/home" 2>/dev/null)"
+    detail="$detail $ip: / $page, /api/home $api, with the password $authed;"
+    if [ "$name" = remote-on ]; then
+      case "$page" in 307*/login*) ;; *) ok=false ;; esac
+      [ "$api" = 401 ] || ok=false
+      [ "$authed" = 200 ] || ok=false
+    else
+      [ "${page%% *}" = 000 ] && [ "$api" = 000 ] || ok=false
+    fi
+  done
+  [ -n "$detail" ] || { ok=false; detail="no network address on this runner"; }
+  /usr/bin/python3 -c 'import json,sys; print(json.dumps({"ok":sys.argv[1]=="true","detail":sys.argv[2].strip()}))' "$ok" "$detail" > "$HS/$name.done.tmp"
+  mv "$HS/$name.done.tmp" "$HS/$name.done"
+  echo "network side, $name: ok=$ok;$detail"
+}
+watch_handshakes() {
+  local n
+  while :; do
+    for n in remote-on remote-off; do
+      if [ -f "$HS/$n.ready" ] && [ ! -f "$HS/$n.done" ]; then
+        network_check "$n" "$(sed -n 's/.*"port":"\([0-9]*\)".*/\1/p' "$HS/$n.ready")"
+      fi
+    done
+    [ -f "$HS/remote-off.done" ] && return 0
+    sleep 0.5
+  done
+}
+
+# --- 1. every menu item through --selftest --------------------------------------------------------------------------
+watch_handshakes > "$EVID/network-side.log" 2>&1 &
+watcher=$!
+TRACE="$EVID/tray-trace.txt"; : > "$TRACE"
+app_env PI_AGENT_TRAY_CLI="$WRAP" PI_AGENT_TRAY_TRACE="$TRACE" PI_AGENT_TRAY_TEST_PORT="$NEW_PORT" \
+  PI_AGENT_TRAY_TEST_PASSWORD_FILE="$PWFILE" PI_AGENT_TRAY_TEST_HTTP=1 PI_AGENT_TRAY_TEST_SHOTS="$EVID" \
+  PI_AGENT_TRAY_TEST_HANDSHAKE="$HS" PI_AGENT_TRAY_TEST_WAIT_S=120 \
+  "$BIN" --selftest "$EVID/selftest.json" > "$EVID/selftest-stderr.log" 2>&1 &
+app=$!
+i=0; while kill -0 "$app" 2>/dev/null && [ "$i" -lt 1500 ]; do sleep 1; i=$((i + 1)); done
+if kill -0 "$app" 2>/dev/null; then kill -9 "$app"; rc=124; else wait "$app"; rc=$?; fi
+kill "$watcher" 2>/dev/null; wait "$watcher" 2>/dev/null
+cat "$EVID/selftest-stderr.log"
+record 1 "the selftest ran to Quit (exit 0, report written)" "$([ "$rc" = 0 ] && [ -f "$EVID/selftest.json" ]; echo $?)" "exit $rc"
+got="$(grep -vxE 'url|status' "$TRACE")"
+want="$(printf '%s\n' 'open' "port $NEW_PORT --restart" 'open' 'restart' 'remote password --stdin' 'remote on --restart' 'remote off --restart' 'update-check --json')"
+record 1 "the commands the menu items ran, written down outside the app, in order" "$([ "$got" = "$want" ]; echo $?)" "$(printf '%s' "$got" | tr '\n' ',')"
+/usr/bin/python3 - "$EVID/selftest.json" "$RESULTS" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+out = open(sys.argv[2], 'a')
+for c in d.get('checks', []):
+    soft = 'SMAppService' in c['check'] or 'unregisters' in c['check']
+    out.write(json.dumps({"check": "selftest: " + c['check'], "ok": c['ok'], "required": not soft, "detail": json.dumps(c.get('detail', ''))[:400]}) + "\n")
+    print('  %s  selftest: %s' % ('PASS' if c['ok'] else ('INFO' if soft else 'FAIL'), c['check']))
+sys.exit(0 if all(c['ok'] for c in d.get('checks', []) if not ('SMAppService' in c['check'] or 'unregisters' in c['check'])) and d.get('checks') else 1)
+PY
+record 1 "the selftest's own checks (Pi Web over 127.0.0.1, lsof, the menu, the network side)" "$?"
+record 1 "the password is in no argument, report, log or screenshot name" "$(! grep -rqF "$PW" "$EVID" "$TRACE"; echo $?)"
+record 1 "the password file is 0600" "$([ "$(stat -f %Lp "$INSTALL/remote-access-password")" = 600 ]; echo $?)" "$(stat -f %Lp "$INSTALL/remote-access-password")"
+record 1 "access from other devices is off again (no remote-access file)" "$([ ! -e "$INSTALL/remote-access" ]; echo $?)"
+code="$(curl -s -o /dev/null -m 10 -w '%{http_code}' "http://127.0.0.1:$NEW_PORT/api/home")"
+record 1 "Quit left Pi Web running: 127.0.0.1:$NEW_PORT/api/home answers 200 after the app ended" "$([ "$code" = 200 ]; echo $?)" "HTTP $code"
+record 1 "no copy of the app is left running" "$(! pgrep -f "$BIN" >/dev/null; echo $?)"
+record 1 "the saved port is $NEW_PORT and the plist has it" "$([ "$(cat "$INSTALL/pi-web-port")" = "$NEW_PORT" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:PI_WEB_PORT' "$ACCOUNT/Library/LaunchAgents/$LABEL.plist")" = "$NEW_PORT" ]; echo $?)"
+record 0 "Open Pi Web started the default browser (Safari)" "$(pgrep -x Safari >/dev/null; echo $?)"
+
+# --- 2. the menu in Chinese (macOS language zh-Hant) -----------------------------------------------------------------
+app_env "$BIN" --screenshot-menu "$EVID/04-menu-zh-Hant.png" -AppleLanguages '(zh-Hant)' > "$EVID/zh-shot.log" 2>&1 &
+p=$!; i=0; while kill -0 "$p" 2>/dev/null && [ "$i" -lt 60 ]; do sleep 1; i=$((i + 1)); done; kill -9 "$p" 2>/dev/null; wait "$p" 2>/dev/null
+app_env "$BIN" --snapshot "$EVID/menu-zh-Hant.json" -AppleLanguages '(zh-Hant)' > /dev/null 2>&1
+record 1 "the menu speaks Taiwan Chinese with macOS set to zh-Hant" "$(grep -q '允許其他裝置存取' "$EVID/menu-zh-Hant.json" 2>/dev/null; echo $?)" \
+  "$(/usr/bin/python3 -c 'import json,sys; print(" | ".join(i["title"] for i in json.load(open(sys.argv[1]))["menu"] if i.get("title")))' "$EVID/menu-zh-Hant.json" 2>/dev/null)"
+app_env "$BIN" --snapshot "$EVID/menu-en.json" > /dev/null 2>&1
+
+# --- 3. opened from /Applications by LaunchServices; opened again; a second copy -------------------------------------
+OTRACE="$EVID/tray-trace-open.txt"; : > "$OTRACE"
+if open --help 2>&1 | grep -q -- '--env'; then
+  open --env HOME="$ACCOUNT" --env PI_AGENT_HOME="$INSTALL" --env PI_AGENT_LAUNCHD_LABEL="$LABEL" \
+       --env PI_AGENT_LAUNCHD_EPHEMERAL=1 --env PI_AGENT_TRAY_CLI="$WRAP" --env PI_AGENT_TRAY_TRACE="$OTRACE" "$APP"
+  how="open --env"
+else
+  app_env PI_AGENT_TRAY_CLI="$WRAP" PI_AGENT_TRAY_TRACE="$OTRACE" "$BIN" > /dev/null 2>&1 &
+  how="the binary (this macOS open has no --env)"
+fi
+i=0; while ! pgrep -f "$BIN" >/dev/null && [ "$i" -lt 30 ]; do sleep 1; i=$((i + 1)); done
+sleep 4
+first="$(pgrep -f "$BIN" | head -n 1)"
+record 1 "opened with $how, the app runs and read the install (pi-agent url, status)" "$([ -n "$first" ] && grep -qx url "$OTRACE" && grep -qx status "$OTRACE"; echo $?)" "pid ${first:-none}; $(tr '\n' ',' < "$OTRACE")"
+open "$APP"; sleep 5
+record 1 "opened again from Finder's way (open), it opens Pi Web (applicationShouldHandleReopen -> pi-agent open)" "$(grep -qx open "$OTRACE"; echo $?)" "$(tr '\n' ',' < "$OTRACE")"
+before="$(grep -cx open "$OTRACE")"
+app_env "$BIN" > "$EVID/second-copy.log" 2>&1 &
+second=$!; i=0; while kill -0 "$second" 2>/dev/null && [ "$i" -lt 150 ]; do sleep 0.1; i=$((i + 1)); done
+sleep 3
+record 1 "a second copy leaves at once and the first keeps running (one instance)" "$(! kill -0 "$second" 2>/dev/null && kill -0 "$first" 2>/dev/null; echo $?)" "$(cat "$EVID/second-copy.log")"
+record 1 "the first copy opened Pi Web when the second one asked" "$([ "$(grep -cx open "$OTRACE")" -gt "$before" ]; echo $?)"
+kill "$second" 2>/dev/null
+kill "$first" 2>/dev/null; sleep 2
+code="$(curl -s -o /dev/null -m 10 -w '%{http_code}' "http://127.0.0.1:$NEW_PORT/api/home")"
+record 1 "Pi Web still answers after that copy ended too" "$([ "$code" = 200 ]; echo $?)" "HTTP $code"
+echo "PIWEB_URL=http://127.0.0.1:$NEW_PORT" > "$EVID/piweb-url.env"
+
+/usr/bin/python3 -c '
+import json, sys
+rows = [json.loads(l) for l in open(sys.argv[1])]
+json.dump({"pass": all(r["ok"] for r in rows if r["required"]), "checks": rows}, open(sys.argv[2], "w"), indent=2)' "$RESULTS" "$EVID/tray-live.json"
+rm -f "$PWFILE"
+echo
+printf 'Pi Agent.app against a real install: %s passed, %s failed\n' "$pass" "$fail"
+[ "$fail" = 0 ]

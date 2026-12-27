@@ -351,10 +351,11 @@ cmd_desktop() {
 
 # ---------------------------------------------------------------------------------------------------- autostart ---
 # Whether Pi Web starts by itself: the systemd --user unit enabled (with linger, at boot; without, at login). It never
-# opens a browser at login. On a Mac the launchd agent has RunAtLoad; its switch comes with the menu-bar app.
+# opens a browser at login. On a Mac the launchd agent has RunAtLoad; the menu bar app (Pi Agent.app, 0.2.28) has a
+# switch for opening itself at login, not one for Pi Web.
 cmd_autostart() {
   local sub="${1:-status}" en linger
-  if is_mac; then err "on macOS the launchd agent starts Pi Web at login; a switch for it comes with the menu-bar app (a later release)"; exit 1; fi
+  if is_mac; then err "on macOS the launchd agent starts Pi Web at login (RunAtLoad); the menu bar app /Applications/Pi Agent.app has \"Open This Menu at Login\" for itself"; exit 1; fi
   command -v systemctl >/dev/null 2>&1 || { err "no systemctl: Pi Web has no service here to start by itself (pi-agent start runs it by hand)"; exit 1; }
   linger="$(loginctl show-user "$(id -un)" -p Linger 2>/dev/null | sed -n 's/^Linger=//p' || true)"
   case "$sub" in
