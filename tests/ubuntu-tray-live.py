@@ -298,7 +298,7 @@ class Item:
 
     def props(self):
         return {k: prop(self.name, self.path, "org.kde.StatusNotifierItem", k)
-                for k in ("Id", "Category", "Status", "Title", "IconName", "AttentionIconName", "Menu")}
+                for k in ("Id", "Category", "Status", "Title", "IconName", "IconThemePath", "AttentionIconName", "Menu")}
 
     def layout(self):
         dcall(self.name, self.menu, "com.canonical.dbusmenu", "AboutToShow", GLib.Variant("(i)", (0,)))
@@ -469,10 +469,11 @@ def phase_menu():
         if not t.item.menu:
             return t
         REPORT["item"] = t.item.props()
-        check("...Id pi-agent-tray, category ApplicationStatus, status Active, the install's icon by absolute path",
-              REPORT["item"]["Id"] == "pi-agent-tray" and REPORT["item"]["Category"] == "ApplicationStatus"
-              and REPORT["item"]["Status"] == "Active"
-              and REPORT["item"]["IconName"] == os.path.join(PA, "share", "pi-agent", "pi-agent-tray.svg"), REPORT["item"])
+        check("...Id pi-agent-tray, category ApplicationStatus, status Active, our icon in the install's icon folder, "
+              "no attention icon", REPORT["item"]["Id"] == "pi-agent-tray"
+              and REPORT["item"]["Category"] == "ApplicationStatus" and REPORT["item"]["Status"] == "Active"
+              and REPORT["item"]["IconName"] == "pi-agent-tray" and not REPORT["item"]["AttentionIconName"]
+              and REPORT["item"]["IconThemePath"] == os.path.join(PA, "share", "pi-agent"), REPORT["item"])
         layout = t.item.layout()
         REPORT["layoutInitial"] = layout
         labels = [i["label"] for i in layout if i["type"] != "separator" and i["visible"]]

@@ -64,7 +64,9 @@ for _ in $(seq 1 60); do
        --method org.freedesktop.DBus.NameHasOwner org.kde.StatusNotifierWatcher 2>/dev/null | grep -q true; then watcher=yes; break; fi
   sleep 1
 done
-{ echo "panel plugin: $PANEL"; xfce4-panel --version 2>/dev/null | head -1; echo "StatusNotifierWatcher: ${watcher:-missing}"; } | tee "$EVID/host.txt"
+{ echo "panel plugin: $PANEL"; xfce4-panel --version 2>/dev/null | head -1; echo "StatusNotifierWatcher: ${watcher:-missing}"
+  q="$(ls /usr/lib/*/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders 2>/dev/null | head -1)"
+  echo "gdk-pixbuf SVG loader: $([ -n "$q" ] && "$q" 2>/dev/null | grep -c 'image/svg' || echo '?')"; } | tee "$EVID/host.txt"
 
 # The default browser of xdg-open (no desktop named: xdg-open takes the x-scheme-handler/http of mimeapps.list).
 BROWSER_LOG="$EVID/browser-opened.log"; export BROWSER_LOG

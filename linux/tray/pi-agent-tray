@@ -1495,19 +1495,19 @@ class GtkFront:
         self.menu = self.Gtk.Menu()
         self.menu.connect("show", lambda *_: self.core and self.core.menu_opened())
         self.indicator = None
-        # The icons by absolute path, which StatusNotifier hosts load from the file (GNOME Shell's AppIndicator extension,
-        # KDE, xfce4-panel): a name looked up in the IconThemePath folder was not found by xfce4-panel 4.18, and 4.16 took
-        # the badge icon whose name starts with the plain one's. The badge replaces the icon itself (no attention status,
-        # which some hosts show whenever an attention icon is set).
-        self.icon = os.path.join(icon_dir, "pi-agent-tray.svg")
-        self.badge_icon = os.path.join(icon_dir, "pi-agent-tray-update.svg")
-        if not os.path.isfile(self.icon):
+        # The icons by name in the install's icon folder (IconThemePath), the form every StatusNotifier host reads (GNOME
+        # Shell's AppIndicator extension, KDE, xfce4-panel; an absolute path in IconName is not drawn by xfce4-panel). The
+        # badge replaces the icon (no attention status: xfce4-statusnotifier-plugin 0.2.3 drew an attention icon that was
+        # only set).
+        self.icon, self.badge_icon = "pi-agent-tray", "pi-agent-tray-update"
+        if not os.path.isfile(os.path.join(icon_dir, self.icon + ".svg")):
             self.icon = "utilities-terminal"
-        if not os.path.isfile(self.badge_icon):
+        if not os.path.isfile(os.path.join(icon_dir, self.badge_icon + ".svg")):
             self.badge_icon = self.icon
         if indicator_module is not None:
             module = indicator_module
-            self.indicator = module.Indicator.new(INDICATOR_ID, self.icon, module.IndicatorCategory.APPLICATION_STATUS)
+            self.indicator = module.Indicator.new_with_path(INDICATOR_ID, self.icon,
+                                                            module.IndicatorCategory.APPLICATION_STATUS, icon_dir)
             self.indicator.set_icon_full(self.icon, APP_NAME)
             self.indicator.set_title(APP_NAME)
             self.indicator.set_status(module.IndicatorStatus.ACTIVE)
