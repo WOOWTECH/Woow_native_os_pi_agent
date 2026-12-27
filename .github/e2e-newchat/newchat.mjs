@@ -173,6 +173,7 @@ try {
     // the Podman/HA builds in an iframe; AI 帳號 is an iframe everywhere. Look in the dialog and in every frame.
     const marks = { 'Omnigent': /Omnigent 連線|插件版本|Omnigent connection|Plugin version/i, 'Agent Connect': /服務狀態|Agent Connect 服務|AGENT CONNECT|Service status/i,
       'AI 帳號': /Claude Code/ };
+    const framePaths = { 'Omnigent': /\/omnigent/, 'Agent Connect': /\/paseo/, 'AI 帳號': /ai-accounts/ };
     for (const want of Object.keys(marks)) {
       const tab = dialog.getByRole('button', { name: want, exact: true }).first();
       if (!(await tab.count())) { res.opened[want] = { present: false }; continue; }
@@ -185,7 +186,8 @@ try {
         for (const f of page.frames()) {
           if (f === page.mainFrame()) continue;
           const t = await f.locator('body').innerText({ timeout: 2000 }).catch(() => '');
-          if (marks[want].test(t)) { where = `iframe ${f.url().replace(/^https?:\/\/[^/]+/, '')}`; chars = t.length; break; }
+          const fp = f.url().replace(/^https?:\/\/[^/]+/, '');
+          if (marks[want].test(t) || (framePaths[want].test(fp) && t.trim().length > 20)) { where = `iframe ${fp}`; chars = t.length; break; }
         }
       }
       await page.waitForTimeout(1500);
