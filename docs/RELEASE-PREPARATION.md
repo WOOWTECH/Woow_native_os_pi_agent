@@ -2,11 +2,17 @@
 
 ## 0.2.28
 
-Changes from 0.2.27: stage 3 of the plan, the macOS menu bar app `Pi Agent.app` (docs/MACOS-MENU-BAR-APP.md). The
-Windows tray (stage 5) is the other part of 0.2.28, in its own pull request; the two ship together, and the one merged
-second takes the other's `VERSION`, review page and pin chain and is frozen again. AI agents wrote it and AI agents
-checked it; no person has read it. Pi Web 0.25.0, the plugins, the AI 帳號 patch, the desktop controls and every bundled
-archive are those of 0.2.27.
+Changes from 0.2.27: the desktop apps of the plan for upstream Pi Web's desktop features, both controls of the kit's own
+service: the macOS menu bar app `Pi Agent.app` (stage 3, [MACOS-MENU-BAR-APP.md](MACOS-MENU-BAR-APP.md), pull request
+42) and the Windows tray `Pi Agent Tray.exe` for Pi Agent on WSL2 (stage 5, [WSL2.md](WSL2.md), pull request 43), and
+the macOS fix of `pi-agent restart` that the menu's CI found. The two pull requests were reviewed apart and are combined
+on one head, the 0.2.28 candidate; they stay open as history until 0.2.28 ships. AI agents wrote it and AI agents
+checked it; no person has read it. Apart from `VERSION` and `rootfs/bin/pi-agent`, nothing that `install.sh` installs
+changes: Pi Web 0.25.0 (`167d493f`), the combined adapter `56e35da1...`, the AI 帳號 patch `d798b730...`, the plugins
+(Omnigent `0.3.51-antigravity.0`, Agent Connect `0.1.34-antigravity.0`), the shared runtime, the desktop controls,
+Omnigent 0.23.0 and Node 22.23.4 are those of 0.2.27.
+
+**macOS: `Pi Agent.app`**
 
 - **`macos/tray/*.swift`** (new), forked from upstream pi-web's `packaging/macos/launcher` at v0.25.0 (MIT, notice in
   `macos/tray/THIRD_PARTY_NOTICES`): a control of the install's launchd agent through `pi-agent`; the payload copy, the
@@ -21,18 +27,63 @@ archive are those of 0.2.27.
   a job that is not loaded no longer ends the restart. `pi-agent autostart` on macOS names the app.
 - **Tests**: `tests/macos-tray.sh`, `tests/macos-tray-live.sh`, the job "Menu bar app" of `macos-installer.yml` (arm64,
   x64), `tests/build-macos-pkg.sh`. See [TESTING.md](TESTING.md#0228).
-- **Installer inputs**: 70, as for 0.2.27; the rows of `VERSION` and `rootfs/bin/pi-agent` move.
-- **Upgrade from 0.2.27**: nothing changes for an install made with `./install.sh` except `pi-agent`'s message; the
-  pkg adds the app. **Way back**: delete `/Applications/Pi Agent.app` (Pi Web and `Pi Agent.command` are not affected).
+
+**Windows (WSL2): `Pi Agent Tray.exe`**
+
+- **`windows/tray/` (new)**, C# 7.3 for .NET Framework 4.8 (in Windows 10 1903+ and 11; one exe, nothing to install;
+  .NET 8 would need a runtime or a large self-contained build, and its support ended in November 2026). Forked from
+  upstream Pi Web's `packaging/windows/launcher` at v0.25.0 (`167d493`, MIT, notice in
+  `windows/tray/THIRD_PARTY_NOTICES.md`) into a controller of the kit's service: it runs no Pi Web and replaces nothing.
+  - Keepalive: one `wsl.exe -d <distro> --exec /usr/bin/sleep infinity` in a kill-on-close Job Object that only the tray
+    holds, started again with a back-off (5 s, doubling to 60 s) when it ends; it also takes the
+    `Local\PiAgentWslKeepalive-<distro>` mutex of the WSL2 preview line's `keepalive.ps1`.
+  - Every action through the kit's own command inside WSL (`wsl.exe -d <distro> [-u <user>] --exec /bin/sh -c ...
+    pi-agent <args>`, with the user's systemd bus exported): `url`, `start`, `stop`, `restart`, `port <N> --restart`
+    (after a Windows-side check that the port is free and not reserved), `remote status` (the menu item explains why
+    access from other devices is not available on WSL2; it is never a switch), `update-check --json` (the release page;
+    nothing is downloaded), and the journal for Show Pi Web Log. The status and the port are read again every 30 s, when
+    the menu opens and before Open Pi Web.
+  - Open Pi Web at `http://localhost:<port>` (`http://127.0.0.1:<port>` only when localhost does not answer), one tray
+    per user (a second start opens the page), Start at Login in `HKCU\...\Run` with Task Manager's StartupApproved,
+    English and Traditional Chinese (Taiwan), `--distro` / `--user` (saved), `--selftest` and `--screenshots` for CI.
+  - Removed from upstream's app: the bundled Node and Pi Web, owning the server process, the DPAPI remote-access
+    password and the network switch, the download of upstream's zip.
+- **`.github/workflows/windows-tray.yml` (new)**: builds the exe on `windows-latest` (target framework read back) and
+  drives it on `windows-2025` with WSL 2 Ubuntu 24.04 against this commit's kit installed inside WSL: the self-test of
+  every action, pictures of the menu and dialogs, the keepalive (control without the tray, held with it, back after
+  `wsl --shutdown`, released when the tray is killed), a second tray, and two new chats from a Windows browser at the
+  tray's address with no dependency warning. See [TESTING.md](TESTING.md#0228).
+- **`docs/WSL2.md` (new)**: installing on WSL2 with systemd and linger, the tray, the keepalive, recovery after
+  `wsl --shutdown` and a Windows restart, OAuth callbacks on localhost for the Claude Code and Codex logins, access
+  from other devices, updating and removing.
+
+**Both**
+
+- `.github/e2e-newchat/*.mjs` (two new chats with no dependency warning), copied unchanged from the draft acceptance
+  pull request 41, is used by both apps' CI.
+- **Installer inputs**: 70, as for 0.2.27; the rows of `VERSION` and `rootfs/bin/pi-agent` move. The apps' sources,
+  build scripts, workflows and tests are not installer inputs: `install.sh` installs neither app.
+- **Upgrade from 0.2.27**: `./install.sh` from the 0.2.28 checkout with the 0.2.28 Pi Web artifact keeps everything else
+  and brings the new `pi-agent` (the macOS restart fix). On a Mac the pkg adds `/Applications/Pi Agent.app`; an install
+  made with `./install.sh` has no app. On Windows, put `Pi Agent Tray.exe` in a folder you keep and start it. **Way
+  back**: on a Mac delete `/Applications/Pi Agent.app` (Pi Web and `Pi Agent.command` are not affected); on Windows quit
+  the tray, turn off its Start at Login and delete the exe (Pi Agent inside WSL is not touched); reinstalling 0.2.27
+  brings back its `pi-agent`.
 
 ### Before tagging 0.2.28
 
 - The repository owner's acceptance sentence for 0.2.28 must be in [the review record](OWNED-DRAFT-AUTHORITY-REVIEW.md),
-  with the classification `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and the review files frozen again, after both parts
-  (this app and the Windows tray) are merged. Keep the existing review and CI requirements. The tag must have the same
-  tree as the reviewed and tested pull request head.
+  with the classification `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and the review files frozen again, after the
+  non-author review of the candidate head that carries both apps. Keep the existing review and CI requirements. The tag
+  must have the same tree as the reviewed and tested pull request head.
+- Decide how the tray is published: `release.yml` does not build or attach `Pi Agent Tray.exe` yet. Either attach the
+  unsigned exe built by `windows-tray.yml` (SmartScreen warns), or sign it first with the existing Windows signing flow
+  (eSigner, `WOOW TECH CO., LTD.`) and attach the signed one.
+- The release workflow builds the three Pi Web artifacts again for 0.2.28 (receipts naming 0.2.28).
 - A person clicks every menu item once on a real Mac (arm64; Intel if one is online) and takes screenshots for the
   acceptance page; signing the app with a Developer ID and notarizing a pkg that contains it happen on the signing Mac.
+- A real Windows 10 or 11 PC: the tray icon and menu clicked by a person, SmartScreen, Start at Login across a sign-in
+  and a restart, sleep and resume, and a Claude Code or Codex login through the localhost callback.
 
 ## 0.2.27
 

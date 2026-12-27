@@ -1,6 +1,11 @@
 # Testing / QA
 
-## 0.2.28: macOS menu bar app (Pi Agent.app)
+## 0.2.28: the macOS menu bar app and the Windows tray (the combined candidate)
+
+The two parts were built and reviewed in their own pull requests (42 and 43); their records follow unchanged. The
+combined candidate and its runs are recorded under "The combined candidate" below.
+
+### Part 1: the macOS menu bar app (Pi Agent.app, pull request 42)
 
 The app needs macOS: it is built and run only on GitHub's macOS runners (job "Menu bar app" of `macos-installer.yml`,
 macos-15 arm64 and macos-15-intel x64), from the pull request head. On the Linux integrator host only the source checks
@@ -20,6 +25,47 @@ On GitHub's runners (pull request 42), the job "Menu bar app" on macos-15 (arm64
 | 52060241707 | arm64: Open Pi Web opened Safari on Pi Web, Port… moved Pi Web, LaunchServices open, reopen and one instance pass; then **`pi-agent restart` exited 5** ("Bootstrap failed: 5: Input/output error") and the next `--restart`s exited 3 ("Boot-out failed: 3: No such process"): Pi Web stayed stopped. Fixed in `rootfs/bin/pi-agent` (macOS restart waits for launchd); the job starts the install with `launchctl load -w` as a user's install runs. |
 | 52062573191 | arm64 and x64: every menu item and check passes, the network side included (access on: `/` 307 to `/login`, `/api/home` 401, 200 with the password, from the runner's own network address; off: refused), then two new chats and the settings tabs with no dependency warning; the pkg (Full installer jobs, `tests/build-macos-pkg.sh`) carries the app. Only `pi-agent update-check` failed: GitHub's API refused the runner's unauthenticated call (exit 1 in 121 ms). The job now gives the menu's update check the answer GitHub gave the run's token (`PI_AGENT_UPDATE_URL=file://...`). |
 | 52065553846 | x64: stand-in 21 passed, real install 22 passed (`tray-live.json` pass), new chats PASS; only the cleanup step failed (`rm -rf` of the install while processes it started under `load -w` still wrote there). The cleanup now stops those first and never fails the job. arm64 was cancelled while still queued (the Windows tray pull request held the macOS runners); the head after this record reruns both. |
+### Part 2: the Windows tray for Pi Agent on WSL2 (pull request 43)
+
+On GitHub's runners, `.github/workflows/windows-tray.yml` on the code of this part (run `52062880802`, commit
+`fbe8b75`, after the non-author review of `128192f`; the record commit after it changes only this file, the review page
+and the pin chain, and the pull request runs the workflow again on its head):
+
+| What | Result |
+|---|---|
+| build on `windows-latest`: `dotnet build windows/tray/PiAgentTray.csproj -c Release -p:Version=0.2.28`, warnings are errors | exe `Pi Agent Tray.exe`, 97792 bytes, file version 0.2.28.0, target framework read back `.NETFramework,Version=v4.8`, PE `ILOnly` (AnyCPU) |
+| `windows-2025`, WSL 2 (kernel `6.18.58.1-microsoft-standard-WSL2`), Ubuntu 24.04 with systemd as PID 1, user `piuser` with linger; `./install.sh` of this commit inside WSL, every stage | kit 0.2.28, Pi Web 0.25.0 built from source (the v0.2.27 artifact's receipt names 0.2.27), Omnigent plugin 0.3.51-antigravity.0, Agent Connect 0.1.34-antigravity.0 |
+| `Pi Agent Tray.exe --selftest` (21 steps, 151 s): the two string tables; the distribution Running; the keepalive in the tray's kill-on-close job (`IsProcessInJob`); `pi-agent url`; Pi Web answering from Windows at `http://localhost:30141`; `pi-agent status` active; Open Pi Web (ShellExecute); remote access shown as unavailable with the kit's WSL2 reason and `off`; restart (service `MainPID` changed, answering again); stop (port closed) and start; **a stop and a start made outside the tray** (`pi-agent` in a `wsl.exe` of its own), each shown by the tray's status read (menu "Pi Web is not answering", Start enabled, state file `reachable: false`; then running again, Start greyed); port 30142 and back (the old port closed); **a port change to 30142 and back made outside the tray**, followed by the status read, Open and the state file; `update-check --json` (installed 0.2.28, newest 0.2.27, no update); Start at Login written as `"…\Pi Agent Tray.exe" --login`, read back, removed and put back exactly as found; the journal copied; Quit ends the keepalive `wsl.exe` | 21 of 21 pass |
+| the Windows default browser (Edge) after the tray's start and after a second start of the tray | an `msedge.exe` with `http://localhost:30141/` on its command line each time; the second tray exits 0 within 30 s and the first keeps running |
+| keepalive control: the install's holder stopped, `wsl --terminate`, one short command, then nothing | the distribution `Stopped` after 16 s |
+| with the tray (started while the distribution was stopped) | it started the distribution and Pi Web answered after 14 s; 150 s of samples every 15-17 s: always `Running`, Pi Web always answering; the keepalive joined the job before it ran (created suspended) |
+| the running tray, its 30 s status timer, while `pi-agent` in a separate `wsl.exe` stops Pi Web, starts it, moves it to port 30142 and back | the tray's state file showed Pi Web down after 36 s, answering after 22 s, the address `http://localhost:30142` after 30 s and `http://localhost:30141` again after 28 s |
+| `pi-agent autostart off`, then `wsl --shutdown` while the tray runs | `Running` again after 7 s (keepalive start 2, in the job); systemd did not start Pi Web, the tray did (`the keepalive started again; checking Pi Web`, then `pi-agent start: exit 0` in its log after its 45 s wait), Pi Web answering 58 s later; autostart turned on again after |
+| the tray killed with `Stop-Process -Force` (no Quit) | its keepalive `wsl.exe` gone within 1 s (the job closed by Windows), the distribution `Stopped` 15 s later |
+| two new chats from Playwright's Chromium on Windows at the tray's address (`.github/e2e-newchat`, the mock model inside WSL) | both answered; Omnigent, Agent Connect and AI 帳號 settings tabs rendered; dependency warning in page / console / logs 0 / 0 / 0 |
+| `--screenshots`, Traditional Chinese and English | the menu and the restart, remote-access, port and update dialogs drawn on the runner's desktop (in the run's `tray-wsl2` artifact) |
+
+Earlier runs of this part: `52055282565` (VERSION still 0.2.27) passed every step up to `wsl --shutdown`, where the tray
+had started the keepalive again but its state file still showed the old one: the state file now follows every start of
+the keepalive. It also opened `http://127.0.0.1:` after a start when `localhost` answered a moment later; the tray now
+waits 10 s for `localhost` before it settles on `127.0.0.1`. `52056814451` (`f6fbe75`) and `52058395760` (`128192f`)
+passed with 17 self-test steps; the non-author review of `128192f` then found that the tray read the status only once
+(a stop or a port change made in a terminal did not show), which `fbe8b75` fixes and this record tests. In run
+`52062880777` of `fbe8b75` the macOS `Full installer / x64` job failed in `tests/cli-wrappers.sh` (`8: Bad file
+descriptor` in its "stderr on a pipe that nobody reads" setup), a file this part does not change; arm64 passed.
+
+Locally (one Linux x64 container, under the memory, time, process and file-size guard): `python3 -B
+tests/test_owned_native_acceptance.py` 46 OK; `python3 -B tests/test_owned_ci_authority.py` 80 run: 1 fail on purpose
+(the review page has no owner acceptance for 0.2.28) and 1 error from the guard
+(`test_artifact_512_mib_cap_rejects_sparse_oversize_before_read`, `EFBIG` under the 300 MiB file limit), as for
+0.2.27. Nothing of the tray can be built or run on Linux.
+
+**The owned-acceptance pin chain.** `regen.py installer --write` (70 installer rows, 1 changed: `VERSION`), `regen.py
+chain --classification DRAFT_SOURCE_ONLY --write` (38 component rows; the review page, this file, the controller and
+the driver moved), then check mode: nothing to change.
+
+Not run: a real Windows 10 or 11 PC, the menu clicked by a person, SmartScreen, Start at Login across a real sign-in or
+restart, sleep and resume, ARM64, a Claude Code or Codex login through the localhost callback, a signed exe.
 
 ## 0.2.27: Agent Connect 0.1.34-antigravity.0 and Omnigent plugin 0.3.51-antigravity.0 (no dependency warning in Pi Web)
 

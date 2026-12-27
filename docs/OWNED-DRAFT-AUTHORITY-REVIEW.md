@@ -1,4 +1,4 @@
-# Source authority of 0.2.28: review of the macOS menu bar app (Pi Agent.app)
+# Source authority of 0.2.28: review of the macOS menu bar app (Pi Agent.app) and the Windows tray for Pi Agent on WSL2
 
 **No person has reviewed the source changes in this release.**
 
@@ -18,10 +18,11 @@ acceptance sentence for native 0.2.28, sets the classification to
 then the owned Ubuntu target and `release` refuse this source, and the
 authority test of the review page fails on purpose.
 
-0.2.28 has two parts, each in its own pull request so that they can be
-reviewed apart: this macOS menu bar app, and the Windows tray. They ship
-together as 0.2.28; the one merged second takes the other's changes to
-this page, `VERSION` and the pin chain, and is frozen again.
+0.2.28 has two parts that were built and reviewed apart, each in its own
+pull request: the macOS menu bar app (pull request 42) and the Windows tray
+(pull request 43). This page describes both, combined on one head (the
+0.2.28 candidate); the two pull requests stay open as history until 0.2.28
+ships.
 
 ## Scope and release requirements
 
@@ -42,20 +43,27 @@ below are limited to isolated processes and temporary installs.
 The source lock covers the same 70 installer inputs as 0.2.27; the rows
 of `VERSION` and `rootfs/bin/pi-agent` (the macOS restart waits for
 launchd; the macOS answer of `pi-agent autostart` names the menu bar app)
-moved with their bytes. The app's
-sources (`macos/tray/`), its build script and its tests are not installer
-inputs: `install.sh` does not install the app, the pkg does. Its plugin
+moved with their bytes. The apps' sources (`macos/tray/`,
+`windows/tray/`), their build scripts, workflows and tests are not
+installer inputs: `install.sh` installs neither app (the macOS pkg installs
+Pi Agent.app; the tray exe is put in place by the user). The plugin
 identity (`pluginSha256`) and the expected installed Linux plugin members
 are unchanged (no bundled archive changed). The component freeze covers the
 same files as for 0.2.27; the rows that moved (among them
 `.github/workflows/macos-installer.yml`, `scripts/build-macos-pkg.sh` and
 `tests/build-macos-pkg.sh`) are listed by the pin chain's recomputation in
-`docs/TESTING.md`. Any change after the last review, outside this page and the four
+`docs/TESTING.md`. The Windows tray (`windows/tray/`), its workflow
+(`.github/workflows/windows-tray.yml`, `.github/windows-tray/`),
+`.github/e2e-newchat/`, `macos/tray/`, `docs/WSL2.md` and
+`docs/MACOS-MENU-BAR-APP.md` are not in the component freeze: the review
+covers them as source of this release. Any change after the last review, outside this page and the four
 generated review files allowed by the controller, requires another review.
 The controller rejects draft authority before running the owned target or
 building a tag.
 
 ## Changes and evidence
+
+### macOS: Pi Agent.app
 
 **Pi Agent.app** (`macos/tray/*.swift`, new; docs/MACOS-MENU-BAR-APP.md):
 the menu bar control of the install, forked from upstream pi-web's
@@ -99,6 +107,41 @@ without the dependency warning (`.github/e2e-newchat`, copied from the
 0.2.27 acceptance draft). `tests/build-macos-pkg.sh` checks the app in the
 pkg. See `docs/TESTING.md` for the checks of this tree.
 
+### Windows (WSL2): Pi Agent Tray.exe
+
+**`Pi Agent Tray.exe`** (`windows/tray/`, new), C# 7.3 for .NET Framework
+4.8, forked from upstream Pi Web's Windows launcher at v0.25.0 (`167d493`,
+MIT; `windows/tray/THIRD_PARTY_NOTICES.md`). It runs no Pi Web of its own
+and replaces nothing: upstream's bundled Node and Pi Web, its ownership of
+the server process, its DPAPI remote-access password and network switch,
+and the download of upstream's zip are gone. It holds one `wsl.exe -d
+<distro> --exec /usr/bin/sleep infinity` in a kill-on-close Job Object that
+only the tray holds (created suspended and put in the job before it runs;
+started again with a back-off when it ends, and then the tray runs
+`pi-agent start` if Pi Web does not come back by itself), and runs every
+action through the kit's own `pi-agent` inside WSL (`url`, `start`,
+`stop`, `restart`, `port <N> --restart` after a Windows-side port check,
+`remote status`, `update-check --json`, the journal). The status and the
+port are read again every 30 s, when the menu opens and before Open, so a
+stop or a port change made in a WSL terminal shows. Access from other
+devices is shown as not available on WSL2 and is never a switch (the kit
+refuses it there). Start at Login is the tray's own value in the user's Run
+key. `--selftest` and `--screenshots` exist for CI.
+
+**CI** (`.github/workflows/windows-tray.yml`, new): the exe built on
+`windows-latest` (target framework read back), then on `windows-2025` with
+WSL 2 Ubuntu 24.04 and this commit's kit installed inside WSL: the
+self-test of every action and of a stop, a start and a port change made
+outside the tray, pictures of the menu and the dialogs, the running tray's
+status read following such changes, the keepalive (the idle distribution
+stops without the tray; it stays Running with it; it comes back after
+`wsl --shutdown` with autostart off and the tray starts Pi Web; it is
+released when the tray is killed), a second tray, and two new chats from a
+Windows browser at
+the tray's address with no dependency warning (scripts copied unchanged from
+the draft acceptance pull request #41). **Docs**: `docs/WSL2.md` (new),
+README, release notes, `docs/TESTING.md`.
+
 ### Bundled components
 
 | Component | Version | Source commit | Archive SHA-256 |
@@ -112,13 +155,20 @@ are not bundled; `lib/shared-releases.json` names them, unchanged.
 
 ## Known limits
 
-Not run: a Mac of a person, with the menu clicked by mouse (CI chooses the
+macOS. Not run: a Mac of a person, with the menu clicked by mouse (CI chooses the
 same items through the app's `--selftest`; the dialogs are scripted
 there), a Developer ID signed and notarized app (the app is ad-hoc signed;
 the signing Mac's secrets are not available to CI), Gatekeeper on another
 Mac, and "Open This Menu at Login" as a requirement (SMAppService's answer
 on the GitHub runner is recorded, not required). The app is installed only
 by the pkg; an install made with `./install.sh` has no app.
+
+Windows. Not run: a real Windows 10 or 11 PC, the tray menu clicked by a person
+(the self-test calls the same code without the dialogs; the pictures show
+it drawn on a runner's desktop), SmartScreen, Start at Login across a real
+sign-in or restart, sleep and resume, ARM64, a real Claude Code or Codex
+login through the localhost callback. The exe is not code-signed, and
+`release.yml` does not build or attach it.
 
 The limitations recorded in the section “Known limits” of this page at tag
 v0.2.27 continue to apply. That record can be read with
