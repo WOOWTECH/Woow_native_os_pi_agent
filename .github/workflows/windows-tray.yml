@@ -1,0 +1,330 @@
+# Pi Agent Tray.exe, the Windows tray of Pi Agent on WSL2 (windows/tray, docs/WSL2.md).
+#
+#   build   windows-latest: the exe for .NET Framework 4.8 with the .NET SDK; its version is VERSION's, its target
+#           framework is read back; uploaded as the pi-agent-tray artifact (unsigned).
+#   wsl2    windows-2025 + WSL 2 Ubuntu 24.04 (Vampire/setup-wsl): the kit of this commit installed inside WSL as a
+#           normal user, then the tray against it:
+#           - --selftest: every menu action once without dialogs (status, open, restart, stop, start, port change and
+#             back, remote access shown as unavailable, update-check, Start at Login, show log, quit);
+#           - keepalive: without the tray WSL stops the distribution (control); with the tray it stays Running; after
+#             wsl --shutdown the tray holds it again and Pi Web answers again; a second tray only opens the page; when
+#             the tray is killed, Windows ends its keepalive (Job Object) and the distribution is no longer held;
+#           - a browser on Windows opens Pi Web at the tray's address and two new chats get a reply with no dependency
+#             warning (the scripts of the e2e new-chat acceptance, .github/e2e-newchat, copied unchanged).
+# Evidence (reports, timeline, logs, screenshots) is uploaded as the tray-wsl2 artifact.
+name: Windows tray (WSL2)
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [feat/windows-tray-wsl2-0228]  # iteration before the draft PR; removed before it opens
+permissions:
+  contents: read
+env:
+  PW_VERSION: 1.55.0
+  PI_WEB_VERSION: 0.25.0
+  # The release whose prebuilt Pi Web this commit's lib/pins.sh still names (checked in the install step).
+  PIWEB_RELEASE: v0.2.27
+jobs:
+  build:
+    name: Build Pi Agent Tray.exe
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build (.NET Framework 4.8, warnings are errors)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = (Get-Content VERSION -Raw).Trim()
+          dotnet build windows/tray/PiAgentTray.csproj -c Release --nologo "-p:Version=$v" -o out/tray
+          if ($LASTEXITCODE -ne 0) { throw "dotnet build failed ($LASTEXITCODE)" }
+          $exe = Resolve-Path 'out/tray/Pi Agent Tray.exe'
+          $fv = (Get-Item $exe).VersionInfo
+          "file version: $($fv.FileVersion); product: $($fv.ProductName)"
+          if (-not $fv.FileVersion.StartsWith($v)) { throw "the exe's version $($fv.FileVersion) is not VERSION $v" }
+      - name: Read back the target framework and the PE type (Windows PowerShell 5.1, .NET Framework)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = (Resolve-Path 'out/tray/Pi Agent Tray.exe').Path
+          $a = [Reflection.Assembly]::LoadFile($exe)
+          $tf = ($a.GetCustomAttributes([Runtime.Versioning.TargetFrameworkAttribute], $false) | Select-Object -First 1).FrameworkName
+          $pe = New-Object Reflection.PortableExecutableKinds; $machine = New-Object Reflection.ImageFileMachine
+          $a.ManifestModule.GetPEKind([ref]$pe, [ref]$machine)
+          $h = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLower()
+          $lines = @("exe: Pi Agent Tray.exe", "sha256: $h", "bytes: $((Get-Item -LiteralPath $exe).Length)", "target framework: $tf", "PE kind: $pe, machine: $machine", "image runtime: $($a.ImageRuntimeVersion)")
+          $lines | Tee-Object -FilePath out/tray/BUILD-INFO.txt
+          if ($tf -ne '.NETFramework,Version=v4.8') { throw "unexpected target framework $tf" }
+          Copy-Item windows/tray/THIRD_PARTY_NOTICES.md out/tray/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pi-agent-tray
+          path: |
+            out/tray/Pi Agent Tray.exe
+            out/tray/Pi Agent Tray.exe.config
+            out/tray/BUILD-INFO.txt
+            out/tray/THIRD_PARTY_NOTICES.md
+          retention-days: 14
+
+  wsl2:
+    name: Tray on Windows + WSL2 Ubuntu 24.04
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 150
+    steps:
+      - name: Keep LF line ends (the kit's scripts run inside WSL)
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: pi-agent-tray
+          path: C:\tray
+      - name: Kit source (this commit) and the prebuilt Pi Web
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          mkdir -p /c/e2e/evidence /c/e2e/harness
+          cp harness/.github/e2e-newchat/*.mjs /c/e2e/harness/
+          cp "/c/tray/BUILD-INFO.txt" /c/e2e/evidence/tray-build-info.txt
+          art="https://github.com/$GITHUB_REPOSITORY/releases/download/$PIWEB_RELEASE/piweb-$PI_WEB_VERSION-linux-x64.tar.gz"
+          curl -fsIL -o /dev/null "$art" && curl -fsIL -o /dev/null "$art.sha256" || art=""
+          printf 'KIT_REPO=https://github.com/%s\nKIT_REF=%s\nPIWEB_ART=%s\nPIWEB_RELEASE=%s\n' "$GITHUB_REPOSITORY" "$HEAD_SHA" "$art" "$PIWEB_RELEASE" > /c/e2e/kit.env
+          cat /c/e2e/kit.env | tee /c/e2e/evidence/kit-source.txt
+      - uses: Vampire/setup-wsl@v7
+        with:
+          distribution: Ubuntu-24.04
+          wsl-version: 2
+          additional-packages: curl git ca-certificates sudo
+      - name: WSL version, systemd, a normal user with linger
+        shell: wsl-bash {0}
+        run: |
+          E=/mnt/c/e2e/evidence
+          { cat /proc/version; echo "pid1: $(ps -p 1 -o comm=)"; cat /etc/wsl.conf 2>/dev/null; } | tee "$E/wsl-env.txt"
+          grep -qi microsoft /proc/version
+          id piuser >/dev/null 2>&1 || useradd -m -s /bin/bash piuser
+          echo 'piuser ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/piuser; chmod 440 /etc/sudoers.d/piuser
+          loginctl enable-linger piuser
+          loginctl show-user piuser -p Linger | tee "$E/linger.txt"
+      - name: Hold the distribution while the kit installs (released before the keepalive test)
+        shell: pwsh
+        run: |
+          . harness/.github/windows-tray/lib.ps1
+          $p = Start-Process -WindowStyle Hidden -FilePath wsl.exe -ArgumentList '-d', $Distro, '-u', 'root', '--', 'sleep', 'infinity' -PassThru
+          Set-Content -Path C:\e2e\holder.pid -Value $p.Id
+          Start-Sleep -Seconds 5
+          & wsl.exe --version | Out-File -Encoding utf8 "$E\wsl-version.txt"
+          Get-Content "$E\wsl-version.txt"
+          "holder wsl.exe pid $($p.Id); state $(Get-DistroState)"
+      - name: Install the kit inside WSL2 (normal user, ./install.sh, every stage)
+        timeout-minutes: 75
+        shell: wsl-bash -u piuser {0}
+        run: |
+          E=/mnt/c/e2e/evidence; set -a; . /mnt/c/e2e/kit.env; set +a
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
+          for _ in $(seq 1 30); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
+          cd "$HOME"; rm -rf kit; git clone -q "$KIT_REPO" kit; cd kit
+          git fetch -q origin "$KIT_REF" && git checkout -q FETCH_HEAD
+          git rev-parse HEAD | tee "$E/kit-commit.txt"
+          git fetch -q origin "refs/tags/$PIWEB_RELEASE:refs/tags/$PIWEB_RELEASE"
+          # The prebuilt Pi Web of that release fits only while the pins and the Pi Web patch are the same.
+          if [ -n "$PIWEB_ART" ] && git diff --quiet "$PIWEB_RELEASE" HEAD -- lib/pins.sh rootfs/pi-web; then
+            export PI_AGENT_PIWEB_ARTIFACT="$PIWEB_ART"; echo "Pi Web: prebuilt $PIWEB_ART" | tee -a "$E/kit-source.txt"
+          else echo "Pi Web: built from source" | tee -a "$E/kit-source.txt"; fi
+          ./install.sh 2>&1 | tee "$E/installer.log"
+          echo "kit VERSION: $(cat "$HOME/.local/share/pi-agent/VERSION")" | tee -a "$E/kit-source.txt"
+      - name: Point Pi at the mock model (the mock itself starts later, once the tray holds WSL)
+        shell: wsl-bash -u piuser {0}
+        run: |
+          E=/mnt/c/e2e/evidence; H="$HOME/.local/share/pi-agent"; N="$H/node/bin/node"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
+          cp /mnt/c/e2e/harness/*.mjs "$HOME/"
+          "$N" "$HOME/seed-mock.mjs" "$H/data" | tee "$E/seed.json"
+          systemctl --user is-enabled pi-web.service | tee "$E/unit-enabled.txt"
+          { echo "{"; echo "\"kitVersion\": \"$(cat "$H/VERSION" 2>/dev/null)\","
+            for p in pi-omnigent-plugin pi-paseo-plugin; do echo "\"$p\": \"$("$N" -p "require('$H/plugins/$p/package.json').version")\","; done
+            echo "\"piWeb\": \"$("$N" -p "require('$H/piweb/lib/node_modules/@agegr/pi-web/package.json').version")\"}"; } > "$E/identity.json"
+          cat "$E/identity.json"
+
+      - name: Tray --selftest (every menu action once, then Quit)
+        shell: pwsh
+        run: |
+          . harness/.github/windows-tray/lib.ps1
+          $env:PI_AGENT_TRAY_DATA = 'C:\e2e\tray-selftest'
+          $env:PI_AGENT_TRAY_LANG = 'en'
+          # WaitForExit, not Start-Process -Wait, which can also wait for the browser the self-test opens.
+          $p = Start-Process -FilePath $Tray -ArgumentList '--distro', $Distro, '--user', 'piuser', '--selftest', "$E\tray-selftest.json", '--selftest-port', '30142' -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(1800000)) { Stop-Process -Id $p.Id -Force; throw "the self-test did not end within 30 minutes" }
+          "selftest exit $($p.ExitCode)"
+          Copy-Item C:\e2e\tray-selftest\tray.log "$E\tray-selftest.log" -ErrorAction SilentlyContinue
+          Copy-Item C:\e2e\tray-selftest\pi-web.log "$E\tray-selftest-pi-web-log-copy.log" -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 5
+          Get-BrowserWith '30141' | Format-List | Out-File -Encoding utf8 "$E\selftest-browser-processes.txt"
+          Get-Content "$E\selftest-browser-processes.txt"
+          [void](Save-Screen "$E\10-selftest-open.png")
+          if (-not (Test-Path "$E\tray-selftest.json")) { throw "no self-test report" }
+          $r = Get-Content -Raw "$E\tray-selftest.json" | ConvertFrom-Json
+          $r.steps | Format-Table -AutoSize name, ok, warning, detail | Out-String -Width 400
+          $lines = @('### Tray self-test', '', '| step | result | detail |', '|---|---|---|')
+          foreach ($s in $r.steps) { $lines += "| $($s.name) | $(if ($s.warning) { 'warn' } elseif ($s.ok) { 'pass' } else { 'FAIL' }) | $(($s.detail -replace '\|', '/') ) |" }
+          $lines -join "`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          if ($p.ExitCode -ne 0 -or -not $r.ok) { throw "tray self-test failed (exit $($p.ExitCode))" }
+
+      - name: 'Keepalive control: without the tray, WSL stops the distribution'
+        shell: pwsh
+        run: |
+          . harness/.github/windows-tray/lib.ps1
+          $holder = [int](Get-Content C:\e2e\holder.pid)
+          Stop-Process -Id $holder -Force -ErrorAction SilentlyContinue
+          Add-Timeline "control: install holder $holder stopped; other wsl.exe: $((Get-WslClients | ForEach-Object { $_.ProcessId }) -join ',')"
+          & wsl.exe --terminate $Distro | Out-Null
+          Add-Timeline "control: terminated, state $(Get-DistroState)"
+          & wsl.exe -d $Distro -u root -- /bin/true
+          Add-Timeline "control: started by one short command, state $(Get-DistroState)"
+          $s = Wait-State 'Stopped' 420
+          Add-Timeline "control: Stopped after $s s without the tray (-1 = never within 420 s)"
+          Get-WslClients | Format-List | Out-File -Encoding utf8 "$E\wsl-clients-control.txt"
+          if ($s -lt 0) { throw "WSL did not stop the idle distribution within 420 s, so holding it would prove nothing" }
+          Set-Content -Path C:\e2e\idle-stop-seconds.txt -Value $s
+
+      - name: 'Keepalive: the tray starts WSL and Pi Web, holds the distribution, a second tray only opens the page'
+        shell: pwsh
+        run: |
+          . harness/.github/windows-tray/lib.ps1
+          $idle = [int](Get-Content C:\e2e\idle-stop-seconds.txt)
+          $env:PI_AGENT_TRAY_DATA = 'C:\e2e\tray-data'
+          $env:PI_AGENT_TRAY_LANG = 'zh-Hant'
+          $t = Start-Process -FilePath $Tray -ArgumentList '--distro', $Distro, '--user', 'piuser' -PassThru
+          Set-Content -Path C:\e2e\tray.pid -Value $t.Id
+          Add-Timeline "tray: started pid $($t.Id) (distro was $(Get-DistroState))"
+          $st = $null
+          for ($i = 0; $i -lt 120; $i++) { $st = Read-TrayState 'C:\e2e\tray-data'; if ($st -and $st.reachable) { break }; Start-Sleep -Seconds 2 }
+          Copy-Item C:\e2e\tray-data\state.json "$E\tray-state-started.json"
+          if (-not $st -or -not $st.reachable) { throw "the tray did not report Pi Web reachable within 240 s" }
+          Add-Timeline "tray: Pi Web answers at $($st.url); keepalive wsl.exe $($st.keepalivePid) in job $($st.keepaliveInJob); distro $(Get-DistroState)"
+          if (-not $st.keepaliveInJob) { throw "the keepalive is not in the tray's job" }
+          Start-Sleep -Seconds 8
+          Get-BrowserWith ([uri]$st.url).Port | Format-List | Out-File -Encoding utf8 "$E\tray-start-browser-processes.txt"
+          [void](Save-Screen "$E\11-tray-started.png")
+          $hold = [Math]::Max(2 * $idle + 30, 150)
+          $t0 = Get-Date; $bad = 0
+          while (((Get-Date) - $t0).TotalSeconds -lt $hold) {
+            $state = Get-DistroState; $web = Test-PiWeb $st.url
+            Add-Timeline ("tray holds: +{0,3} s distro {1}, Pi Web {2}" -f [int]((Get-Date) - $t0).TotalSeconds, $state, $(if ($web) { 'answers' } else { 'DOWN' }))
+            if ($state -ne 'Running' -or -not $web) { $bad++ }
+            Start-Sleep -Seconds 15
+          }
+          Add-Timeline "tray holds: $hold s checked (idle stop without the tray was $idle s); bad samples $bad"
+          if ($bad -gt 0) { throw "the distribution or Pi Web went down while the tray ran" }
+          $second = Start-Process -FilePath $Tray -PassThru
+          $null = $second.Handle
+          $ended = $second.WaitForExit(30000)
+          Add-Timeline "second tray pid $($second.Id): ended $ended, exit $(if ($ended) { $second.ExitCode } else { '-' }); first tray alive $(Test-Alive $t.Id)"
+          if (-not $ended -or $second.ExitCode -ne 0 -or -not (Test-Alive $t.Id)) { throw "a second tray did not just open the page and exit" }
+          Start-Sleep -Seconds 5
+          Get-BrowserWith ([uri]$st.url).Port | Format-List | Out-File -Encoding utf8 "$E\second-tray-browser-processes.txt"
+          "PIWEB_URL=$($st.url)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Mock model inside WSL (held by the tray now)
+        shell: wsl-bash -u piuser {0}
+        run: |
+          H="$HOME/.local/share/pi-agent"; N="$H/node/bin/node"
+          setsid nohup "$N" "$HOME/mock-openai.mjs" 18080 127.0.0.1 "$HOME/mock-requests.log" >/dev/null 2>&1 < /dev/null &
+          for _ in $(seq 1 20); do curl -fsS -o /dev/null http://127.0.0.1:18080/v1/models && break; sleep 1; done
+          curl -fsS http://127.0.0.1:18080/v1/models
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Playwright on Windows (bundled Chromium)
+        shell: pwsh
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP\pw" --no-audit --no-fund "playwright-core@$env:PW_VERSION"
+          node "$env:RUNNER_TEMP\pw\node_modules\playwright-core\cli.js" install chromium
+      - name: Two new chats from a Windows browser at the tray's address (Pi Web in WSL2)
+        shell: pwsh
+        run: |
+          $env:PLAYWRIGHT_MODULE = "$env:RUNNER_TEMP\pw\node_modules\playwright-core\index.mjs"
+          New-Item -ItemType Directory -Force -Path C:\e2e\evidence\newchat | Out-Null
+          node harness/.github/e2e-newchat/newchat.mjs --url "$env:PIWEB_URL" --out C:\e2e\evidence\newchat --label "tray-windows-2025-wsl2-ubuntu-24.04"
+          "driver exit $LASTEXITCODE"
+          exit 0
+      - name: Pi Web logs (inside WSL)
+        shell: wsl-bash -u piuser {0}
+        run: |
+          E=/mnt/c/e2e/evidence/newchat; H="$HOME/.local/share/pi-agent"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
+          journalctl --user -u pi-web --no-pager -o short-iso 2>&1 | sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' > "$E/pi-web-journal.log" || true
+          for f in "$H/logs/"*.log; do if [ -f "$f" ]; then sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' "$f" > "$E/log-$(basename "$f")"; fi; done
+          cp "$HOME/mock-requests.log" "$E/mock-requests.log" 2>/dev/null || true
+      - name: New-chat verdict (no dependency warning in page, console or logs)
+        shell: pwsh
+        run: |
+          $logs = @('C:\e2e\evidence\newchat\pi-web-journal.log') + @(Get-ChildItem C:\e2e\evidence\newchat\log-*.log -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+          node harness/.github/e2e-newchat/verdict.mjs --out C:\e2e\evidence\newchat --expect-warning 0 --logs ($logs -join ',')
+          exit $LASTEXITCODE
+
+      - name: 'wsl --shutdown while the tray runs: it holds WSL again and Pi Web answers again'
+        shell: pwsh
+        run: |
+          . harness/.github/windows-tray/lib.ps1
+          $trayPid = [int](Get-Content C:\e2e\tray.pid)
+          $before = Read-TrayState 'C:\e2e\tray-data'
+          & wsl.exe --shutdown
+          Add-Timeline "shutdown: wsl --shutdown done, distro $(Get-DistroState); keepalive pid was $($before.keepalivePid), starts $($before.keepaliveStarts)"
+          $back = Wait-State 'Running' 240
+          Add-Timeline "shutdown: distro Running again after $back s (the tray's keepalive started it)"
+          $t0 = Get-Date; $web = $false
+          while (-not $web -and ((Get-Date) - $t0).TotalSeconds -lt 240) { $web = Test-PiWeb $env:PIWEB_URL; if (-not $web) { Start-Sleep -Seconds 3 } }
+          Add-Timeline "shutdown: Pi Web answers again at $env:PIWEB_URL after $([int]((Get-Date) - $t0).TotalSeconds) s more: $web (systemd linger started the unit)"
+          Start-Sleep -Seconds 10
+          $after = Read-TrayState 'C:\e2e\tray-data'
+          Copy-Item C:\e2e\tray-data\state.json "$E\tray-state-after-shutdown.json"
+          Add-Timeline "shutdown: keepalive pid now $($after.keepalivePid), starts $($after.keepaliveStarts), in job $($after.keepaliveInJob); tray alive $(Test-Alive $trayPid)"
+          if ($back -lt 0 -or -not $web -or $after.keepaliveStarts -lt 2 -or -not $after.keepaliveInJob -or -not (Test-Alive $trayPid)) { throw "no recovery after wsl --shutdown" }
+
+      - name: 'Tray killed: Windows ends its keepalive and WSL is no longer held'
+        shell: pwsh
+        run: |
+          . harness/.github/windows-tray/lib.ps1
+          $idle = [int](Get-Content C:\e2e\idle-stop-seconds.txt)
+          $trayPid = [int](Get-Content C:\e2e\tray.pid)
+          $st = Read-TrayState 'C:\e2e\tray-data'
+          $keep = [int]$st.keepalivePid
+          Get-WslClients | Format-List | Out-File -Encoding utf8 "$E\wsl-clients-before-kill.txt"
+          Copy-Item C:\e2e\tray-data\tray.log "$E\tray.log" -ErrorAction SilentlyContinue
+          Stop-Process -Id $trayPid -Force
+          Add-Timeline "kill: tray $trayPid killed (no Quit: the job is closed by Windows); keepalive $keep alive $(Test-Alive $keep)"
+          $gone = $false
+          for ($i = 0; $i -lt 15 -and -not $gone; $i++) { Start-Sleep -Seconds 1; $gone = -not (Test-Alive $keep) }
+          Add-Timeline "kill: keepalive wsl.exe $keep gone: $gone"
+          Get-WslClients | Format-List | Out-File -Encoding utf8 "$E\wsl-clients-after-kill.txt"
+          $s = Wait-State 'Stopped' ($idle + 180)
+          Add-Timeline "kill: distro Stopped after $s s (idle stop without the tray was $idle s; -1 = still held)"
+          if (-not $gone) { throw "the keepalive outlived the killed tray" }
+          if ($s -lt 0) { throw "the distribution stayed held after the tray was killed" }
+
+      - name: Evidence summary
+        if: always()
+        shell: pwsh
+        run: |
+          $E = 'C:\e2e\evidence'
+          Copy-Item C:\e2e\tray-data\tray.log "$E\tray.log" -ErrorAction SilentlyContinue
+          if (Test-Path "$E\keepalive-timeline.txt") {
+            @('### Keepalive timeline', '', '```') + (Get-Content "$E\keepalive-timeline.txt") + @('```') -join "`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          }
+          Get-ChildItem -Recurse $E | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 300
+      - name: Evidence (reports, timeline, logs, screenshots)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tray-wsl2
+          path: C:\e2e\evidence
+          retention-days: 14
