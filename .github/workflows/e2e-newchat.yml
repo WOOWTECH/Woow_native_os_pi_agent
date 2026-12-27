@@ -1,0 +1,398 @@
+# New-chat acceptance of native 0.2.27 on GitHub-hosted runners (DRAFT, not for merge).
+#
+# The 0.2.27 owner acceptance says the end of Pi SDK 1.11's dependency warning ("Host-provided extension packages must
+# be declared in peerDependencies", shown over the first reply of every new chat with 0.2.26) was checked only with the
+# SDK loader, and that a real Mac, WSL2 and an Ubuntu desktop session were not tried. This workflow installs the kit the
+# way a user does on each of them, points Pi at a local mock OpenAI-compatible endpoint (no model, no key, nothing leaves
+# the runner), and drives Pi Web in a real browser: two new chats with a reply each, the Omnigent / Agent Connect /
+# AI 帳號 settings tabs, and the warning searched for in the page (text and HTML), the browser console and the Pi Web
+# logs. Kit source: the tag v0.2.27 when it exists (with its released Pi Web artifact), else the head of PR #40.
+#
+#   ubuntu-desktop   Ubuntu 24.04 with Xvfb + Openbox (DISPLAY set at install time, so the menu entry is written), the
+#                    systemd --user service, the .desktop launcher, pi-agent desktop/port/remote status/update-check.
+#                    A second row installs v0.2.26 as the negative control: there the warning MUST be found.
+#   macos            macOS 15 arm64 and Intel: the kit's own macOS installer path (tests/macos-installer.mjs, as
+#                    macos-installer.yml runs it, unsigned), then the kept install started again under launchd.
+#   wsl2             Windows Server 2025 + WSL2 Ubuntu 24.04: the kit installed inside WSL as a normal user, Pi Web
+#                    opened from the Windows side over localhost, and `pi-agent remote on` must be refused.
+name: e2e new chat (draft acceptance, not for merge)
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  KIT_PR_HEAD: 08e501efe16c0281127633aaa947a715e2defdf0
+  KIT_TAG: v0.2.27
+  PW_VERSION: 1.55.0
+  PI_WEB_VERSION: 0.25.0
+jobs:
+  ubuntu-desktop:
+    name: Ubuntu 24.04 desktop / ${{ matrix.kit }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kit: candidate
+            expect_warning: '0'
+          - kit: v0.2.26
+            expect_warning: '1'
+    env:
+      EVID: ${{ github.workspace }}/evidence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+          persist-credentials: false
+      - name: Resolve the kit source (tag v0.2.27 if it exists, else PR #40 head)
+        id: kit
+        run: |
+          mkdir -p "$EVID/cli"
+          if [ "${{ matrix.kit }}" = candidate ]; then
+            if git ls-remote --exit-code --tags "https://github.com/$GITHUB_REPOSITORY" "refs/tags/$KIT_TAG" >/dev/null; then ref="$KIT_TAG"; else ref="$KIT_PR_HEAD"; fi
+          else ref="${{ matrix.kit }}"; fi
+          art=""
+          case "$ref" in v*) u="https://github.com/$GITHUB_REPOSITORY/releases/download/$ref/piweb-$PI_WEB_VERSION-linux-x64.tar.gz"
+            if curl -fsIL -o /dev/null "$u" && curl -fsIL -o /dev/null "$u.sha256"; then art="$u"; fi ;; esac
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"; echo "artifact=$art" >> "$GITHUB_OUTPUT"
+          echo "kit ref: $ref; Pi Web: ${art:-built from source}" | tee "$EVID/kit-source.txt"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.kit.outputs.ref }}
+          path: kit
+          persist-credentials: false
+      - name: Desktop session (Xvfb + Openbox) and the systemd --user manager
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb openbox xdotool x11-utils imagemagick dex desktop-file-utils xdg-utils
+          setsid nohup Xvfb :99 -screen 0 1366x900x24 -nolisten tcp >"$RUNNER_TEMP/xvfb.log" 2>&1 < /dev/null &
+          for _ in $(seq 1 30); do xdpyinfo -display :99 >/dev/null 2>&1 && break; sleep 1; done
+          DISPLAY=:99 setsid nohup openbox >"$RUNNER_TEMP/openbox.log" 2>&1 < /dev/null &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"; echo "XDG_CURRENT_DESKTOP=Openbox" >> "$GITHUB_ENV"
+          sudo loginctl enable-linger "$USER"
+          uid="$(id -u)"
+          for _ in $(seq 1 30); do [ -S "/run/user/$uid/bus" ] && break; sleep 1; done
+          echo "XDG_RUNTIME_DIR=/run/user/$uid" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus" >> "$GITHUB_ENV"
+          XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user show-environment >/dev/null && echo "systemd --user: available" | tee "$EVID/systemd-user.txt"
+          # The browser `pi-agent open` (xdg-open) starts: the runner's Chrome with a throwaway profile, no first-run dialog.
+          mkdir -p "$HOME/.local/bin"
+          printf '#!/bin/sh\nexec google-chrome --no-first-run --no-default-browser-check --user-data-dir=%s/launcher-profile "$@"\n' "$RUNNER_TEMP" > "$HOME/.local/bin/e2e-browser"
+          chmod 755 "$HOME/.local/bin/e2e-browser"
+          echo "BROWSER=$HOME/.local/bin/e2e-browser" >> "$GITHUB_ENV"
+          mkdir -p "$HOME/.local/share/applications"
+          printf '[Desktop Entry]\nType=Application\nName=E2E browser\nExec=%s %%u\nMimeType=x-scheme-handler/http;x-scheme-handler/https;\nNoDisplay=true\n' "$HOME/.local/bin/e2e-browser" > "$HOME/.local/share/applications/e2e-browser.desktop"
+          xdg-mime default e2e-browser.desktop x-scheme-handler/http x-scheme-handler/https
+      - name: Install the kit (./install.sh, every stage, in the desktop session)
+        timeout-minutes: 60
+        working-directory: kit
+        env:
+          PI_AGENT_PIWEB_ARTIFACT: ${{ steps.kit.outputs.artifact }}
+        run: |
+          [ -n "$PI_AGENT_PIWEB_ARTIFACT" ] || unset PI_AGENT_PIWEB_ARTIFACT
+          git rev-parse HEAD | tee "$EVID/kit-commit.txt"
+          ./install.sh 2>&1 | tee "$EVID/installer.log"
+      - name: Mock model endpoint, Pi pointed at it, Pi Web restarted
+        run: |
+          H="$HOME/.local/share/pi-agent"
+          setsid nohup node harness/.github/e2e-newchat/mock-openai.mjs 18080 127.0.0.1 "$EVID/mock-requests.log" >/dev/null 2>&1 < /dev/null &
+          node harness/.github/e2e-newchat/seed-mock.mjs "$H/data" | tee "$EVID/seed.json"
+          "$H/bin/pi-agent" restart
+          url="$("$H/bin/pi-agent" url)"; echo "PIWEB_URL=$url" >> "$GITHUB_ENV"
+          for _ in $(seq 1 90); do curl -fsS -o /dev/null "$url/api/home" && break; sleep 2; done
+          curl -fsS -o /dev/null "$url/api/home"
+          { echo "{"; echo "\"kitVersion\": \"$(cat "$H/VERSION" 2>/dev/null)\","
+            for p in pi-omnigent-plugin pi-paseo-plugin; do echo "\"$p\": \"$(node -p "require('$H/plugins/$p/package.json').version")\","; done
+            echo "\"piWeb\": \"$(node -p "require('$H/piweb/lib/node_modules/@agegr/pi-web/package.json').version")\"}"; } > "$EVID/identity.json"
+          cat "$EVID/identity.json"
+      - name: Desktop controls (pi-agent desktop, port, remote status, update-check, status) and the .desktop launcher
+        run: |
+          H="$HOME/.local/share/pi-agent"; C="$EVID/cli"
+          run() { local name="$1"; shift; set +e; timeout 120 "$@" > "$C/$name.txt" 2>&1; echo $? > "$C/$name.rc"; set -e; echo "== $name: exit $(cat "$C/$name.rc")"; head -20 "$C/$name.txt"; }
+          run desktop-status "$H/bin/pi-agent" desktop status
+          run desktop-install "$H/bin/pi-agent" desktop install
+          run desktop-file-validate desktop-file-validate "$HOME/.local/share/applications/pi-agent.desktop"
+          cp "$HOME/.local/share/applications/pi-agent.desktop" "$EVID/pi-agent.desktop" || true
+          run port "$H/bin/pi-agent" port
+          run remote-status "$H/bin/pi-agent" remote status
+          run update-check "$H/bin/pi-agent" update-check
+          run update-check-json "$H/bin/pi-agent" update-check --json
+          run status "$H/bin/pi-agent" status
+          # The menu entry as a desktop starts it: dex runs its Exec= (pi-agent open -> xdg-open -> the browser).
+          run launcher dex "$HOME/.local/share/applications/pi-agent.desktop"
+          # A visible window titled "Pi Web" (the page's title), opened by the launcher.
+          found=1; for _ in $(seq 1 45); do if xdotool search --onlyvisible --name 'Pi Web' >/dev/null 2>&1; then found=0; break; fi; sleep 1; done
+          sleep 6
+          echo $found > "$C/launcher-window.rc"
+          { echo "visible windows:"; for w in $(xdotool search --onlyvisible --name '.+' 2>/dev/null); do xdotool getwindowname "$w"; done; } > "$C/launcher-window.txt" 2>&1 || true
+          import -window root "$EVID/00-desktop-launcher-opened-pi-web.png"
+          pkill -f "launcher-profile" || true
+      - name: Playwright (bundled Chromium)
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund "playwright-core@$PW_VERSION"
+          node "$RUNNER_TEMP/pw/node_modules/playwright-core/cli.js" install --with-deps chromium
+      - name: Two new chats, settings tabs, warning search (headed, on the Xvfb desktop)
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright-core/index.mjs
+        run: |
+          set +e
+          node harness/.github/e2e-newchat/newchat.mjs --url "$PIWEB_URL" --out "$EVID" --label "ubuntu-24.04-desktop-${{ matrix.kit }}" --headed
+          echo "driver exit $?"
+          import -window root "$EVID/99-desktop-after-run.png"
+          exit 0
+      - name: Pi Web logs and the verdict
+        run: |
+          journalctl --user -u pi-web --no-pager -o short-iso 2>&1 | sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' > "$EVID/pi-web-journal.log" || true
+          for f in "$HOME/.local/share/pi-agent/logs/"*.log; do [ -f "$f" ] && sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' "$f" > "$EVID/log-$(basename "$f")"; done
+          logs="$EVID/pi-web-journal.log$(for f in "$EVID"/log-*.log; do [ -f "$f" ] && printf ',%s' "$f"; done)"
+          node harness/.github/e2e-newchat/verdict.mjs --out "$EVID" --expect-warning "${{ matrix.expect_warning }}" --logs "$logs" --cli "$EVID/cli" \
+            --cli-expect "desktop-status=0,desktop-install=0,desktop-file-validate=0,port=0,remote-status=0,update-check=0,status=0,launcher=0,launcher-window=0"
+      - name: Evidence (screenshots, receipts, redacted logs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-ubuntu-desktop-${{ matrix.kit }}
+          path: ${{ github.workspace }}/evidence
+          retention-days: 14
+
+  macos:
+    name: macOS 15 / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    env:
+      EVID: ${{ github.workspace }}/evidence
+      TMPDIR: /private/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+          persist-credentials: false
+      - name: Resolve the kit source (tag v0.2.27 if it exists, else PR #40 head)
+        id: kit
+        run: |
+          mkdir -p "$EVID/cli"
+          if git ls-remote --exit-code --tags "https://github.com/$GITHUB_REPOSITORY" "refs/tags/$KIT_TAG" >/dev/null; then ref="$KIT_TAG"; else ref="$KIT_PR_HEAD"; fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"; echo "kit ref: $ref (macOS installer path builds Pi Web from this source)" | tee "$EVID/kit-source.txt"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.kit.outputs.ref }}
+          path: kit
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+      - name: Install with the kit's macOS installer path (tests/macos-installer.mjs, unsigned, scoped, kept)
+        timeout-minutes: 60
+        working-directory: kit
+        env:
+          NATIVE_MAC_ARCH: ${{ matrix.arch }}
+          NATIVE_MAC_EVIDENCE: ${{ runner.temp }}/native-mac-evidence
+          NATIVE_MAC_KEEP: ${{ runner.temp }}/native-mac-install.json
+        run: |
+          git rev-parse HEAD | tee "$EVID/kit-commit.txt"
+          set +e; node tests/macos-installer.mjs > "$EVID/macos-installer-receipt.txt" 2>&1; rc=$?; set -e
+          tail -40 "$EVID/macos-installer-receipt.txt"; cp "$RUNNER_TEMP/native-mac-evidence/receipt.json" "$EVID/macos-installer-receipt.json" || true
+          exit $rc
+      - name: Mock model endpoint, Pi pointed at it, the kept install started again under launchd
+        run: |
+          keep="$RUNNER_TEMP/native-mac-install.json"
+          install="$(node -p 'require(process.argv[1]).install' "$keep")"; account="$(node -p 'require(process.argv[1]).account' "$keep")"
+          scratch="$(node -p 'require(process.argv[1]).scratch' "$keep")"
+          plist="$(ls "$account"/Library/LaunchAgents/*.plist | head -n 1)"; label="$(basename "$plist" .plist)"
+          { echo "INSTALL=$install"; echo "ACCOUNT=$account"; echo "SCRATCH=$scratch"; echo "LABEL=$label"; } >> "$GITHUB_ENV"
+          nohup node harness/.github/e2e-newchat/mock-openai.mjs 18080 127.0.0.1 "$EVID/mock-requests.log" >/dev/null 2>&1 < /dev/null &
+          node harness/.github/e2e-newchat/seed-mock.mjs "$install/data" | tee "$EVID/seed.json"
+          pa() { env -i HOME="$account" PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="$scratch/tmp" LANG=en_US.UTF-8 PI_AGENT_HOME="$install" \
+                 PI_AGENT_LAUNCHD_LABEL="$label" PI_AGENT_LAUNCHD_EPHEMERAL=1 "$install/bin/pi-agent" "$@"; }
+          pa start
+          url="$(pa url)"; echo "PIWEB_URL=$url" >> "$GITHUB_ENV"
+          for _ in $(seq 1 90); do curl -fsS -o /dev/null "$url/api/home" && break; sleep 2; done
+          curl -fsS -o /dev/null "$url/api/home"
+          { echo "{"; echo "\"kitVersion\": \"$(cat "$install/VERSION" 2>/dev/null)\","
+            for p in pi-omnigent-plugin pi-paseo-plugin; do echo "\"$p\": \"$(node -p "require('$install/plugins/$p/package.json').version")\","; done
+            echo "\"piWeb\": \"$(node -p "require('$install/piweb/lib/node_modules/@agegr/pi-web/package.json').version")\"}"; } > "$EVID/identity.json"
+          cat "$EVID/identity.json"
+          C="$EVID/cli"
+          run() { local name="$1"; shift; set +e; pa "$@" > "$C/$name.txt" 2>&1; echo $? > "$C/$name.rc"; set -e; echo "== $name: exit $(cat "$C/$name.rc")"; head -20 "$C/$name.txt"; }
+          run port port
+          run remote-status remote status
+          run update-check update-check
+          run update-check-json update-check --json
+      - name: Playwright (bundled Chromium)
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund "playwright-core@$PW_VERSION"
+          node "$RUNNER_TEMP/pw/node_modules/playwright-core/cli.js" install chromium
+      - name: Two new chats, settings tabs, warning search
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright-core/index.mjs
+        run: |
+          node harness/.github/e2e-newchat/newchat.mjs --url "$PIWEB_URL" --out "$EVID" --label "macos-15-${{ matrix.arch }}" || echo "driver exit $?"
+      - name: Pi Web logs and the verdict
+        run: |
+          for f in "$INSTALL/logs/"*.log; do [ -f "$f" ] && sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' "$f" > "$EVID/log-$(basename "$f")"; done
+          logs="$(for f in "$EVID"/log-*.log; do [ -f "$f" ] && printf '%s,' "$f"; done)"
+          node harness/.github/e2e-newchat/verdict.mjs --out "$EVID" --expect-warning 0 --logs "${logs%,}" --cli "$EVID/cli" \
+            --cli-expect "port=0,remote-status=0,update-check=0"
+      - name: Stop the launchd job and remove the kept install
+        if: always()
+        run: |
+          [ -n "${LABEL:-}" ] && launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+          case "${SCRATCH:-}" in /private/tmp/native-ci-*) chmod -R u+w "$SCRATCH" 2>/dev/null || true; rm -rf "$SCRATCH" ;; esac
+      - name: Evidence (screenshots, receipts, redacted logs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-macos-${{ matrix.arch }}
+          path: ${{ github.workspace }}/evidence
+          retention-days: 14
+
+  wsl2:
+    name: Windows + WSL2 Ubuntu 24.04
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - name: Keep LF line ends (the kit's scripts run inside WSL)
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+          persist-credentials: false
+      - name: Resolve the kit source (tag v0.2.27 if it exists, else PR #40 head)
+        shell: bash
+        run: |
+          mkdir -p /c/e2e/evidence/cli /c/e2e/harness
+          cp harness/.github/e2e-newchat/*.mjs /c/e2e/harness/
+          if git ls-remote --exit-code --tags "https://github.com/$GITHUB_REPOSITORY" "refs/tags/$KIT_TAG" >/dev/null; then ref="$KIT_TAG"; else ref="$KIT_PR_HEAD"; fi
+          art=""
+          case "$ref" in v*) u="https://github.com/$GITHUB_REPOSITORY/releases/download/$ref/piweb-$PI_WEB_VERSION-linux-x64.tar.gz"
+            if curl -fsIL -o /dev/null "$u" && curl -fsIL -o /dev/null "$u.sha256"; then art="$u"; fi ;; esac
+          printf 'KIT_REPO=https://github.com/%s\nKIT_REF=%s\nPIWEB_ART=%s\n' "$GITHUB_REPOSITORY" "$ref" "$art" > /c/e2e/kit.env
+          echo "kit ref: $ref; Pi Web: ${art:-built from source}" | tee /c/e2e/evidence/kit-source.txt
+      - uses: Vampire/setup-wsl@v7
+        with:
+          distribution: Ubuntu-24.04
+          wsl-version: 2
+          additional-packages: curl git ca-certificates sudo
+      - name: WSL version, systemd, a normal user
+        shell: wsl-bash {0}
+        run: |
+          E=/mnt/c/e2e/evidence
+          { cat /proc/version; echo "pid1: $(ps -p 1 -o comm=)"; cat /etc/wsl.conf 2>/dev/null; } | tee "$E/wsl-env.txt"
+          grep -qi microsoft /proc/version
+          id piuser >/dev/null 2>&1 || useradd -m -s /bin/bash piuser
+          echo 'piuser ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/piuser; chmod 440 /etc/sudoers.d/piuser
+          loginctl enable-linger piuser 2>&1 || echo "no loginctl linger"
+      - name: Keep the WSL distribution running across steps
+        shell: pwsh
+        run: |
+          Start-Process -WindowStyle Hidden -FilePath wsl.exe -ArgumentList '-d','Ubuntu-24.04','-u','root','--','sleep','infinity'
+          Start-Sleep -Seconds 5
+          wsl.exe --list --verbose | Out-File -Encoding utf8 C:\e2e\evidence\wsl-list.txt
+          Get-Content C:\e2e\evidence\wsl-list.txt
+      - name: Install the kit inside WSL2 (normal user, ./install.sh, every stage)
+        timeout-minutes: 75
+        shell: wsl-bash -u piuser {0}
+        run: |
+          E=/mnt/c/e2e/evidence; set -a; . /mnt/c/e2e/kit.env; set +a
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
+          for _ in $(seq 1 30); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
+          systemctl --user show-environment >/dev/null 2>&1 && echo "systemd --user: available" | tee "$E/systemd-user.txt" || echo "systemd --user: NOT available" | tee "$E/systemd-user.txt"
+          cd "$HOME"; rm -rf kit; git clone -q "$KIT_REPO" kit; cd kit
+          git checkout -q "$KIT_REF" 2>/dev/null || { git fetch -q origin "$KIT_REF"; git checkout -q FETCH_HEAD; }
+          git rev-parse HEAD | tee "$E/kit-commit.txt"
+          [ -n "$PIWEB_ART" ] && export PI_AGENT_PIWEB_ARTIFACT="$PIWEB_ART"
+          ./install.sh 2>&1 | tee "$E/installer.log"
+      - name: Mock model endpoint, Pi pointed at it, Pi Web restarted (inside WSL)
+        shell: wsl-bash -u piuser {0}
+        run: |
+          E=/mnt/c/e2e/evidence; H="$HOME/.local/share/pi-agent"; N="$H/node/bin/node"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
+          cp /mnt/c/e2e/harness/*.mjs "$HOME/"
+          setsid nohup "$N" "$HOME/mock-openai.mjs" 18080 127.0.0.1 "$HOME/mock-requests.log" >/dev/null 2>&1 < /dev/null &
+          "$N" "$HOME/seed-mock.mjs" "$H/data" | tee "$E/seed.json"
+          "$H/bin/pi-agent" restart
+          url="$("$H/bin/pi-agent" url)"; echo "$url" > /mnt/c/e2e/piweb-url.txt
+          for _ in $(seq 1 90); do curl -fsS -o /dev/null "$url/api/home" && break; sleep 2; done
+          curl -fsS -o /dev/null "$url/api/home"
+          { echo "{"; echo "\"kitVersion\": \"$(cat "$H/VERSION" 2>/dev/null)\","
+            for p in pi-omnigent-plugin pi-paseo-plugin; do echo "\"$p\": \"$("$N" -p "require('$H/plugins/$p/package.json').version")\","; done
+            echo "\"piWeb\": \"$("$N" -p "require('$H/piweb/lib/node_modules/@agegr/pi-web/package.json').version")\"}"; } > "$E/identity.json"
+          cat "$E/identity.json"
+      - name: Desktop controls inside WSL2 (remote on must be refused)
+        shell: wsl-bash -u piuser {0}
+        run: |
+          H="$HOME/.local/share/pi-agent"; C=/mnt/c/e2e/evidence/cli
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
+          run() { local name="$1"; shift; set +e; timeout 120 "$@" > "$C/$name.txt" 2>&1 < /dev/null; echo $? > "$C/$name.rc"; set -e; echo "== $name: exit $(cat "$C/$name.rc")"; head -20 "$C/$name.txt"; }
+          run port "$H/bin/pi-agent" port
+          run remote-status "$H/bin/pi-agent" remote status
+          run update-check "$H/bin/pi-agent" update-check
+          run status "$H/bin/pi-agent" status
+          run remote-on "$H/bin/pi-agent" remote on --no-restart
+          set +e; grep -qi 'wsl' "$C/remote-on.txt"; echo $? > "$C/remote-on-names-wsl.rc"; cp "$C/remote-on.txt" "$C/remote-on-names-wsl.txt"
+          test ! -e "$H/remote-access"; echo $? > "$C/remote-access-file-absent.rc"; echo "remote-access file: $(ls -l "$H/remote-access" 2>&1)" > "$C/remote-access-file-absent.txt"; set -e
+      - name: Pi Web from the Windows side over localhost
+        shell: pwsh
+        run: |
+          $u = (Get-Content C:\e2e\piweb-url.txt -Raw).Trim()
+          $port = ([uri]$u).Port
+          $chosen = $null
+          foreach ($c in @("http://127.0.0.1:$port", "http://localhost:$port")) {
+            for ($i = 0; $i -lt 30 -and -not $chosen; $i++) {
+              try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "$c/api/home"; if ($r.StatusCode -eq 200) { $chosen = $c } } catch { Start-Sleep -Seconds 2 }
+            }
+            if ($chosen) { break }
+          }
+          if (-not $chosen) { throw "Pi Web in WSL2 is not reachable from Windows on port $port" }
+          "Windows side reaches Pi Web at $chosen" | Tee-Object C:\e2e\evidence\windows-localhost.txt
+          "PIWEB_URL=$chosen" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Playwright on Windows (bundled Chromium)
+        shell: pwsh
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP\pw" --no-audit --no-fund "playwright-core@$env:PW_VERSION"
+          node "$env:RUNNER_TEMP\pw\node_modules\playwright-core\cli.js" install chromium
+      - name: Two new chats, settings tabs, warning search (browser on Windows, Pi Web in WSL2)
+        shell: pwsh
+        run: |
+          $env:PLAYWRIGHT_MODULE = "$env:RUNNER_TEMP\pw\node_modules\playwright-core\index.mjs"
+          node harness/.github/e2e-newchat/newchat.mjs --url "$env:PIWEB_URL" --out C:\e2e\evidence --label "windows-2025-wsl2-ubuntu-24.04"
+          "driver exit $LASTEXITCODE"
+          exit 0
+      - name: Pi Web logs (inside WSL)
+        if: always()
+        shell: wsl-bash -u piuser {0}
+        run: |
+          E=/mnt/c/e2e/evidence; H="$HOME/.local/share/pi-agent"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
+          journalctl --user -u pi-web --no-pager -o short-iso 2>&1 | sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' > "$E/pi-web-journal.log" || true
+          for f in "$H/logs/"*.log; do [ -f "$f" ] && sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' "$f" > "$E/log-$(basename "$f")"; done
+          cp "$HOME/mock-requests.log" "$E/mock-requests.log" 2>/dev/null || true
+          ls -la "$E"
+      - name: Verdict
+        shell: pwsh
+        run: |
+          $logs = @('C:\e2e\evidence\pi-web-journal.log') + @(Get-ChildItem C:\e2e\evidence\log-*.log -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+          node harness/.github/e2e-newchat/verdict.mjs --out C:\e2e\evidence --expect-warning 0 --logs ($logs -join ',') --cli C:\e2e\evidence\cli `
+            --cli-expect "port=0,remote-status=0,update-check=0,status=0,remote-on=!0,remote-on-names-wsl=0,remote-access-file-absent=0"
+          exit $LASTEXITCODE
+      - name: Evidence (screenshots, receipts, redacted logs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-wsl2
+          path: C:\e2e\evidence
+          retention-days: 14
