@@ -74,7 +74,7 @@ jobs:
           }
           $same = -not ($rows | Where-Object { $_.First -ne $_.Second })
           $summary = @("### Pi Agent Tray.exe: reproducible build", "",
-            "Built twice with .NET SDK $sdk, VERSION $v: the checkout, then a copy in ``$copy`` (no .git, no obj/).", "",
+            "Built twice with .NET SDK ${sdk}, VERSION ${v}: the checkout, then a copy in ``$copy`` (no .git, no obj/).", "",
             "| file | bytes | sha256, first build | sha256, second build |", "|---|---|---|---|")
           $summary += $rows | ForEach-Object { "| $($_.File) | $($_.Bytes) | ``$($_.First)`` | ``$($_.Second)`` |" }
           $summary += @("", $(if ($same) { "**Same bytes.**" } else { "**DIFFERENT: not reproducible.**" }))
