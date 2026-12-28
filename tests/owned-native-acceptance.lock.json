@@ -39,10 +39,10 @@
     },
     {
       "path": "install.sh",
-      "bytes": 93581,
+      "bytes": 96181,
       "mode": 493,
-      "sha256": "817e7de43a17e0f45f30f326fb0b9323192346cc369b0ac37a001b713dde5f5f",
-      "gitBlob": "b2f1f353f6c4c946dc9709dce40c72db6746f2bd"
+      "sha256": "838582d2ed5fe1d6fd6594cbf613b6a3840e3862da0846ae68573ca20829d10f",
+      "gitBlob": "feac5a20d9ce933481f646d69a3f1e0fe67379fd"
     },
     {
       "path": "lib/artifact-manifest.mjs",
@@ -127,6 +127,27 @@
       "mode": 420,
       "sha256": "5543558bb7eb3e69346ec9032ad728c7148bb5e5f6ee7caf54f2b9f739812c92",
       "gitBlob": "c8946a3b1c13df51ca2ae91ae10a9e6b500ad705"
+    },
+    {
+      "path": "linux/tray/pi-agent-tray",
+      "bytes": 97935,
+      "mode": 493,
+      "sha256": "e6698d66ec36d4009e27bf78bf25c2ca052b55198a46bf5155b837e115f8500a",
+      "gitBlob": "e08289ce53b4772cec0c56bc80dfa377cb6b5e0b"
+    },
+    {
+      "path": "linux/tray/pi-agent-tray-update.png",
+      "bytes": 644,
+      "mode": 420,
+      "sha256": "37ad029fe5bec437feb126aeb65aebc27821cb60ff5bbcafe47634306cebc73d",
+      "gitBlob": "785d724ee9a64788fe07f45db09f60d70cccc0c9"
+    },
+    {
+      "path": "linux/tray/pi-agent-tray.png",
+      "bytes": 396,
+      "mode": 420,
+      "sha256": "c8b63e4cf965dc3a39b0eb5364d8439450e1c507236e8522015fde5c97635c16",
+      "gitBlob": "1078f6bc77291bab5f3d998a12d0be4b24a42363"
     },
     {
       "path": "rootfs/bin/_ref-pi",
@@ -270,10 +291,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent",
-      "bytes": 25479,
+      "bytes": 38247,
       "mode": 493,
-      "sha256": "34c36120b7c8bb6a16065914a200ed797a38ed7ccd86fb6803b824fa18842399",
-      "gitBlob": "f69d2fe5b5b8405ab734fb396df3b9ec9026beb3"
+      "sha256": "d5c43b08374446b49aa6adb3c84678529f0aa289e1f3c80e91576cb2cbec1987",
+      "gitBlob": "60aba29cf9724a78cc0e3a73a1176fc25c2a2949"
     },
     {
       "path": "rootfs/bin/pi-agent-adopt-logins",
@@ -354,10 +375,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent-settings.sh",
-      "bytes": 13169,
+      "bytes": 14523,
       "mode": 420,
-      "sha256": "3d02527dad4e7c29e5332a2d72d87c3012a998e5e8052c488522c728f546deac",
-      "gitBlob": "91bc020128cae97661d37271c5412b34fe029004"
+      "sha256": "a5e05e943777d0a8a9dc1de1d42943de6fad69c71f9dc9d3bdf78fdb0a374c4e",
+      "gitBlob": "a2385ff3c6ca419e1138b2d95a280c1ce7cf04e4"
     },
     {
       "path": "rootfs/bin/pi-agent-share-state.mjs",

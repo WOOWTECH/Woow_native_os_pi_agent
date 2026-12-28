@@ -990,6 +990,38 @@ wire_retire_stale_logins() {
     || warn "pi-agent-adopt-logins --retire-stale-only failed; run $PA_BIN_DIR/pi-agent-adopt-logins --undo once (docs/MACOS.md)"
 }
 
+# The Ubuntu tray (0.2.28, docs/DESKTOP-CONTROLS.md "Ubuntu tray"): the panel indicator and its two icons, on Linux only
+# (WSL2 has Pi Agent Tray.exe on Windows, macOS has Pi Agent.app). The service stage's `pi-agent desktop install` adds its
+# launcher in a desktop session; it needs Ubuntu's python3-gi and AppIndicator packages only when someone starts it, so
+# nothing here installs a package or fails the install. Ubuntu Desktop 22.04 and 24.04 lack gir1.2-ayatanaappindicator3-0.1:
+# `pi-agent desktop install` then prints the exact apt command (and `pi-agent tray deps`), and the end of the installer
+# says it again (tray_packages_reminder).
+wire_linux_tray() {
+  [ "$OS" = linux ] || return 0
+  # Like the scripts of the wire loop, skipped when the source tree lacks it (a partial tree of a test).
+  [ -f "$HERE/linux/tray/pi-agent-tray" ] || return 0
+  mkdir -p "$PI_AGENT_HOME/share/pi-agent"
+  install -m 0755 "$HERE/linux/tray/pi-agent-tray" "$PA_BIN_DIR/pi-agent-tray"
+  local f
+  for f in pi-agent-tray.png pi-agent-tray-update.png; do
+    install -m 0644 "$HERE/linux/tray/$f" "$PI_AGENT_HOME/share/pi-agent/$f"
+  done
+}
+
+# The last lines of an install on a Linux desktop whose tray launcher is there but whose tray cannot load its libraries:
+# the exact apt command of the missing packages, and the command that asks for the password in a window instead.
+tray_packages_reminder() {
+  local m p names=""
+  [ "$OS" = linux ] && [ -x "$PA_BIN_DIR/pi-agent-tray" ] || return 0
+  [ -f "${XDG_DATA_HOME:-$HOME/.local/share}/applications/pi-agent-tray.desktop" ] || return 0
+  "$PA_BIN_DIR/pi-agent-tray" --check >/dev/null 2>&1 && return 0
+  m="$("$PA_BIN_DIR/pi-agent-tray" --missing-packages 2>/dev/null || true)"
+  for p in $m; do
+    case "$p" in python3-gi|gir1.2-gtk-3.0|gir1.2-ayatanaappindicator3-0.1) names="${names:+$names }$p" ;; esac
+  done
+  warn "Pi Agent Tray (applications menu) needs Ubuntu packages this desktop lacks. One line in a terminal: sudo apt install ${names:-gir1.2-ayatanaappindicator3-0.1}  -- or: $PA_BIN_DIR/pi-agent tray deps (asks for your password in a window)"
+}
+
 stage_wire() {
   log "stage wire — install scripts + symlinks"
   mkdirs
@@ -1022,6 +1054,7 @@ stage_wire() {
   if [ -f "$HERE/VERSION" ]; then install -m 0644 "$HERE/VERSION" "$PI_AGENT_HOME/VERSION"; fi
   mkdir -p "$PI_AGENT_HOME/share/pi-agent"
   install -m 0644 "$HERE/rootfs/share/pi-agent/pi-agent.svg" "$PI_AGENT_HOME/share/pi-agent/pi-agent.svg"
+  wire_linux_tray
   # Host name: the plugin patch (also applied by `fetch`; a no-op when already
   # there, which is what makes this cover an install fetched before it existed)
   # and a unique default name when the install has none. An existing name is
@@ -1160,7 +1193,7 @@ WRAP
 service_unit_port() {
   local f p=""
   case "$OS" in
-    linux|wsl) f="$HOME/.config/systemd/user/pi-web.service"
+    linux|wsl) f="$(pa_set_systemd_user_dir)/pi-web.service"
       if [ -f "$f" ] && grep -qxF "Environment=$(pa_unit_env PI_AGENT_HOME "$PI_AGENT_HOME")" "$f"; then
         p="$(sed -n 's/^Environment=PI_WEB_PORT=//p' "$f" | head -n 1)"
       fi ;;
@@ -1203,9 +1236,10 @@ service_port() {
   printf '%s\n' "$p"
 }
 
-# The applications-menu entry on a Linux desktop (docs/DESKTOP-CONTROLS.md): only when this runs in a desktop session,
-# or when PI_AGENT_DESKTOP=install asks for it; PI_AGENT_DESKTOP=skip never. `pi-agent desktop install|remove` does the
-# same by hand. Never on WSL2 (Windows opens the page) or macOS (Pi Agent.command), and never a failed install.
+# The applications-menu entry on a Linux desktop (docs/DESKTOP-CONTROLS.md), and since 0.2.28 the launcher of the Ubuntu
+# tray next to it: only when this runs in a desktop session, or when PI_AGENT_DESKTOP=install asks for it;
+# PI_AGENT_DESKTOP=skip never. `pi-agent desktop install|remove` does the same by hand. The tray's start at login is
+# never turned on here: that is the user's switch in its menu (pi-agent tray login on). Never on WSL2 (Windows opens the page) or macOS (Pi Agent.command), and never a failed install.
 service_desktop_entry() {
   local want="${PI_AGENT_DESKTOP:-auto}"
   case "$want" in auto|install|skip) ;; *) warn "PI_AGENT_DESKTOP must be auto, install or skip, not '$want'; no applications-menu entry"; return 0 ;; esac
@@ -1230,7 +1264,9 @@ stage_service() {
         if [ -f "$PA_BIN_DIR/pi-web-start.sh" ] && ! grep -q -e '--no-omnigent-patches)' "$PA_BIN_DIR/pi-web-start.sh"; then
           die "$PA_BIN_DIR/pi-web-start.sh is the start script of an older kit (it has no --omnigent-patches), which the service of this installer needs: run ./install.sh wire service"
         fi
-        local unitdir="$HOME/.config/systemd/user"; mkdir -p "$unitdir"
+        # The folder systemd --user reads (pi-agent-settings.sh, pa_set_systemd_user_dir: the manager's own
+        # XDG_CONFIG_HOME, else ~/.config); `pi-agent port` edits the unit in the same place.
+        local unitdir; unitdir="$(pa_set_systemd_user_dir)"; mkdir -p "$unitdir"
         # Autostart (pi-agent autostart): turned on by the first install; a reinstall or an upgrade keeps a choice of off
         # (the unit was there and is disabled), and then only starts Pi Web now, without enabling it.
         local had_unit="" autostart_off=""
@@ -1476,6 +1512,7 @@ main() {
     if [ "$s" = antigravity ] && [ -z "$missing" ]; then rm -f "$pending"; fi
   done
   log "done: ${stages[*]}${missing:+ (without Antigravity)}"
+  case " ${stages[*]} " in *" service "*) tray_packages_reminder || true ;; esac
   case " ${stages[*]} " in *" fetch "*|*" wire "*|*" service "*) report_omnigent_upgrade || true ;; esac
 }
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi

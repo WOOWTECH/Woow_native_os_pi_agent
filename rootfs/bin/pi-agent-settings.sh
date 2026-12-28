@@ -218,6 +218,34 @@ pa_set_node() {
   else command -v node 2>/dev/null; fi
 }
 
+# pa_set_systemd_user_dir -> the folder of this user's own systemd units as the running systemd --user manager reads it,
+# so that install.sh (which writes pi-web.service there) and `pi-agent port` (which edits it there) use the same file.
+# systemd --user takes $XDG_CONFIG_HOME/systemd/user from ITS environment, which can differ from this shell's: its own
+# search path (the UnitPath property) decides -- the first entry ending in /systemd/user outside /etc, /run, /usr and
+# /lib, which is that folder. Without an answer from the manager: $XDG_CONFIG_HOME/systemd/user when XDG_CONFIG_HOME is an
+# absolute path, else ~/.config/systemd/user.
+pa_set_systemd_user_dir() {
+  local want paths p
+  case "${XDG_CONFIG_HOME:-}" in
+    /*) want="$XDG_CONFIG_HOME/systemd/user" ;;
+    *) want="${HOME:-}/.config/systemd/user" ;;
+  esac
+  paths="$(systemctl --user show -p UnitPath --value 2>/dev/null || true)"
+  for p in $paths; do
+    case "$p" in
+      /etc/*|/run/*|/usr/*|/lib/*) ;;
+      /*/systemd/user) printf '%s\n' "$p"; return 0 ;;
+    esac
+  done
+  printf '%s\n' "$want"
+}
+
+# pa_set_port_answers PORT -> 0 when something on this machine accepts a connection on 127.0.0.1:PORT (Pi Web listens
+# there with access from other devices off, and on every interface with it on).
+pa_set_port_answers() {
+  (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
+}
+
 # pa_set_port_in_use PORT [HOST] -> 0 when something holds the port (binding it as Pi Web would fails with EADDRINUSE),
 # 1 when it is free. With no Node at hand, a connect to 127.0.0.1 decides (upstream's app does the same).
 pa_set_port_in_use() {

@@ -17,21 +17,24 @@ acceptance require separate host evidence.
 
 | OS | State |
 |---|---|
-| **Linux** (Ubuntu/Debian; dnf-based best-effort) | ✅ installed + running + browser-verified · 24/24 smoke |
+| **Linux** (Ubuntu/Debian; dnf-based best-effort) | ✅ installed + running + browser-verified · 24/24 smoke · since 0.2.28 the **Pi Agent Tray** panel indicator on Ubuntu desktops |
 | **macOS** (arm64, 26.4 verified) | ✅ installed + running under launchd · 24/24 smoke · see [`docs/MACOS.md`](docs/MACOS.md) |
 | **macOS** (Intel x86_64, 13.7 + 15.4 verified) | ✅ installs end to end with no compiler, Omnigent dependencies complete · since v0.2.5 · see [`docs/MACOS.md`](docs/MACOS.md#intel-macs-x86_64) |
 | **Windows (WSL2)** | ⏳ reuses the Linux path; since 0.2.28 the **Pi Agent Tray.exe** tray for the Windows side · see [`docs/WSL2.md`](docs/WSL2.md) |
 
 **0.2.28 adds the desktop apps: Pi Agent.app, a menu bar control on macOS,
-and Pi Agent Tray.exe, a tray for Pi Agent on WSL2** (draft). Both are
+Pi Agent Tray.exe, a tray for Pi Agent on WSL2, and Pi Agent Tray, a panel
+indicator on Ubuntu desktops** (draft). All three are
 controls of the kit's own service: every item runs the install's own
-`pi-agent` command, and neither app starts a Pi Web of its own. Both are
-forks of upstream Pi Web's desktop apps (MIT) without their self-updaters;
-the update check opens the kit's release page and never downloads. Neither
-is code-signed yet: on Windows, SmartScreen says "Unknown publisher" the
+`pi-agent` command, and none starts a Pi Web of its own. The Mac and Windows
+apps are forks of upstream Pi Web's desktop apps (MIT) without their
+self-updaters, the Ubuntu tray follows the Mac menu item for item; the update
+check opens the kit's release page and never downloads. The Mac and Windows
+apps are not code-signed yet: on Windows, SmartScreen says "Unknown publisher" the
 first time (More info → Run anyway; see [`docs/WSL2.md`](docs/WSL2.md)), and
-the tray has not been tried on a real Windows PC. Inside the install only `pi-agent` changes (on macOS,
-`pi-agent restart` now waits for launchd between stop and start); Pi Web
+the tray has not been tried on a real Windows PC. Inside the install `pi-agent` changes (on macOS,
+`pi-agent restart` now waits for launchd between stop and start; `pi-agent tray` on Linux) and Linux installs get
+`bin/pi-agent-tray` with its two icons; Pi Web
 0.25.0, the plugins, the AI 帳號 patch and the desktop controls are those of
 0.2.27. See the [release notes](docs/RELEASE-PREPARATION.md#0228).
 
@@ -41,6 +44,20 @@ the tray has not been tried on a real Windows PC. Inside the install only `pi-ag
   default, password 0600), Check for Updates…, Open This Menu at Login, and
   Quit (Pi Web keeps running). See
   [docs/MACOS-MENU-BAR-APP.md](docs/MACOS-MENU-BAR-APP.md).
+- **Ubuntu desktop** (part 3 of the candidate): **Pi Agent Tray**, a π in the
+  panel with the Mac menu's items (status and port, Open Pi Web, Restart,
+  Show Pi Web Log, Allow Access from Other Devices, Port…, Start Tray at Login,
+  Check for Updates…, Quit; English and Traditional Chinese). One Python file
+  on Ubuntu's own `python3-gi`, GTK 3 and AppIndicator packages (no pip).
+  Ubuntu Desktop 22.04 and 24.04 do not install
+  `gir1.2-ayatanaappindicator3-0.1`: `./install.sh` prints the one-line
+  `sudo apt install …` for what is missing, and `pi-agent tray deps` (or the
+  tray's own Install Packages… button) installs it after a password prompt.
+  `./install.sh` puts the tray in the install and its launcher in the
+  applications menu in a desktop session, `pi-agent tray` starts it, Start Tray
+  at Login writes an XDG autostart entry for the tray only. The switches show
+  their state in words ("…: On / Off"), since GNOME draws no check marks. See
+  [docs/DESKTOP-CONTROLS.md](docs/DESKTOP-CONTROLS.md#ubuntu-tray-native-0228).
 - **Windows (WSL2)**: `Pi Agent Tray.exe` keeps the WSL distribution running
   while it runs (WSL otherwise stops it seconds after the last Windows program
   that uses it ends, and Pi Web with it), opens Pi Web in the Windows browser
@@ -51,6 +68,7 @@ the tray has not been tried on a real Windows PC. Inside the install only `pi-ag
 白話摘要（0.2.28）：
 
 - Mac 選單列多了一個 π（Pi Agent.app）：看 Pi Web 狀態、打開、重新啟動、換連接埠、允許其他裝置存取（預設關）、檢查更新（只告訴你，不自動下載）；結束選單不會停掉 Pi Web。
+- Ubuntu 桌面多了「Pi Agent 托盤」：上方面板一個 π，選單和 Mac 一樣（狀態、打開、重新啟動、紀錄、其他裝置存取、連接埠、登入時啟動托盤、檢查更新、結束）；用 Ubuntu 的 python3-gi／AppIndicator 套件，不用 pip；安裝時會放進應用程式選單。Ubuntu 22.04／24.04 桌面版預設少一個套件 `gir1.2-ayatanaappindicator3-0.1`：安裝程式會印出 `sudo apt install …` 那一行，或執行 `pi-agent tray deps`、在托盤跳出的視窗按「安裝套件…」，輸入密碼就裝好；開關直接寫「開／關」（GNOME 不畫勾勾）。
 - Windows 多了「Pi Agent 托盤」：開著它，WSL 裡的 Linux 和 Pi Web 就會一直開著；可以打開 Pi Web、重新啟動／停止／啟動、換連接埠、檢查更新、設定登入時啟動托盤；WSL2 上不提供其他裝置連線。
 - 兩個都只是遙控器，所有動作都交給既有的 `pi-agent` 指令；Mac 上 `pi-agent restart` 修好了「停止後馬上啟動會失敗」的問題。
 - 都還沒有簽章；Windows 第一次開托盤會跳 SmartScreen「不明的發行者」，按「其他資訊」→「仍要執行」。GitHub 的 Mac 和 Windows 機器上自動測過每個項目；Mac 真機還要有人點過一次，Windows 真機 0.2.28 不測。

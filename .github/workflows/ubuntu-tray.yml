@@ -1,0 +1,317 @@
+# The Ubuntu tray of Pi Agent (linux/tray/pi-agent-tray, docs/DESKTOP-CONTROLS.md "Ubuntu tray"), native 0.2.28.
+#
+#   tray    ubuntu-24.04 and ubuntu-22.04 (Python 3.12 and 3.10, xfce4-panel 4.18 and 4.16):
+#           - offline (tests/ubuntu-tray.sh with GTK required): the words, the checks, every menu item against a stand-in
+#             pi-agent, the GTK front's --selftest and --snapshot under Xvfb, pi-agent desktop / tray login, the wire stage;
+#           - the kit of this commit installed as the runner's user (./install.sh, every stage, systemd --user with linger,
+#             PI_AGENT_DESKTOP=install), the mock model, then tests/ubuntu-tray-live.sh under dbus-run-session: Xvfb, xfce4-panel
+#             as the StatusNotifier host, the tray's --selftest against the install (and the network side), then the real
+#             indicator clicked item by item through com.canonical.dbusmenu with each effect checked outside the tray,
+#             screenshots of the panel icon and the open menu in English and Traditional Chinese, a stop made in a terminal
+#             followed by the tray, one copy only, Quit leaving Pi Web running;
+#           - two new chats in Pi Web with no dependency warning (.github/e2e-newchat, the scripts of the 0.2.27 acceptance).
+#   gnome   ubuntu-24.04, Ubuntu's own desktop as far as a runner allows (tests/ubuntu-tray-gnome-live.py): GNOME Shell 46
+#           in the Ubuntu session (gnome-session --session=ubuntu under systemd --user, ubuntu-appindicators) on Xvfb, a
+#           normal user without sudo, the packages of Ubuntu Desktop WITHOUT gir1.2-ayatanaappindicator3-0.1 (the desktop
+#           images do not install it): install.sh must print the apt command; the tray started from Activities must offer
+#           Install Packages…, which runs `pi-agent tray deps` (pkexec + apt-get). In place of a person typing the
+#           password into GNOME's polkit dialog, a polkit rule (/etc/polkit-1/rules.d/49-pi-agent-tray-ci.rules) answers
+#           yes for that user, the action org.freedesktop.policykit.exec and the program /usr/bin/apt-get only. Then real
+#           mouse clicks through the menu GNOME Shell draws (items found by OCR), the dialogs answered with the keyboard,
+#           the switches read back in words, autostart across a log out and in, Quit leaving Pi Web running, the menu in
+#           Traditional Chinese, and two new chats with no warning.
+# Evidence (reports, logs, screenshots) is uploaded as tray-ubuntu-<release> and tray-ubuntu-gnome-24.04.
+name: Ubuntu tray
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  PW_VERSION: 1.55.0
+jobs:
+  tray:
+    name: Tray on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-22.04]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Ubuntu's packages of the tray, the desktop of the test (Xvfb, xfce4-panel) and its tools
+        timeout-minutes: 15
+        run: |
+          EVID="$RUNNER_TEMP/evidence"; echo "EVID=$EVID" >> "$GITHUB_ENV"
+          mkdir -p "$EVID"
+          sudo apt-get update -qq
+          extra=""
+          if apt-cache show xfce4-statusnotifier-plugin > /dev/null 2>&1; then extra=xfce4-statusnotifier-plugin; fi
+          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1 \
+            xvfb xfce4-panel $extra dbus-x11 dbus-user-session xdotool imagemagick xclip desktop-file-utils fonts-noto-cjk \
+            libglib2.0-bin xdg-utils at-spi2-core librsvg2-common adwaita-icon-theme hicolor-icon-theme 2>&1 | tail -5
+          { lsb_release -ds; /usr/bin/python3 --version; dpkg-query -W -f '${Package} ${Version}\n' python3-gi gir1.2-ayatanaappindicator3-0.1 libayatana-appindicator3-1 xfce4-panel $extra google-chrome-stable 2>/dev/null; } | tee "$EVID/packages.txt"
+      - name: Offline (words, checks, every item against a stand-in, the GTK front under Xvfb, desktop entries, wire stage)
+        timeout-minutes: 10
+        env:
+          UBUNTU_TRAY_GTK_REQUIRED: '1'
+          DESKTOP_FILE_VALIDATE_REQUIRED: '1'
+        run: |
+          set +e
+          bash tests/ubuntu-tray.sh 2>&1 | tee "$EVID/offline.log"; exit "${PIPESTATUS[0]}"
+      - name: systemd --user for the runner's user (linger)
+        timeout-minutes: 5
+        run: |
+          sudo loginctl enable-linger "$USER"
+          uid="$(id -u)"
+          for _ in $(seq 1 60); do [ -S "/run/user/$uid/systemd/private" ] && break; sleep 1; done
+          echo "XDG_RUNTIME_DIR=/run/user/$uid" >> "$GITHUB_ENV"
+          XDG_RUNTIME_DIR="/run/user/$uid" systemctl --user is-system-running || true
+          loginctl show-user "$USER" -p Linger | tee "$EVID/linger.txt"
+      - name: Install the kit of this commit (./install.sh, every stage, as a desktop session would)
+        id: install
+        timeout-minutes: 60
+        env:
+          PI_AGENT_DESKTOP: install
+        run: |
+          set +e
+          ./install.sh 2>&1 | sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' > "$EVID/installer.log"; rc=${PIPESTATUS[0]}
+          tail -25 "$EVID/installer.log"
+          [ "$rc" = 0 ] || exit "$rc"
+          set -e
+          H="$HOME/.local/share/pi-agent"
+          ls -la "$H/bin/pi-agent-tray" "$H/share/pi-agent" "$HOME/.local/share/applications" | tee "$EVID/installed-files.txt"
+          cp "$HOME/.local/share/applications/pi-agent-tray.desktop" "$EVID/launcher-pi-agent-tray.desktop"
+          desktop-file-validate "$HOME/.local/share/applications/pi-agent-tray.desktop"
+          cmp linux/tray/pi-agent-tray "$H/bin/pi-agent-tray"
+          echo "kit VERSION: $(cat "$H/VERSION"); Pi Web $(node -p "require('$H/piweb/lib/node_modules/@agegr/pi-web/package.json').version")" | tee "$EVID/identity.txt"
+      - name: Mock model, Pi pointed at it, Pi Web restarted
+        timeout-minutes: 5
+        run: |
+          H="$HOME/.local/share/pi-agent"
+          setsid nohup node .github/e2e-newchat/mock-openai.mjs 18080 127.0.0.1 "$EVID/mock-requests.log" > /dev/null 2>&1 < /dev/null &
+          for _ in $(seq 1 20); do curl -fsS -o /dev/null http://127.0.0.1:18080/v1/models && break; sleep 1; done
+          node .github/e2e-newchat/seed-mock.mjs "$H/data" | tee "$EVID/seed.json"
+          "$H/bin/pi-agent" restart
+          for _ in $(seq 1 90); do curl -fsS -o /dev/null http://127.0.0.1:30141/api/home && break; sleep 2; done
+          curl -fsS -o /dev/null http://127.0.0.1:30141/api/home
+          systemctl --user is-active pi-web.service
+      - name: The tray against the install (selftest, every item over D-Bus, screenshots, Quit)
+        timeout-minutes: 30
+        env:
+          UPDATE_JSON: ${{ runner.temp }}/releases-latest.json
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The kit's newest release as GitHub's API answers this run's token (unauthenticated calls from a runner are
+          # rate-limited); the tray's update check reads it through PI_AGENT_UPDATE_URL.
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" -o "$UPDATE_JSON" || rm -f "$UPDATE_JSON"
+          unset GH_TOKEN
+          rc=0
+          dbus-run-session -- bash tests/ubuntu-tray-live.sh || rc=$?
+          python3 - "$EVID/tray-live.json" <<'EOF' >> "$GITHUB_STEP_SUMMARY" || true
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          print("### Ubuntu tray (StatusNotifier host: %s)\n\n| check | result |\n|---|---|" % d.get("panel"))
+          for c in d["checks"]:
+              print("| %s | %s |" % (c["check"].replace("|", "/"), "pass" if c["ok"] else "**FAIL**"))
+          EOF
+          exit "$rc"
+      - name: Playwright (the runner's Google Chrome)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 5
+        run: npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund "playwright-core@$PW_VERSION"
+      - name: After the tray's changes, two new chats in Pi Web and the settings tabs, no warning
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          H="$HOME/.local/share/pi-agent"
+          url="$("$H/bin/pi-agent" url)"
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs"
+          mkdir -p "$EVID/newchat"
+          node .github/e2e-newchat/newchat.mjs --url "$url" --out "$EVID/newchat" --channel chrome --label "tray-${{ matrix.runner }}-after-menu" || echo "driver exit $?"
+          journalctl --user -u pi-web --no-pager -o short-iso 2>&1 | sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' > "$EVID/newchat/pi-web-journal.log" || true
+          for f in "$H/logs/"*.log; do if [ -f "$f" ]; then sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' "$f" > "$EVID/newchat/log-$(basename "$f")"; fi; done
+          logs="$EVID/newchat/pi-web-journal.log$(for f in "$EVID"/newchat/log-*.log; do if [ -f "$f" ]; then printf ',%s' "$f"; fi; done)"
+          node .github/e2e-newchat/verdict.mjs --out "$EVID/newchat" --expect-warning 0 --logs "$logs"
+      - name: Settings → Omnigent as the plugin records it (the new-chat check reads that tab before it has loaded)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          # The Omnigent plugin wants tmux 3.3 or later for the native engines; Ubuntu 22.04 ships 3.2a, so there the
+          # tab says DEPENDENCIES_MISSING whatever the tray does. That is the kit on 22.04, not the tray: it is written
+          # down here and in the summary, and any other Omnigent issue, or this one on a runner with tmux 3.3, fails.
+          set -o pipefail
+          H="$HOME/.local/share/pi-agent"
+          python3 - "$H/data/omnigent-plugin/state.json" "$(tmux -V 2>/dev/null || echo none)" <<'EOF' | tee "$EVID/omnigent-state.txt"
+          import json, re, sys
+          path, tmux = sys.argv[1], sys.argv[2]
+          try:
+              state = json.load(open(path))
+          except (OSError, ValueError) as error:
+              print("tmux: %s; no Omnigent state (%s)" % (tmux, type(error).__name__))
+              sys.exit(0)
+          issue = state.get("issue") or {}
+          details = [re.sub(r"[A-Za-z0-9_-]{32,}", "<redacted>", str(d)) for d in issue.get("details") or []]
+          print("tmux: %s; phase: %s; issue: %s" % (tmux, state.get("phase"), issue.get("code")))
+          for line in details:
+              print("  detail: %s" % line)
+          version = re.search(r"([0-9]+)\.([0-9]+)", tmux)
+          old_tmux = tmux == "none" or (version is not None and (int(version.group(1)), int(version.group(2))) < (3, 3))
+          if issue.get("code") == "DEPENDENCIES_MISSING" and old_tmux and details and all("tmux >=3.3" in d for d in details):
+              print("KNOWN: the kit's Omnigent needs tmux 3.3 or later (this runner: %s); not the tray" % tmux)
+          elif issue.get("code") in ("DEPENDENCIES_MISSING", "OMNIGENT_UPGRADE_PENDING"):
+              print("FAIL: Settings → Omnigent shows %s" % issue.get("code"))
+              sys.exit(1)
+          EOF
+          { echo "### Settings → Omnigent after the run"; echo; sed 's/^/    /' "$EVID/omnigent-state.txt"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Stop what the job started
+        if: ${{ always() }}
+        run: |
+          pkill -f 'e2e-newchat/mock-openai.mjs' 2>/dev/null || true
+          pkill -f e2e-chrome 2>/dev/null || true
+          rm -rf "$EVID/work"
+      - name: Evidence (reports, logs, screenshots)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tray-ubuntu-${{ matrix.runner }}
+          path: ${{ runner.temp }}/evidence
+          retention-days: 14
+
+  gnome:
+    name: GNOME live on ubuntu-24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: What an Ubuntu Desktop install brings (simulated, for the tray's packages)
+        run: |
+          EVID="$RUNNER_TEMP/evidence"; echo "EVID=$EVID" >> "$GITHUB_ENV"; mkdir -p "$EVID"
+          sudo apt-get update -qq
+          for p in ubuntu-desktop-minimal ubuntu-desktop; do
+            echo "== $p would install:"; apt-get install -s "$p" 2>/dev/null | grep -E '^Inst (python3-gi|gir1.2-gtk-3.0|gir1.2-ayatanaappindicator3-0.1|libayatana-appindicator3-1|gnome-shell-extension-appindicator|pkexec|polkitd) ' || echo "(none of the tray packages listed)"
+          done | tee "$EVID/desktop-simulation.txt"
+          if grep -q 'gir1.2-ayatanaappindicator3-0.1' "$EVID/desktop-simulation.txt"; then echo "::warning::ubuntu-desktop now pulls in gir1.2-ayatanaappindicator3-0.1"; fi
+      - name: GNOME Shell (Ubuntu session) on Xvfb and Ubuntu Desktop's packages, without gir1.2-ayatanaappindicator3-0.1
+        timeout-minutes: 25
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ubuntu-session gnome-session-bin gnome-shell gnome-shell-extension-appindicator gnome-shell-extension-ubuntu-dock \
+            yaru-theme-gnome-shell yaru-theme-gtk yaru-theme-icon adwaita-icon-theme humanity-icon-theme gnome-settings-daemon gnome-text-editor dconf-cli \
+            python3-gi gir1.2-gtk-3.0 libayatana-appindicator3-1 pkexec polkitd python3-pil \
+            xvfb xdotool imagemagick xclip tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-tra dex \
+            dbus-user-session dbus-x11 at-spi2-core fonts-noto-cjk libglib2.0-bin xdg-utils desktop-file-utils \
+            libgl1-mesa-dri mesa-utils locales 2>&1 | tail -3
+          # The stock state: the tray's indicator library is not there (a runner image might carry it).
+          sudo DEBIAN_FRONTEND=noninteractive apt-get remove -y gir1.2-ayatanaappindicator3-0.1 2>&1 | tail -1 || true
+          if dpkg-query -W -f '${Status}' gir1.2-ayatanaappindicator3-0.1 2>/dev/null | grep -q ' installed$'; then echo "gir1.2-ayatanaappindicator3-0.1 is installed; not the stock state"; exit 1; fi
+          sudo locale-gen en_US.UTF-8 zh_TW.UTF-8 > /dev/null
+          { dpkg-query -W -f '${Package} ${Version}\n' gnome-shell gnome-session-bin gnome-shell-extension-appindicator ubuntu-session python3-gi gir1.2-gtk-3.0 libayatana-appindicator3-1 pkexec polkitd google-chrome-stable
+            echo "gir1.2-ayatanaappindicator3-0.1: $(dpkg-query -W -f '${Status}' gir1.2-ayatanaappindicator3-0.1 2>/dev/null || echo 'not installed')"
+            ls /usr/share/gnome-shell/extensions; } | tee "$EVID/packages.txt"
+      - name: The polkit rule that stands in for the password (this user, pkexec of /usr/bin/apt-get only)
+        run: |
+          sudo tee /etc/polkit-1/rules.d/49-pi-agent-tray-ci.rules > /dev/null <<'EOF'
+          // CI only (job "GNOME live" of .github/workflows/ubuntu-tray.yml): `pi-agent tray deps` runs
+          // pkexec /usr/bin/apt-get install ...; on a desktop GNOME asks for the user's password in a dialog, here this
+          // rule answers yes for the test user and that one program.
+          polkit.addRule(function(action, subject) {
+            if (action.id == "org.freedesktop.policykit.exec" && subject.user == "tester" &&
+                action.lookup("program") == "/usr/bin/apt-get") {
+              return polkit.Result.YES;
+            }
+          });
+          EOF
+          sudo systemctl restart polkit.service 2>/dev/null || sudo systemctl restart polkit 2>/dev/null || true
+          systemctl is-active polkit.service | tee "$EVID/polkit.txt" || true
+          sudo cat /etc/polkit-1/rules.d/49-pi-agent-tray-ci.rules > "$EVID/49-pi-agent-tray-ci.rules"   # rules.d is root's, 0700
+      - name: A normal user (no sudo), with a systemd --user instance (linger), Chrome without first-run screens
+        run: |
+          # The runner image puts the runner's own XDG_CONFIG_HOME (/home/runner/.config) in /etc/environment, which
+          # pam_env hands to every user's systemd --user manager; a real Ubuntu desktop has no such line.
+          cp /etc/environment "$EVID/etc-environment-before.txt"
+          sudo sed -i '/home\/runner/d' /etc/environment
+          sudo useradd -m -s /bin/bash tester
+          id tester | tee "$EVID/user.txt"
+          sudo loginctl enable-linger tester
+          uid=$(id -u tester)
+          for _ in $(seq 1 60); do [ -S "/run/user/$uid/bus" ] && break; sleep 1; done
+          sudo mkdir -p /etc/opt/chrome/policies/managed
+          echo '{"PasswordManagerEnabled":false,"DefaultBrowserSettingEnabled":false,"PromotionalTabsEnabled":false,"BrowserSignin":0,"MetricsReportingEnabled":false,"PrivacySandboxPromptEnabled":false}' | sudo tee /etc/opt/chrome/policies/managed/pi-agent-tray-ci.json > /dev/null
+          sudo cp -a "$GITHUB_WORKSPACE" /home/tester/kit; sudo mkdir -p /home/tester/evidence
+          sudo chown -R tester:tester /home/tester/kit /home/tester/evidence
+      - name: The kit's newest release (for the tray's update check; GitHub rate-limits unauthenticated runner calls)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" -o /tmp/releases-latest.json && \
+            sudo install -o tester -m 644 /tmp/releases-latest.json /home/tester/releases-latest.json || echo "no release json"
+      - name: As the user in GNOME (install.sh, Install Packages…, the tray clicked item by item, log out and in)
+        id: live
+        timeout-minutes: 85
+        run: |
+          uid=$(id -u tester)
+          upd=""; [ -f /home/tester/releases-latest.json ] && upd=/home/tester/releases-latest.json
+          set +e
+          sudo -u tester -H env -i HOME=/home/tester USER=tester LOGNAME=tester SHELL=/bin/bash PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus LANG=en_US.UTF-8 \
+            EVID=/home/tester/evidence KIT=/home/tester/kit NODE_BIN="$(command -v node)" UPDATE_URL_FILE="$upd" \
+            /usr/bin/python3 -I /home/tester/kit/tests/ubuntu-tray-gnome-live.py 2>&1 | tee "$EVID/driver.log"
+          rc=${PIPESTATUS[0]}
+          sudo python3 - /home/tester/evidence/live.json <<'EOF' >> "$GITHUB_STEP_SUMMARY" || true
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          print("### Ubuntu tray, GNOME live (%s)\n\n| check | result |\n|---|---|" % (d.get("mode") or {}).get("session"))
+          for c in d["checks"]:
+              print("| %s | %s |" % (c["check"].replace("|", "/"), "pass" if c["ok"] else "**FAIL**"))
+          EOF
+          echo "driver exit $rc"
+          exit $rc
+      - name: Playwright (the runner's Google Chrome)
+        if: ${{ !cancelled() }}
+        run: npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund "playwright-core@$PW_VERSION" > /dev/null
+      - name: After the tray, two new chats in Pi Web (mock model), no warning
+        if: ${{ !cancelled() }}
+        run: |
+          uid=$(id -u tester)
+          url="$(sudo -u tester -H env XDG_RUNTIME_DIR=/run/user/$uid /home/tester/.local/share/pi-agent/bin/pi-agent url)"
+          echo "url=$url"
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs"
+          mkdir -p "$EVID/newchat"
+          node .github/e2e-newchat/newchat.mjs --url "$url" --out "$EVID/newchat" --channel chrome --label "tray-gnome-after-menu" || echo "driver exit $?"
+          sudo journalctl _UID=$uid --no-pager -o short-iso 2>&1 | sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' > "$EVID/newchat/pi-web-journal.log" || true
+          sudo bash -c 'for f in /home/tester/.local/share/pi-agent/logs/*.log; do if [ -f "$f" ]; then sed -E "s/[A-Za-z0-9_-]{32,}/<redacted>/g" "$f" > "$1/log-$(basename "$f")"; fi; done' _ "$EVID/newchat"
+          sudo chown -R "$USER" "$EVID/newchat"
+          logs="$EVID/newchat/pi-web-journal.log$(for f in "$EVID"/newchat/log-*.log; do if [ -f "$f" ]; then printf ',%s' "$f"; fi; done)"
+          node .github/e2e-newchat/verdict.mjs --out "$EVID/newchat" --expect-warning 0 --logs "$logs"
+      - name: Stop what the job started
+        if: ${{ always() }}
+        run: |
+          sudo pkill -u tester -f 'e2e-newchat/mock-openai.mjs' 2>/dev/null || true
+          pkill -f e2e-chrome 2>/dev/null || true
+      - name: Evidence (reports, logs, screenshots)
+        if: ${{ always() }}
+        run: |
+          sudo cp -a /home/tester/evidence "$EVID/live" || true
+          sudo rm -f "$EVID"/live/work-*.png
+          sudo cp /home/tester/.cache/pi-agent-tray/tray.log "$EVID/live/tray.log" 2>/dev/null || true
+          sudo chown -R "$USER" "$EVID"
+          sed -i -E 's/live-[0-9a-f]{12}/<pw>/g' "$EVID"/live/*.log "$EVID"/live/*.json "$EVID"/*.log 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: tray-ubuntu-gnome-24.04
+          path: ${{ runner.temp }}/evidence
+          retention-days: 14

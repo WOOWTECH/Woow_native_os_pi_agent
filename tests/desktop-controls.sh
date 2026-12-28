@@ -51,7 +51,7 @@ REAL_NODE="$(command -v node 2>/dev/null || true)"
 [ -n "$REAL_NODE" ] || { echo "node is needed"; exit 2; }
 W="$(mktemp -d "${TMPDIR:-/tmp}/pa-desktop-controls.XXXXXX")" || exit 2
 LISTENERS=""
-cleanup() { local p; for p in $LISTENERS; do kill "$p" 2>/dev/null; done; rm -rf "$W"; }
+cleanup() { local p; for p in $LISTENERS $(cat "$W/fake-piweb.pid" 2>/dev/null); do kill "$p" 2>/dev/null; done; rm -rf "$W"; }
 trap cleanup EXIT
 H="$W/home"; PA="$W/pa"; FAKE="$W/fake"; CALLS="$W/calls"
 mkdir -p "$H/.config/systemd/user" "$PA/bin" "$PA/node/bin" "$PA/data" "$PA/home" "$PA/share/pi-agent" "$FAKE"
@@ -80,11 +80,29 @@ esac
 exec "$REAL_NODE" "\$@"
 EOF
 chmod 755 "$PA/node/bin/node"
-# systemctl and loginctl stand-ins: they note what they are asked.
+# systemctl and loginctl stand-ins: they note what they are asked. With $W/manager-dir the stand-in plays a systemd --user
+# manager that reads its units from that folder (its UnitPath, the FragmentPath of pi-web.service); with $W/emulate,
+# "start pi-web" starts a listener on 127.0.0.1 at the PI_WEB_PORT of the unit it reads ($W/force-port instead, when
+# that file is there) and "stop pi-web" stops it, as systemd starts and stops Pi Web from the unit file.
 cat > "$FAKE/systemctl" <<EOF
 #!/bin/bash
 echo "\$*" >> "$CALLS"
+mdir() { cat "$W/manager-dir" 2>/dev/null || echo "$H/.config/systemd/user"; }
 case "\$*" in
+  *"show -p UnitPath --value"*) [ -f "$W/manager-dir" ] && echo "$H/.config/systemd/user.control /run/user/1/systemd/transient \$(mdir) /etc/systemd/user /run/user/1/systemd/user /usr/lib/systemd/user"; exit 0 ;;
+  *"show -p FragmentPath --value pi-web.service"*) [ -f "$W/manager-dir" ] && [ -f "\$(mdir)/pi-web.service" ] && echo "\$(mdir)/pi-web.service"; exit 0 ;;
+  *"show -p LoadState --value pi-web.service"*) cat "$W/loadstate" 2>/dev/null || echo not-found; exit 0 ;;
+  *"--user stop pi-web"*)
+    if [ -f "$W/fake-piweb.pid" ]; then
+      p="\$(cat "$W/fake-piweb.pid")"; kill "\$p" 2>/dev/null; rm -f "$W/fake-piweb.pid"
+      for _ in \$(seq 1 50); do kill -0 "\$p" 2>/dev/null || break; sleep 0.1; done
+    fi; exit 0 ;;
+  *"--user start pi-web"*)
+    [ -f "$W/emulate" ] || exit 0
+    port="\$(cat "$W/force-port" 2>/dev/null || sed -n 's/^Environment=PI_WEB_PORT=//p' "\$(mdir)/pi-web.service" 2>/dev/null | head -n 1)"
+    [ -n "\$port" ] || exit 0
+    "$REAL_NODE" -e 'require("net").createServer().listen(Number(process.argv[1]),"127.0.0.1");setTimeout(()=>process.exit(0),120000)' "\$port" > /dev/null 2>&1 < /dev/null &
+    echo \$! > "$W/fake-piweb.pid"; exit 0 ;;
   *is-active*) [ -e "$W/pi-web-runs" ] ;;
   *is-enabled*) cat "$W/enabled" 2>/dev/null || echo disabled ;;
   *" enable pi-web.service"*|*" enable --now pi-web.service"*) echo enabled > "$W/enabled" ;;
@@ -149,11 +167,54 @@ WHY="$out"; check "...with the reason (another program, such as the Pi Web deskt
 P3="$(free_port)"; : > "$CALLS"
 out="$(EXTRA_ENV="PI_CODING_AGENT_DIR=$PA/data" pa port "$P3" --restart 2>&1)"
 WHY="$(tr '\n' '|' < "$CALLS") $out"; check "--restart from inside Pi Agent (PI_CODING_AGENT_DIR set) does not restart, and says to use a terminal" bash -c '! grep -q -e " stop" -e " start" "$1" && printf "%s" "$2" | grep -q "runs inside Pi Agent"' _ "$CALLS" "$out"
-P4="$(free_port)"; : > "$CALLS"
-out="$(pa port "$P4" --restart 2>&1)"
+P4="$(free_port)"; : > "$CALLS"; touch "$W/emulate"
+out="$(pa port "$P4" --restart 2>&1)"; rc=$?
 WHY="$(tr '\n' '|' < "$CALLS")"; check "--restart from a terminal restarts the service (stop, then start) after the warning about running conversations" bash -c 'grep -q -- "--user stop pi-web" "$1" && grep -q -- "--user start pi-web" "$1" && printf "%s" "$2" | grep -q "ends every conversation"' _ "$CALLS" "$out"
+WHY="rc=$rc $out"; check "...and waits until Pi Web answers on the new port (exit 0, says so)" bash -c '[ "$1" = 0 ] && printf "%s" "$2" | grep -q "Pi Web answers on port $3"' _ "$rc" "$out" "$P4"
 out="$(pa port "$P4" 2>&1)"
 WHY="$out"; check "the port in use already: nothing to do" bash -c 'printf "%s" "$1" | grep -q "already uses port"' _ "$out"
+# Pi Web comes back on the old port (a unit the command did not change): exit 1, loudly, at once.
+P4B="$(free_port)"; printf '%s\n' "$P4" > "$W/force-port"
+began=$SECONDS; out="$(EXTRA_ENV="PI_AGENT_PORT_WAIT_S=60" pa port "$P4B" --restart 2>&1)"; rc=$?; took=$((SECONDS - began))
+WHY="rc=$rc took=${took}s $out"; check "Pi Web back on the old port after port --restart: exit 1, 'answers on the old port $P4, not on $P4B', without waiting out the limit" bash -c '[ "$1" = 1 ] && printf "%s" "$2" | grep -q "answers on the old port $3, not on $4" && [ "$5" -lt 30 ]' _ "$rc" "$out" "$P4" "$P4B" "$took"
+rm -f "$W/force-port"
+# Nothing answers at all: exit 1 after PI_AGENT_PORT_WAIT_S.
+rm -f "$W/emulate"; P4C="$(free_port)"
+out="$(EXTRA_ENV="PI_AGENT_PORT_WAIT_S=2" pa port "$P4C" --restart 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "nothing answers on the new port after the restart: exit 1, says so and where to look" bash -c '[ "$1" = 1 ] && printf "%s" "$2" | grep -q "does not answer on port $3" && printf "%s" "$2" | grep -q "pi-agent logs"' _ "$rc" "$out" "$P4C"
+
+echo "== A2. XDG_CONFIG_HOME: the installer and pi-agent port use the unit systemd --user reads"
+# A systemd --user manager with XDG_CONFIG_HOME=$W/xdg: it reads $W/xdg/systemd/user (0.2.26 and 0.2.27 wrote
+# ~/.config/systemd/user, and pi-agent port then saved the port while Pi Web came back on the old one).
+XDG="$W/xdg"; XUNIT="$XDG/systemd/user/pi-web.service"; mkdir -p "$XDG"
+printf '%s\n' "$XDG/systemd/user" > "$W/manager-dir"; echo loaded > "$W/loadstate"
+rm -f "$H/.config/systemd/user/pi-web.service" "$PA/pi-web-port"
+X0="$(free_port)"; : > "$CALLS"
+env -i HOME="$H" USER=nobody PATH="$BASE_PATH" PI_AGENT_HOME="$PA" XDG_CONFIG_HOME="$XDG" PI_WEB_PORT="$X0" \
+  /bin/bash -c 'source "$1/install.sh"; OS=linux; stage_service' _ "$HERE" > "$W/xdg-service.log" 2>&1; rc=$?
+WHY="rc=$rc $(tail -3 "$W/xdg-service.log") units: $(ls "$XDG/systemd/user" "$H/.config/systemd/user" 2>&1 | tr '\n' ' ')"
+check "with XDG_CONFIG_HOME set, the service stage writes pi-web.service into \$XDG_CONFIG_HOME/systemd/user (not ~/.config)" bash -c '[ "$1" = 0 ] && grep -qx "Environment=PI_WEB_PORT=$2" "$3" && [ ! -e "$4" ]' _ "$rc" "$X0" "$XUNIT" "$H/.config/systemd/user/pi-web.service"
+touch "$W/emulate"; pa start > /dev/null 2>&1
+X1="$(free_port)"
+out="$(EXTRA_ENV="XDG_CONFIG_HOME=$XDG PI_AGENT_PORT_WAIT_S=30" pa port "$X1" --restart 2>&1)"; rc=$?
+WHY="rc=$rc unit=$(sed -n 's/^Environment=PI_WEB_PORT=//p' "$XUNIT") $out"
+check "pi-agent port $X1 --restart with XDG_CONFIG_HOME set: that unit changed, Pi Web restarted on $X1 (exit 0)" bash -c '[ "$1" = 0 ] && grep -qx "Environment=PI_WEB_PORT=$2" "$3" && (exec 3<>"/dev/tcp/127.0.0.1/$2") 2>/dev/null' _ "$rc" "$X1" "$XUNIT"
+X2="$(free_port)"
+out="$(EXTRA_ENV="PI_AGENT_PORT_WAIT_S=30" pa port "$X2" --restart 2>&1)"; rc=$?
+WHY="rc=$rc unit=$(sed -n 's/^Environment=PI_WEB_PORT=//p' "$XUNIT") $out"
+check "...and from a shell without XDG_CONFIG_HOME (the manager has it): the unit systemd loaded changes, Pi Web on $X2" bash -c '[ "$1" = 0 ] && grep -qx "Environment=PI_WEB_PORT=$2" "$3" && (exec 3<>"/dev/tcp/127.0.0.1/$2") 2>/dev/null' _ "$rc" "$X2" "$XUNIT"
+WHY="$(ls -a "$XDG/systemd/user")"; check "...no temporary file left next to the unit" bash -c '! ls -a "$1" | grep -q "\.tmp\."' _ "$XDG/systemd/user"
+# systemd knows pi-web.service but its file is gone: the port is not silently half-changed.
+mv "$XUNIT" "$W/unit.away"; X3="$(free_port)"
+out="$(EXTRA_ENV="XDG_CONFIG_HOME=$XDG PI_AGENT_PORT_WAIT_S=2" pa port "$X3" --restart 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "systemd has pi-web.service but no file of it is found: exit 1 and it says the unit was not changed" bash -c '[ "$1" = 1 ] && printf "%s" "$2" | grep -q "its file is not at"' _ "$rc" "$out"
+# ...and without --restart (nothing restarts, so wait_for_port does not decide): still exit 1, not a silent 0.
+X4="$(free_port)"
+out="$(EXTRA_ENV="XDG_CONFIG_HOME=$XDG" pa port "$X4" < /dev/null 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "...the same without --restart: exit 1 (the saved port would not reach Pi Web)" bash -c '[ "$1" = 1 ] && printf "%s" "$2" | grep -q "its file is not at" && printf "%s" "$2" | grep -q "not restarted"' _ "$rc" "$out"
+mv "$W/unit.away" "$XUNIT"
+pa stop > /dev/null 2>&1
+rm -f "$W/emulate" "$W/manager-dir" "$W/loadstate"
 
 echo "== B. the service stage keeps the port"
 run_service() {   # run_service LABEL [VAR=VALUE...] -> exit status of the service stage
