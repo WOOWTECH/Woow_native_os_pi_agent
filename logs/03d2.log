@@ -1,0 +1,48 @@
+[2026-12-28 10:54:30 +0800] === 03d2 start; LAN=<lan-ip>; tailscale serve on :30141 is why the test uses 30157
+status: 3682	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200
+[2026-12-28 10:54:34 +0800] shot 03d2-p1-1-menu.png
+[2026-12-28 10:54:40 +0800] shot 03d2-p1-2-dialog.png
+status: 7742	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30157
+curl 127.0.0.1:30157/ -> 200
+[2026-12-28 10:55:08 +0800] port now 30157; old 30141 -> 000
+[2026-12-28 10:55:13 +0800] shot 03d2-on-1-menu.png
+[2026-12-28 10:55:16 +0800] on dialog: fields=0; 允許其他裝置存取？, 開啟後，同一個網路中知道密碼的人都能使用這台 Mac 上的 Pi Agent，包括以你的身分執行指令。連線是一般的 HTTP，沒有加密：只在你信任的網路中開啟，或透過 VPN 使用。
+
+Pi Web 會重新啟動，正在執行的對話會停止。所有瀏覽器（包括這台 Mac 上的）都要用密碼登入。
+[2026-12-28 10:55:16 +0800] shot 03d2-on-2-dialog.png
+[2026-12-28 10:55:22 +0800] after on: LAN /api/home -> 401; app running: yes
+[2026-12-28 10:55:26 +0800] shot 03d2-on-3-after.png
+[2026-12-28 10:55:30 +0800] shot 03d2-pw-1-menu.png
+[2026-12-28 10:55:35 +0800] change-password dialog: fields=2; 更改密碼？, Pi Web 會重新啟動，正在執行的對話會停止，所有瀏覽器都要重新登入。
+[2026-12-28 10:55:36 +0800] shot 03d2-pw-2-dialog.png
+[2026-12-28 10:55:48 +0800] after change password: app running: yes
+[2026-12-28 10:55:48 +0800] LAN on: 對密碼 /api/home -> 200; 首頁無密碼 -> 307 http://<lan-ip>:30157/login; /api/home 無密碼 -> 401; 錯密碼 -> 401; 本機首頁 -> 307 http://127.0.0.1:30157/login
+listen: node *:30157
+[2026-12-28 10:55:52 +0800] shot 03d2-on-4-menu-remote-on.png
+[2026-12-28 10:55:52 +0800] menu: Pi Web 執行中（連接埠 30157，允許其他裝置）, 打開 Pi Web, 重新啟動 Pi Web…, 顯示 Pi Web 紀錄, missing value, 允許其他裝置存取, 複製 http://<lan-ip>:30157, 複製 http://<tailnet-ip>:30157, 複製 http://<lan-ip>:30157, 複製 http://<lan-ip>:30157, 更改密碼…, 連接埠：30157…, 登入時開啟這個選單, missing value, Pi Agent 0.2.28, 檢查更新…, missing value, 結束 Pi Agent 選單
+status: 9865	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30157
+curl 127.0.0.1:30157/ -> 307
+[2026-12-28 10:55:57 +0800] shot 03d2-off-1-menu.png
+[2026-12-28 10:55:59 +0800] dialog: 關閉其他裝置存取？, Pi Web 會重新啟動，之後只有這台 Mac 能打開它。Pi Web 和 Omnigent 裡正在執行的對話會停止。
+[2026-12-28 10:56:00 +0800] shot 03d2-off-2-confirm.png
+[2026-12-28 10:56:06 +0800] LAN off: 區網 -> 000; 區網帶正確密碼 -> 000; 本機 -> 200
+[2026-12-28 10:56:11 +0800] shot 03d2-off-3-menu.png
+status: 10805	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30157
+curl 127.0.0.1:30157/ -> 200
+[2026-12-28 10:56:12 +0800] RESULT 3d-30157 PASS — 開啟後：區網帶正確密碼 /api/home → 200、首頁無密碼 → 307 /login、/api/home 無密碼 → 401、錯密碼 → 401；關閉後：區網 → 000（帶正確密碼也 000）、本機 → 200（原行有破損位元組，數值同上面 LAN on／LAN off 兩行）
+[2026-12-28 10:56:17 +0800] shot 03d2-p2-1-menu.png
+[2026-12-28 10:56:20 +0800] shot 03d2-p2-2-dialog.png
+status: 11813	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200
+[2026-12-28 10:56:32 +0800] RESULT 3d-port-back PASS — 選單換回 30141 -> 200、30157 -> 000
+[2026-12-28 10:56:32 +0800] === 03d2 end
+[2026-12-28 10:56:32 +0800] restore check
+status: 11813	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200

@@ -1,0 +1,129 @@
+### 2026-12-28 08:39:42 +0800 start
+status: 14177	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200
+### 2026-12-28 08:39:55 +0800 a
+status: 14177	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200
+### 2026-12-28 08:39:55 +0800 restore
+status: 14177	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200
+### 2026-12-28 08:40:18 +0800 start
+status: 14177	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200
+### 2026-12-28 08:40:39 +0800 b
+status: 21783	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200
+### 2026-12-28 08:41:04 +0800 c → 30157
+status: 22617	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30157
+curl 127.0.0.1:30157/ -> 200
+### 2026-12-28 08:41:28 +0800 c → 30141
+status: 23651	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200
+### 2026-12-28 08:46:01 +0800 d on
+status: 29378	75	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 000
+### 2026-12-28 08:46:18 +0800 d off
+status: 30407	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200
+### 2026-12-28 08:54:09 +0800 f
+status: 30407	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200
+### 2026-12-28 09:04:16 +0800 g
+status: 30407	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200
+### 2026-12-28 09:04:19 +0800 restore
+status: 30407	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200
+### 2026-12-28 09:06:38 +0800 start
+status: 30407	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200
+### 2026-12-28 09:09:01 +0800 d on
+status: 37794	75	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 000
+### 2026-12-28 09:09:22 +0800 d off
+status: 39391	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200
+### 2026-12-28 09:09:23 +0800 restore
+status: 39391	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200
+### 2026-12-28 09:10:07 +0800 start
+status: 39391	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200
+### 2026-12-28 09:10:24 +0800 p → 30157
+status: 41496	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30157
+curl 127.0.0.1:30157/ -> 200
+### 2026-12-28 09:11:26 +0800 d on
+status: 42340	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30157
+curl 127.0.0.1:30157/ -> 307
+### 2026-12-28 09:17:02 +0800 d off
+status: 42340	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30157
+curl 127.0.0.1:30157/ -> 307
+### 2026-12-28 09:18:22 +0800 restore
+status: 42340	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30157
+curl 127.0.0.1:30157/ -> 307
+### 2026-12-28 10:49:52 +0800 manual restore after session restart (remote was left ON since 09:10: restore grep was case-sensitive)
+pi-agent: access from other devices: off (saved). Until Pi Web restarts, it still listens on every interface if it did before.
+pi-agent: restarting Pi Web ends every conversation that is running in it (Pi Web and Omnigent). Run the restart from a terminal on this machine, not from a conversation or the terminal inside Pi Web.
+pi-agent: not restarted: this command runs inside Pi Agent (PI_CODING_AGENT_DIR is set). From a terminal on this machine: pi-agent restart
+pi-agent: bookmarks, an installed Pi Web app (PWA) and the login of this browser belong to the old address http://127.0.0.1:30157; open http://127.0.0.1:30141 after the restart
+pi-agent: restarting Pi Web ends every conversation that is running in it (Pi Web and Omnigent). Run the restart from a terminal on this machine, not from a conversation or the terminal inside Pi Web.
+pi-agent: not restarted: this command runs inside Pi Agent (PI_CODING_AGENT_DIR is set). From a terminal on this machine: pi-agent restart
+pi-agent: access from other devices: off (the default; only this machine can open Pi Web)
+pi-agent: password: set (~/.local/share/pi-agent/remote-access-password, mode 600)
+url: http://127.0.0.1:30141
+status: 42340	0	io.woowtech.pi-agent
+30141 local=000 lan=000
+30157 local=307
+### 2026-12-28 10:52:03 +0800 restored via menu restart
+status: 3682	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200
+### 2026-12-28 10:54:30 +0800 start
+status: 3682	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200
+### 2026-12-28 10:55:08 +0800 port -> 30157
+status: 7742	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30157
+curl 127.0.0.1:30157/ -> 200
+### 2026-12-28 10:55:53 +0800 remote on
+status: 9865	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30157
+curl 127.0.0.1:30157/ -> 307
+### 2026-12-28 10:56:11 +0800 remote off
+status: 10805	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30157
+curl 127.0.0.1:30157/ -> 200
+### 2026-12-28 10:56:31 +0800 port -> 30141
+status: 11813	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200
+### 2026-12-28 10:56:32 +0800 restore end
+status: 11813	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200
+### 2026-12-28 10:58:16 +0800 f2
+status: 11813	0	io.woowtech.pi-agent 
+url: http://127.0.0.1:30141
+curl 127.0.0.1:30141/ -> 200

@@ -1,0 +1,15 @@
+# download — 2026-12-27 21:25:18 +0800
+run: 52104450221 (workflow release, workflow_dispatch, branch release/0.2.28-candidate, headSha 0febadccc7c0a375e5f6a17ded48d473898fe4d1, conclusion success)
+artifact: macos-arm64
+pkg: dl/unsigned/WoowPiAgent-0.2.28-macos-arm64.pkg (164158788 bytes)
+sha256 actual  : fac0809e55e7fe66dd54086b3cebc2f78b7aca740335336a65349e00f607ccac
+sha256 expected: fac0809e55e7fe66dd54086b3cebc2f78b7aca740335336a65349e00f607ccac
+## pkgutil --check-signature
+Package "WoowPiAgent-0.2.28-macos-arm64.pkg":
+   Status: no signature
+## payload: Pi Agent.app?
+./Applications/Pi Agent.app
+./Applications/Pi Agent.app/Contents/MacOS/PiAgent
+./Applications/Pi Agent.command
+## sudo -n true
+sudo: a password is required

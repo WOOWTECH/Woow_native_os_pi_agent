@@ -1,0 +1,9 @@
+[2026-12-28 11:01:52 +0800] shot 04-chat1-1-typed.png
+pressed AXButton:  -> true
+[2026-12-28 11:04:57 +0800] shot 04-chat1-2-reply.png
+[2026-12-28 11:04:57 +0800] chat1: reply NO after 185s; warning-like lines: 0
+[2026-12-28 11:05:59 +0800] shot 04-chat2-1-typed.png
+pressed AXButton:  -> true
+[2026-12-28 11:06:07 +0800] shot 04-chat2-2-reply.png
+[2026-12-28 11:06:07 +0800] chat2: provider error: yes; error line: 401: {"message":"Authentication Error, Invalid proxy server token passed. Received API Key = sk-...****. Unable to find 
+[2026-12-28 11:06:07 +0800] chat2: reply NO after 7s; warning-like lines: 0

@@ -1,0 +1,54 @@
+<一＞
+<書籤
+Q搜尋書籤
+* 喜好項目
+標籤頁群組喜好項目
+8>
+0
+＞
+IO
+127.0.0.1
+w Omnigent
+20261228 - Pi Web
+將Safari設為預設瀏覽器？
+Safari 比其他瀏覽器效能更快、更能保護隱私權，而且電池續航力更長。Safari甚至可在你切換時輸入你的所有書籤、瀏覽記錄，以
+及密碼。
++ 新增
+Q◎
+白
+十
+口
+x
+Pi Web
+~ 20261228
+Reply with only the upperc...
+3分…
+Reply with only the uppercase f..
+7分
+回 開啟其他專案.
+將Safari設為預設瀏覽器
+焱
+Reply with only the uppercase form of this text and nothing else: second-chat-two
+anthropic/claude-haiku-5.5
+ErrOr: 401：｛"message"："Authentication Error, Invalid proxy server token passed. Received API Key =
+[REDACTED]. Unable to find token in cache or
+'LiteLLM_VerificationTokenTable"，"type"："token_not_found_in_db"， "param"："key"， "code" ： "401"｝
+C Os
+D 8%/128k
+上午11:06
+上午11:06
+丷檔案
+>L町do+Q
+~/pi-cwd/20261228
+找不到檔案
+訊息.輸入/使用命令，輸入 @搜尋檔案
+囚
+anthropic/claude-haiku-5.5
+模型 § 技能
+07 設定
+Claude/Codex sharing enabled
+off
+p configured
+- 傳送
+犭壓縮
+二）

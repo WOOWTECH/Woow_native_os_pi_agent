@@ -1,0 +1,139 @@
+{
+  "subject": "Pi Agent 0.2.28 候選版（GitHub Actions run 52104450221，release/0.2.28-candidate head 0febadc，macos-arm64，未簽章、未發布）真機選單列實測",
+  "line": "f1008c33",
+  "machine": "測試用 Mac（MacBook Air M2，macOS 26，繁體中文介面）",
+  "owner_consent": "負責人 2026-12-27 16:18 當面同意；2026-12-28 選擇在 Mac 前輸入授權密碼並允許輔助使用／螢幕錄影",
+  "period": "2026-12-27 21:12 – 2026-12-28 11:11 +0800",
+  "results": [
+    {
+      "id": "1",
+      "item": "記錄現況",
+      "result": "PASS",
+      "note": "0.2.7（pkg 收據與 /usr/local/lib/woow-pi-agent/VERSION）；launchd io.woowtech.pi-agent 執行中；Pi Web 埠 30141；127.0.0.1:30141 → 200；沒有 Pi Agent.app。logs/before.txt"
+    },
+    {
+      "id": "2a",
+      "item": "下載與 SHA-256",
+      "result": "PASS",
+      "note": "run 52104450221（release、release/0.2.28-candidate、head 0febadc、success）的 macos-arm64；WoowPiAgent-0.2.28-macos-arm64.pkg sha256 = fac0809e…ccac，與指定值相同；pkg 沒有簽章。logs/download.txt"
+    },
+    {
+      "id": "2b",
+      "item": "安裝",
+      "result": "PASS",
+      "note": "sudo 要密碼，改用 macOS 原生授權視窗，由負責人在 Mac 前輸入（installer 以乾淨環境執行）；installer 結束碼 0、install.sh exit=0；pkg 收據 0.2.28、payload VERSION 0.2.28、/Applications/Pi Agent.app 0.2.28；Pi Web 在 30141 回 200。安裝結尾警告 OMNIGENT_UPGRADE_PENDING（見 F5）。logs/02-after-install.txt"
+    },
+    {
+      "id": "3-open",
+      "item": "open -a \"Pi Agent\"",
+      "result": "NOTE",
+      "note": "剛裝完時 open -a \"Pi Agent\" 回 Unable to find application；用路徑 open \"/Applications/Pi Agent.app\" 可以開，之後 open -a 也正常（操作時從指令輸出觀察到，log 沒有留紀錄；見 F4）"
+    },
+    {
+      "id": "3a",
+      "item": "打開 Pi Web",
+      "result": "PASS",
+      "note": "瀏覽器前景視窗：Google Chrome｜Pi Web；127.0.0.1:30141 → 200。logs/03-menu.log"
+    },
+    {
+      "id": "3b",
+      "item": "重新啟動",
+      "result": "PASS",
+      "note": "確認對話框→重新啟動；Pi Web pid 14409→21927，30141 回 200"
+    },
+    {
+      "id": "3c",
+      "item": "更改連接埠",
+      "result": "PASS",
+      "note": " 30141→30157: 新埠 200、舊埠 000； 30157→30141: 新埠 200、舊埠 000；"
+    },
+    {
+      "id": "3d-30141",
+      "item": "允許其他裝置存取（原埠 30141）",
+      "result": "FAIL",
+      "note": "開啟後 Pi Web 起不來：pi-web.log 反覆「refusing to start: port 30141 is already used by another program」，launchd 狀態 exit 75，本機與區網都 000；關掉後恢復。根因見 F1（候選版缺陷）。證據：logs/03-menu.log（08:41–08:46 與 09:06–09:09 兩次，09:07:22 的 netstat 只剩 Tailscale 的 listener）、logs/state.log"
+    },
+    {
+      "id": "3d-30157",
+      "item": "允許其他裝置存取（測試埠 30157）",
+      "result": "PASS",
+      "note": "在 30157 埠（30141 被 Tailscale Serve 占用，見 3d-30141）：開啟後 區網帶正確密碼 /api/home → 200、首頁無密碼 → 307 /login、/api/home 無密碼 → 401、錯密碼 → 401；關閉後 區網 → 000（帶正確密碼也 000）、本機 → 200。密碼由腳本隨機產生，只填進 app 自己的「更改密碼」對話框，沒有印出也沒有出現在指令列。09:10 第一次在 30157 嘗試時被 F2 打斷（app 被人手動結束，該次密碼對話框沒有欄位、錯密碼 429 是限流），結果無效；10:55 重測（logs/03d2.log）。img/08"
+    },
+    {
+      "id": "3d-30157-first",
+      "item": "允許其他裝置存取（30157 第一次嘗試，09:10）",
+      "result": "INVALID",
+      "note": "09:10:35 機器前的人點了「結束 Pi Agent 選單」（F2），之後關閉、換回 30141 都點不到；該次確認框沒有密碼欄（密碼已存在），腳本新產生的密碼沒填入，所以「正確密碼」401、錯密碼 429（限流）都不是產品結果。由 10:55 的重測取代。logs/03-menu.log"
+    },
+    {
+      "id": "3e",
+      "item": "檢查更新",
+      "result": "PASS",
+      "note": "對話框：「Pi Agent 0.2.28 已是最新版本」（按鈕：好）。測試當下的結果見 logs/03-menu.log；img/05 是測完後重拍的"
+    },
+    {
+      "id": "3f",
+      "item": "登入時開啟",
+      "result": "PASS",
+      "note": "08:54 第一次判 FAIL 是腳本解析錯誤（把 open_menu 的回傳混進勾選值）；10:57 重測 PASS：打開前未勾、登入項目沒有 Pi Agent；打開後選單 ✓、登入項目出現 Pi Agent（另跳「加入的登入項目」通知）；關掉後 ✓ 消失、Pi Agent 移除，其他登入項目不變。logs/03f2.log；img/06、07 是測完後重拍的"
+    },
+    {
+      "id": "3g",
+      "item": "結束選單 app",
+      "result": "PASS",
+      "note": "選單 app 已結束；Pi Web 30141 仍回 200、launchd：30407\t0\tio.woowtech.pi-agent 。結束後再打開 app 正常（logs/after.txt）"
+    },
+    {
+      "id": "4",
+      "item": "Safari 兩個新對話",
+      "result": "BLOCKED",
+      "note": "兩個新對話都建立、訊息都送出；已設定的供應商只有 LiteLLM（85 個模型，同一把金鑰），兩次都回 401 token_not_found_in_db，所以沒有模型回覆。金鑰在 LiteLLM 伺服器端失效：這台的 litellm.env、models.json 從 2026-11-02 起沒改過，跟這次安裝無關。頁面文字與截圖都沒有橘色相依性警告（Host-provided extension packages／peerDependencies 0 筆）。logs/04-*、img/10"
+    },
+    {
+      "id": "5",
+      "item": "結束狀態",
+      "result": "PASS",
+      "note": "0.2.28 候選版；Pi Web 127.0.0.1:30141 → 200、區網 → 000；遠端存取關閉；選單 app 執行中、可再打開；登入項目沒有 Pi Agent。logs/after.txt"
+    }
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "type": "candidate-defect",
+      "severity": "medium",
+      "title": "同埠有別的使用者的 listener（例如 Tailscale Serve）時，「允許其他裝置存取」讓 Pi Web 整個起不來",
+      "detail": "Tailscale 系統延伸以 root 綁在 tailnet 位址的 :30141（Serve 轉到 127.0.0.1:30141）。macOS 的 in_pcbbind 對非 root 綁 0.0.0.0 時，遇到不同 uid 的特定位址 listener 直接 EADDRINUSE（在 SO_REUSEADDR 判斷之前）。pi-agent remote on 沒有檢查埠、一律回 0；pi-web-start.sh 埠被占時不像其他條件退回 127.0.0.1，而是 exit 75，連本機都打不開；依 0febadc 的 main.swift（勾選狀態看 remoteConfigured），選單會維持打勾（這次現場沒拍到選單）；remote status 仍列出區網網址；錯誤訊息把原因舉例成「Pi Web 桌面版」，沒提到是遠端存取要綁 0.0.0.0 時撞到別的使用者的 listener，也沒說關掉遠端存取就能恢復。另外，Pi Web 在 127.0.0.1 執行中時，pa_set_port_in_use <port> 0.0.0.0 會回 free（假陰性）。",
+      "suggestion": "(a) 0.0.0.0 綁不上但 127.0.0.1 可以時退回本機並 WARN；(b) remote on／port 先排除自己 pid 再檢查同埠 listener；(c) 啟動失敗時 restart/remote on 不回 0，選單顯示原因；(d) 改寫錯誤訊息；(e) 文件補 Tailscale Serve 說明。"
+    },
+    {
+      "id": "F2",
+      "type": "not-a-defect",
+      "title": "09:10:35 選單 app 消失",
+      "detail": "系統紀錄顯示是機器前的人用內建觸控板點了 π 選單→「結束 Pi Agent 選單」，app 正常結束，沒有崩潰報告。"
+    },
+    {
+      "id": "F3",
+      "type": "test-script",
+      "title": "測試腳本還原失敗：區網存取約 09:11 到 10:52 一直開著",
+      "detail": "還原用 grep 'other devices: on'（區分大小寫），當時 remote status 印的是「ON in the settings」（依當時輸出推斷；原腳本 10:50 已改成 -qi）。區網存取 09:11:18 起在 *:30157 開著（要密碼，密碼由腳本隨機產生、用完即刪）；同一段時間預設的 127.0.0.1:30141 打不開（本機首頁在 30157 也要密碼）。10:49 發現並存下 remote off＋30141，但對話裡的重新啟動被擋（F6）；10:52 用選單「重新啟動 Pi Web…」後才真正關掉、回到 30141。"
+    },
+    {
+      "id": "F4",
+      "type": "minor",
+      "title": "命令列裝完 pkg 後 open -a \"Pi Agent\" 暫時找不到 app",
+      "detail": "用路徑打開一次後就正常；LaunchServices 登記延遲。（操作時從指令輸出觀察到，log 沒有留紀錄）"
+    },
+    {
+      "id": "F5",
+      "type": "info",
+      "title": "Omnigent 仍是 0.16.0（OMNIGENT_UPGRADE_PENDING）",
+      "detail": "0.2.28 期望 0.23.0；外掛因舊版還有程式在跑（執行中的對話）而沒有替換，狀態 needs-verification。這台 Omnigent host 有對話在跑，本次沒有手動執行 pi-omnigent repair --update。"
+    },
+    {
+      "id": "F6",
+      "type": "info",
+      "title": "對話內的 pi-agent restart 被擋",
+      "detail": "Claude 程序重啟後帶有 PI_CODING_AGENT_DIR，pi-agent remote off/port --restart 拒絕重新啟動（設計如此）；還原改用選單 app 的「重新啟動 Pi Web…」。"
+    }
+  ]
+}

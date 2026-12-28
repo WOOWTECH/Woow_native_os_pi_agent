@@ -1,0 +1,30 @@
+# after — 2026-12-28 11:07:19 +0800
+## version
+package-id: io.woowtech.pi-agent
+version: 0.2.28
+volume: /
+location: 
+install-time: 1798418066
+payload VERSION: 0.2.28
+Pi Agent.app: 0.2.28
+## pi-agent status
+11813	0	io.woowtech.pi-agent
+## pi-agent url
+http://127.0.0.1:30141
+## curl 127.0.0.1:30141/ -> 200
+## LAN <lan-ip>:30141 -> 000 (000 = refused, expected)
+## listening
+COMMAND PID NAME
+node 11973 127.0.0.1:30141
+## remote
+pi-agent: access from other devices: off (the default; only this machine can open Pi Web)
+pi-agent: password: set (~/.local/share/pi-agent/remote-access-password, mode 600)
+## menu app
+running pid: 2855
+menu: Pi Web 執行中（連接埠 30141）, 打開 Pi Web, 重新啟動 Pi Web…, 顯示 Pi Web 紀錄, missing value, 允許其他裝置存取, 連接埠：30141…, 登入時開啟這個選單, missing value, Pi Agent 0.2.28, 檢查更新…, missing value, 結束 Pi Agent 選單
+## login item (System Events): <other-app>, <other-app>, <other-app>, <other-app>
+## launchctl
+2855	0	application.io.woowtech.pi-agent.menu.133013927.133013932
+11813	0	io.woowtech.pi-agent
+## omnigent plugin
+omnigent 0.16.0 phase needs-verification upgrade OMNIGENT_UPGRADE_PENDING in-use

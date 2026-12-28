@@ -1,0 +1,25 @@
+# before — 2026-12-27 21:12:09 +0800
+## version
+pi-agent --version: 不支援（usage: pi-agent {start|stop|restart|status|logs|open|url}）
+（使用者目錄沒有 VERSION 檔）
+VERSION file (/usr/local/lib/woow-pi-agent/VERSION): 0.2.7
+package-id: io.woowtech.pi-agent
+version: 0.2.7
+volume: /
+location: 
+install-time: 1793929462
+## launchctl list | grep -i -E 'pi-agent|woowtech'
+-	0	io.woowtech.smart.desktop.ShipIt
+79041	0	io.woowtech.pi-agent
+## pi-agent status
+79041	0	io.woowtech.pi-agent
+## pi-agent url
+http://127.0.0.1:30141
+## port: 30141
+## curl http://127.0.0.1:30141/ -> 200
+## listening
+COMMAND PID NAME
+node 79169 127.0.0.1:30141
+## /Applications
+ls: /Applications/Pi Agent.app: No such file or directory
+ls: /Applications/Pi Agent.command: No such file or directory

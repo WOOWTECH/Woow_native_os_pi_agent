@@ -1,0 +1,43 @@
+## after install 2026-12-28 08:34:44 +0800
+package-id: io.woowtech.pi-agent
+version: 0.2.28
+volume: /
+location: 
+install-time: 1798418066
+payload VERSION: 0.2.28
+pi-agent --version: usage: pi-agent {start|stop|restart|status|logs|open|url|port|remote|update-check|desktop|autostart|doctor|prune-speech-models}
+## pi-agent status
+14177	0	io.woowtech.pi-agent
+## pi-agent url
+http://127.0.0.1:30141
+## curl 127.0.0.1:30141 -> 200
+## app
+drwxr-xr-x  3 root  wheel   96 Dec 28 08:34 /Applications/Pi Agent.app
+-rwxr-xr-x  1 root  wheel  383 Dec 27 20:22 /Applications/Pi Agent.command
+0.2.28
+## /var/log/woow-pi-agent-install.log (tail)
+ + websockets==14.2
+ + zstandard==0.25.0
+[1;36m[pi-agent][0m removed ~/.local/share/pi-agent/tmp/uv-cache, the wheel cache that this stage kept before 0.2.19 (it uses the plugin's now)
+[1;36m[pi-agent][0m omnigent OK
+[1;36m[pi-agent][0m stage wire — install scripts + symlinks
+(node:14048) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[1;36m[pi-agent][0m [omnigent-plugin-host-name-guard-patch] omnigent.py: already patched — no change
+[1;36m[pi-agent][0m [omnigent-plugin-host-name-guard-patch] issues.mjs: hints already patched — no change
+[1;36m[pi-agent][0m [omnigent-plugin-model-options-hook-patch] installer.mjs: already patched — no change
+[1;36m[pi-agent][0m [omnigent-plugin-model-options-hook-patch] installer.mjs: already patched — no change
+[1;36m[pi-agent][0m [omnigent-plugin-model-options-hook-patch] installer.mjs: already patched — no change
+[1;36m[pi-agent][0m KEPT host.name="<host>" (already set; seed never overwrites)
+[1;36m[pi-agent][0m installed bundled tmux (tmux 3.8)
+[1;36m[pi-agent][0m linked the login Keychain into the scoped home (Claude Code reads its credentials from there)
+[1;36m[pi-agent][0m wire OK — bin at ~/.local/share/pi-agent/bin
+[1;36m[pi-agent][0m stage service
+[1;36m[pi-agent][0m launchd agent loaded
+[1;36m[pi-agent][0m pi-web will serve http://127.0.0.1:30141 (port saved in ~/.local/share/pi-agent/pi-web-port; pi-agent port <N> changes it)
+[1;36m[pi-agent][0m done: preflight node fetch piweb clis shared paseo omnigent wire service
+[1;33m[pi-agent] WARN:[0m Omnigent 0.16.0 is still installed here, and this release expects 0.23.0 (OMNIGENT_UPGRADE_PENDING).
+[1;33m[pi-agent] WARN:[0m The plugin has not tried yet. It replaces Omnigent the next time Pi Web starts (conversations that are running then end), and says why in this status when it cannot.
+[1;33m[pi-agent] WARN:[0m To do it by hand, when running conversations may end: ~/.local/share/pi-agent/bin/pi-omnigent repair --update
+[1;33m[pi-agent] WARN:[0m On a Mac a host that the plugin of 0.2.18 started cannot be proven to be the plugin's own (its receipt has no start time, because a Mac has no /proc), so the command above refuses to stop it (it answers OMNIGENT_UPGRADE_PENDING with the reason quit-by-hand) and changes nothing: stop the host by hand first, with HOME="~/.local/share/pi-agent/home" OMNIGENT_CONFIG_HOME="~/.local/share/pi-agent/home/.omnigent" "~/.local/share/pi-agent/data/omnigent-plugin/uv/tools/omnigent/bin/omnigent" host stop, and then run the command above (docs/OPERATIONS-GOTCHAS.md section 28, "The one restart", Mac).
+install.sh exit=0

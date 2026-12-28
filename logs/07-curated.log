@@ -1,0 +1,17 @@
+[2026-12-28 11:08:50 +0800] === curated start
+[2026-12-28 11:08:55 +0800] menu -> 01-menu.png
+could not create image from window
+[2026-12-28 11:09:30 +0800] update dialog: Pi Agent 0.2.28 已是最新版本,   | 好
+[2026-12-28 11:09:47 +0800] menu -> 06-menu-open-at-login-on.png
+[2026-12-28 11:09:48 +0800] login items on: Pi Agent, <other-app>, <other-app>, <other-app>, <other-app>
+[2026-12-28 11:10:02 +0800] menu -> 07-menu-open-at-login-off.png
+[2026-12-28 11:10:03 +0800] login items off: <other-app>, <other-app>, <other-app>, <other-app>
+[2026-12-28 11:10:03 +0800] safari window captured
+[2026-12-28 11:10:03 +0800] === curated end
+[2026-12-28 11:10:41 +0800] === dialogs start
+[2026-12-28 11:10:49 +0800] dialog -> 02-restart-confirm-cancelled.png: 重新啟動 Pi Web？, Pi Web 和 Omnigent 裡正在執行的對話會停止，Pi Web 會在同一個位址回來。 
+[2026-12-28 11:10:58 +0800] dialog -> 03-port-dialog-cancelled.png: 更改連接埠？, Pi Web 會以新位址重新啟動，Pi Web 和 Omnigent 裡正在執行的對話會停止。書籤、已安裝的 Pi Web 網頁應用程式，以及瀏覽器為 Pi Web 儲存的內容（例如主題）都屬於舊位址，不會帶過來。 
+[2026-12-28 11:11:07 +0800] dialog -> 04-remote-on-confirm-cancelled.png: 允許其他裝置存取？, 開啟後，同一個網路中知道密碼的人都能使用這台 Mac 上的 Pi Agent，包括以你的身分執行指令。連線是一般的 HTTP，沒有加密：只在你信任的網路中開啟，或透過 VPN 使用。  Pi Web 會重新啟動，正在執行的對話會停止。所有瀏覽器（包括這台 Mac 上的）都要用密碼登入。 
+[2026-12-28 11:11:17 +0800] update dialog captured: Pi Agent 0.2.28 已是最新版本,  
+[2026-12-28 11:11:18 +0800] after dialogs: status 11813	0	io.woowtech.pi-agent url http://127.0.0.1:30141 remote pi-agent: access from other devices: off (the default; only this machine can open Pi Web)
+[2026-12-28 11:11:18 +0800] === dialogs end

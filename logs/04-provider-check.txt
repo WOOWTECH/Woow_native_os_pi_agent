@@ -1,0 +1,16 @@
+# 04 provider check — 2026-12-28 11:18:40 +0800（只列名稱、數量、時間；不讀金鑰值）
+## Pi Web 設定的供應商（data/models.json）
+litellm models: 85 apiKey set: True
+data/auth.json providers: []
+## 檔案修改時間（安裝在 2026-12-28 08:20–08:34）
+2026-11-02 12:41:23 litellm.env
+2026-11-02 12:41:25 data/models.json
+2026-11-02 12:41:25 data/models-store.json
+2026-11-02 07:34:58 data/auth.json
+## litellm.env 的變數名稱（不含值）
+LITELLM_BASE_URL=
+LITELLM_API_KEY=
+## 頁面文字搜尋相依性警告（Host-provided extension packages|peerDependencies）
+04-chat1-text.txt: 0
+04-chat2-text.txt: 0
+10-safari-two-chats-provider-401.ocr.txt: 0
