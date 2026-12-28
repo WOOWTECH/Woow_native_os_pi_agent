@@ -15,8 +15,9 @@
 #      refused without a password, on Pi Web older than 0.25.0 (a pre-release of 0.25.0 too), on an unwritable .next or
 #      .next/server, on WSL2; `remote status` writes nothing (no probe file in the tree)
 #   D  pi-web-start.sh: off -> 127.0.0.1 (a non-loopback PI_WEB_HOSTNAME from outside is replaced), no password from the
-#      file; on -> 0.0.0.0 with the file's password; on but not possible -> 127.0.0.1 and a WARN; the saved port; a port
-#      another program holds -> exit 75 with a plain message, before the preview-mode secrets are touched
+#      file; on -> 0.0.0.0 with the file's password; on but not possible -> 127.0.0.1 and a WARN (also when another
+#      program holds the port on a network address only, as tailscale serve does); the saved port; a port another
+#      program holds -> exit 75 with a plain message, before the preview-mode secrets are touched
 #   E  update-check: reads the newest release, compares with VERSION, prints the steps, downloads nothing; on a Mac it
 #      promises no .pkg on the release page
 #   F  open: xdg-open, then wslview, explorer.exe, cmd.exe /c start
@@ -122,8 +123,8 @@ BASE_PATH="$FAKE:$(dirname "$REAL_NODE"):/usr/bin:/bin"
 
 pa() { env -i HOME="$H" PATH="${PATH_OVERRIDE:-$BASE_PATH}" PI_AGENT_HOME="$PA" LANG=C.UTF-8 ${EXTRA_ENV:-} /bin/bash "$PA/bin/pi-agent" "$@"; }
 free_port() { "$REAL_NODE" -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'; }
-listen_on() {   # listen_on PORT: a listener on 127.0.0.1:PORT, until the test ends
-  "$REAL_NODE" -e 'require("net").createServer().listen(Number(process.argv[1]),"127.0.0.1",()=>console.log("up"));setTimeout(()=>process.exit(0),120000)' "$1" > "$W/listen.$1" 2>&1 &
+listen_on() {   # listen_on PORT [HOST]: a listener on HOST (127.0.0.1):PORT, until the test ends
+  "$REAL_NODE" -e 'require("net").createServer().listen(Number(process.argv[1]),process.argv[2],()=>console.log("up"));setTimeout(()=>process.exit(0),120000)' "$1" "${2:-127.0.0.1}" > "$W/listen.$1" 2>&1 &
   LISTENERS="$LISTENERS $!"
   local i; for i in $(seq 1 50); do grep -q up "$W/listen.$1" 2>/dev/null && return 0; sleep 0.1; done; return 1
 }
@@ -328,6 +329,16 @@ start; rc=$?
 WHY="rc=$rc $(cat "$W/piweb.env" 2>/dev/null) $(tail -3 "$W/start.log")"; check "remote on: Pi Web gets 0.0.0.0, the saved port and the file's password" bash -c '[ "$1" = 0 ] && [ "$2" = 0.0.0.0 ] && [ "$3" = "$4" ] && [ "$5" = "$6" ]' _ "$rc" "$(seen HOSTNAME)" "$(seen PORT)" "$P6" "$(seen PASSWORD_SHA)" "$pw_sha"
 WHY="$(cat "$W/start.log")"; check "...the log says so and never shows the password" bash -c 'grep -q "access from other devices is on" "$1" && ! grep -qF throwaway "$1"' _ "$W/start.log"
 start PI_WEB_PASSWORD=from-outside; check "...the file's password wins over one from the environment" test "$(seen PASSWORD_SHA)" = "$pw_sha"
+# Another program holds the port on a network address only (a real Mac, 2026-12-28: `tailscale serve` on the tailnet
+# address and Pi Web's port 30141): every interface is taken, 127.0.0.1 is free. Pi Web starts on loopback with a WARN;
+# before, it refused (exit 75) every minute and was gone for this machine too. 127.0.0.2 stands in for that address.
+P_NET="$(free_port)"
+if listen_on "$P_NET" 127.0.0.2; then
+  start PI_WEB_PORT="$P_NET" PI_AGENT_PORT_WAIT_S=1 PI_WEB_PASSWORD=from-outside; rc=$?
+  WHY="rc=$rc $(cat "$W/piweb.env" 2>/dev/null) $(grep -e WARN -e refusing "$W/start.log")"
+  check "remote on, the port held on a network address only (tailscale serve): Pi Web starts on 127.0.0.1, no password, a WARN" bash -c '[ "$1" = 0 ] && [ "$2" = 127.0.0.1 ] && [ "$3" = unset ] && [ "$4" = "$5" ] && grep -q "WARN: access from other devices is on in the settings but not possible here: another program holds port $5 on a network address" "$6" && ! grep -q "refusing to start" "$6"' _ "$rc" "$(seen HOSTNAME)" "$(seen PASSWORD)" "$(seen PORT)" "$P_NET" "$W/start.log"
+elif [ "$(uname -s)" = Linux ]; then no "a listener on 127.0.0.2 (the stand-in of a tailnet address)" "$(cat "$W/listen.$P_NET" 2>/dev/null)"
+else skip "remote on with the port held on a network address only: no 127.0.0.2 here (tests/macos-tray-live.sh covers macOS)"; fi
 chmod 644 "$PA/remote-access-password"
 start; rc=$?
 WHY="$(cat "$W/piweb.env") $(grep WARN "$W/start.log")"; check "a password file others can read: loopback only, no password, and a WARN" bash -c '[ "$1" = 127.0.0.1 ] && [ "$2" = unset ] && grep -q "WARN: access from other devices is on in the settings but not possible here: .*can be read by others" "$3"' _ "$(seen HOSTNAME)" "$(seen PASSWORD)" "$W/start.log"

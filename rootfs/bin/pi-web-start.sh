@@ -246,6 +246,17 @@ if [ -n "$PA_SETTINGS" ] && pa_set_port_in_use "${PORT}" "${PI_WEB_HOSTNAME}"; t
     sleep 1; _pa_i=$((_pa_i + 1))
     pa_set_port_in_use "${PORT}" "${PI_WEB_HOSTNAME}" || break
   done
+  # Access from other devices on, every interface taken but 127.0.0.1 free: another program holds the port on a network
+  # address only -- `tailscale serve` of the same port on the tailnet address (a real Mac, 2026-12-28; on macOS a
+  # listener of another user, like Tailscale's root extension, blocks 0.0.0.0). Like a failed condition above: loopback
+  # only and a WARN, never no Pi Web at all.
+  if [ "${PI_WEB_HOSTNAME}" = 0.0.0.0 ] && pa_set_port_in_use "${PORT}" 0.0.0.0 \
+     && ! pa_set_port_in_use "${PORT}" 127.0.0.1 && ! pa_set_own_server_on "${PORT}"; then
+    log "WARN: access from other devices is on in the settings but not possible here: another program holds port ${PORT} on a network address of this machine (for example tailscale serve on the same port), so Pi Web cannot listen on every interface"
+    log "WARN: listening on 127.0.0.1 only (pi-agent remote status); to let other devices in, give Pi Web another port (pi-agent port <N>) or move that program off port ${PORT}"
+    unset PI_WEB_PASSWORD
+    export PI_WEB_HOSTNAME=127.0.0.1
+  fi
   if pa_set_port_in_use "${PORT}" "${PI_WEB_HOSTNAME}"; then
     if pa_set_own_server_on "${PORT}"; then
       log "refusing to start: a Pi Web of this install already runs on port ${PORT} (pi-agent status)"
