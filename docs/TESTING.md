@@ -259,6 +259,8 @@ and 22.04 each offline 54 of 54, `--selftest` 43 of 43, D-Bus 51 of 51, new chat
 known tmux 3.2a `DEPENDENCIES_MISSING`). On `79b1e9a`: Windows tray `52189205230` and macOS `52189205224` (6 jobs)
 success, deployment-ci `52189205218` only the expected review-page test.
 
+**Non-author review of head `ebc8ce8`.** Every fix above checked in the code; the pins regenerate identically (`regen.py installer` and `chain --classification DRAFT_SOURCE_ONLY`: nothing to change). Mutants under the guard: the package allow-list of `tray deps` opened, `pa_set_systemd_user_dir` back to `~/.config`, no `wait_for_port`, the port probe on the main thread: each fails a test. One survived: `write_service_port` returning 0 when systemd has `pi-web.service` but no file of it (only `--restart` was tested, where `wait_for_port` fails anyway); `tests/desktop-controls.sh` now checks `pi-agent port N` without `--restart` there too (exit 1). Hardened: `pi-agent tray deps` runs `pkexec /usr/bin/apt-get` by its absolute path instead of the first `apt-get` on `PATH` (a folder of the user's such as `~/.local/bin` comes before `/usr/bin` and would get root once the password is typed); `tests/ubuntu-tray.sh` plants an `apt-get` earlier on `PATH` and checks pkexec never gets it.
+
 Not run: a person at a real Ubuntu Desktop with a real login (display manager, the polkit password dialog typed into),
 a Wayland session, KDE Plasma, the daily quiet update check across a real day (its badge is tested against the
 stand-in).

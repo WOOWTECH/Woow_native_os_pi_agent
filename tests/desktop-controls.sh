@@ -208,6 +208,10 @@ WHY="$(ls -a "$XDG/systemd/user")"; check "...no temporary file left next to the
 mv "$XUNIT" "$W/unit.away"; X3="$(free_port)"
 out="$(EXTRA_ENV="XDG_CONFIG_HOME=$XDG PI_AGENT_PORT_WAIT_S=2" pa port "$X3" --restart 2>&1)"; rc=$?
 WHY="rc=$rc $out"; check "systemd has pi-web.service but no file of it is found: exit 1 and it says the unit was not changed" bash -c '[ "$1" = 1 ] && printf "%s" "$2" | grep -q "its file is not at"' _ "$rc" "$out"
+# ...and without --restart (nothing restarts, so wait_for_port does not decide): still exit 1, not a silent 0.
+X4="$(free_port)"
+out="$(EXTRA_ENV="XDG_CONFIG_HOME=$XDG" pa port "$X4" < /dev/null 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "...the same without --restart: exit 1 (the saved port would not reach Pi Web)" bash -c '[ "$1" = 1 ] && printf "%s" "$2" | grep -q "its file is not at" && printf "%s" "$2" | grep -q "not restarted"' _ "$rc" "$out"
 mv "$W/unit.away" "$XUNIT"
 pa stop > /dev/null 2>&1
 rm -f "$W/emulate" "$W/manager-dir" "$W/loadstate"

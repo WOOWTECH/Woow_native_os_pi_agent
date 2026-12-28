@@ -467,8 +467,10 @@ tray_deps() {
   missing="$(tray_missing_packages)" || { err "could not ask $TRAY_BIN which packages it needs"; exit 1; }
   if [ -z "$missing" ]; then say "the tray's Ubuntu packages are installed (pi-agent-tray --check)"; return 0; fi
   if [ -n "$print" ]; then printf 'sudo apt install %s\n' "$missing"; return 0; fi
-  aptget="$(command -v apt-get 2>/dev/null || true)"
-  if [ -z "$aptget" ]; then
+  # The program pkexec runs as root is Ubuntu's own apt-get by its absolute path, never one found on PATH (a folder of
+  # the user's, such as ~/.local/bin, comes before /usr/bin there and would get root once the password is typed).
+  aptget=/usr/bin/apt-get
+  if [ ! -x "$aptget" ]; then
     err "no apt-get here: install these with your distribution's package manager: $missing"
     exit 1
   fi

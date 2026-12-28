@@ -146,10 +146,12 @@ else
   echo "gir1.2-ayatanaappindicator3-0.1" > "$D/missing"
   out="$(dpa tray deps --print 2>&1)"; rc=$?
   WHY="rc=$rc $out"; check "tray deps --print: only the one-line command" test "$rc" = 0 -a "$out" = "sudo apt install gir1.2-ayatanaappindicator3-0.1"
-  APTGET="$(command -v apt-get 2>/dev/null || true)"
-  if [ -n "$APTGET" ]; then
+  # pkexec always gets /usr/bin/apt-get, never an apt-get found earlier on PATH ($D/bin/apt-get here).
+  APTGET=/usr/bin/apt-get
+  printf '#!/bin/bash\necho "planted apt-get $*" >> "%s/calls"\n' "$D" > "$D/bin/apt-get"; chmod 755 "$D/bin/apt-get"
+  if [ -x "$APTGET" ]; then
     out="$(dpa tray deps 2>&1)"; rc=$?
-    WHY="rc=$rc $out calls: $(cat "$D/calls")"; check "tray deps: pkexec $APTGET install -y --no-install-recommends gir1.2-ayatanaappindicator3-0.1, then the tray's check passes (exit 0); no sudo" bash -c '[ "$1" = 0 ] && grep -qx "pkexec $3 install -y --no-install-recommends gir1.2-ayatanaappindicator3-0.1" "$2" && ! grep -q "^sudo" "$2"' _ "$rc" "$D/calls" "$APTGET"
+    WHY="rc=$rc $out calls: $(cat "$D/calls")"; check "tray deps: pkexec $APTGET install -y --no-install-recommends gir1.2-ayatanaappindicator3-0.1, then the tray's check passes (exit 0); no sudo" bash -c '[ "$1" = 0 ] && grep -qx "pkexec $3 install -y --no-install-recommends gir1.2-ayatanaappindicator3-0.1" "$2" && ! grep -q "^sudo" "$2" && ! grep -q "$4" "$2"' _ "$rc" "$D/calls" "$APTGET" "$D/bin/apt-get"
     echo "gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1" > "$D/missing"; touch "$D/pkexec-cancel"; : > "$D/calls"
     out="$(dpa tray deps 2>&1)"; rc=$?
     WHY="rc=$rc $out"; check "the password prompt cancelled (pkexec 126): exit 1, the sudo command to run instead, sudo itself never run" bash -c '[ "$1" = 1 ] && printf "%s" "$2" | grep -q "cancelled or refused" && printf "%s" "$2" | grep -q "sudo apt install gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1" && ! grep -q "^sudo" "$3"' _ "$rc" "$out" "$D/calls"
@@ -157,7 +159,7 @@ else
     out="$(DPATH="$D/nopk-sudo-only:$NOPK" dpa tray deps 2>&1)"; rc=$?
     WHY="rc=$rc $out"; check "no pkexec on the machine: exit 1 with the sudo command; nothing run" bash -c '[ "$1" = 1 ] && printf "%s" "$2" | grep -q "pkexec is not installed" && printf "%s" "$2" | grep -q "sudo apt install gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1" && [ ! -s "$3" ]' _ "$rc" "$out" "$D/calls"
   else
-    skip "tray deps with apt-get (no apt-get on this machine)"
+    skip "tray deps with apt-get (no /usr/bin/apt-get on this machine)"
   fi
   echo "gir1.2-ayatanaappindicator3-0.1; rm -rf /" > "$D/missing"
   out="$(dpa tray deps 2>&1)"; rc=$?

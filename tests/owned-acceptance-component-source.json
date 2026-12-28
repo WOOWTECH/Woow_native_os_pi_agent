@@ -66,12 +66,12 @@
       "sha256": "1c783b5a64e9161eff9f012f2522fec08b067301be888f4900d9d4590fc4e9cb"
     },
     {
-      "bytes": 459502,
-      "gitBlob": "d2c96fcb3b59aabb979d63a23d2e88d61408943b",
+      "bytes": 460495,
+      "gitBlob": "ad926def087428de2fa1171bc474441f54d060e9",
       "gitMode": "100644",
       "mode": 420,
       "path": "docs/TESTING.md",
-      "sha256": "f01befe365795e1ebae317a0df6707b48bfe52abb9cd3711e29a2645d68841b5"
+      "sha256": "8298f6b73b232adc516186f88dcd28aae5cd2c2fd14876efcf2b9e9879d553a6"
     },
     {
       "bytes": 3491,
@@ -99,11 +99,11 @@
     },
     {
       "bytes": 45130,
-      "gitBlob": "c44c4366016ff7cbfe9553c93bc284e7dc2bf27e",
+      "gitBlob": "c71b7a9b0dbbd17c5094e499b52c65a3a2aff328",
       "gitMode": "100644",
       "mode": 420,
       "path": "scripts/owned-ubuntu-acceptance-ci.py",
-      "sha256": "93f4f6b8f8cd527474be7640d02c92b31aeae2dc88f81c67236c6b34e5674029"
+      "sha256": "9af6df8e9b6879387772b794ac6a54f6bdf89b062848f048aed932ab2486379f"
     },
     {
       "bytes": 21273,
@@ -203,11 +203,11 @@
     },
     {
       "bytes": 67428,
-      "gitBlob": "b0f9b9c1950e6b2e7450da9b957fc3cae4220cb4",
+      "gitBlob": "7d990a117fa21cd91ff4101ac57aebac3d35924c",
       "gitMode": "100644",
       "mode": 420,
       "path": "tests/owned_native_acceptance.py",
-      "sha256": "2d1787959f381afd2d46d26e41aad3b7e4494fcaade978c388936429a4aabee4"
+      "sha256": "586832df7af68103e0fce39286b52e441359185d9e7c18048faba7733abcaa03"
     },
     {
       "bytes": 47284,
@@ -370,5 +370,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "1e7512b1099da3490c0cf1c05e8190b99b051a902aec154f02304ce32c4cde2d"
+  "sourceRowsSha256": "4bb9b33c7f835dc1ef7a8e82e1747e743c0f8d4bf6218c7da244d406350c9c6c"
 }

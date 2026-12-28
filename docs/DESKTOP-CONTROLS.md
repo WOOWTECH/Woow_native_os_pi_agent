@@ -198,7 +198,7 @@ which names exactly the packages that are missing on that machine (`pi-agent-tra
 
 - `install.sh` in a desktop session prints the one-line command, `sudo apt install gir1.2-ayatanaappindicator3-0.1`, when
   it writes the tray's launcher, and again at its end;
-- `pi-agent tray deps` installs them with `apt-get` through `pkexec`, which asks for the password in a window of the
+- `pi-agent tray deps` installs them with `/usr/bin/apt-get` (by its absolute path, never an `apt-get` found on `PATH`) through `pkexec`, which asks for the password in a window of the
   desktop (in a terminal without a desktop agent, on the terminal). It never runs `sudo`: without `pkexec` it prints the
   `sudo apt install …` command and exits 1; `pi-agent tray deps --print` only prints it;
 - starting Pi Agent Tray from the applications menu without them shows a dialog with the exact command (selectable, to
