@@ -212,10 +212,56 @@ on any other Omnigent issue. The two new chats themselves (Pi through the mock m
 `test_turning_access_on_with_a_saved_password_still_asks_first` (with a usable saved password the warning dialog still
 comes first; without it a mutant that skipped that dialog passed every test).
 
-Not run: a person clicking the tray on a real Ubuntu Desktop (GNOME Shell with Ubuntu's AppIndicator extension; CI uses
-xfce4-panel, which reads the same StatusNotifierItem and dbusmenu interfaces), a Wayland session, KDE Plasma, the daily
-quiet update check across a real day (its badge is tested against the stand-in), the dialogs themselves typed into by a
-person (CI answers them through `--test-answers`).
+**The GNOME live test of the independent tester (run `52181273351`, control `52185005207`).** GNOME Shell 46 in the Ubuntu
+session on a runner, every tray function passed (59 of 61), and it found three things, fixed on head `79b1e9a`:
+
+- Ubuntu Desktop 22.04 and 24.04 do not ship `gir1.2-ayatanaappindicator3-0.1` (it is in neither desktop image's package
+  list; `apt-get install -s ubuntu-desktop` does not pull it in), while DESKTOP-CONTROLS.md said they did. Now
+  `install.sh` prints the one-line `sudo apt install …` of what is missing (and again at its end), `pi-agent tray deps`
+  installs it through `pkexec` (never `sudo`), and the tray started without it shows the command and an Install
+  Packages… button that runs `pi-agent tray deps` and then starts the tray; the docs say the package must be installed.
+- GNOME Shell's AppIndicator extension draws no check marks (a plain GTK check item showed none either): the two switches
+  now say their state in words, "Allow Access from Other Devices: On / Off", "Start Tray at Login: On / Off"
+  (「允許其他裝置存取：開／關」「登入時啟動托盤：開／關」), and are still check items.
+- From 0.2.26: `install.sh` wrote the unit into `~/.config/systemd/user` and `pi-agent port` edited
+  `$XDG_CONFIG_HOME/systemd/user`; with `XDG_CONFIG_HOME` set, the port was saved, the unit was not, and Pi Web restarted
+  on the old port without a word. Both now use `pa_set_systemd_user_dir` (the folder the `systemd --user` manager reads),
+  `pi-agent port` edits the unit systemd loaded, and `pi-agent port N --restart` waits until Pi Web answers on N and exits
+  1 otherwise. `tests/desktop-controls.sh` A2 (a stand-in manager with `XDG_CONFIG_HOME`): 7 new checks, all failing on
+  the code before the fix.
+
+Also from the review: the port dialog checks "in use" off the main thread (the dialog stays drawn; a unit test fails when
+the probe runs on the main thread), and a desktop entry that cannot be written leaves no `.tmp.<pid>` file (tested with
+`ulimit -f 0`). Locally, every suite alone under the guard: `tests/test_ubuntu_tray.py` 36 OK, `tests/ubuntu-tray.sh` 43
+passed (D skipped, no GTK), `tests/desktop-controls.sh` 115 passed, `tests/pi-web-start-rotation.sh` 99 passed,
+`tests/test_owned_native_acceptance.py` 46 OK, `tests/test_owned_ci_authority.py` the expected review-page failure and
+the guard's `EFBIG` error only. Pin chain: `regen.py installer --write` (73 rows; `install.sh`, `linux/tray/pi-agent-tray`,
+`rootfs/bin/pi-agent`, `rootfs/bin/pi-agent-settings.sh` moved) and `regen.py chain --classification DRAFT_SOURCE_ONLY
+--write`, then check mode: nothing to change.
+
+**The new job "GNOME live on ubuntu-24.04"** (`tests/ubuntu-tray-gnome-live.py`, the tester's harness made permanent):
+GNOME Shell 46 + `gnome-session --session=ubuntu` under `systemd --user` on Xvfb, `ubuntu-appindicators` 58, a user
+`tester` without sudo, the packages of Ubuntu Desktop without `gir1.2-ayatanaappindicator3-0.1` (checked not installed
+first). `pkexec` is real; the password is not typed: a polkit rule (`/etc/polkit-1/rules.d/49-pi-agent-tray-ci.rules`)
+answers yes for `tester`, `org.freedesktop.policykit.exec` and `/usr/bin/apt-get` only. Run `52190519585` (head
+`39181ce`, the workflow fix after `79b1e9a`, whose first try stopped at copying that rule): **80 of 80** -- install.sh
+prints `sudo apt install gir1.2-ayatanaappindicator3-0.1` and `pi-agent tray deps` (and again after "done:"); the tray
+from Activities shows the dialog with the command and Install Packages…; Return chose it, `pi-agent tray deps` installed
+the package through `pkexec` in 4 s and the tray started by itself (one copy, its StatusNotifier item, the π in the top
+bar); both switches read back as "...: Off" / "...: On" over dbusmenu and in the menu GNOME Shell draws (OCR) after each
+change; every item clicked with the mouse (Open Pi Web in Chrome, Restart, Show Pi Web Log in the text editor, access
+on with the password typed twice, Copy address, Change Password, access off, Port 30141 → 30155, Start Tray at Login on,
+the releases page, Check for Updates); log out with Pi Web still answering, log in with the tray back by itself
+(`--login`), Start Tray at Login off and no tray at the next login, Port back to 30141, `pi-agent stop` in a terminal
+followed by the menu, Start Pi Web, Quit with Pi Web still active; the menu in Traditional Chinese (允許其他裝置存取：關,
+登入時啟動托盤：關). Then two new chats and the settings tabs with no warning (PASS). The xfce jobs of the same run: 24.04
+and 22.04 each offline 54 of 54, `--selftest` 43 of 43, D-Bus 51 of 51, new chats PASS (22.04 Settings → Omnigent: the
+known tmux 3.2a `DEPENDENCIES_MISSING`). On `79b1e9a`: Windows tray `52189205230` and macOS `52189205224` (6 jobs)
+success, deployment-ci `52189205218` only the expected review-page test.
+
+Not run: a person at a real Ubuntu Desktop with a real login (display manager, the polkit password dialog typed into),
+a Wayland session, KDE Plasma, the daily quiet update check across a real day (its badge is tested against the
+stand-in).
 
 ## 0.2.27: Agent Connect 0.1.34-antigravity.0 and Omnigent plugin 0.3.51-antigravity.0 (no dependency warning in Pi Web)
 
