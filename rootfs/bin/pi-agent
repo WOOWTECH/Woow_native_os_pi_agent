@@ -4,7 +4,7 @@
 #
 # Since 0.2.26 also the controls of upstream Pi Web's desktop app, for every platform (docs/DESKTOP-CONTROLS.md):
 # `port`, `remote`, `update-check`, `open` with the WSL openers, `desktop` (the Linux applications-menu entry) and
-# `autostart`. Their settings live in files under $PI_AGENT_HOME (pi-agent-settings.sh), so a reinstall keeps them.
+# `autostart`; since 0.2.28 `tray` (the Ubuntu panel indicator and its start at login). Their settings live in files under $PI_AGENT_HOME (pi-agent-settings.sh), so a reinstall keeps them.
 set -euo pipefail
 
 SELF="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"
@@ -20,7 +20,12 @@ UNIT="pi-web"
 PLIST="${PI_AGENT_LAUNCHD_LABEL:-io.woowtech.pi-agent}"
 case "$PLIST" in ""|*[!a-zA-Z0-9._-]*) echo "invalid PI_AGENT_LAUNCHD_LABEL" >&2; exit 1 ;; esac
 PLIST_FILE="${HOME:-}/Library/LaunchAgents/${PLIST}.plist"
-UNIT_FILE="${XDG_CONFIG_HOME:-${HOME:-}/.config}/systemd/user/${UNIT}.service"
+# The unit file of Pi Web where install.sh writes it: the folder the systemd --user manager reads (pi-agent-settings.sh,
+# pa_set_systemd_user_dir; it honours the manager's XDG_CONFIG_HOME). Looked up only by the commands that need it.
+unit_file() {
+  if [ -n "$HAVE_SETTINGS" ]; then printf '%s/%s.service\n' "$(pa_set_systemd_user_dir)" "$UNIT"
+  else printf '%s/systemd/user/%s.service\n' "${XDG_CONFIG_HOME:-${HOME:-}/.config}" "$UNIT"; fi
+}
 RELEASES_URL="https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases"
 UPDATE_URL="${PI_AGENT_UPDATE_URL:-https://api.github.com/repos/WOOWTECH/Woow_native_os_pi_agent/releases/latest}"
 
@@ -72,10 +77,12 @@ offer_restart() {
     case "$answer" in y|Y|yes|YES|Yes) ;; *) say "not restarted; the change takes effect at the next start of Pi Web: pi-agent restart"; return 0 ;; esac
   fi
   "$SELF/pi-agent" restart
+  RESTARTED=1
 }
 
 # The restart flag of the commands that change a setting; anything else is an error.
 RESTART_MODE=ask
+RESTARTED=""
 parse_restart() {
   local a
   for a in "$@"; do
@@ -98,9 +105,11 @@ unit_home() {
 }
 
 # Write the port into the unit or the plist of THIS install (never another install's), so systemd/launchd start Pi Web
-# with it. 0 when written or when there is no service file; 1 when the file is another install's or cannot be changed.
+# with it. 0 when written or when there is no service at all; 1 when the file is another install's or cannot be changed,
+# or when systemd knows pi-web.service but no file of it can be found (the port would be saved and Pi Web would still
+# start on the old one). The unit is the file systemd loaded (FragmentPath) when it has one, else unit_file.
 write_service_port() {
-  local p="$1" home tmp
+  local p="$1" home tmp UNIT_FILE loaded=""
   if is_mac; then
     [ -f "$PLIST_FILE" ] || return 0
     home="$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:PI_AGENT_HOME' "$PLIST_FILE" 2>/dev/null || true)"
@@ -111,12 +120,19 @@ write_service_port() {
     say "the launchd agent $PLIST starts Pi Web on port $p from now on"
     return 0
   fi
-  [ -f "$UNIT_FILE" ] || return 0
+  UNIT_FILE="$(sd show -p FragmentPath --value "$UNIT.service" || true)"
+  if [ -n "$UNIT_FILE" ] && [ -f "$UNIT_FILE" ]; then loaded=1; else UNIT_FILE="$(unit_file)"; fi
+  if [ ! -f "$UNIT_FILE" ]; then
+    case "$(sd show -p LoadState --value "$UNIT.service" || true)" in
+      loaded) err "systemd has $UNIT.service but its file is not at $UNIT_FILE: the port is saved, the unit is not changed, and Pi Web would start on the old port; run ./install.sh service from the Pi Agent checkout"; return 1 ;;
+    esac
+    return 0
+  fi
   home="$(unit_home "$UNIT_FILE" || true)"
   [ "$home" = "$PI_AGENT_HOME" ] || { err "$UNIT_FILE belongs to another install (${home:-unknown}); its port is left as it is"; return 1; }
   grep -q '^Environment=PI_WEB_PORT=' "$UNIT_FILE" || { err "$UNIT_FILE has no PI_WEB_PORT line; run ./install.sh service from the Pi Agent checkout"; return 1; }
   tmp="$UNIT_FILE.tmp.$$"
-  sed "s/^Environment=PI_WEB_PORT=.*/Environment=PI_WEB_PORT=$p/" "$UNIT_FILE" > "$tmp" && mv -f "$tmp" "$UNIT_FILE" \
+  { sed "s/^Environment=PI_WEB_PORT=.*/Environment=PI_WEB_PORT=$p/" "$UNIT_FILE" > "$tmp" && mv -f "$tmp" "$UNIT_FILE"; } \
     || { rm -f "$tmp"; err "could not write the port into $UNIT_FILE"; return 1; }
   sd daemon-reload || true
   say "the systemd unit $UNIT.service starts Pi Web on port $p from now on"
@@ -124,7 +140,7 @@ write_service_port() {
 
 cmd_port() {
   need_settings
-  local saved="" current p problem host=127.0.0.1 next
+  local saved="" current p problem host=127.0.0.1 next unit_ok
   saved="$(pa_set_saved_port || true)"
   current="${saved:-$PA_SET_DEFAULT_PORT}"
   if [ "$#" -eq 0 ] || [ "${1:-}" = show ]; then
@@ -154,9 +170,33 @@ cmd_port() {
   fi
   pa_set_save_port "$p" || { err "could not save the port in $(pa_set_port_file)"; exit 1; }
   say "saved: Pi Web uses port $p from its next start (it was $current)"
-  write_service_port "$p" || true
+  unit_ok=1
+  write_service_port "$p" || unit_ok=""
   say "bookmarks, an installed Pi Web app (PWA) and the login of this browser belong to the old address http://127.0.0.1:$current; open http://127.0.0.1:$p after the restart"
   offer_restart "$RESTART_MODE"
+  [ -n "$RESTARTED" ] || { [ -n "$unit_ok" ] || exit 1; return 0; }
+  wait_for_port "$p" "$current"
+}
+
+# After `pi-agent port N --restart`: Pi Web must answer on N. Waits up to PI_AGENT_PORT_WAIT_S seconds (default 180, the
+# unit's TimeoutStartSec); exit 1 with the reason when it does not -- above all when it came back on the old port, which
+# is what a unit the command could not change looks like.
+wait_for_port() {
+  local p="$1" old="$2" waited=0 limit="${PI_AGENT_PORT_WAIT_S:-180}"
+  case "$limit" in ''|*[!0-9]*) limit=180 ;; esac
+  while :; do
+    if pa_set_port_answers "$p"; then say "Pi Web answers on port $p: http://127.0.0.1:$p"; return 0; fi
+    # The restart stopped the old process first: an answer on the old port is the new process, on the wrong port.
+    if [ "$old" != "$p" ] && pa_set_port_answers "$old"; then break; fi
+    [ "$waited" -lt "$limit" ] || break
+    sleep 1; waited=$((waited + 1))
+  done
+  if [ "$old" != "$p" ] && pa_set_port_answers "$old"; then
+    err "Pi Web restarted but answers on the old port $old, not on $p: the service did not take the new port. The saved port is $p (pi-agent url says so); the unit systemd starts is $(sd show -p FragmentPath --value "$UNIT.service" || echo unknown). Run ./install.sh service from the Pi Agent checkout, then pi-agent restart."
+  else
+    err "Pi Web does not answer on port $p ${waited} s after the restart; pi-agent logs tells why"
+  fi
+  exit 1
 }
 
 # ------------------------------------------------------------------------------------------------------- remote ---
@@ -321,7 +361,7 @@ cmd_desktop() {
       {
         echo "[Desktop Entry]"
         echo "Type=Application"
-        echo "Version=1.5"
+        echo "Version=1.4"
         echo "Name=Pi Agent"
         echo "GenericName=AI coding agent"
         echo "GenericName[zh_TW]=AI 程式助理"
@@ -334,27 +374,193 @@ cmd_desktop() {
         echo "Keywords=pi;agent;omnigent;"
         echo "StartupNotify=false"
         echo "X-Pi-Agent-Home=$PI_AGENT_HOME"
-      } > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$DESKTOP_FILE"
-      say "applications menu: Pi Agent ($DESKTOP_FILE) opens Pi Web in the browser" ;;
+      } > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$DESKTOP_FILE" \
+        || { rm -f "$tmp"; err "could not write $DESKTOP_FILE"; exit 1; }
+      say "applications menu: Pi Agent ($DESKTOP_FILE) opens Pi Web in the browser"
+      tray_install_launcher ;;
     remove)
-      if [ ! -e "$DESKTOP_FILE" ]; then say "no applications-menu entry to remove"; return 0; fi
+      local rc=0
+      tray_remove_entries || rc=1
+      if [ ! -e "$DESKTOP_FILE" ]; then say "no applications-menu entry to remove"; return "$rc"; fi
       desktop_is_ours || { err "$DESKTOP_FILE is not this install's; left as it is"; exit 1; }
       rm -f "$DESKTOP_FILE"
-      say "removed the applications-menu entry $DESKTOP_FILE" ;;
+      say "removed the applications-menu entry $DESKTOP_FILE"
+      return "$rc" ;;
     status)
       if desktop_is_ours; then say "applications menu: Pi Agent is there ($DESKTOP_FILE)"
       elif [ -e "$DESKTOP_FILE" ]; then say "applications menu: $DESKTOP_FILE belongs to another install"
-      else say "applications menu: no entry (pi-agent desktop install adds it)"; fi ;;
+      else say "applications menu: no entry (pi-agent desktop install adds it)"; fi
+      tray_status ;;
     *) err "usage: pi-agent desktop {install|remove|status}"; exit 2 ;;
+  esac
+}
+
+# --------------------------------------------------------------------------------------------------------- tray ---
+# The Ubuntu tray (linux/tray/pi-agent-tray, native 0.2.28; docs/DESKTOP-CONTROLS.md "Ubuntu tray"): a panel indicator that
+# calls this command for every change. `pi-agent desktop install` adds its launcher next to the applications-menu entry;
+# `pi-agent tray login on` writes the XDG autostart entry that starts the tray (never Pi Web, which systemd starts, and
+# never a browser) when the user logs in. Both carry X-Pi-Agent-Home, so another install's are never touched.
+TRAY_BIN="$SELF/pi-agent-tray"
+TRAY_DESKTOP_FILE="$DESKTOP_DIR/pi-agent-tray.desktop"
+TRAY_AUTOSTART_FILE="${XDG_CONFIG_HOME:-${HOME:-}/.config}/autostart/pi-agent-tray.desktop"
+tray_here() { [ -f "$TRAY_BIN" ] && [ -x "$TRAY_BIN" ] && ! is_mac && [ "$(pa_os_here)" = linux ]; }
+pa_os_here() { if [ -n "$HAVE_SETTINGS" ]; then pa_set_os; elif grep -qiE '(microsoft|wsl)' /proc/version 2>/dev/null; then echo wsl; else echo linux; fi; }
+tray_is_ours() { [ -f "$1" ] && grep -qxF "X-Pi-Agent-Home=$PI_AGENT_HOME" "$1"; }
+# tray_write_entry FILE login|menu: the launcher (applications menu) or the autostart entry (--login: opens no page).
+tray_write_entry() {
+  local file="$1" kind="$2" icon tmp
+  icon="$PI_AGENT_HOME/share/pi-agent/pi-agent.svg"
+  [ -f "$icon" ] || icon=utilities-terminal
+  mkdir -p "$(dirname "$file")"
+  tmp="$file.tmp.$$"
+  {
+    echo "[Desktop Entry]"
+    echo "Type=Application"
+    echo "Version=1.4"
+    echo "Name=Pi Agent Tray"
+    echo "Name[zh_TW]=Pi Agent 托盤"
+    echo "GenericName=Pi Web status and controls"
+    echo "GenericName[zh_TW]=Pi Web 狀態與控制"
+    echo "Comment=Pi Web's status, port and access from other devices in the panel"
+    echo "Comment[zh_TW]=在面板顯示 Pi Web 的狀態、連接埠和其他裝置存取"
+    if [ "$kind" = login ]; then echo "Exec=$(desktop_escape_exec "$TRAY_BIN") --login"
+    else echo "Exec=$(desktop_escape_exec "$TRAY_BIN")"; fi
+    echo "Icon=$icon"
+    echo "Terminal=false"
+    echo "Categories=Development;"
+    echo "Keywords=pi;agent;tray;indicator;"
+    echo "StartupNotify=false"
+    if [ "$kind" = login ]; then echo "X-GNOME-Autostart-enabled=true"; fi
+    echo "X-Pi-Agent-Home=$PI_AGENT_HOME"
+  } > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$file" && return 0
+  # A full disk or a folder that cannot be written: no half-written entry, no leftover temporary file.
+  rm -f "$tmp"
+  return 1
+}
+# The Ubuntu packages the tray still needs on this machine, one line (pi-agent-tray --missing-packages: the ones whose
+# library does not load). Only the tray's own names pass (they go to apt-get).
+tray_missing_packages() {
+  local out p names=""
+  out="$("$TRAY_BIN" --missing-packages 2>/dev/null)" || return 1
+  for p in $out; do
+    case "$p" in python3-gi|gir1.2-gtk-3.0|gir1.2-ayatanaappindicator3-0.1) names="${names:+$names }$p" ;; *) return 1 ;; esac
+  done
+  printf '%s\n' "$names"
+}
+# Ubuntu Desktop 22.04 and 24.04 do not install gir1.2-ayatanaappindicator3-0.1: the exact command, as a WARN line of the
+# installer (install.sh relays it), and the way that asks for the password in a window.
+tray_libraries_hint() {
+  local missing
+  "$TRAY_BIN" --check >/dev/null 2>&1 && return 0
+  missing="$(tray_missing_packages || true)"
+  [ -n "$missing" ] || missing="python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1"
+  say "WARN: Pi Agent Tray needs Ubuntu packages this desktop does not have yet ($missing). Install them with one line in a terminal:"
+  say "WARN:   sudo apt install $missing"
+  say "WARN: or run pi-agent tray deps (Ubuntu asks for your password in a window), or start Pi Agent Tray and choose Install Packages. Pi Agent itself works without them."
+}
+# pi-agent tray deps [--print]: installs the tray's missing Ubuntu packages with apt-get through pkexec, which asks for
+# the password in a window of the desktop (a password prompt in the terminal when there is no desktop agent). Never sudo:
+# without pkexec (or with --print) it prints the sudo command and leaves the rest to the user.
+tray_deps() {
+  local print="" missing aptget rc
+  case "${1:-}" in "") ;; --print) print=1 ;; *) err "usage: pi-agent tray deps [--print]"; exit 2 ;; esac
+  missing="$(tray_missing_packages)" || { err "could not ask $TRAY_BIN which packages it needs"; exit 1; }
+  if [ -z "$missing" ]; then say "the tray's Ubuntu packages are installed (pi-agent-tray --check)"; return 0; fi
+  if [ -n "$print" ]; then printf 'sudo apt install %s\n' "$missing"; return 0; fi
+  # The program pkexec runs as root is Ubuntu's own apt-get by its absolute path, never one found on PATH (a folder of
+  # the user's, such as ~/.local/bin, comes before /usr/bin there and would get root once the password is typed).
+  aptget=/usr/bin/apt-get
+  if [ ! -x "$aptget" ]; then
+    err "no apt-get here: install these with your distribution's package manager: $missing"
+    exit 1
+  fi
+  if ! command -v pkexec >/dev/null 2>&1; then
+    err "pkexec is not installed, so the packages cannot be installed from here. In a terminal:"
+    err "  sudo apt install $missing"
+    exit 1
+  fi
+  say "installing $missing with apt-get; Ubuntu asks for your password (pkexec)"
+  rc=0
+  # shellcheck disable=SC2086 # the names are the tray's own (tray_missing_packages)
+  pkexec "$aptget" install -y --no-install-recommends $missing || rc=$?
+  if [ "$rc" != 0 ]; then
+    case "$rc" in
+      126|127) err "not installed: the password prompt was cancelled or refused (pkexec exit $rc)" ;;
+      *) err "not installed: apt-get ended with exit code $rc" ;;
+    esac
+    err "In a terminal instead:  sudo apt install $missing"
+    exit 1
+  fi
+  if "$TRAY_BIN" --check >/dev/null 2>&1; then say "installed: $missing; the tray can start (pi-agent tray)"; return 0; fi
+  err "apt-get installed $missing, but the tray still cannot load GTK 3 and the AppIndicator library: $("$TRAY_BIN" --check 2>&1 | tail -n 1)"
+  exit 1
+}
+# Called by `desktop install`: the launcher, and a fresh autostart entry when one of this install's is there (a moved home).
+tray_install_launcher() {
+  tray_here || return 0
+  if [ -e "$TRAY_DESKTOP_FILE" ] && ! tray_is_ours "$TRAY_DESKTOP_FILE"; then err "$TRAY_DESKTOP_FILE exists and is not this install's; left as it is"; return 0; fi
+  tray_write_entry "$TRAY_DESKTOP_FILE" menu || { err "could not write $TRAY_DESKTOP_FILE"; return 0; }
+  say "applications menu: Pi Agent Tray ($TRAY_DESKTOP_FILE) puts Pi Web's status and controls in the panel"
+  if tray_is_ours "$TRAY_AUTOSTART_FILE"; then tray_write_entry "$TRAY_AUTOSTART_FILE" login || true; fi
+  tray_libraries_hint
+}
+# Called by `desktop remove`: this install's launcher and autostart entry; 1 when one of them is another install's.
+tray_remove_entries() {
+  local f rc=0
+  for f in "$TRAY_DESKTOP_FILE" "$TRAY_AUTOSTART_FILE"; do
+    [ -e "$f" ] || continue
+    if tray_is_ours "$f"; then rm -f "$f"; say "removed $f"
+    else err "$f is not this install's; left as it is"; rc=1; fi
+  done
+  return "$rc"
+}
+tray_status() {
+  tray_here || return 0
+  if tray_is_ours "$TRAY_DESKTOP_FILE"; then say "applications menu: Pi Agent Tray is there ($TRAY_DESKTOP_FILE)"
+  else say "applications menu: no Pi Agent Tray entry (pi-agent desktop install adds it)"; fi
+  if tray_is_ours "$TRAY_AUTOSTART_FILE"; then say "tray at login: on ($TRAY_AUTOSTART_FILE)"
+  elif [ -e "$TRAY_AUTOSTART_FILE" ]; then say "tray at login: $TRAY_AUTOSTART_FILE belongs to another install"
+  else say "tray at login: off"; fi
+}
+cmd_tray() {
+  local sub="${1:-start}"
+  if is_mac; then err "the tray is for Linux desktops; on a Mac use /Applications/Pi Agent.app (the menu bar)"; exit 1; fi
+  if [ "$(pa_os_here)" != linux ]; then err "the tray is for Linux desktops; on WSL2 use Pi Agent Tray.exe on Windows (docs/WSL2.md)"; exit 1; fi
+  [ -x "$TRAY_BIN" ] || { err "no tray in this install ($TRAY_BIN); run ./install.sh from the Pi Agent checkout"; exit 1; }
+  case "$sub" in
+    start|"")
+      [ "$#" -le 1 ] || { err "usage: pi-agent tray [start]"; exit 2; }
+      if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then err "no desktop session here (DISPLAY or WAYLAND_DISPLAY): the tray shows in a desktop's panel"; exit 1; fi
+      if command -v setsid >/dev/null 2>&1; then setsid -f "$TRAY_BIN" >/dev/null 2>&1 < /dev/null
+      else nohup "$TRAY_BIN" >/dev/null 2>&1 < /dev/null & fi
+      say "started Pi Agent Tray ($TRAY_BIN); quitting it leaves Pi Web running" ;;
+    login)
+      shift
+      case "${1:-status}" in
+        on)  if [ -e "$TRAY_AUTOSTART_FILE" ] && ! tray_is_ours "$TRAY_AUTOSTART_FILE"; then err "$TRAY_AUTOSTART_FILE exists and is not this install's; left as it is"; exit 1; fi
+             tray_write_entry "$TRAY_AUTOSTART_FILE" login || { err "could not write $TRAY_AUTOSTART_FILE"; exit 1; }
+             say "tray at login: on ($TRAY_AUTOSTART_FILE starts the tray when you log in; Pi Web itself follows pi-agent autostart)" ;;
+        off) if [ ! -e "$TRAY_AUTOSTART_FILE" ]; then say "tray at login: off"; return 0; fi
+             tray_is_ours "$TRAY_AUTOSTART_FILE" || { err "$TRAY_AUTOSTART_FILE is not this install's; left as it is"; exit 1; }
+             rm -f "$TRAY_AUTOSTART_FILE"
+             say "tray at login: off (removed $TRAY_AUTOSTART_FILE)" ;;
+        status) if tray_is_ours "$TRAY_AUTOSTART_FILE"; then say "tray at login: on ($TRAY_AUTOSTART_FILE)"
+                elif [ -e "$TRAY_AUTOSTART_FILE" ]; then say "tray at login: $TRAY_AUTOSTART_FILE belongs to another install"
+                else say "tray at login: off"; fi ;;
+        *) err "usage: pi-agent tray login {on|off|status}"; exit 2 ;;
+      esac ;;
+    deps) shift; tray_deps "$@" ;;
+    *) err "usage: pi-agent tray [start] | pi-agent tray login {on|off|status} | pi-agent tray deps [--print]"; exit 2 ;;
   esac
 }
 
 # ---------------------------------------------------------------------------------------------------- autostart ---
 # Whether Pi Web starts by itself: the systemd --user unit enabled (with linger, at boot; without, at login). It never
-# opens a browser at login. On a Mac the launchd agent has RunAtLoad; its switch comes with the menu-bar app.
+# opens a browser at login. On a Mac the launchd agent has RunAtLoad; the menu bar app (Pi Agent.app, 0.2.28) has a
+# switch for opening itself at login, not one for Pi Web.
 cmd_autostart() {
   local sub="${1:-status}" en linger
-  if is_mac; then err "on macOS the launchd agent starts Pi Web at login; a switch for it comes with the menu-bar app (a later release)"; exit 1; fi
+  if is_mac; then err "on macOS the launchd agent starts Pi Web at login (RunAtLoad); the menu bar app /Applications/Pi Agent.app has \"Open This Menu at Login\" for itself"; exit 1; fi
   command -v systemctl >/dev/null 2>&1 || { err "no systemctl: Pi Web has no service here to start by itself (pi-agent start runs it by hand)"; exit 1; }
   linger="$(loginctl show-user "$(id -un)" -p Linger 2>/dev/null | sed -n 's/^Linger=//p' || true)"
   case "$sub" in
@@ -389,9 +595,24 @@ case "${1:-}" in
       else launchctl unload "$PLIST_FILE" 2>/dev/null || true; fi
     elif sd stop "$UNIT"; then :
     else pkill -f "pi-web/bin/pi-web.js" 2>/dev/null || true; fi ;;
-  restart) "$0" stop; "$0" start ;;
+  restart)
+    if is_mac; then
+      # launchctl bootout (and unload) can return before launchd has removed the job: a bootstrap right after fails with
+      # "Bootstrap failed: 5: Input/output error", the job goes away anyway, and Pi Web stays stopped (seen in CI with the
+      # menu bar app, 0.2.28). Stop (a job that is not loaded is fine), wait up to 30 s until launchd no longer knows the
+      # label, then start.
+      "$0" stop 2>/dev/null || true
+      n=0
+      while launchctl print "gui/$(id -u)/$PLIST" >/dev/null 2>&1 && [ "$n" -lt 150 ]; do sleep 0.2; n=$((n + 1)); done
+      "$0" start
+    else "$0" stop; "$0" start; fi ;;
   status)
-    if is_mac; then launchctl list | grep "$PLIST" || echo "not loaded"
+    # On a Mac the line of `launchctl list` whose label is exactly this install's: a prefix match also printed
+    # io.woowtech.pi-agent.session-home and the menu bar app's application.io.woowtech.pi-agent.menu.* lines, so it
+    # printed those instead of "not loaded" when Pi Web's own job was not loaded (0.2.28).
+    if is_mac; then
+      line="$(launchctl list 2>/dev/null | awk -v l="$PLIST" '$3 == l' || true)"
+      if [ -n "$line" ]; then printf '%s\n' "$line"; else echo "not loaded"; fi
     else sd status "$UNIT" --no-pager || echo "not running under systemd"; fi ;;
   logs|log)
     if sd --version >/dev/null 2>&1; then journalctl --user -u "$UNIT" -f 2>/dev/null || tail -f "$PI_AGENT_HOME/logs/pi-web.log"
@@ -403,11 +624,12 @@ case "${1:-}" in
   update-check) shift; cmd_update_check "$@" ;;
   desktop) shift; cmd_desktop "$@" ;;
   autostart) shift; cmd_autostart "$@" ;;
+  tray) shift; cmd_tray "$@" ;;
   # Read-only check that the Omnigent host builds its conversation folders in a real directory and that the newest
   # Codex, Pi and Antigravity conversation has its tool relay (pi-agent-doctor.mjs; docs/OPERATIONS-GOTCHAS.md section 28).
   doctor) shift; exec "$SELF/pi-agent-doctor" "$@" ;;
   # Opt-in: remove the Paseo speech models an earlier Agent Connect downloaded, only while voice dictation is off; shows
   # the size and asks first (pi-agent-doctor.mjs, "leftover speech models"; README "語音聽寫").
   prune-speech-models) shift; exec "$SELF/pi-agent-doctor" prune-speech-models "$@" ;;
-  *) echo "usage: pi-agent {start|stop|restart|status|logs|open|url|port|remote|update-check|desktop|autostart|doctor|prune-speech-models}"; exit 1 ;;
+  *) echo "usage: pi-agent {start|stop|restart|status|logs|open|url|port|remote|update-check|desktop|autostart|tray|doctor|prune-speech-models}"; exit 1 ;;
 esac

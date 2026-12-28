@@ -1,5 +1,161 @@
 # Native release preparation
 
+## 0.2.28
+
+Changes from 0.2.27: the desktop apps of the plan for upstream Pi Web's desktop features, all controls of the kit's own
+service: the macOS menu bar app `Pi Agent.app` (stage 3, [MACOS-MENU-BAR-APP.md](MACOS-MENU-BAR-APP.md), pull request
+42), the Windows tray `Pi Agent Tray.exe` for Pi Agent on WSL2 (stage 5, [WSL2.md](WSL2.md), pull request 43) and,
+in part 3 of the candidate, the Ubuntu tray `pi-agent-tray` (the panel indicator, [DESKTOP-CONTROLS.md](DESKTOP-CONTROLS.md#ubuntu-tray-native-0228)),
+and the macOS fix of `pi-agent restart` that the menu's CI found. The two pull requests were reviewed apart and are combined
+on one head, the 0.2.28 candidate; they stay open as history until 0.2.28 ships. AI agents wrote it and AI agents
+checked it; no person has read it. Apart from `VERSION`, `rootfs/bin/pi-agent`, `install.sh`'s wire stage and the new
+`linux/tray/` files (Linux only), nothing that `install.sh` installs changes: Pi Web 0.25.0 (`167d493f`), the combined adapter `56e35da1...`, the AI 帳號 patch `d798b730...`, the plugins
+(Omnigent `0.3.51-antigravity.0`, Agent Connect `0.1.34-antigravity.0`), the shared runtime, the desktop controls,
+Omnigent 0.23.0 and Node 22.23.4 are those of 0.2.27.
+
+**macOS: `Pi Agent.app`**
+
+- **`macos/tray/*.swift`** (new), forked from upstream pi-web's `packaging/macos/launcher` at v0.25.0 (MIT, notice in
+  `macos/tray/THIRD_PARTY_NOTICES`): a control of the install's launchd agent through `pi-agent`; the payload copy, the
+  server process and the self-updater (with the `replaceItemAt` swap) removed. English and Taiwan Chinese. The status
+  (`pi-agent url`, `pi-agent status`, the port probe, `lsof`) is read off the main thread when the menu opens, every
+  30 s and after each change, each command stopped after 5 s: a `pi-agent` that hangs cannot freeze the menu (review
+  of pull request 42). The app starts each command in a process group of its own (`spawn.swift`, `posix_spawn`); when
+  one runs out of time the whole group gets SIGTERM and, 2 s later, SIGKILL, so a `launchctl` or `curl` that hangs
+  under it does not outlive it; while a change runs, the 30 s timer and opening the menu read nothing (the change reads
+  the state when it is done) (review of the candidate, minors 1 and 2). `--selftest`, `--snapshot`, `--screenshot-menu` and `PI_AGENT_TRAY_CLI` stay in the shipped
+  binary; why that is safe is in MACOS-MENU-BAR-APP.md ("Test hooks in the shipped app").
+- **`scripts/build-macos-tray.sh`** (new) and **`scripts/build-macos-pkg.sh`**: the app built with `swiftc` into
+  `/Applications`, not relocatable, signed with `--sign-app` with tmux; tmux and the app's binary are the only Mach-O files.
+  Building a pkg now needs `swiftc` (Xcode Command Line Tools) on the build Mac.
+- **`rootfs/bin/pi-agent`**: **`pi-agent restart` on macOS waits for launchd** between stop and start (up to 30 s, until
+  `launchctl print gui/UID/LABEL` no longer knows the job). `launchctl bootout` can return before launchd has removed the
+  job; the bootstrap right after failed with "Bootstrap failed: 5: Input/output error" and Pi Web stayed stopped (CI run
+  52060241707, the menu's Restart; every `--restart` of `pi-agent port` and `pi-agent remote` goes through it). A stop of
+  a job that is not loaded no longer ends the restart. `pi-agent autostart` on macOS names the app. **`pi-agent status`
+  on macOS** prints only the `launchctl list` line whose label is exactly the install's (a prefix match also printed
+  `io.woowtech.pi-agent.session-home` and the app's `application.io.woowtech.pi-agent.menu.*` lines instead of "not
+  loaded").
+- **Tests**: `tests/macos-tray.sh` (also a hung `pi-agent`), `tests/macos-tray-live.sh`, `tests/macos-launchd-restart.sh`
+  (restart on the ephemeral launchd path, where "Bootstrap failed: 5" was seen), the job "Menu bar app" of
+  `macos-installer.yml` (arm64, x64), `tests/build-macos-pkg.sh`, section J of `tests/desktop-controls.sh` (status and
+  both restart paths against a stand-in launchctl). See [TESTING.md](TESTING.md#0228).
+
+**Windows (WSL2): `Pi Agent Tray.exe`**
+
+- **`windows/tray/` (new)**, C# 7.3 for .NET Framework 4.8 (in Windows 10 1903+ and 11; one exe, nothing to install;
+  .NET 8 would need a runtime or a large self-contained build, and its support ended in November 2026). Forked from
+  upstream Pi Web's `packaging/windows/launcher` at v0.25.0 (`167d493`, MIT, notice in
+  `windows/tray/THIRD_PARTY_NOTICES.md`) into a controller of the kit's service: it runs no Pi Web and replaces nothing.
+  - Keepalive: one `wsl.exe -d <distro> --exec /usr/bin/sleep infinity` in a kill-on-close Job Object that only the tray
+    holds, started again with a back-off (5 s, doubling to 60 s) when it ends; it also takes the
+    `Local\PiAgentWslKeepalive-<distro>` mutex of the WSL2 preview line's `keepalive.ps1`.
+  - Every action through the kit's own command inside WSL (`wsl.exe -d <distro> [-u <user>] --exec /bin/sh -c ...
+    pi-agent <args>`, with the user's systemd bus exported): `url`, `start`, `stop`, `restart`, `port <N> --restart`
+    (after a Windows-side check that the port is free and not reserved), `remote status` (the menu item explains why
+    access from other devices is not available on WSL2; it is never a switch), `update-check --json` (the release page;
+    nothing is downloaded), and the journal for Show Pi Web Log. The status and the port are read again every 30 s, when
+    the menu opens and before Open Pi Web.
+  - Open Pi Web at `http://localhost:<port>` (`http://127.0.0.1:<port>` only when localhost does not answer), one tray
+    per user (a second start opens the page), Start at Login in `HKCU\...\Run` with Task Manager's StartupApproved,
+    English and Traditional Chinese (Taiwan), `--distro` / `--user` (saved), `--selftest` and `--screenshots` for CI.
+  - Removed from upstream's app: the bundled Node and Pi Web, owning the server process, the DPAPI remote-access
+    password and the network switch, the download of upstream's zip.
+  - **Unsigned in 0.2.28** (the repository owner's decision of 2026-12-27): SmartScreen says "Unknown publisher" the
+    first time; More info → Run anyway ([WSL2.md](WSL2.md)). **Reproducible**: a deterministic compile with no commit
+    in the product version and no PDB, so the same source gives the same exe from any folder or commit (one source had
+    built as `a5edf37f...` and `222c33e8...`; review of the candidate, minor 3).
+- **`.github/workflows/windows-tray.yml` (new)**: builds the exe on `windows-latest` (target framework read back; built
+  again from a copy in another folder without `.git` and compared byte for byte, both SHA-256 in the job summary) and
+  drives it on `windows-2025` with WSL 2 Ubuntu 24.04 against this commit's kit installed inside WSL: the self-test of
+  every action, pictures of the menu and dialogs, the keepalive (control without the tray, held with it, back after
+  `wsl --shutdown`, released when the tray is killed), a second tray, and two new chats from a Windows browser at the
+  tray's address with no dependency warning. See [TESTING.md](TESTING.md#0228).
+- **`docs/WSL2.md` (new)**: installing on WSL2 with systemd and linger, the tray, the keepalive, recovery after
+  `wsl --shutdown` and a Windows restart, OAuth callbacks on localhost for the Claude Code and Codex logins, access
+  from other devices, updating and removing.
+
+**Ubuntu: Pi Agent Tray (part 3 of the candidate)**
+
+- **`linux/tray/pi-agent-tray` (new)**: a panel indicator for Ubuntu desktops, the Mac menu item for item (status and
+  port, Open Pi Web, Restart / Start, Show Pi Web Log, Allow Access from Other Devices with its Copy lines and Change
+  Password…, Port…, Start Tray at Login, Pi Agent VERSION, Check for Updates…, Quit), English and Taiwan Chinese; the
+  two switches say their state in words ("…: On / Off", "…：開／關"), since GNOME Shell's AppIndicator extension draws no
+  check marks. One Python 3 file on Ubuntu's own `python3-gi`, GTK 3 and `gir1.2-ayatanaappindicator3-0.1` (or the older
+  AppIndicator3); no pip, no virtual environment. Ubuntu Desktop 22.04 and 24.04 do not install
+  `gir1.2-ayatanaappindicator3-0.1`: started from the applications menu without it, the tray shows the exact apt command
+  and an Install Packages… button (`pi-agent tray deps`, then the tray starts). Every change through the install's
+  `pi-agent`; the status read on a thread of its own (start, every 30 s, after each change), each command stopped after
+  5 s with its process group (its leader not reaped before the signals, so nothing outside it is signalled); `pi-agent
+  open` left running after 30 s (the opener can be the browser); one change at a time, the changing items greyed out
+  while it runs and no status read meanwhile; the password only on the command's stdin; the command's environment
+  without `PI_WEB_PASSWORD`, `PI_WEB_HOSTNAME`, `PI_WEB_PORT` and `PI_CODING_AGENT_DIR`; one copy per user (a second
+  start opens Pi Web); Quit stops nothing. Two icons `linux/tray/pi-agent-tray.png` and `pi-agent-tray-update.png` (PNG, which a panel draws without an SVG loader; drawn by `scripts/make-tray-icons.py`; the
+  daily update check's red dot). `--selftest`, `--snapshot`, `--screenshot-menu`, `--test-answers` and
+  `PI_AGENT_TRAY_CLI` stay in the shipped file, with the Mac app's rules (DESKTOP-CONTROLS.md, "Ubuntu tray").
+- **`rootfs/bin/pi-agent`**: `pi-agent tray deps [--print]` (the missing packages with `apt-get` through `pkexec`, which
+  asks for the password in a window; never `sudo`: without `pkexec` it prints the `sudo apt install` line), `pi-agent
+  port N --restart` now waits until Pi Web answers on N and exits 1 otherwise, and the unit it edits is the one systemd
+  loaded, in the folder the `systemd --user` manager reads (with `XDG_CONFIG_HOME` set, 0.2.26 and 0.2.27 saved the port
+  but left the unit, and Pi Web came back on the old port without a word; `install.sh` and `pi-agent` now share
+  `pa_set_systemd_user_dir`); `pi-agent tray [start]` and `pi-agent tray login on|off|status` (the XDG autostart entry
+  `~/.config/autostart/pi-agent-tray.desktop`, `Exec=... --login`, for the tray only); `pi-agent desktop install` adds
+  the launcher `pi-agent-tray.desktop` when the tray is in the install (and names the missing packages), `remove`
+  removes the launcher and the autostart entry, `status` lists them; another install's entries are left alone
+  (`X-Pi-Agent-Home=`). The desktop entries now say `Version=1.4`, which Ubuntu 22.04's `desktop-file-validate` knows
+  (it refused 1.5; no key of 1.5 is used).
+- **`install.sh`**: the wire stage installs `bin/pi-agent-tray` and the two icons on Linux only (`wire_linux_tray`; not on
+  WSL2 or macOS); the service stage's `pi-agent desktop install` (desktop session or `PI_AGENT_DESKTOP=install`, as in
+  0.2.26) adds the launcher and prints the one-line `sudo apt install …` of the tray's missing packages, which the end of
+  the installer repeats. Start at login is never turned on by the installer. The service stage writes the units into
+  `pa_set_systemd_user_dir` (the manager's `XDG_CONFIG_HOME/systemd/user`, else `~/.config/systemd/user`).
+- **Tests**: `tests/test_ubuntu_tray.py` and `tests/ubuntu-tray.sh` (offline), `tests/ubuntu-tray-live.sh` /
+  `tests/ubuntu-tray-live.py` and `.github/workflows/ubuntu-tray.yml` (ubuntu-24.04 and ubuntu-22.04: a real install,
+  the tray's self-test, every item clicked through `com.canonical.dbusmenu` in xfce4-panel under Xvfb with its effect
+  checked, screenshots in English and Chinese, two new chats with no warning), and the job "GNOME live on ubuntu-24.04"
+  (`tests/ubuntu-tray-gnome-live.py`: GNOME Shell 46 in the Ubuntu session on Xvfb, a normal user, the stock packages
+  without `gir1.2-ayatanaappindicator3-0.1`, Install Packages… through `pkexec` with a CI polkit rule, real mouse clicks
+  through the menu GNOME draws, autostart across a log out and in). See [TESTING.md](TESTING.md#0228).
+
+**Both**
+
+- `.github/e2e-newchat/*.mjs` (two new chats with no dependency warning), copied unchanged from the draft acceptance
+  pull request 41, is used by both apps' CI (and by the Ubuntu tray's).
+- **Installer inputs**: 73 (70 of 0.2.27 and the three files of `linux/tray/`); the rows of `VERSION`, `install.sh` and
+  `rootfs/bin/pi-agent` move. The Mac and Windows apps' sources, build scripts, workflows and tests are not installer
+  inputs: `install.sh` installs neither of those apps.
+- **Upgrade from 0.2.27**: `./install.sh` from the 0.2.28 checkout with the 0.2.28 Pi Web artifact keeps everything else
+  and brings the new `pi-agent` (the macOS restart fix). On a Mac the pkg adds `/Applications/Pi Agent.app`; an install
+  made with `./install.sh` has no app. On Windows, put `Pi Agent Tray.exe` in a folder you keep and start it. On an
+  Ubuntu desktop the upgrade adds `bin/pi-agent-tray` and its launcher (in a desktop session; else `pi-agent desktop
+  install`). **Way back**: on a Mac delete `/Applications/Pi Agent.app` (Pi Web and `Pi Agent.command` are not
+  affected); on Windows quit the tray, turn off its Start at Login and delete the exe (Pi Agent inside WSL is not
+  touched); on Ubuntu quit the tray and run `pi-agent tray login off` (reinstalling 0.2.27 leaves `bin/pi-agent-tray`
+  and the launcher, which keep working with 0.2.27's `pi-agent` except Start Tray at Login, whose command 0.2.27 lacks:
+  delete `~/.local/share/applications/pi-agent-tray.desktop` and `bin/pi-agent-tray` by hand); reinstalling 0.2.27
+  brings back its `pi-agent`.
+
+### Before tagging 0.2.28
+
+- The repository owner's acceptance sentence for 0.2.28 must be in [the review record](OWNED-DRAFT-AUTHORITY-REVIEW.md),
+  with the classification `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and the review files frozen again, after the
+  non-author review of the candidate head that carries both apps. Keep the existing review and CI requirements. The tag
+  must have the same tree as the reviewed and tested pull request head.
+- The tray ships unsigned (the repository owner's decision of 2026-12-27). `release.yml` does not build or attach
+  `Pi Agent Tray.exe`: attach the exe of the `pi-agent-tray` artifact of `windows-tray.yml` on the tagged head, with
+  the SHA-256 of that job's summary (both builds the same) in the release notes, and say in them how to get past
+  SmartScreen (More info → Run anyway, [WSL2.md](WSL2.md)). Signing with the existing flow (eSigner,
+  `WOOW TECH CO., LTD.`) is for a later release.
+- The release workflow builds the three Pi Web artifacts again for 0.2.28 (receipts naming 0.2.28).
+- A person clicks every menu item once on a real Mac (arm64; Intel if one is online) and takes screenshots for the
+  acceptance page; signing the app with a Developer ID and notarizing a pkg that contains it happen on the signing Mac.
+- A real Windows 10 or 11 PC is **not tested for 0.2.28** (the repository owner's decision of 2026-12-27); the release
+  notes say so: the tray icon and menu clicked by a person, SmartScreen, Start at Login across a sign-in, a restart,
+  sleep and resume, ARM64, and a Claude Code or Codex login through the OAuth callback on localhost.
+- The Ubuntu tray: CI clicks every item through the panel's D-Bus interface in xfce4-panel on ubuntu-24.04 and 22.04;
+  a person clicks it once on a real Ubuntu Desktop (GNOME Shell with Ubuntu's AppIndicator extension, X11 and Wayland)
+  before the tag, or the release notes say that this was not done. The non-author review of the candidate covers part 3.
+
 ## 0.2.27
 
 Changes from 0.2.26: the two bundled plugins are replaced so that Pi Web no longer shows, in every new conversation, the

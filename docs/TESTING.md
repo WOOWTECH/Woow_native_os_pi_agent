@@ -1,5 +1,270 @@
 # Testing / QA
 
+## 0.2.28: the macOS menu bar app, the Windows tray and the Ubuntu tray (the combined candidate)
+
+The two parts were built and reviewed in their own pull requests (42 and 43); their records follow unchanged. The
+combined candidate and its runs are recorded under "The combined candidate" below; part 3, the Ubuntu tray, built on the
+candidate in its own pull request, under "Part 3" at the end of this section.
+
+### Part 1: the macOS menu bar app (Pi Agent.app, pull request 42)
+
+The app needs macOS: it is built and run only on GitHub's macOS runners (job "Menu bar app" of `macos-installer.yml`,
+macos-15 arm64 and macos-15-intel x64), from the pull request head. On the Linux integrator host only the source checks
+of `tests/macos-tray.sh` and the suites below run (a container on a shared machine, every suite under a memory, time,
+process and file-size guard).
+
+| What | Result |
+|---|---|
+| `bash tests/macos-tray.sh` on Linux (source checks only: the strings tables have exactly the keys of the sources, Taiwan terms, no updater or server code of upstream's app, the MIT notice, no PlistBuddy/launchctl/settings writes) | 7 passed, the app part skipped (needs macOS) |
+| `test_owned_ci_authority.py` · `test_owned_native_acceptance.py` · `desktop-controls.sh` · `cli-wrappers.sh` · `omnigent-pin-consistency.sh` | 80 run: the review page's owner-acceptance test fails on purpose and the guard's `EFBIG` error, as for 0.2.27 · 46 OK · 101 · 47 · 13 |
+
+On GitHub's runners (pull request 42), the job "Menu bar app" on macos-15 (arm64) and macos-15-intel (x64):
+
+| Run | What it found |
+|---|---|
+| 52056250868 | build (swiftc) and `tests/macos-tray.sh` against the stand-in pass on arm64 (21 checks, Open at Login `notFound` -> `enabled` -> `notRegistered`); the live selftest stopped after three checks: its screenshot of the open menu waited on the main thread that the menu's tracking loop held. Menu screenshots moved to a separate copy of the app (`--screenshot-menu`). |
+| 52060241707 | arm64: Open Pi Web opened Safari on Pi Web, Port… moved Pi Web, LaunchServices open, reopen and one instance pass; then **`pi-agent restart` exited 5** ("Bootstrap failed: 5: Input/output error") and the next `--restart`s exited 3 ("Boot-out failed: 3: No such process"): Pi Web stayed stopped. Fixed in `rootfs/bin/pi-agent` (macOS restart waits for launchd); the job starts the install with `launchctl load -w` as a user's install runs. |
+| 52062573191 | arm64 and x64: every menu item and check passes, the network side included (access on: `/` 307 to `/login`, `/api/home` 401, 200 with the password, from the runner's own network address; off: refused), then two new chats and the settings tabs with no dependency warning; the pkg (Full installer jobs, `tests/build-macos-pkg.sh`) carries the app. Only `pi-agent update-check` failed: GitHub's API refused the runner's unauthenticated call (exit 1 in 121 ms). The job now gives the menu's update check the answer GitHub gave the run's token (`PI_AGENT_UPDATE_URL=file://...`). |
+| 52065553846 | x64: stand-in 21 passed, real install 22 passed (`tray-live.json` pass), new chats PASS; only the cleanup step failed (`rm -rf` of the install while processes it started under `load -w` still wrote there). The cleanup now stops those first and never fails the job. arm64 was cancelled while still queued (the Windows tray pull request held the macOS runners); the head after this record reruns both. |
+### Part 2: the Windows tray for Pi Agent on WSL2 (pull request 43)
+
+On GitHub's runners, `.github/workflows/windows-tray.yml` on the code of this part (run `52062880802`, commit
+`fbe8b75`, after the non-author review of `128192f`; the record commit after it changes only this file, the review page
+and the pin chain, and the pull request runs the workflow again on its head):
+
+| What | Result |
+|---|---|
+| build on `windows-latest`: `dotnet build windows/tray/PiAgentTray.csproj -c Release -p:Version=0.2.28`, warnings are errors | exe `Pi Agent Tray.exe`, 97792 bytes, file version 0.2.28.0, target framework read back `.NETFramework,Version=v4.8`, PE `ILOnly` (AnyCPU) |
+| `windows-2025`, WSL 2 (kernel `6.18.58.1-microsoft-standard-WSL2`), Ubuntu 24.04 with systemd as PID 1, user `piuser` with linger; `./install.sh` of this commit inside WSL, every stage | kit 0.2.28, Pi Web 0.25.0 built from source (the v0.2.27 artifact's receipt names 0.2.27), Omnigent plugin 0.3.51-antigravity.0, Agent Connect 0.1.34-antigravity.0 |
+| `Pi Agent Tray.exe --selftest` (21 steps, 151 s): the two string tables; the distribution Running; the keepalive in the tray's kill-on-close job (`IsProcessInJob`); `pi-agent url`; Pi Web answering from Windows at `http://localhost:30141`; `pi-agent status` active; Open Pi Web (ShellExecute); remote access shown as unavailable with the kit's WSL2 reason and `off`; restart (service `MainPID` changed, answering again); stop (port closed) and start; **a stop and a start made outside the tray** (`pi-agent` in a `wsl.exe` of its own), each shown by the tray's status read (menu "Pi Web is not answering", Start enabled, state file `reachable: false`; then running again, Start greyed); port 30142 and back (the old port closed); **a port change to 30142 and back made outside the tray**, followed by the status read, Open and the state file; `update-check --json` (installed 0.2.28, newest 0.2.27, no update); Start at Login written as `"…\Pi Agent Tray.exe" --login`, read back, removed and put back exactly as found; the journal copied; Quit ends the keepalive `wsl.exe` | 21 of 21 pass |
+| the Windows default browser (Edge) after the tray's start and after a second start of the tray | an `msedge.exe` with `http://localhost:30141/` on its command line each time; the second tray exits 0 within 30 s and the first keeps running |
+| keepalive control: the install's holder stopped, `wsl --terminate`, one short command, then nothing | the distribution `Stopped` after 16 s |
+| with the tray (started while the distribution was stopped) | it started the distribution and Pi Web answered after 14 s; 150 s of samples every 15-17 s: always `Running`, Pi Web always answering; the keepalive joined the job before it ran (created suspended) |
+| the running tray, its 30 s status timer, while `pi-agent` in a separate `wsl.exe` stops Pi Web, starts it, moves it to port 30142 and back | the tray's state file showed Pi Web down after 36 s, answering after 22 s, the address `http://localhost:30142` after 30 s and `http://localhost:30141` again after 28 s |
+| `pi-agent autostart off`, then `wsl --shutdown` while the tray runs | `Running` again after 7 s (keepalive start 2, in the job); systemd did not start Pi Web, the tray did (`the keepalive started again; checking Pi Web`, then `pi-agent start: exit 0` in its log after its 45 s wait), Pi Web answering 58 s later; autostart turned on again after |
+| the tray killed with `Stop-Process -Force` (no Quit) | its keepalive `wsl.exe` gone within 1 s (the job closed by Windows), the distribution `Stopped` 15 s later |
+| two new chats from Playwright's Chromium on Windows at the tray's address (`.github/e2e-newchat`, the mock model inside WSL) | both answered; Omnigent, Agent Connect and AI 帳號 settings tabs rendered; dependency warning in page / console / logs 0 / 0 / 0 |
+| `--screenshots`, Traditional Chinese and English | the menu and the restart, remote-access, port and update dialogs drawn on the runner's desktop (in the run's `tray-wsl2` artifact) |
+
+Earlier runs of this part: `52055282565` (VERSION still 0.2.27) passed every step up to `wsl --shutdown`, where the tray
+had started the keepalive again but its state file still showed the old one: the state file now follows every start of
+the keepalive. It also opened `http://127.0.0.1:` after a start when `localhost` answered a moment later; the tray now
+waits 10 s for `localhost` before it settles on `127.0.0.1`. `52056814451` (`f6fbe75`) and `52058395760` (`128192f`)
+passed with 17 self-test steps; the non-author review of `128192f` then found that the tray read the status only once
+(a stop or a port change made in a terminal did not show), which `fbe8b75` fixes and this record tests. In run
+`52062880777` of `fbe8b75` the macOS `Full installer / x64` job failed in `tests/cli-wrappers.sh` (`8: Bad file
+descriptor` in its "stderr on a pipe that nobody reads" setup), a file this part does not change; arm64 passed.
+
+Locally (one Linux x64 container, under the memory, time, process and file-size guard): `python3 -B
+tests/test_owned_native_acceptance.py` 46 OK; `python3 -B tests/test_owned_ci_authority.py` 80 run: 1 fail on purpose
+(the review page has no owner acceptance for 0.2.28) and 1 error from the guard
+(`test_artifact_512_mib_cap_rejects_sparse_oversize_before_read`, `EFBIG` under the 300 MiB file limit), as for
+0.2.27. Nothing of the tray can be built or run on Linux.
+
+**The owned-acceptance pin chain.** `regen.py installer --write` (70 installer rows, 1 changed: `VERSION`), `regen.py
+chain --classification DRAFT_SOURCE_ONLY --write` (38 component rows; the review page, this file, the controller and
+the driver moved), then check mode: nothing to change.
+
+Not run: a real Windows 10 or 11 PC, the menu clicked by a person, SmartScreen, Start at Login across a real sign-in or
+restart, sleep and resume, ARM64, a Claude Code or Codex login through the localhost callback, a signed exe.
+
+### The combined candidate (branch `release/0.2.28-candidate`)
+
+Pull request 42 (head `40ed4a7`) and pull request 43 (head `521e69a`) merged onto `main` (`0dc4914`) with merge commits,
+the conflicts of `VERSION`, this file, the release notes, the review page, `README.md` and the pin chain resolved by
+hand, then the minors of the non-author review of pull request 42 fixed:
+
+- the menu reads the status off the main thread (when it opens, every 30 s, after each change; 5 s per command, `lsof`
+  too), so a `pi-agent` that hangs cannot freeze it; `tests/macos-tray.sh` adds a stand-in whose `url` and `status`
+  hang (the menu opens in under 500 ms on the main thread while the read runs; both commands stopped after 5 s), and
+  `--selftest` opens the menu five times, each under 500 ms;
+- `pi-agent status` on macOS matches the label exactly (section J of `tests/desktop-controls.sh`);
+- `pi-agent restart` on the ephemeral launchd path in CI too (`tests/macos-launchd-restart.sh`, three restarts, a step
+  of the job "Menu bar app"), besides the user's path that the app's own restarts take; section J checks both paths
+  against a stand-in launchctl that keeps a booted-out job for a moment;
+- the screenshot after Open Pi Web is taken only once a browser window's title is Pi Web's and that window, below its
+  toolbar, is no longer blank (at least 5 % of the sampled pixels not white);
+- docs/MACOS-MENU-BAR-APP.md says why the test hooks stay in the shipped app and why that is safe.
+
+Locally (the Linux x64 container, every suite alone under the memory, time, process and file-size guard; on the
+candidate with its pin chain):
+
+| What | Result |
+|---|---|
+| `bash tests/desktop-controls.sh` | 107 passed (section J: 6 new), 1 SKIP (no `desktop-file-validate`) |
+| section J against the `pi-agent` of v0.2.27 (negative control) | 5 of its 6 checks fail: the session-home and menu bar app lines printed by `status` (loaded and not), restart without the wait on both paths, the failed bootout ending the restart |
+| `bash tests/macos-tray.sh` (Linux: source checks only) | 7 passed, the app part skipped (needs macOS) |
+| `python3 -B tests/test_owned_ci_authority.py` | 80 run: 1 fail on purpose (the review page has no owner acceptance for 0.2.28) and 1 error from the guard (`test_artifact_512_mib_cap_rejects_sparse_oversize_before_read`, `EFBIG` under the 300 MiB file limit), as for 0.2.27 |
+| `python3 -B tests/test_owned_native_acceptance.py` · `cli-wrappers.sh` · `omnigent-pin-consistency.sh` · `installer-rerun.sh` · `test_release_packages.py` | 46 OK · 47 · 13 · 30 (1 SKIP, no uv 0.12.10) · 7 OK |
+
+**The owned-acceptance pin chain.** `regen.py installer --write` (70 installer rows; against the merged lock only
+`rootfs/bin/pi-agent` moved), `regen.py chain --classification DRAFT_SOURCE_ONLY --write` (38 component rows), then
+check mode: nothing to change.
+
+On GitHub's runners, the first head of the candidate (`739f0f4`, pull request 44):
+
+| Run | Result |
+|---|---|
+| macOS `52081337009`, "Menu bar app" arm64 and x64 | pass. Stand-in 22 of 22 each, among them the hung `pi-agent`: the menu opened in 14 ms on the main thread while the read ran, `url` and `status` stopped after 5072 and 5008 ms, the state shown after 10172 ms (x64). Ephemeral restarts 3 of 3 each: exit 0 in 478-609 ms, a new Pi Web process answering 5.5-9.3 s later, no "Bootstrap failed". **The comparison, stop and start at once, failed on x64 with "Bootstrap failed: 5: Input/output error"** (on arm64 it got through), which is the race the fix waits out. Live 58 of 58 each; the menu opened in 7-13 ms (5 times); two new chats with no warning |
+| the same run, Full installer and AI accounts | arm64 both pass; x64 still running when this was written |
+| Windows tray `52081337008` | build and WSL2 job pass |
+| deployment-ci `52081337000` | `ai-accounts` and `upgrade-rehearsal` pass; `recovery-and-plugin` fails only `test_the_review_page_is_about_the_release_that_version_names`, its last step (no owner acceptance; expected) |
+| owned Ubuntu `52081337047` | `HOLD: prepare: DRAFT_AUTHORITY_NOT_REVIEWED` (expected) |
+
+In that run the screenshot after Open Pi Web was taken as soon as Safari's title was "Pi Web" (9 s and 16 s), and the
+page below the toolbar was still blank: the server's HTML carries the title before the page draws. The selftest now
+also waits until that window is no longer blank (at least 5 % of the sampled pixels below the toolbar not white). The
+second head (`b7e5c67`) had macOS `Full installer / x64` (run `52085568424`) fail in `tests/cli-wrappers.sh`, as in
+runs `52062880777` and `52065109472` of pull request 43: "line 186: .../pipe: Interrupted system call", then "8: Bad
+file descriptor" for the three "stderr on a pipe that nobody reads" checks. Its reader of the FIFO exited at once, and
+on macOS that child's SIGCHLD could interrupt the open for writing, so fd 8 was never opened. The reader now stays until
+that open is done and is then stopped; locally 47 of 47 four times. On the third head (`01db953`, run `52087146087`)
+`cli-wrappers.sh` passed on x64; `Full installer / x64` failed in the `paseo` stage on `npm error network read
+ETIMEDOUT` (the runner's network), and both "Menu bar app" jobs failed only the new check: the window probe
+(`screencapture -l` of Safari's window) gave no picture in 90 s, while the full-screen screenshot taken after that wait
+shows Pi Web drawn (sidebar, Get Started). The probe now reads Safari's window region from a full-screen capture, the
+way the other screenshots are taken, through an RGBA buffer of known layout, and records why when it cannot. On the
+fourth head (`74e331a`, run `52091539342`) that record said why: `screencapture` exited 0 forty times but no picture
+could be read at the probe's path, `.window-probe.png` in the evidence folder, where the screenshots with plain names
+are written fine. The leading dot is the one difference (and very likely why the `-l` probe of the third head gave
+nothing too); the probe's picture is now `probe-window.png`, removed after each look. The runs of the head after this
+record are listed in pull request 44. Not run: a Mac or a Windows PC of a person, signed
+builds of either app.
+
+**The minors of the candidate's non-author review** (on `b277df4`, fixed after it):
+
+- minor 1: a status command that ran out of time was stopped alone, and what it had started (a `launchctl` or `curl`
+  that hangs) could outlive it. `Kit.run` and the `lsof` of `RemoteAccess.listening` now start the command in a process
+  group of its own (`macos/tray/spawn.swift`, `posix_spawn` with `POSIX_SPAWN_SETPGROUP`; Foundation's `Process` cannot
+  choose the group); after the time limit the group gets SIGTERM and, after a 2 s grace, SIGKILL. In
+  `tests/macos-tray.sh` section 4 the hung stand-in's `url` and `status` each first start two `sleep`s, one deaf to
+  SIGTERM; a new check requires all four gone after the snapshot (before the fix all four stayed). The same logic
+  simulated on Linux (a process group, SIGTERM, grace, SIGKILL against the stand-in's hang branch): the child deaf to
+  SIGTERM is alive after the grace and gone after SIGKILL.
+- minor 2: while a change runs, the 30 s timer and opening the menu start no status read (the change reads the state
+  itself when its command is done).
+- minor 3: the tray exe was not reproducible (the same `windows/` built as `a5edf37f...` on `b277df4` and `222c33e8...`
+  on `521e69a`): the SDK's Source Link put the commit into the product version and a checkout-dependent PDB id into the
+  exe. `PiAgentTray.csproj` now compiles deterministically with no commit in any version, no PDB and mapped paths;
+  `windows-tray.yml` builds the exe again from a copy in another folder without `.git`, fails when the bytes differ,
+  checks that the product version is exactly `VERSION`, and writes both SHA-256 to the job summary and
+  `REPRODUCIBLE.txt`.
+- docs: 0.2.28 ships the tray unsigned (the repository owner's decision of 2026-12-27), with SmartScreen's More info →
+  Run anyway in WSL2.md, the release notes and the README; a real Windows PC is not tested for 0.2.28 and the items are
+  listed (SmartScreen, Start at Login across a sign-in, a restart, sleep and resume, ARM64, the localhost OAuth
+  callback).
+
+### Part 3: the Ubuntu tray (branch `feat/0.2.28-ubuntu-tray`, draft pull request into the candidate)
+
+`linux/tray/pi-agent-tray`, `pi-agent tray`, the tray's desktop entries and the wire stage (docs/DESKTOP-CONTROLS.md,
+"Ubuntu tray"). The GTK front needs `python3-gi` and an X server: on the Linux integrator host (Debian 12 in a container,
+no `python3-gi`, no `desktop-file-validate`, another Pi Web on 127.0.0.1:30141) only the parts without GTK run, every
+suite alone under the memory, time, process and file-size guard; everything else on GitHub's runners.
+
+| What | Result |
+|---|---|
+| `python3 -B tests/test_ubuntu_tray.py` (the words and Taiwan terms, ports, passwords, systemd states and the status line, `update-check` JSON, the socket tables, the command's environment without `PI_WEB_PASSWORD`/`PI_WEB_HOSTNAME`/`PI_WEB_PORT`/`PI_CODING_AGENT_DIR`, which install, the stand-in rule, a timed-out command stopped with its process group and nothing else, `open` left running, every menu item against a stand-in `pi-agent` in the `--selftest` order with exactly its commands, a hung `pi-agent`, busy, cancelled dialogs, a readable answers file refused, the update badge, Quit, the lock) | 31 OK |
+| `bash tests/ubuntu-tray.sh` (A: the above; B: `pi-agent desktop` and `pi-agent tray login` with the tray in the install; C: the wire stage on linux / wsl / macos and from a partial source tree, the icons and their generator; D: skipped here, no GTK) | 34 passed, 4 SKIP (no `desktop-file-validate`), D skipped |
+| `bash tests/pi-web-start-rotation.sh` (its `install.sh wire` runs from a copy of `install.sh`, `lib` and `rootfs` only) | 99 passed |
+| `bash tests/desktop-controls.sh` (the 0.2.26 controls with the changed `pi-agent`) | 107 passed, 1 SKIP (no `desktop-file-validate`) |
+| `python3 -B tests/test_owned_native_acceptance.py` (installer inputs 73: the three files of `linux/tray/`) | 46 OK |
+| `python3 -B tests/test_owned_ci_authority.py` | 80 run: 1 fail on purpose (the review page has no owner acceptance for 0.2.28) and 1 error from the guard (`test_artifact_512_mib_cap_rejects_sparse_oversize_before_read`, `EFBIG` under the 300 MiB file limit), as before |
+
+On GitHub's runners, `.github/workflows/ubuntu-tray.yml`, job "Tray on ubuntu-24.04" (Python 3.12, xfce4-panel 4.18
+with its systray plugin as the StatusNotifier host) and "Tray on ubuntu-22.04" (Python 3.10, xfce4-panel 4.16 with
+`xfce4-statusnotifier-plugin` 0.2.3); the branch ran the workflow on each push before the pull request was opened:
+
+| Run (commit) | What it found |
+|---|---|
+| `52158766133` (`7ebe674`) | 24.04: offline 43 of 43; the kit of the commit installed with `./install.sh` (every stage, `PI_AGENT_DESKTOP=install`: both desktop entries written); the tray's `--selftest` against the install 40 of 40 (Pi Web over 127.0.0.1 after each change, the network side by curl); the indicator over D-Bus 44 of 47; two new chats with no warning PASS. The three failures were the test's: with the self-test's password still usable the menu rightly asked for none (the old expectation), Pi Web's throttle answered 429 to the old password, and a unit that failed after `pi-agent stop` (Node exits 143 on SIGTERM) showed "does not answer" where "stopped" is right (fixed in the tray). 22.04: `desktop-file-validate` 0.26 refused `Version=1.5` (the entries now say 1.4). The panel drew no icon: no SVG loader on the runner (`librsvg2-common` added) |
+| `52160199660` (`32c601b`) | both green: offline 43 of 43, `--selftest` 40 of 40, D-Bus 48 of 48, new chats PASS on each. The screenshots showed the icon on 22.04 with the update badge, and none on 24.04 |
+| `52161420961` (`c7bf3a1`) | icons by absolute path: neither panel drew one (the new check "the icon is drawn there" failed 3 times on each); back to names in `IconThemePath`, the badge by an icon swap instead of an attention icon, icon themes on the runner |
+| `52162506462` (`7f4e1df`), `52163572904` (`9ec8a22`) | still no icon in either panel; everything else passed. A probe (a throwaway indicator showing an SVG and a PNG, each by name in an icon folder and by absolute path) found 22.04 drawing only the PNGs and 24.04 drawing nothing, xfce4-panel 4.18 logging "Finishing on error" for every item |
+| `52165100482` (`8237eb6`) | **both green, the icon drawn**: the tray's icons are PNG now (`scripts/make-tray-icons.py`, no SVG loader needed), and the panel's test configuration no longer sets `dark-mode`; with that the probe drew all five forms on both runners, SVG too, so which difference had hidden the icon in the earlier runs was not isolated. Offline 44 of 44 each; `--selftest` against the install 40 of 40 each; over D-Bus 51 of 51 each (the item registered with the panel's StatusNotifierWatcher, Id `pi-agent-tray`, category ApplicationStatus, our icon in the install's folder, no attention icon; the menu in order; Open Pi Web, Port… to 30156 and back to 30141 with the page reopened at the new address, Restart with "Working…" and the changing items greyed out while it ran and a new Pi Web process after, access from other devices on (password asked because the install had none; 307 to `/login`, 401, 200 with the password from the runner's addresses; one Copy line per address, the clipboard holds it), Change Password… (new taken, old refused), off (nothing answers from the network side), Start Tray at Login on and off (the autostart entry, `desktop-file-validate`), Check for Updates… (GitHub's answer for the run's token), Show Pi Web Log (the journal copied 0600), Pi Agent VERSION (the releases page), `pi-agent stop` in a terminal shown within the 30 s read and Start from the menu, a second tray only opens Pi Web, Quit leaves Pi Web active and answering; the same menu in Chinese); two new chats and the settings tabs with no dependency warning (page / console / logs 0 / 0 / 0) on each |
+
+Screenshots of that run (artifacts `tray-ubuntu-ubuntu-24.04` and `tray-ubuntu-ubuntu-22.04`): `panel-en.png`,
+`panel-en-remote-on.png`, `panel-zh-Hant.png` (the π in the panel), `menu-en.png`, `menu-en-remote-on.png` (the switch on, a
+Copy line, Change Password…), `menu-zh-Hant.png` (the menu as the panel draws it, opened by a click on the icon),
+`menu-gtk-*.png` (as GTK draws it, `--screenshot-menu`), `after-open-pi-web.png` (Pi Web in the browser that Open Pi Web
+started), `probe-*.png`.
+
+**The owned-acceptance pin chain.** `regen.py installer --add linux/tray/pi-agent-tray --add linux/tray/pi-agent-tray.png
+--add linux/tray/pi-agent-tray-update.png --write` from the candidate's lock (73 rows; `install.sh` and
+`rootfs/bin/pi-agent` moved), `regen.py chain --classification DRAFT_SOURCE_ONLY --write` (38 component rows), then check
+mode: nothing to change. The pull request runs every workflow again on its head.
+
+On the pull request's first head (`4e59f30`): Ubuntu tray run `52166588842` green on both runners (offline 44, self-test
+40, D-Bus 51, new chats PASS; the evidence of this record); deployment-ci `52166588854` failed in
+`tests/pi-web-start-rotation.sh` (3 checks): its `install.sh wire` runs from a partial copy without `linux/`, and the new
+wire step stopped on the missing tray. `wire_linux_tray` now skips a tree without it, as the wire loop skips a missing
+script (a new check in `tests/ubuntu-tray.sh`); the head after it runs every workflow again.
+
+**Correction by the non-author review (head `e75135a`).** "No dependency warning" holds on 24.04 only. On every 22.04
+run (`52165100482`, `52166588842`, `52168589516`) the screenshot `newchat/05-settings-Omnigent.png` shows Settings →
+Omnigent with "上一個 Omnigent 步驟因錯誤而中止" and `DEPENDENCIES_MISSING`; the new-chat check read that tab before it had
+loaded (75 characters) and so counted 0. The cause is the kit on 22.04, not the tray, confirmed by the plugin's own state
+in the follow-up run `52173388421` (`omnigent-state.txt` on 22.04: issue `DEPENDENCIES_MISSING`, every detail the
+requirement "tmux >=3.3", the runner's tmux 3.2a; 24.04 with tmux 3.4 has no issue): the Omnigent plugin wants tmux
+3.3 or later for the native engines (`installer.mjs` of plugin 0.3.51) and Ubuntu 22.04 ships 3.2a. A new step of the
+workflow now writes the plugin's own state (phase, issue, details, the runner's tmux) to `omnigent-state.txt` and the
+summary, accepts `DEPENDENCIES_MISSING` only when every detail is the tmux requirement on a tmux older than 3.3, and fails
+on any other Omnigent issue. The two new chats themselves (Pi through the mock model) answer on both runners. Also new:
+`test_turning_access_on_with_a_saved_password_still_asks_first` (with a usable saved password the warning dialog still
+comes first; without it a mutant that skipped that dialog passed every test).
+
+**The GNOME live test of the independent tester (run `52181273351`, control `52185005207`).** GNOME Shell 46 in the Ubuntu
+session on a runner, every tray function passed (59 of 61), and it found three things, fixed on head `79b1e9a`:
+
+- Ubuntu Desktop 22.04 and 24.04 do not ship `gir1.2-ayatanaappindicator3-0.1` (it is in neither desktop image's package
+  list; `apt-get install -s ubuntu-desktop` does not pull it in), while DESKTOP-CONTROLS.md said they did. Now
+  `install.sh` prints the one-line `sudo apt install …` of what is missing (and again at its end), `pi-agent tray deps`
+  installs it through `pkexec` (never `sudo`), and the tray started without it shows the command and an Install
+  Packages… button that runs `pi-agent tray deps` and then starts the tray; the docs say the package must be installed.
+- GNOME Shell's AppIndicator extension draws no check marks (a plain GTK check item showed none either): the two switches
+  now say their state in words, "Allow Access from Other Devices: On / Off", "Start Tray at Login: On / Off"
+  (「允許其他裝置存取：開／關」「登入時啟動托盤：開／關」), and are still check items.
+- From 0.2.26: `install.sh` wrote the unit into `~/.config/systemd/user` and `pi-agent port` edited
+  `$XDG_CONFIG_HOME/systemd/user`; with `XDG_CONFIG_HOME` set, the port was saved, the unit was not, and Pi Web restarted
+  on the old port without a word. Both now use `pa_set_systemd_user_dir` (the folder the `systemd --user` manager reads),
+  `pi-agent port` edits the unit systemd loaded, and `pi-agent port N --restart` waits until Pi Web answers on N and exits
+  1 otherwise. `tests/desktop-controls.sh` A2 (a stand-in manager with `XDG_CONFIG_HOME`): 7 new checks, all failing on
+  the code before the fix.
+
+Also from the review: the port dialog checks "in use" off the main thread (the dialog stays drawn; a unit test fails when
+the probe runs on the main thread), and a desktop entry that cannot be written leaves no `.tmp.<pid>` file (tested with
+`ulimit -f 0`). Locally, every suite alone under the guard: `tests/test_ubuntu_tray.py` 36 OK, `tests/ubuntu-tray.sh` 43
+passed (D skipped, no GTK), `tests/desktop-controls.sh` 115 passed, `tests/pi-web-start-rotation.sh` 99 passed,
+`tests/test_owned_native_acceptance.py` 46 OK, `tests/test_owned_ci_authority.py` the expected review-page failure and
+the guard's `EFBIG` error only. Pin chain: `regen.py installer --write` (73 rows; `install.sh`, `linux/tray/pi-agent-tray`,
+`rootfs/bin/pi-agent`, `rootfs/bin/pi-agent-settings.sh` moved) and `regen.py chain --classification DRAFT_SOURCE_ONLY
+--write`, then check mode: nothing to change.
+
+**The new job "GNOME live on ubuntu-24.04"** (`tests/ubuntu-tray-gnome-live.py`, the tester's harness made permanent):
+GNOME Shell 46 + `gnome-session --session=ubuntu` under `systemd --user` on Xvfb, `ubuntu-appindicators` 58, a user
+`tester` without sudo, the packages of Ubuntu Desktop without `gir1.2-ayatanaappindicator3-0.1` (checked not installed
+first). `pkexec` is real; the password is not typed: a polkit rule (`/etc/polkit-1/rules.d/49-pi-agent-tray-ci.rules`)
+answers yes for `tester`, `org.freedesktop.policykit.exec` and `/usr/bin/apt-get` only. Run `52190519585` (head
+`39181ce`, the workflow fix after `79b1e9a`, whose first try stopped at copying that rule): **80 of 80** -- install.sh
+prints `sudo apt install gir1.2-ayatanaappindicator3-0.1` and `pi-agent tray deps` (and again after "done:"); the tray
+from Activities shows the dialog with the command and Install Packages…; Return chose it, `pi-agent tray deps` installed
+the package through `pkexec` in 4 s and the tray started by itself (one copy, its StatusNotifier item, the π in the top
+bar); both switches read back as "...: Off" / "...: On" over dbusmenu and in the menu GNOME Shell draws (OCR) after each
+change; every item clicked with the mouse (Open Pi Web in Chrome, Restart, Show Pi Web Log in the text editor, access
+on with the password typed twice, Copy address, Change Password, access off, Port 30141 → 30155, Start Tray at Login on,
+the releases page, Check for Updates); log out with Pi Web still answering, log in with the tray back by itself
+(`--login`), Start Tray at Login off and no tray at the next login, Port back to 30141, `pi-agent stop` in a terminal
+followed by the menu, Start Pi Web, Quit with Pi Web still active; the menu in Traditional Chinese (允許其他裝置存取：關,
+登入時啟動托盤：關). Then two new chats and the settings tabs with no warning (PASS). The xfce jobs of the same run: 24.04
+and 22.04 each offline 54 of 54, `--selftest` 43 of 43, D-Bus 51 of 51, new chats PASS (22.04 Settings → Omnigent: the
+known tmux 3.2a `DEPENDENCIES_MISSING`). On `79b1e9a`: Windows tray `52189205230` and macOS `52189205224` (6 jobs)
+success, deployment-ci `52189205218` only the expected review-page test.
+
+**Non-author review of head `ebc8ce8`.** Every fix above checked in the code; the pins regenerate identically (`regen.py installer` and `chain --classification DRAFT_SOURCE_ONLY`: nothing to change). Mutants under the guard: the package allow-list of `tray deps` opened, `pa_set_systemd_user_dir` back to `~/.config`, no `wait_for_port`, the port probe on the main thread: each fails a test. One survived: `write_service_port` returning 0 when systemd has `pi-web.service` but no file of it (only `--restart` was tested, where `wait_for_port` fails anyway); `tests/desktop-controls.sh` now checks `pi-agent port N` without `--restart` there too (exit 1). Hardened: `pi-agent tray deps` runs `pkexec /usr/bin/apt-get` by its absolute path instead of the first `apt-get` on `PATH` (a folder of the user's such as `~/.local/bin` comes before `/usr/bin` and would get root once the password is typed); `tests/ubuntu-tray.sh` plants an `apt-get` earlier on `PATH` and checks pkexec never gets it.
+
+Not run: a person at a real Ubuntu Desktop with a real login (display manager, the polkit password dialog typed into),
+a Wayland session, KDE Plasma, the daily quiet update check across a real day (its badge is tested against the
+stand-in).
+
 ## 0.2.27: Agent Connect 0.1.34-antigravity.0 and Omnigent plugin 0.3.51-antigravity.0 (no dependency warning in Pi Web)
 
 On one Linux x64 host (a container on a shared machine: Node 22, `umask 022`, a temporary `HOME` and `TMPDIR`, no

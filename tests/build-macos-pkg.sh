@@ -94,6 +94,23 @@ for U in 022 077; do
     else no "$entry is readable and executable under umask $U"; fi
   done
   if [ -f "$P/scripts/macos/pi-agent-launch.sh" ]; then ok 'shared first-run helper is packaged'; else no 'shared first-run helper is packaged'; fi
+  # The menu bar app (macos/tray): next to Pi Agent.command, this architecture, sealed, runnable by the user, and
+  # not relocatable (Installer must not follow a moved copy of an older app).
+  app="${P%/usr/local/lib/woow-pi-agent}/Applications/Pi Agent.app"
+  case "$ARCH" in arm64) want=arm64 ;; *) want=x86_64 ;; esac
+  if [ -x "$app/Contents/MacOS/PiAgent" ] && [ -n "$(find "$app/Contents/MacOS/PiAgent" -perm -o+rx -print)" ] &&
+     [ "$(lipo -archs "$app/Contents/MacOS/PiAgent" 2>/dev/null)" = "$want" ] && codesign --verify --strict "$app" 2>/dev/null; then
+    ok "Pi Agent.app is packaged next to Pi Agent.command, $want, sealed, runnable by other users (umask $U)"
+  else no "Pi Agent.app is packaged next to Pi Agent.command, $want, sealed, runnable by other users (umask $U)" "$(ls -l "$app/Contents/MacOS" 2>&1 | tr '\n' ' ')"; fi
+  if [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null)" = "$TEST_VERSION" ] &&
+     [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist" 2>/dev/null)" = io.woowtech.pi-agent.menu ] &&
+     [ "$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$app/Contents/Info.plist" 2>/dev/null)" = true ] &&
+     [ -f "$app/Contents/Resources/THIRD_PARTY_NOTICES" ] && grep -q 'Copyright (c) 2026 agegr' "$app/Contents/Resources/THIRD_PARTY_NOTICES"; then
+    ok "Pi Agent.app carries the pkg version, its own identifier, no Dock icon and upstream's MIT notice (umask $U)"
+  else no "Pi Agent.app carries the pkg version, its own identifier, no Dock icon and upstream's MIT notice (umask $U)"; fi
+  relocate="$(/usr/bin/xmllint --xpath 'count(//relocate/bundle)' "$component" 2>/dev/null)"
+  if grep -q 'io.woowtech.pi-agent.menu' "$component" && [ "${relocate:-x}" = 0 ]; then ok "Pi Agent.app is installed in /Applications, not relocated (umask $U)"
+  else no "Pi Agent.app is installed in /Applications, not relocated (umask $U)" "relocatable bundles: ${relocate:-?}"; fi
   if [ -f "$P/lib/node-rename-noreplace.sh" ] && cmp -s "$HERE/lib/node-rename-noreplace.sh" "$P/lib/node-rename-noreplace.sh"; then
     ok 'atomic Node rename helper is packaged with exact bytes'
   else no 'atomic Node rename helper is packaged with exact bytes'; fi

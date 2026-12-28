@@ -19,7 +19,9 @@
 # WHAT IS IN IT
 #
 # The installer (install.sh, lib/, rootfs/, vendor/, VERSION, docs), the bundled
-# tools/ (tmux), and a pinned pi-web source. URL mode keeps the tree external;
+# tools/ (tmux), a pinned pi-web source, and /Applications/Pi Agent.app, the menu
+# bar control of the install (macos/tray, built here with swiftc by
+# scripts/build-macos-tray.sh; docs/MACOS-MENU-BAR-APP.md). URL mode keeps the tree external;
 # --artifact-file embeds the exact tarball and checks its explicit SHA both here
 # and in the per-user setup helper. Only tmux is an unpacked Mach-O; the embedded
 # archive contains native modules and is NOT covered by that inventory assertion.
@@ -197,6 +199,10 @@ mkdir -p "$ROOT/Applications" "$WORK/resources"
 cp "$HERE/scripts/macos/Pi-Agent.command" "$ROOT/Applications/Pi Agent.command"
 cp "$HERE/scripts/macos/Pi-Agent.command" "$ROOT/Applications/Pi Agent Repair.command"
 chmod 755 "$ROOT/Applications/"*.command
+# The menu bar app, next to Pi Agent.command, for the same architecture as the pinned Pi Web.
+PI_AGENT_VERSION="$VERSION" "$HERE/scripts/build-macos-tray.sh" --arch "$ARCH" --out "$ROOT/Applications" >/dev/null \
+  || die 'could not build Pi Agent.app (scripts/build-macos-tray.sh; needs swiftc from the Xcode Command Line Tools)'
+TRAY_APP="$ROOT/Applications/Pi Agent.app"
 # Before anything is downloaded: the postinstall runs the whole setup, and Installer shows the conclusion
 # page only when that is over.
 cat > "$WORK/resources/welcome.html" <<'HTML'
@@ -211,6 +217,8 @@ cat > "$WORK/resources/conclusion.html" <<'HTML'
 <html><body><h1>Pi Agent</h1>
 <p>Open Applications → Pi Agent.command to start Pi Agent in your browser.
 Terminal shows startup progress. Internet is required for first setup.</p>
+<p>Applications → Pi Agent.app puts Pi Agent in the menu bar (the π): open Pi Web, restart it, change its port,
+allow access from other devices, check for updates. Quitting it leaves Pi Web running.</p>
 <p>If Pi Agent is new on this Mac, it now has Google's Antigravity CLI (agy) as well, unless the Mac had an agy already
 or the download failed; Pi Agent Repair.command tries that again. You can use agy after you sign in to it. Until then,
 and only while Omnigent is connected, agy is started several times a minute to ask whether you have. How to sign in and
@@ -249,6 +257,10 @@ if [ -n "$SIGN_APP" ]; then
     as_real_home codesign --force --options runtime --timestamp --sign "$SIGN_APP" ${KC_ARGS[@]+"${KC_ARGS[@]}"} "$f"
     as_real_home codesign --verify --strict --verbose=2 "$f"
   done < <(find "$ROOT$PAYLOAD/tools" -type f -print0)
+  # The menu bar app: one binary, signed with its bundle (the seal covers its strings and notices).
+  say "codesign /Applications/Pi Agent.app"
+  as_real_home codesign --force --options runtime --timestamp --sign "$SIGN_APP" ${KC_ARGS[@]+"${KC_ARGS[@]}"} "$TRAY_APP"
+  as_real_home codesign --verify --strict --verbose=2 "$TRAY_APP"
 else
   say "tools/ signing was not requested; existing signature state is unchanged (pass --sign-app for distribution)"
 fi
@@ -296,7 +308,18 @@ COMPONENT="$WORK/pi-agent-component.pkg"
 DIST="$WORK/distribution.xml"
 PKG="$OUT/WoowPiAgent-$VERSION-macos-$ARCH.pkg"
 
-pkgbuild --root "$ROOT" --scripts "$SCRIPTS" \
+# pkgbuild finds the app bundle and by default marks it relocatable: Installer would then put the new version
+# wherever a copy of an older Pi Agent.app was moved, or skip it. It belongs in /Applications, next to
+# Pi Agent.command.
+COMPONENT_PLIST="$WORK/component.plist"
+pkgbuild --analyze --root "$ROOT" "$COMPONENT_PLIST" >/dev/null
+n=0
+while /usr/libexec/PlistBuddy -c "Print :$n" "$COMPONENT_PLIST" >/dev/null 2>&1; do
+  /usr/libexec/PlistBuddy -c "Set :$n:BundleIsRelocatable false" "$COMPONENT_PLIST"
+  n=$((n + 1))
+done
+[ "$n" -ge 1 ] || die 'pkgbuild --analyze found no bundle (Pi Agent.app is missing from the payload)'
+pkgbuild --root "$ROOT" --scripts "$SCRIPTS" --component-plist "$COMPONENT_PLIST" \
          --identifier "$ID" --version "$VERSION" \
          --install-location / "$COMPONENT" >/dev/null
 
@@ -336,14 +359,29 @@ done
 unreadable="$(find "$P" ! -perm -o+r -print | head -3 | sed "s#^$P/##" | tr '\n' ' ')"
 [ -z "$unreadable" ] || die "payload entries are not readable by the user the postinstall hands the install to (builder umask $(umask)): $unreadable"
 [ -n "$(find "$P/install.sh" -perm -o+x -print)" ] || die "payload install.sh is not executable by the user the postinstall hands the install to"
+PROOT="${P%"$PAYLOAD"}"
+APP_BIN='/Applications/Pi Agent.app/Contents/MacOS/PiAgent'
 machos=""
 while IFS= read -r -d '' f; do
-  file -b "$f" | grep -q 'Mach-O' && machos="$machos${f#"$P"/}"$'\n'
+  file -b "$f" | grep -q 'Mach-O' || continue
+  case "$f" in
+    "$P"/*) machos="$machos${f#"$P"/}"$'\n' ;;
+    "$PROOT"/*) machos="$machos/${f#"$PROOT"/}"$'\n' ;;
+    *) machos="$machos$f"$'\n' ;;
+  esac
 done < <(find "$X" -type f -print0)
-# Paths outside the payload would show up with their full expanded path, so
-# anything other than exactly tools/bin/tmux fails here.
-[ "$machos" = $'tools/bin/tmux\n' ] \
-  || die "tools/bin/tmux must be the only Mach-O in the payload; found: $(printf '%s' "$machos" | tr '\n' ' ')"
+# Paths outside the payload and the app would show up with their full expanded path, so anything other than
+# exactly tools/bin/tmux and the app's own binary fails here.
+[ "$(printf '%s' "$machos" | LC_ALL=C sort)" = "$(printf '%s\n%s' "$APP_BIN" 'tools/bin/tmux' | LC_ALL=C sort)" ] \
+  || die "tools/bin/tmux and $APP_BIN must be the only Mach-O files in the pkg; found: $(printf '%s' "$machos" | tr '\n' ' ')"
+PKG_APP="$PROOT/Applications/Pi Agent.app"
+[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PKG_APP/Contents/Info.plist")" = io.woowtech.pi-agent.menu ] \
+  || die 'Pi Agent.app has another bundle identifier'
+[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PKG_APP/Contents/Info.plist")" = "$VERSION" ] \
+  || die 'Pi Agent.app has another version than the pkg'
+lipo -archs "$PROOT$APP_BIN" | grep -qx "$HOSTARCH" || die "Pi Agent.app is not a $HOSTARCH binary"
+codesign --verify --strict "$PKG_APP" || die 'Pi Agent.app does not verify after packaging'
+[ -n "$(find "$PROOT$APP_BIN" -perm -o+rx -print)" ] || die 'Pi Agent.app cannot be run by the user'
 [ "$(head -n1 "$P/piweb-artifact-url")" = "$ART_URL" ]    || die "artifact URL did not survive packaging"
 [ "$(head -n1 "$P/piweb-artifact-sha256")" = "$ART_SHA" ] || die "artifact sha256 did not survive packaging"
 [ "$(head -n1 "$P/piweb-artifact-file")" = "$ART_NAME" ] || die 'artifact filename did not survive packaging'
@@ -351,7 +389,7 @@ if [ -n "$ART_FILE" ]; then
   [ "$(shasum -a 256 "$P/artifacts/$ART_NAME" | awk '{print $1}')" = "$ART_SHA" ] || die 'packaged artifact sha256 mismatch'
 fi
 [ -f "$P/vendor/omnigent-requirements.lock" ]             || die "vendor/ did not survive packaging"
-say "payload verified: tools/bin/tmux is the only unpacked Mach-O; artifact pin and vendor/ present"
+say "payload verified: tools/bin/tmux and Pi Agent.app are the only Mach-O files; artifact pin and vendor/ present"
 
 # --- sign and notarize --------------------------------------------------------
 if [ -n "$SIGN_PKG" ]; then

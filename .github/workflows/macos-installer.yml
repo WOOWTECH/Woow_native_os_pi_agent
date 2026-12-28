@@ -157,3 +157,136 @@ jobs:
       - name: Settings › AI 帳號 in that build over HTTP (Claude Code tokens in a temporary keychain)
         timeout-minutes: 10
         run: PIWEB_TREE="$RUNNER_TEMP/pi-web" node --test --test-timeout=240000 tests/ai-accounts-piweb-live.mjs
+
+  # Pi Agent.app, the menu bar control of the install (macos/tray, docs/MACOS-MENU-BAR-APP.md), built unsigned with swiftc
+  # for this runner's architecture. First against a stand-in pi-agent (tests/macos-tray.sh): which command of the install
+  # each menu item runs. Then against a real install of this checkout (tests/macos-installer.mjs, kept), with the app in
+  # /Applications next to Pi Agent.command: every menu item through the app's --selftest with the commands written down
+  # outside the app, Pi Web checked over 127.0.0.1 and from the network side while access from other devices is on and
+  # after it is off, screenshots of the menu, Quit leaves Pi Web running, one instance, and at the end two new chats in
+  # Pi Web with no dependency warning (.github/e2e-newchat, the scripts of the 0.2.27 acceptance draft, copied). Before
+  # the app, pi-agent restart on the ephemeral launchd path (tests/macos-launchd-restart.sh).
+  tray:
+    name: Menu bar app / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    env:
+      TMPDIR: /private/tmp
+      EVID: ${{ github.workspace }}/tray-evidence
+      PW_VERSION: 1.55.0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+      - name: Build Pi Agent.app (swiftc, unsigned, ad-hoc sealed)
+        run: |
+          mkdir -p "$EVID"
+          sw_vers | tee "$EVID/macos-version.txt"
+          scripts/build-macos-tray.sh --arch ${{ matrix.arch }} --out "$RUNNER_TEMP/tray" 2>&1 | tee "$EVID/build.log"
+      - name: Menu items and the commands they run, against a stand-in install
+        timeout-minutes: 15
+        run: bash tests/macos-tray.sh "$RUNNER_TEMP/tray/Pi Agent.app" 2>&1 | tee "$EVID/stand-in.log"; exit "${PIPESTATUS[0]}"
+      - name: Install this checkout (tests/macos-installer.mjs, unsigned, scoped, kept)
+        timeout-minutes: 60
+        env:
+          NATIVE_MAC_ARCH: ${{ matrix.arch }}
+          NATIVE_MAC_EVIDENCE: ${{ runner.temp }}/native-mac-evidence
+          NATIVE_MAC_KEEP: ${{ runner.temp }}/native-mac-install.json
+        run: |
+          git rev-parse HEAD | tee "$EVID/kit-commit.txt"
+          set +e; node tests/macos-installer.mjs > "$EVID/macos-installer.txt" 2>&1; rc=$?; set -e
+          tail -30 "$EVID/macos-installer.txt"
+          exit $rc
+      - name: Pi Agent.app next to Pi Agent.command in /Applications
+        run: |
+          sudo rm -rf "/Applications/Pi Agent.app"
+          sudo ditto "$RUNNER_TEMP/tray/Pi Agent.app" "/Applications/Pi Agent.app"
+          sudo install -m 755 scripts/macos/Pi-Agent.command "/Applications/Pi Agent.command"
+          codesign --verify --strict --verbose=2 "/Applications/Pi Agent.app" 2>&1 | tee "$EVID/codesign.txt"
+          ls -la /Applications | grep -i 'pi agent' | tee "$EVID/applications.txt"
+      - name: The kept install (paths and launchd label for the next steps)
+        run: |
+          keep="$RUNNER_TEMP/native-mac-install.json"
+          install="$(node -p 'require(process.argv[1]).install' "$keep")"; account="$(node -p 'require(process.argv[1]).account' "$keep")"
+          scratch="$(node -p 'require(process.argv[1]).scratch' "$keep")"
+          plist="$(ls "$account"/Library/LaunchAgents/*.plist | head -n 1)"; label="$(basename "$plist" .plist)"
+          { echo "INSTALL=$install"; echo "ACCOUNT=$account"; echo "SCRATCH=$scratch"; echo "LABEL=$label"; } >> "$GITHUB_ENV"
+      # The path on which "Bootstrap failed: 5" was seen (run 52060241707): the installer test's ephemeral bootstrap and
+      # bootout. pi-agent restart must bring Pi Web back every time; the job is booted out again at the end.
+      - name: pi-agent restart on the ephemeral launchd path (bootstrap / bootout)
+        timeout-minutes: 20
+        run: bash tests/macos-launchd-restart.sh 3 2>&1 | tee "$EVID/restart-ephemeral.log"; exit "${PIPESTATUS[0]}"
+      - name: Mock model, Pi pointed at it, the kept install started again under launchd (load -w)
+        run: |
+          install="$INSTALL"; account="$ACCOUNT"; scratch="$SCRATCH"; label="$LABEL"
+          nohup node .github/e2e-newchat/mock-openai.mjs 18080 127.0.0.1 "$EVID/mock-requests.log" >/dev/null 2>&1 < /dev/null &
+          node .github/e2e-newchat/seed-mock.mjs "$install/data" | tee "$EVID/seed.json"
+          # As a user's install runs (launchctl load -w), not the installer test's ephemeral bootstrap: the menu's restarts
+          # then take the user's path. The runner is thrown away, and with it the launchd enable entry of this CI label.
+          env -i HOME="$account" PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="$scratch/tmp" LANG=en_US.UTF-8 PI_AGENT_HOME="$install" \
+            PI_AGENT_LAUNCHD_LABEL="$label" "$install/bin/pi-agent" start
+          url="$(env -i HOME="$account" PATH=/usr/bin:/bin PI_AGENT_HOME="$install" "$install/bin/pi-agent" url)"
+          for _ in $(seq 1 90); do curl -fsS -o /dev/null "$url/api/home" && break; sleep 2; done
+          curl -fsS -o /dev/null "$url/api/home"
+          echo "Pi Web answers at $url"
+      - name: Every menu item through the app (--selftest), the network side, one instance, Quit
+        timeout-minutes: 30
+        env:
+          APP: /Applications/Pi Agent.app
+          UPDATE_JSON: ${{ runner.temp }}/releases-latest.json
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pkill -f 'MacOS/PiAgent' 2>/dev/null || true
+          # The kit's newest release as GitHub's API answers this run's token (unauthenticated calls from a runner are
+          # rate-limited); the menu's update check reads it through PI_AGENT_UPDATE_URL.
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" -o "$UPDATE_JSON" || rm -f "$UPDATE_JSON"
+          unset GH_TOKEN
+          bash tests/macos-tray-live.sh
+      - name: Playwright (bundled Chromium)
+        if: always() && env.INSTALL != ''
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund "playwright-core@$PW_VERSION"
+          node "$RUNNER_TEMP/pw/node_modules/playwright-core/cli.js" install chromium
+      - name: After the menu's changes, two new chats in Pi Web and the settings tabs, no warning
+        if: always() && env.INSTALL != ''
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright-core/index.mjs
+        run: |
+          . "$EVID/piweb-url.env"
+          node .github/e2e-newchat/newchat.mjs --url "$PIWEB_URL" --out "$EVID/newchat" --label "macos-15-${{ matrix.arch }}-after-menu" || echo "driver exit $?"
+          for f in "$INSTALL/logs/"*.log; do if [ -f "$f" ]; then sed -E 's/[A-Za-z0-9_-]{32,}/<redacted>/g' "$f" > "$EVID/newchat/log-$(basename "$f")"; fi; done
+          logs="$(for f in "$EVID"/newchat/log-*.log; do if [ -f "$f" ]; then printf '%s,' "$f"; fi; done)"
+          node .github/e2e-newchat/verdict.mjs --out "$EVID/newchat" --expect-warning 0 --logs "${logs%,}"
+      - name: Stop the launchd job and remove the kept install
+        if: always()
+        run: |
+          pkill -f 'MacOS/PiAgent' 2>/dev/null || true
+          [ -n "${LABEL:-}" ] && launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+          [ -n "${LABEL:-}" ] && [ -n "${ACCOUNT:-}" ] && launchctl unload "$ACCOUNT/Library/LaunchAgents/$LABEL.plist" 2>/dev/null || true
+          case "${SCRATCH:-}" in
+            /private/tmp/native-ci-*)
+              # What the install started under load -w (Pi Web, its children, the mock model) may still write there.
+              pkill -f "$SCRATCH" 2>/dev/null || true; pkill -f 'e2e-newchat/mock-openai.mjs' 2>/dev/null || true
+              sleep 3; pkill -9 -f "$SCRATCH" 2>/dev/null || true
+              for _ in 1 2 3; do chmod -R u+w "$SCRATCH" 2>/dev/null || true; rm -rf "$SCRATCH" 2>/dev/null && break; sleep 2; done
+              if [ -e "$SCRATCH" ]; then echo "left behind (the runner is discarded):"; ps -axo pid,command | grep -F "$SCRATCH" | grep -v grep || true; fi ;;
+          esac
+      - name: Evidence (screenshots, selftest report, command trace, redacted logs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tray-macos-${{ matrix.arch }}
+          path: ${{ github.workspace }}/tray-evidence
+          retention-days: 14

@@ -1052,7 +1052,10 @@ class ScenarioTests(unittest.TestCase):
 
     def test_source_lock_substitution_and_mode_rejected(self):
         source = mod.verify_source(HERE.parent)['files']
-        self.assertEqual(len(source), 70)
+        self.assertEqual(len(source), 73)
+        # 0.2.28: the Ubuntu tray and its two icons, installed by the wire stage on Linux.
+        for name in ('linux/tray/pi-agent-tray', 'linux/tray/pi-agent-tray.png', 'linux/tray/pi-agent-tray-update.png'):
+            self.assertIn(name, {row['path'] for row in source})
         self.assertIn('lib/node-rename-noreplace.sh', {row['path'] for row in source})
         # 0.2.26: the settings of `pi-agent port` / `pi-agent remote` (sourced by install.sh) and the menu entry's icon.
         for name in ('rootfs/bin/pi-agent-settings.sh', 'rootfs/share/pi-agent/pi-agent.svg'):

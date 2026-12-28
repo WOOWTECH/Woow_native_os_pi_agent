@@ -183,7 +183,11 @@ cp "$PI_W" "$PA/bin/pi"; : > "$PA/bin/pi-agent-shared-session.mjs"
 pi_cli="$PA/piweb/lib/node_modules/@agegr/pi-web/node_modules/@earendil-works/pi-coding-agent/dist/cli.js"
 mkdir -p "$(dirname "$pi_cli")"; : > "$pi_cli"
 : > "$W/sync-fails"
-mkfifo "$W/pipe"; ( exec 3< "$W/pipe" ) & exec 8> "$W/pipe"; wait "$!" # 8: a pipe whose reader has gone
+# 8: a pipe whose reader has gone. The reader stays until the open for writing is done: a reader that exited at once
+# could end while that open waited, and its SIGCHLD then interrupted the open on macOS ("Interrupted system call", fd 8
+# never opened; macOS x64 runs 52062880777, 52065109472, 52085568424).
+mkfifo "$W/pipe"; sleep 60 < "$W/pipe" & reader=$!
+exec 8> "$W/pipe"; kill "$reader" 2>/dev/null; wait "$reader" 2>/dev/null
 start() { env -i HOME="$REAL_HOME" PATH=/usr/bin:/bin PI_AGENT_HOME="$PA" /bin/bash "$PA/bin/$cli" -p hi; }
 want="$(printf 'ARGS=-p hi\nDISABLE_AUTOUPDATER=1')"
 for cli in claude codex pi; do

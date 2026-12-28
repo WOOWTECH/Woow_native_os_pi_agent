@@ -15,8 +15,9 @@
 #      refused without a password, on Pi Web older than 0.25.0 (a pre-release of 0.25.0 too), on an unwritable .next or
 #      .next/server, on WSL2; `remote status` writes nothing (no probe file in the tree)
 #   D  pi-web-start.sh: off -> 127.0.0.1 (a non-loopback PI_WEB_HOSTNAME from outside is replaced), no password from the
-#      file; on -> 0.0.0.0 with the file's password; on but not possible -> 127.0.0.1 and a WARN; the saved port; a port
-#      another program holds -> exit 75 with a plain message, before the preview-mode secrets are touched
+#      file; on -> 0.0.0.0 with the file's password; on but not possible -> 127.0.0.1 and a WARN (also when another
+#      program holds the port on a network address only, as tailscale serve does); the saved port; a port another
+#      program holds -> exit 75 with a plain message, before the preview-mode secrets are touched
 #   E  update-check: reads the newest release, compares with VERSION, prints the steps, downloads nothing; on a Mac it
 #      promises no .pkg on the release page
 #   F  open: xdg-open, then wslview, explorer.exe, cmd.exe /c start
@@ -26,6 +27,11 @@
 #   H  autostart: systemctl --user enable/disable pi-web.service and the linger state; a reinstall keeps autostart off,
 #      a first install enables it
 #   I  session-home's curl gets the password on stdin, never on its command line
+#   J  on a Mac (stand-in uname and launchctl, 0.2.28): `pi-agent status` prints only the line of this install's label
+#      (not io.woowtech.pi-agent.session-home or the menu bar app's application.* line), else "not loaded"; `pi-agent
+#      restart` waits until launchd no longer knows the job before it starts it again, on the user's path (unload /
+#      load -w) and on the ephemeral one (bootout / bootstrap, where "Bootstrap failed: 5" was seen), and a stop of a
+#      job that is not loaded does not end it
 #
 #   tests/desktop-controls.sh
 #
@@ -46,7 +52,7 @@ REAL_NODE="$(command -v node 2>/dev/null || true)"
 [ -n "$REAL_NODE" ] || { echo "node is needed"; exit 2; }
 W="$(mktemp -d "${TMPDIR:-/tmp}/pa-desktop-controls.XXXXXX")" || exit 2
 LISTENERS=""
-cleanup() { local p; for p in $LISTENERS; do kill "$p" 2>/dev/null; done; rm -rf "$W"; }
+cleanup() { local p; for p in $LISTENERS $(cat "$W/fake-piweb.pid" 2>/dev/null); do kill "$p" 2>/dev/null; done; rm -rf "$W"; }
 trap cleanup EXIT
 H="$W/home"; PA="$W/pa"; FAKE="$W/fake"; CALLS="$W/calls"
 mkdir -p "$H/.config/systemd/user" "$PA/bin" "$PA/node/bin" "$PA/data" "$PA/home" "$PA/share/pi-agent" "$FAKE"
@@ -75,11 +81,29 @@ esac
 exec "$REAL_NODE" "\$@"
 EOF
 chmod 755 "$PA/node/bin/node"
-# systemctl and loginctl stand-ins: they note what they are asked.
+# systemctl and loginctl stand-ins: they note what they are asked. With $W/manager-dir the stand-in plays a systemd --user
+# manager that reads its units from that folder (its UnitPath, the FragmentPath of pi-web.service); with $W/emulate,
+# "start pi-web" starts a listener on 127.0.0.1 at the PI_WEB_PORT of the unit it reads ($W/force-port instead, when
+# that file is there) and "stop pi-web" stops it, as systemd starts and stops Pi Web from the unit file.
 cat > "$FAKE/systemctl" <<EOF
 #!/bin/bash
 echo "\$*" >> "$CALLS"
+mdir() { cat "$W/manager-dir" 2>/dev/null || echo "$H/.config/systemd/user"; }
 case "\$*" in
+  *"show -p UnitPath --value"*) [ -f "$W/manager-dir" ] && echo "$H/.config/systemd/user.control /run/user/1/systemd/transient \$(mdir) /etc/systemd/user /run/user/1/systemd/user /usr/lib/systemd/user"; exit 0 ;;
+  *"show -p FragmentPath --value pi-web.service"*) [ -f "$W/manager-dir" ] && [ -f "\$(mdir)/pi-web.service" ] && echo "\$(mdir)/pi-web.service"; exit 0 ;;
+  *"show -p LoadState --value pi-web.service"*) cat "$W/loadstate" 2>/dev/null || echo not-found; exit 0 ;;
+  *"--user stop pi-web"*)
+    if [ -f "$W/fake-piweb.pid" ]; then
+      p="\$(cat "$W/fake-piweb.pid")"; kill "\$p" 2>/dev/null; rm -f "$W/fake-piweb.pid"
+      for _ in \$(seq 1 50); do kill -0 "\$p" 2>/dev/null || break; sleep 0.1; done
+    fi; exit 0 ;;
+  *"--user start pi-web"*)
+    [ -f "$W/emulate" ] || exit 0
+    port="\$(cat "$W/force-port" 2>/dev/null || sed -n 's/^Environment=PI_WEB_PORT=//p' "\$(mdir)/pi-web.service" 2>/dev/null | head -n 1)"
+    [ -n "\$port" ] || exit 0
+    "$REAL_NODE" -e 'require("net").createServer().listen(Number(process.argv[1]),"127.0.0.1");setTimeout(()=>process.exit(0),120000)' "\$port" > /dev/null 2>&1 < /dev/null &
+    echo \$! > "$W/fake-piweb.pid"; exit 0 ;;
   *is-active*) [ -e "$W/pi-web-runs" ] ;;
   *is-enabled*) cat "$W/enabled" 2>/dev/null || echo disabled ;;
   *" enable pi-web.service"*|*" enable --now pi-web.service"*) echo enabled > "$W/enabled" ;;
@@ -99,8 +123,8 @@ BASE_PATH="$FAKE:$(dirname "$REAL_NODE"):/usr/bin:/bin"
 
 pa() { env -i HOME="$H" PATH="${PATH_OVERRIDE:-$BASE_PATH}" PI_AGENT_HOME="$PA" LANG=C.UTF-8 ${EXTRA_ENV:-} /bin/bash "$PA/bin/pi-agent" "$@"; }
 free_port() { "$REAL_NODE" -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'; }
-listen_on() {   # listen_on PORT: a listener on 127.0.0.1:PORT, until the test ends
-  "$REAL_NODE" -e 'require("net").createServer().listen(Number(process.argv[1]),"127.0.0.1",()=>console.log("up"));setTimeout(()=>process.exit(0),120000)' "$1" > "$W/listen.$1" 2>&1 &
+listen_on() {   # listen_on PORT [HOST]: a listener on HOST (127.0.0.1):PORT, until the test ends
+  "$REAL_NODE" -e 'require("net").createServer().listen(Number(process.argv[1]),process.argv[2],()=>console.log("up"));setTimeout(()=>process.exit(0),120000)' "$1" "${2:-127.0.0.1}" > "$W/listen.$1" 2>&1 &
   LISTENERS="$LISTENERS $!"
   local i; for i in $(seq 1 50); do grep -q up "$W/listen.$1" 2>/dev/null && return 0; sleep 0.1; done; return 1
 }
@@ -144,11 +168,54 @@ WHY="$out"; check "...with the reason (another program, such as the Pi Web deskt
 P3="$(free_port)"; : > "$CALLS"
 out="$(EXTRA_ENV="PI_CODING_AGENT_DIR=$PA/data" pa port "$P3" --restart 2>&1)"
 WHY="$(tr '\n' '|' < "$CALLS") $out"; check "--restart from inside Pi Agent (PI_CODING_AGENT_DIR set) does not restart, and says to use a terminal" bash -c '! grep -q -e " stop" -e " start" "$1" && printf "%s" "$2" | grep -q "runs inside Pi Agent"' _ "$CALLS" "$out"
-P4="$(free_port)"; : > "$CALLS"
-out="$(pa port "$P4" --restart 2>&1)"
+P4="$(free_port)"; : > "$CALLS"; touch "$W/emulate"
+out="$(pa port "$P4" --restart 2>&1)"; rc=$?
 WHY="$(tr '\n' '|' < "$CALLS")"; check "--restart from a terminal restarts the service (stop, then start) after the warning about running conversations" bash -c 'grep -q -- "--user stop pi-web" "$1" && grep -q -- "--user start pi-web" "$1" && printf "%s" "$2" | grep -q "ends every conversation"' _ "$CALLS" "$out"
+WHY="rc=$rc $out"; check "...and waits until Pi Web answers on the new port (exit 0, says so)" bash -c '[ "$1" = 0 ] && printf "%s" "$2" | grep -q "Pi Web answers on port $3"' _ "$rc" "$out" "$P4"
 out="$(pa port "$P4" 2>&1)"
 WHY="$out"; check "the port in use already: nothing to do" bash -c 'printf "%s" "$1" | grep -q "already uses port"' _ "$out"
+# Pi Web comes back on the old port (a unit the command did not change): exit 1, loudly, at once.
+P4B="$(free_port)"; printf '%s\n' "$P4" > "$W/force-port"
+began=$SECONDS; out="$(EXTRA_ENV="PI_AGENT_PORT_WAIT_S=60" pa port "$P4B" --restart 2>&1)"; rc=$?; took=$((SECONDS - began))
+WHY="rc=$rc took=${took}s $out"; check "Pi Web back on the old port after port --restart: exit 1, 'answers on the old port $P4, not on $P4B', without waiting out the limit" bash -c '[ "$1" = 1 ] && printf "%s" "$2" | grep -q "answers on the old port $3, not on $4" && [ "$5" -lt 30 ]' _ "$rc" "$out" "$P4" "$P4B" "$took"
+rm -f "$W/force-port"
+# Nothing answers at all: exit 1 after PI_AGENT_PORT_WAIT_S.
+rm -f "$W/emulate"; P4C="$(free_port)"
+out="$(EXTRA_ENV="PI_AGENT_PORT_WAIT_S=2" pa port "$P4C" --restart 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "nothing answers on the new port after the restart: exit 1, says so and where to look" bash -c '[ "$1" = 1 ] && printf "%s" "$2" | grep -q "does not answer on port $3" && printf "%s" "$2" | grep -q "pi-agent logs"' _ "$rc" "$out" "$P4C"
+
+echo "== A2. XDG_CONFIG_HOME: the installer and pi-agent port use the unit systemd --user reads"
+# A systemd --user manager with XDG_CONFIG_HOME=$W/xdg: it reads $W/xdg/systemd/user (0.2.26 and 0.2.27 wrote
+# ~/.config/systemd/user, and pi-agent port then saved the port while Pi Web came back on the old one).
+XDG="$W/xdg"; XUNIT="$XDG/systemd/user/pi-web.service"; mkdir -p "$XDG"
+printf '%s\n' "$XDG/systemd/user" > "$W/manager-dir"; echo loaded > "$W/loadstate"
+rm -f "$H/.config/systemd/user/pi-web.service" "$PA/pi-web-port"
+X0="$(free_port)"; : > "$CALLS"
+env -i HOME="$H" USER=nobody PATH="$BASE_PATH" PI_AGENT_HOME="$PA" XDG_CONFIG_HOME="$XDG" PI_WEB_PORT="$X0" \
+  /bin/bash -c 'source "$1/install.sh"; OS=linux; stage_service' _ "$HERE" > "$W/xdg-service.log" 2>&1; rc=$?
+WHY="rc=$rc $(tail -3 "$W/xdg-service.log") units: $(ls "$XDG/systemd/user" "$H/.config/systemd/user" 2>&1 | tr '\n' ' ')"
+check "with XDG_CONFIG_HOME set, the service stage writes pi-web.service into \$XDG_CONFIG_HOME/systemd/user (not ~/.config)" bash -c '[ "$1" = 0 ] && grep -qx "Environment=PI_WEB_PORT=$2" "$3" && [ ! -e "$4" ]' _ "$rc" "$X0" "$XUNIT" "$H/.config/systemd/user/pi-web.service"
+touch "$W/emulate"; pa start > /dev/null 2>&1
+X1="$(free_port)"
+out="$(EXTRA_ENV="XDG_CONFIG_HOME=$XDG PI_AGENT_PORT_WAIT_S=30" pa port "$X1" --restart 2>&1)"; rc=$?
+WHY="rc=$rc unit=$(sed -n 's/^Environment=PI_WEB_PORT=//p' "$XUNIT") $out"
+check "pi-agent port $X1 --restart with XDG_CONFIG_HOME set: that unit changed, Pi Web restarted on $X1 (exit 0)" bash -c '[ "$1" = 0 ] && grep -qx "Environment=PI_WEB_PORT=$2" "$3" && (exec 3<>"/dev/tcp/127.0.0.1/$2") 2>/dev/null' _ "$rc" "$X1" "$XUNIT"
+X2="$(free_port)"
+out="$(EXTRA_ENV="PI_AGENT_PORT_WAIT_S=30" pa port "$X2" --restart 2>&1)"; rc=$?
+WHY="rc=$rc unit=$(sed -n 's/^Environment=PI_WEB_PORT=//p' "$XUNIT") $out"
+check "...and from a shell without XDG_CONFIG_HOME (the manager has it): the unit systemd loaded changes, Pi Web on $X2" bash -c '[ "$1" = 0 ] && grep -qx "Environment=PI_WEB_PORT=$2" "$3" && (exec 3<>"/dev/tcp/127.0.0.1/$2") 2>/dev/null' _ "$rc" "$X2" "$XUNIT"
+WHY="$(ls -a "$XDG/systemd/user")"; check "...no temporary file left next to the unit" bash -c '! ls -a "$1" | grep -q "\.tmp\."' _ "$XDG/systemd/user"
+# systemd knows pi-web.service but its file is gone: the port is not silently half-changed.
+mv "$XUNIT" "$W/unit.away"; X3="$(free_port)"
+out="$(EXTRA_ENV="XDG_CONFIG_HOME=$XDG PI_AGENT_PORT_WAIT_S=2" pa port "$X3" --restart 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "systemd has pi-web.service but no file of it is found: exit 1 and it says the unit was not changed" bash -c '[ "$1" = 1 ] && printf "%s" "$2" | grep -q "its file is not at"' _ "$rc" "$out"
+# ...and without --restart (nothing restarts, so wait_for_port does not decide): still exit 1, not a silent 0.
+X4="$(free_port)"
+out="$(EXTRA_ENV="XDG_CONFIG_HOME=$XDG" pa port "$X4" < /dev/null 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "...the same without --restart: exit 1 (the saved port would not reach Pi Web)" bash -c '[ "$1" = 1 ] && printf "%s" "$2" | grep -q "its file is not at" && printf "%s" "$2" | grep -q "not restarted"' _ "$rc" "$out"
+mv "$W/unit.away" "$XUNIT"
+pa stop > /dev/null 2>&1
+rm -f "$W/emulate" "$W/manager-dir" "$W/loadstate"
 
 echo "== B. the service stage keeps the port"
 run_service() {   # run_service LABEL [VAR=VALUE...] -> exit status of the service stage
@@ -262,6 +329,16 @@ start; rc=$?
 WHY="rc=$rc $(cat "$W/piweb.env" 2>/dev/null) $(tail -3 "$W/start.log")"; check "remote on: Pi Web gets 0.0.0.0, the saved port and the file's password" bash -c '[ "$1" = 0 ] && [ "$2" = 0.0.0.0 ] && [ "$3" = "$4" ] && [ "$5" = "$6" ]' _ "$rc" "$(seen HOSTNAME)" "$(seen PORT)" "$P6" "$(seen PASSWORD_SHA)" "$pw_sha"
 WHY="$(cat "$W/start.log")"; check "...the log says so and never shows the password" bash -c 'grep -q "access from other devices is on" "$1" && ! grep -qF throwaway "$1"' _ "$W/start.log"
 start PI_WEB_PASSWORD=from-outside; check "...the file's password wins over one from the environment" test "$(seen PASSWORD_SHA)" = "$pw_sha"
+# Another program holds the port on a network address only (a real Mac, 2026-12-28: `tailscale serve` on the tailnet
+# address and Pi Web's port 30141): every interface is taken, 127.0.0.1 is free. Pi Web starts on loopback with a WARN;
+# before, it refused (exit 75) every minute and was gone for this machine too. 127.0.0.2 stands in for that address.
+P_NET="$(free_port)"
+if listen_on "$P_NET" 127.0.0.2; then
+  start PI_WEB_PORT="$P_NET" PI_AGENT_PORT_WAIT_S=1 PI_WEB_PASSWORD=from-outside; rc=$?
+  WHY="rc=$rc $(cat "$W/piweb.env" 2>/dev/null) $(grep -e WARN -e refusing "$W/start.log")"
+  check "remote on, the port held on a network address only (tailscale serve): Pi Web starts on 127.0.0.1, no password, a WARN" bash -c '[ "$1" = 0 ] && [ "$2" = 127.0.0.1 ] && [ "$3" = unset ] && [ "$4" = "$5" ] && grep -q "WARN: access from other devices is on in the settings but not possible here: another program holds port $5 on a network address" "$6" && ! grep -q "refusing to start" "$6"' _ "$rc" "$(seen HOSTNAME)" "$(seen PASSWORD)" "$(seen PORT)" "$P_NET" "$W/start.log"
+elif [ "$(uname -s)" = Linux ]; then no "a listener on 127.0.0.2 (the stand-in of a tailnet address)" "$(cat "$W/listen.$P_NET" 2>/dev/null)"
+else skip "remote on with the port held on a network address only: no 127.0.0.2 here (tests/macos-tray-live.sh covers macOS)"; fi
 chmod 644 "$PA/remote-access-password"
 start; rc=$?
 WHY="$(cat "$W/piweb.env") $(grep WARN "$W/start.log")"; check "a password file others can read: loopback only, no password, and a WARN" bash -c '[ "$1" = 127.0.0.1 ] && [ "$2" = unset ] && grep -q "WARN: access from other devices is on in the settings but not possible here: .*can be read by others" "$3"' _ "$(seen HOSTNAME)" "$(seen PASSWORD)" "$W/start.log"
@@ -431,6 +508,54 @@ rm -f "$PA/remote-access"
 env -i HOME="$H" PATH="$BASE_PATH" PI_AGENT_HOME="$PA" bash -c '. "$1"; pa_set_web_curl -s http://127.0.0.1:1/api/home < /dev/null' _ "$PA/bin/pi-agent-settings.sh"
 WHY="args=$(cat "$W/curl.args")"; check "...and with remote off a plain curl" bash -c '! grep -q -- "-K" "$1"' _ "$W/curl.args"
 rm -f "$FAKE/curl"
+
+echo "== J. pi-agent status and restart on a Mac (stand-in uname and launchctl)"
+MJ="$W/macj"; mkdir -p "$MJ"
+printf '#!/bin/bash\n[ "${1:-}" = -s ] && { echo Darwin; exit 0; }\nexec %s "$@"\n' "$(command -v uname)" > "$MJ/uname"; chmod 755 "$MJ/uname"
+# launchd as files: launchd.loaded holds the loaded label; after a bootout or unload launchd still knows the job for three
+# more `print`s (launchd.linger), and a bootstrap or load in that time fails as launchd's did in CI run 52060241707.
+cat > "$MJ/launchctl" <<LAUNCHCTL
+#!/bin/bash
+echo "\$*" >> "$W/launchctl.calls"
+linger="\$(cat "$W/launchd.linger" 2>/dev/null || echo 0)"
+case "\$1" in
+  list) printf 'PID\tStatus\tLabel\n501\t0\tio.woowtech.pi-agent.session-home\n502\t0\tapplication.io.woowtech.pi-agent.menu.1234.5678\n'
+        if [ -f "$W/launchd.loaded" ]; then printf '4242\t0\t%s\n' "\$(cat "$W/launchd.loaded")"; fi ;;
+  print) if [ -f "$W/launchd.loaded" ]; then exit 0; fi
+         if [ "\$linger" -gt 0 ]; then echo \$((linger - 1)) > "$W/launchd.linger"; exit 0; fi
+         exit 113 ;;
+  bootstrap|load)
+         if [ "\$linger" -gt 0 ]; then echo "Bootstrap failed: 5: Input/output error" >&2; exit 5; fi
+         echo io.woowtech.pi-agent > "$W/launchd.loaded" ;;
+  bootout|unload)
+         if [ ! -f "$W/launchd.loaded" ]; then echo "Boot-out failed: 3: No such process" >&2; exit 3; fi
+         rm -f "$W/launchd.loaded"; echo 3 > "$W/launchd.linger" ;;
+esac
+LAUNCHCTL
+chmod 755 "$MJ/launchctl"
+mac() { PATH_OVERRIDE="$MJ:$BASE_PATH" pa "$@"; }
+rm -f "$W/launchd.loaded" "$W/launchd.linger"
+out="$(mac status 2>&1)"
+WHY="$out"; check "status with Pi Web's job not loaded: \"not loaded\", not the session-home or menu bar app lines" test "$out" = "not loaded"
+echo io.woowtech.pi-agent > "$W/launchd.loaded"
+out="$(mac status 2>&1)"
+WHY="$out"; check "status with the job loaded: only its own line" test "$out" = "$(printf '4242\t0\tio.woowtech.pi-agent')"
+: > "$W/launchctl.calls"
+out="$(mac restart 2>&1)"; rc=$?
+calls="$(grep -v '^list' "$W/launchctl.calls" | awk '{print $1}' | tr '\n' ' ')"
+WHY="rc=$rc $out; calls: $calls"; check "restart, the user's path: unload, waits while launchd still knows the job, then load -w; loaded again" \
+  bash -c '[ "$1" = 0 ] && [ "$2" = "unload print print print print load " ] && [ -f "$3" ] && ! printf "%s" "$4" | grep -q "failed"' _ "$rc" "$calls" "$W/launchd.loaded" "$out"
+: > "$W/launchctl.calls"
+out="$(EXTRA_ENV=PI_AGENT_LAUNCHD_EPHEMERAL=1 mac restart 2>&1)"; rc=$?
+calls="$(grep -v '^list' "$W/launchctl.calls" | awk '{print $1}' | tr '\n' ' ')"
+WHY="rc=$rc $out; calls: $calls"; check "restart, the ephemeral path: bootout, waits, then bootstrap; no \"Bootstrap failed: 5\"; loaded again" \
+  bash -c '[ "$1" = 0 ] && [ "$2" = "bootout print print print print bootstrap " ] && [ -f "$3" ] && ! printf "%s" "$4" | grep -q "Bootstrap failed"' _ "$rc" "$calls" "$W/launchd.loaded" "$out"
+out="$( (EXTRA_ENV=PI_AGENT_LAUNCHD_EPHEMERAL=1 mac stop; EXTRA_ENV=PI_AGENT_LAUNCHD_EPHEMERAL=1 mac start) 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "...the stand-in has launchd's race: stop then start at once (the order before 0.2.28) fails with \"Bootstrap failed: 5\"" \
+  bash -c '[ "$1" != 0 ] && printf "%s" "$2" | grep -q "Bootstrap failed: 5" && [ ! -f "$3" ]' _ "$rc" "$out" "$W/launchd.loaded"
+echo 0 > "$W/launchd.linger"; rm -f "$W/launchd.loaded"
+out="$(EXTRA_ENV=PI_AGENT_LAUNCHD_EPHEMERAL=1 mac restart 2>&1)"; rc=$?
+WHY="rc=$rc $out"; check "restart with no job loaded: the failed bootout does not end it, Pi Web's job is started" bash -c '[ "$1" = 0 ] && [ -f "$2" ]' _ "$rc" "$W/launchd.loaded"
 
 echo
 printf 'desktop controls: %s passed, %s failed\n' "$pass" "$fail"
