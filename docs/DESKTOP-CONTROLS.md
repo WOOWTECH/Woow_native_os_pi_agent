@@ -119,6 +119,13 @@ non-loopback `PI_WEB_HOSTNAME` from the environment is replaced by `127.0.0.1` (
 file is not read; a `PI_WEB_PASSWORD` given to the start script explicitly still reaches Pi Web (it only adds a login on
 this machine).
 
+The same holds for the port: with remote access on, when another program holds Pi Web's port on a network address of
+this machine but not on `127.0.0.1` -- `tailscale serve` of the same port on the tailnet address, found on a real Mac on
+2026-12-28 (on macOS a listener of another user, like Tailscale's root extension, keeps `0.0.0.0` from being bound) --
+the start goes on with `127.0.0.1`, no password, and a WARN that names the port. Before 0.2.28 it refused every minute
+(exit 75) and Pi Web was gone for this machine too. To let other devices in, give Pi Web another port
+(`pi-agent port <N>`) or move that program off the port.
+
 With remote access on, every browser signs in, this machine's too: a page answers 307 to `/login`, the login API answers
 401 to a wrong password and 200 to the right one, an API call without the session cookie answers 401, and Basic auth
 with the user `pi` is accepted for the API (that is Pi Web's own `lib/web-auth.ts` and `proxy.ts`). Settings › AI 帳號

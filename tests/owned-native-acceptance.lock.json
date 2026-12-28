@@ -424,10 +424,10 @@
     },
     {
       "path": "rootfs/bin/pi-web-start.sh",
-      "bytes": 17764,
+      "bytes": 18832,
       "mode": 493,
-      "sha256": "5ad8f744a5db375d9e4c90966c4950b0b0c8b82459779a52909d8258927bd5ef",
-      "gitBlob": "66e046d34a8619ab4bed2cfdb2193fc1a53401ab"
+      "sha256": "15ccf8571b3061e962e4cc9bab44b265667182e2dcc8c1440909d67989702acb",
+      "gitBlob": "3f879932461a7d2911f4155c75ff0cf166738547"
     },
     {
       "path": "rootfs/lib/pi-ai-accounts/disabled.mjs",

@@ -143,6 +143,34 @@ record 1 "the update check asked the kit's releases (pi-agent's own URL, or GitH
   "${UPDATE_ENV:-GitHub asked directly}"
 record 0 "Open Pi Web started the default browser (Safari)" "$(pgrep -x Safari >/dev/null; echo $?)"
 
+# --- 1b. access on while a program of another user holds the port on a network address ------------------------------
+# A real Mac, 2026-12-28: `tailscale serve` of port 30141 on the tailnet address (Tailscale's extension runs as root).
+# macOS then refuses this user's bind of 0.0.0.0:30141 while 127.0.0.1:30141 stays free; the start used to refuse every
+# minute (exit 75) and Pi Web was gone for the Mac itself. Here root's listener on 127.0.0.2 stands in for Tailscale's.
+LOG="$INSTALL/logs/pi-web.log"
+HOLD="$SCRATCH/hold-$NEW_PORT.js"
+printf '%s\n' 'require("net").createServer().listen(Number(process.argv[2]),"127.0.0.2");setTimeout(()=>process.exit(0),600000)' > "$HOLD"
+if sudo -n /sbin/ifconfig lo0 alias 127.0.0.2 up 2>/dev/null; then
+  sudo -n "$INSTALL/node/bin/node" "$HOLD" "$NEW_PORT" > /dev/null 2>&1 &
+  sleep 2
+  held="$(netstat -anv -p tcp 2>/dev/null | grep -E "127\.0\.0\.2\.$NEW_PORT .*LISTEN" | head -n 1)"
+  record 1 "root listens on 127.0.0.2:$NEW_PORT (stand-in of tailscale serve)" "$([ -n "$held" ]; echo $?)" "$held"
+  lines_before="$(wc -l < "$LOG" 2>/dev/null || echo 0)"
+  out="$(app_env "$INSTALL/bin/pi-agent" remote on --restart < /dev/null 2>&1)"; rc=$?
+  code=000; for _ in $(seq 1 90); do code="$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$NEW_PORT/api/home")"; [ "$code" = 200 ] && break; sleep 2; done
+  new_log="$(tail -n +"$((lines_before + 1))" "$LOG" 2>/dev/null)"
+  record 1 "remote on with the port held on a network address: Pi Web still answers on 127.0.0.1:$NEW_PORT (200, loopback, no password)" "$([ "$code" = 200 ]; echo $?)" "remote on exit $rc; HTTP $code; $(printf '%s' "$new_log" | grep -a -e WARN -e refusing | tail -n 3 | tr '\n' ' ')"
+  record 1 "...and the log says why with a WARN naming the port, not a refusal" "$(printf '%s' "$new_log" | grep -aq "another program holds port $NEW_PORT on a network address" && ! printf '%s' "$new_log" | grep -aq 'refusing to start'; echo $?)"
+  app_env "$INSTALL/bin/pi-agent" remote off --restart < /dev/null > /dev/null 2>&1
+  sudo -n pkill -f "$HOLD" 2>/dev/null
+  sudo -n /sbin/ifconfig lo0 -alias 127.0.0.2 2>/dev/null
+  code=000; for _ in $(seq 1 90); do code="$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$NEW_PORT/api/home")"; [ "$code" = 200 ] && break; sleep 2; done
+  record 1 "access off again, the holder gone: Pi Web answers on 127.0.0.1:$NEW_PORT" "$([ ! -e "$INSTALL/remote-access" ] && [ "$code" = 200 ]; echo $?)" "HTTP $code"
+else
+  record 0 "the port held on a network address by another user (needs sudo -n for lo0 alias 127.0.0.2)" 1 "no sudo here"
+fi
+rm -f "$HOLD"
+
 # --- 2. the menu in Chinese (macOS language zh-Hant) -----------------------------------------------------------------
 menu_shot "$EVID/04-menu-zh-Hant.png" -AppleLanguages '(zh-Hant)'
 record 0 "a screenshot of the open menu (Chinese)" "$([ -s "$EVID/04-menu-zh-Hant.png" ]; echo $?)"
