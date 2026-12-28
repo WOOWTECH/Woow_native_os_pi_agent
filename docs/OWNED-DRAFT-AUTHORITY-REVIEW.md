@@ -1,22 +1,34 @@
-# Source authority of 0.2.28: review of the macOS menu bar app (Pi Agent.app) and the Windows tray for Pi Agent on WSL2
+# Source authority of 0.2.28: review of the macOS menu bar app (Pi Agent.app), the Windows tray for Pi Agent on WSL2 and the Ubuntu tray icon
 
 **No person has reviewed the source changes in this release.**
 
 ## Review record
 
-Not complete at this commit: the recorded classification is still `DRAFT_SOURCE_ONLY`.
+Last reviewed commit: `2cd27024b4a56e8fb82622d0e982e344f1f4311e`
 
-## Owner acceptance: placeholder
+Accepted by the repository owner on 2026-12-28 for native 0.2.28 only,
+on the basis of the non-author AI reviews of the source named above in
+pull requests 42, 43, 47 and 48, combined on the 0.2.28 candidate of
+pull request 44, knowing that no person reviewed the source. The owner
+gave this acceptance in writing on 2026-12-28 (Taipei): after the
+non-author reviews had passed and the test on the owner's Mac had been
+run, by answering "同意" (agree) in the same session to the question
+whether the agent should merge pull request 44, tag the release and
+publish it, with the macOS pkg and the Windows tray exe unsigned. The
+agent wrote this sentence on the owner's behalf; an AI agent wrote it and
+no person reviewed it. On the owner's Mac the pkg upgrade, opening Pi
+Web, restart, a port change, the update check, "Open This Menu at Login"
+and quitting the menu while Pi Web keeps running passed; remote access
+passed on another port, and failed on port 30141 because Tailscale Serve
+held that port on the tailnet address; pull request 48 makes Pi Web fall
+back to this Mac only in that case, tested in CI and not again on the
+Mac. New chats there got no answer because that Mac's model key is
+invalid; new chats were checked in CI with a mock model. The Ubuntu tray
+icon was tested on a GNOME desktop in CI, not on a person's desktop. The
+owner authorized merge and publication only if existing policy permits
+them and every necessary check passes.
 
-**OWNER ACCEPTANCE REQUIRED BEFORE TAG.** This section is a placeholder
-written by the integrator. It is not an acceptance and no one has accepted
-0.2.28. After the non-author reviews of the final pull request head, the
-repository owner, or someone the owner names in writing, replaces the
-review record above with the last reviewed commit and the owner's
-acceptance sentence for native 0.2.28, sets the classification to
-`AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and freezes again (below). Until
-then the owned Ubuntu target and `release` refuse this source, and the
-authority test of the review page fails on purpose.
+The source classification is `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY`.
 
 0.2.28 has two parts that were built and reviewed apart, each in its own
 pull request: the macOS menu bar app (pull request 42) and the Windows tray
