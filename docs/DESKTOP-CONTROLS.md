@@ -122,9 +122,29 @@ this machine).
 The same holds for the port: with remote access on, when another program holds Pi Web's port on a network address of
 this machine but not on `127.0.0.1` -- `tailscale serve` of the same port on the tailnet address, found on a real Mac on
 2026-12-28 (on macOS a listener of another user, like Tailscale's root extension, keeps `0.0.0.0` from being bound) --
-the start goes on with `127.0.0.1`, no password, and a WARN that names the port. Before 0.2.28 it refused every minute
-(exit 75) and Pi Web was gone for this machine too. To let other devices in, give Pi Web another port
-(`pi-agent port <N>`) or move that program off the port.
+the start goes on with `127.0.0.1` and a WARN that names the port. Before 0.2.28 it refused every minute (exit 75) and
+Pi Web was gone for this machine too. To let other devices in, give Pi Web another port (`pi-agent port <N>`) or move
+that program off the port.
+
+Since 0.2.29 that fallback **keeps the password** of `pi-agent remote` (0.2.28 dropped it, as the other fallbacks do).
+`tailscale serve` forwards its tailnet address to `127.0.0.1:PORT`, so without the password every device of the tailnet
+got Pi Web without one while the user had turned access on with a password. Every condition of remote access holds in
+this case (Pi Web 0.25.0 or later, a writable `.next`, a usable password), so the password is as good on `127.0.0.1` as
+on every interface; the WARN of the start says so and names `tailscale serve`. The other fallbacks still drop it: there
+a condition fails (WSL2, an old Pi Web, a tree whose published preview-mode secret cannot be replaced, a password file
+that cannot be used), so the password would not protect anything or cannot be read. With `tailscale serve` already
+forwarding to Pi Web, the tailnet needs no access on at all; turning it on adds the password.
+
+`pi-agent remote status` says what **runs**, not only what is saved (0.2.29): it reads the listeners of Pi Web's port
+from the system -- `/proc/net/tcp` and `tcp6` on Linux and WSL2, `netstat -an -p tcp` on a Mac (every user's sockets,
+Tailscale's root extension too; `lsof`, this user's only, when there is no netstat), the same sources as the Ubuntu tray
+and the Mac menu bar app, never a connection to a network address -- and prints `Pi Web now: listening on every
+interface`, `on 127.0.0.1 only`, `nothing listens` or `unknown`. It offers `other devices open: http://IP:PORT` only
+while Pi Web listens on every interface; with access on and Pi Web on `127.0.0.1` only it prints a WARN that points to
+`pi-agent logs`, with access off and Pi Web still on every interface (not restarted yet) a WARN too. Another program
+that listens on another address of this machine at the same port (a tailnet address: `tailscale serve`) is named with a
+WARN, by `remote status` and, before anything is restarted, by `pi-agent remote on`: with access off, such a program
+that forwards to Pi Web hands it out WITHOUT a password.
 
 With remote access on, every browser signs in, this machine's too: a page answers 307 to `/login`, the login API answers
 401 to a wrong password and 200 to the right one, an API call without the session cookie answers 401, and Basic auth

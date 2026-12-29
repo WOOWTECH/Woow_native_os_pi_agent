@@ -157,9 +157,14 @@ if sudo -n /sbin/ifconfig lo0 alias 127.0.0.2 up 2>/dev/null; then
   record 1 "root listens on 127.0.0.2:$NEW_PORT (stand-in of tailscale serve)" "$([ -n "$held" ]; echo $?)" "$held"
   lines_before="$(wc -l < "$LOG" 2>/dev/null || echo 0)"
   out="$(app_env "$INSTALL/bin/pi-agent" remote on --restart < /dev/null 2>&1)"; rc=$?
-  code=000; for _ in $(seq 1 90); do code="$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$NEW_PORT/api/home")"; [ "$code" = 200 ] && break; sleep 2; done
+  # 0.2.29: on 127.0.0.1 then, but still behind the password (tailscale serve forwards the tailnet to 127.0.0.1:PORT;
+  # 0.2.28 dropped the password there).
+  code=000; for _ in $(seq 1 90); do code="$(printf 'user = "pi:%s"\n' "$PW" | curl -s -o /dev/null -m 5 -w '%{http_code}' -K - "http://127.0.0.1:$NEW_PORT/api/home")"; [ "$code" = 200 ] && break; sleep 2; done
+  anon="$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$NEW_PORT/api/home")"
   new_log="$(tail -n +"$((lines_before + 1))" "$LOG" 2>/dev/null)"
-  record 1 "remote on with the port held on a network address: Pi Web still answers on 127.0.0.1:$NEW_PORT (200, loopback, no password)" "$([ "$code" = 200 ]; echo $?)" "remote on exit $rc; HTTP $code; $(printf '%s' "$new_log" | grep -a -e WARN -e refusing | tail -n 3 | tr '\n' ' ')"
+  record 1 "remote on with the port held on a network address: Pi Web still answers on 127.0.0.1:$NEW_PORT (loopback), behind the password (401 without it, 200 with it)" "$([ "$code" = 200 ] && [ "$anon" = 401 ]; echo $?)" "remote on exit $rc; HTTP $code with the password, $anon without; $(printf '%s' "$new_log" | grep -a -e WARN -e refusing | tail -n 3 | tr '\n' ' ')"
+  st="$(app_env "$INSTALL/bin/pi-agent" remote status < /dev/null 2>&1)"
+  record 1 "...pi-agent remote status says 127.0.0.1 only and names the holder on 127.0.0.2:$NEW_PORT, and offers no 'other devices open'" "$(printf '%s' "$st" | grep -q 'Pi Web now: listening on 127.0.0.1 only' && printf '%s' "$st" | grep -q "another program listens on 127.0.0.2:$NEW_PORT" && ! printf '%s' "$st" | grep -q 'other devices open'; echo $?)" "$(printf '%s' "$st" | tr '\n' ' ' | cut -c1-900)"
   record 1 "...and the log says why with a WARN naming the port, not a refusal" "$(printf '%s' "$new_log" | grep -aq "another program holds port $NEW_PORT on a network address" && ! printf '%s' "$new_log" | grep -aq 'refusing to start'; echo $?)"
   app_env "$INSTALL/bin/pi-agent" remote off --restart < /dev/null > /dev/null 2>&1
   sudo -n pkill -f "$HOLD" 2>/dev/null

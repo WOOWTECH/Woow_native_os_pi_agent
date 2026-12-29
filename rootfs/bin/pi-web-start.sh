@@ -248,13 +248,15 @@ if [ -n "$PA_SETTINGS" ] && pa_set_port_in_use "${PORT}" "${PI_WEB_HOSTNAME}"; t
   done
   # Access from other devices on, every interface taken but 127.0.0.1 free: another program holds the port on a network
   # address only -- `tailscale serve` of the same port on the tailnet address (a real Mac, 2026-12-28; on macOS a
-  # listener of another user, like Tailscale's root extension, blocks 0.0.0.0). Like a failed condition above: loopback
-  # only and a WARN, never no Pi Web at all.
+  # listener of another user, like Tailscale's root extension, blocks 0.0.0.0). Loopback only and a WARN, never no Pi Web
+  # at all -- but, unlike a failed condition above, WITH the password (native 0.2.29): every condition of access from
+  # other devices holds, and `tailscale serve` forwards its tailnet address to 127.0.0.1:PORT, so without the password
+  # every device of the tailnet would get Pi Web without one, while the user turned access on with a password.
   if [ "${PI_WEB_HOSTNAME}" = 0.0.0.0 ] && pa_set_port_in_use "${PORT}" 0.0.0.0 \
      && ! pa_set_port_in_use "${PORT}" 127.0.0.1 && ! pa_set_own_server_on "${PORT}"; then
     log "WARN: access from other devices is on in the settings but not possible here: another program holds port ${PORT} on a network address of this machine (for example tailscale serve on the same port), so Pi Web cannot listen on every interface"
-    log "WARN: listening on 127.0.0.1 only (pi-agent remote status); to let other devices in, give Pi Web another port (pi-agent port <N>) or move that program off port ${PORT}"
-    unset PI_WEB_PASSWORD
+    log "WARN: listening on 127.0.0.1 only, and still behind the password of pi-agent remote: tailscale serve forwards the tailnet to 127.0.0.1:${PORT}, so its devices sign in with that password too (pi-agent remote status)"
+    log "WARN: to let other devices in directly, give Pi Web another port (pi-agent port <N>) or move that program off port ${PORT}"
     export PI_WEB_HOSTNAME=127.0.0.1
   fi
   if pa_set_port_in_use "${PORT}" "${PI_WEB_HOSTNAME}"; then

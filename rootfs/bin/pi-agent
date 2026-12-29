@@ -211,27 +211,58 @@ ask_password() {
   printf '%s\n' "$a" | pa_set_save_password
 }
 
-# Only reads: no setting, no probe file in the Pi Web tree (pa_set_remote_blockers ... look).
+# Only reads: no setting, no probe file in the Pi Web tree (pa_set_remote_blockers ... look). Since 0.2.29 it says what
+# RUNS as well as what is saved: the listeners of the port as the system shows them (pa_set_port_listeners), so it never
+# offers "other devices open: http://IP:PORT" while Pi Web listens on 127.0.0.1 only.
 remote_status() {
-  local root blockers a found=""
+  local root blockers a found="" scope others on=""
   root="$(piweb_root || true)"
-  if pa_set_remote_configured; then say "access from other devices: ON in the settings ($(pa_set_remote_file))"
+  if pa_set_remote_configured; then on=1; say "access from other devices: ON in the settings ($(pa_set_remote_file))"
   else say "access from other devices: off (the default; only this machine can open Pi Web)"; fi
   if [ -z "$(pa_set_password_problem)" ]; then say "password: set ($(pa_set_password_file), mode $(pa_set_mode "$(pa_set_password_file)"))"
   else say "password: $(pa_set_password_problem)"; fi
   blockers="$(pa_set_remote_blockers "${root:-$PI_AGENT_HOME/piweb/missing}" "" look)"
   if [ -n "$blockers" ]; then
     printf '%s\n' "$blockers" | while IFS= read -r a; do say "not possible here: $a"; done
-  elif pa_set_remote_configured; then
-    for a in $(pa_set_lan_addresses); do say "other devices open: http://$a:$PORT"; found=1; done
-    [ -n "$found" ] || say "no network address found; other devices use this machine's address and port $PORT"
   fi
+  scope="$(pa_set_listen_scope "$PORT")"
+  others="$(pa_set_port_other_holders "$PORT")"
+  case "$scope" in
+    every)
+      say "Pi Web now: listening on every interface, port $PORT"
+      if [ -n "$on" ] && [ -z "$blockers" ]; then
+        for a in $(pa_set_lan_addresses); do say "other devices open: http://$a:$PORT"; found=1; done
+        [ -n "$found" ] || say "no network address found; other devices use this machine's address and port $PORT"
+      elif [ -z "$on" ]; then
+        say "WARN: access is off in the settings, but the running Pi Web still listens on every interface (it was started with access on): pi-agent restart"
+      fi ;;
+    loopback)
+      say "Pi Web now: listening on 127.0.0.1 only (this machine), port $PORT"
+      if [ -n "$on" ]; then
+        say "WARN: access from other devices is on in the settings, but other devices cannot open Pi Web now: it does not listen on every interface (pi-agent logs: the WARN of its last start says why)"
+      fi ;;
+    none)
+      say "Pi Web now: nothing listens on 127.0.0.1 or every interface at port $PORT (Pi Web is not running: pi-agent status)" ;;
+    *)
+      say "Pi Web now: unknown (the listeners of port $PORT cannot be read here)"
+      if [ -n "$on" ] && [ -z "$blockers" ]; then
+        for a in $(pa_set_lan_addresses); do say "other devices open, if Pi Web listens on every interface (pi-agent logs says so at its start): http://$a:$PORT"; done
+      fi ;;
+  esac
+  printf '%s\n' "$others" | while IFS= read -r a; do
+    [ -n "$a" ] || continue
+    if [ -n "$on" ]; then
+      say "WARN: another program listens on $a:$PORT (for example tailscale serve), so Pi Web cannot listen on every interface on this port. If that program forwards to 127.0.0.1:$PORT, the devices that reach $a open Pi Web through it, behind the password (Pi Agent 0.2.29 or later keeps it on 127.0.0.1 then)"
+    else
+      say "WARN: another program listens on $a:$PORT (for example tailscale serve). If it forwards to 127.0.0.1:$PORT, the devices that reach $a open Pi Web through it WITHOUT a password (access from other devices is off, so Pi Web asks for none): turn access on (pi-agent remote on) to require the password, or stop that program"
+    fi
+  done
   say "Pi Web reads this at its start: a change takes effect after pi-agent restart"
 }
 
 cmd_remote() {
   need_settings
-  local sub="${1:-status}" root blockers a
+  local sub="${1:-status}" root blockers a others
   [ "$#" -eq 0 ] || shift
   case "$sub" in
     status) [ "$#" -eq 0 ] || { err "usage: pi-agent remote status"; exit 2; }; remote_status ;;
@@ -262,7 +293,16 @@ cmd_remote() {
       ( umask 022; printf 'on\n' > "$(pa_set_remote_file).tmp.$$" ) && mv -f "$(pa_set_remote_file).tmp.$$" "$(pa_set_remote_file)"
       say "access from other devices: ON. Anyone on your network who has the password can use Pi Agent on this machine -- including running commands as you."
       say "the connection is plain HTTP, not encrypted: turn this on only on a network you trust, or over a VPN. Every browser, this machine's too, now signs in with the password."
-      for a in $(pa_set_lan_addresses); do say "after the restart, other devices open: http://$a:$PORT"; done
+      others="$(pa_set_port_other_holders "$PORT")"
+      if [ -n "$others" ]; then
+        printf '%s\n' "$others" | while IFS= read -r a; do
+          [ -n "$a" ] || continue
+          say "WARN: another program listens on $a:$PORT (for example tailscale serve): Pi Web cannot listen on every interface on port $PORT, so after the restart it listens on 127.0.0.1 only -- still behind this password. tailscale serve forwards the tailnet to 127.0.0.1:$PORT, so its devices sign in with the password too."
+        done
+        say "WARN: to let other devices in directly, give Pi Web another port (pi-agent port <N>) or move that program off port $PORT. (With tailscale serve already forwarding to Pi Web, the tailnet needs no access on; turning it on adds the password.)"
+      else
+        for a in $(pa_set_lan_addresses); do say "after the restart, other devices open: http://$a:$PORT"; done
+      fi
       offer_restart "$RESTART_MODE" ;;
     off)
       parse_restart "$@"
