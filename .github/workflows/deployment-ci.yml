@@ -275,6 +275,7 @@ jobs:
           node -e 'const fs=require("fs");const [m,p,pub]=process.argv.slice(1);const b=JSON.parse(fs.readFileSync(pub,"utf8")).preview;const man=JSON.parse(fs.readFileSync(m,"utf8"));man.preview=b;fs.writeFileSync(m,JSON.stringify(man));fs.writeFileSync(p,JSON.stringify(b))' \
             "$pub/.next/prerender-manifest.json" "$pub/.next/server/preview-props.json" "$RUNNER_TEMP/published-prerender-manifest.json"
           PIWEB_TREE="$pub" PIWEB_SERVER_LOG="$RUNNER_TEMP/preview-live-server.log" node tests/pi-web-preview-live.mjs
+      - name: Settings › AI 帳號 in that build in a browser (desktop and phone widths)
         timeout-minutes: 10
         run: |
           npm install --prefix "$RUNNER_TEMP/playwright" --no-audit --no-fund playwright-core@1.55.0

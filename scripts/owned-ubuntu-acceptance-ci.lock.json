@@ -3,20 +3,20 @@
   "baseTree": "4ebb37ac864d1a423eccfb6cdd838f1f94bbf21f",
   "componentSource": {
     "archive": {
-      "bytes": 371424,
+      "bytes": 371442,
       "memberCount": 38,
-      "sha256": "e0e1c898be9da62d80a9b8102c4f2ebfede9350ff48b7176e0e9fc7954944c56",
-      "sourceRowsSha256": "0d93328c5974b689fee675067297bd57fc77950fe43b37dc7b6a0408db43665e"
+      "sha256": "bc954c6bb0c616054270d0945770af0edf09abff06c30ab93cb2110c416cf0b5",
+      "sourceRowsSha256": "e8f807805cd66ee56acb6708f6d956d587029370483db90bdb142c50214bc05c"
     },
     "fileCount": 38,
     "files": [
       {
-        "bytes": 20057,
-        "gitBlob": "e33fe5dc551abaaa51e4946de0ab63d7e7e033b5",
+        "bytes": 20148,
+        "gitBlob": "6b2c4b074407aa208c1ef9c602198b2a85a38560",
         "gitMode": "100644",
         "mode": 420,
         "path": ".github/workflows/deployment-ci.yml",
-        "sha256": "e8b69ef2eafe769b964a41ce04f8b266f8b9464e5c0bc1f1dd6fd327a32572fe"
+        "sha256": "2bb3e2ee532219ddc1dad7344ae0a2971b024f227a93fa307375c5fbb95a7c1b"
       },
       {
         "bytes": 17436,
@@ -319,13 +319,13 @@
       "bytes": 12660,
       "mode": 420,
       "path": "tests/owned-acceptance-component-source.json",
-      "sha256": "b61179ef5140ca0a020b590e69824e8a8b84d03964bd1640a9edab6ad5a9bb6d"
+      "sha256": "12f0efa5eceef3ce79e97ed54e1ca925697073a114bcfc3b935cf3499f50822e"
     },
     "handoff": {
       "bytes": 5534,
       "mode": 420,
       "path": "tests/owned-acceptance-component-handoff.json",
-      "sha256": "c849c4732d3c0d184b95c7838184c40b818ccc21c9d1110ff6aa0ea10acf3136"
+      "sha256": "3247343a8e7ca03b55e297e1f4cf5eefba27691f574f8ba3f186ddce968f18af"
     },
     "roles": {
       "compatibilityEntries": [
@@ -390,7 +390,7 @@
         ".github/workflows/release.yml"
       ]
     },
-    "sourceRowsSha256": "0d93328c5974b689fee675067297bd57fc77950fe43b37dc7b6a0408db43665e"
+    "sourceRowsSha256": "e8f807805cd66ee56acb6708f6d956d587029370483db90bdb142c50214bc05c"
   },
   "historicalSupersededAuthority": {
     "acceptedCommit": "ec0a52a20958d7ca8ad779a5b5d2391b52248892",
