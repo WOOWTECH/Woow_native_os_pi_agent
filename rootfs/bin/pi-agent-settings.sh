@@ -447,6 +447,15 @@ pa_set_join_hosts() {
   printf '%s\n' "$out"
 }
 
+# pa_set_serve_off_hint PORT -> how to turn off what tailscale serve does with PORT (one line). With access from other
+# devices off, Pi Web has no password, and it lets any IP literal through its Host check (proxy.ts, by design): so a
+# device that opens http://<tailnet IP>:PORT, where tailscale serve of that port listens and forwards to 127.0.0.1:PORT,
+# gets Pi Web WITHOUT a password. The kit does not patch Pi Web for that; it tells the user to stop that serve. Only
+# text: Pi Agent never changes tailscale's settings.
+pa_set_serve_off_hint() {
+  printf '%s\n' "turn that serve off: tailscale serve reset (it ends every tailscale serve of this machine; tailscale serve status lists them, and the --http=$1 / --https=$1 / --tcp=$1 form the serve was made with, followed by off, ends only that port), or turn access on (pi-agent remote on) to require the password"
+}
+
 # pa_set_web_curl ARGS...: curl to this install's Pi Web, with its password (Basic auth, user "pi") when other devices
 # may connect. The password goes to curl on stdin as a config line, never on its command line.
 pa_set_web_curl() {

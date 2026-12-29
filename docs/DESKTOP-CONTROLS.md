@@ -115,8 +115,9 @@ Off by default. `pi-agent remote on` needs, and `pi-web-start.sh` checks again a
 When they hold, the start exports `PI_WEB_HOSTNAME=0.0.0.0` and `PI_WEB_PASSWORD` from the file, for Pi Web only, and
 logs that every browser needs the password; when one fails, the start goes on with `127.0.0.1` and logs each reason as a
 WARN (`pi-agent remote status` lists them too). When remote access is off, the start always uses loopback: a
-non-loopback `PI_WEB_HOSTNAME` from the environment is replaced by `127.0.0.1` (as upstream's app does), and the password
-file is not read; a `PI_WEB_PASSWORD` given to the start script explicitly still reaches Pi Web (it only adds a login on
+non-loopback `PI_WEB_HOSTNAME` from the environment is replaced by `127.0.0.1` (as upstream's app does), a
+`PI_WEB_ALLOWED_HOSTS` from the environment is dropped (0.2.29; the log says so -- with access off there is no password,
+so a name in it would get Pi Web without one; it is used only with access on), and the password file is not read; a `PI_WEB_PASSWORD` given to the start script explicitly still reaches Pi Web (it only adds a login on
 this machine).
 
 The same holds for the port: with remote access on, when another program holds Pi Web's port on a network address of
@@ -148,6 +149,21 @@ answer, nothing is added, and a ts.net Host stays refused with 403. With remote 
 `tailscale serve` forwards under the ts.net name gets 403, so it is not handed out that way -- but a device that names
 this machine's tailnet IP address in the URL (`http://100.x.y.z:PORT`, where `tailscale serve` of that port listens)
 passes the Host check, and with access off there is no password. Turn access on to require it, or turn that serve off.
+
+**Access off and `tailscale serve` on the same port (0.2.29).** Pi Web lets every IP literal through its Host check by
+design, and the kit does not patch Pi Web. So when access is off and another program listens on a network address of
+this machine at Pi Web's port -- `tailscale serve` of that port on the tailnet address, forwarding to `127.0.0.1:PORT`
+-- a tailnet device that opens `http://<tailnet IP>:PORT` gets Pi Web **without a password**. The start logs a WARN
+for each such address, and `pi-agent remote status` and `pi-agent remote off` print one too. They all say how to stop
+it:
+
+- `tailscale serve reset` ends every `tailscale serve` of this machine (`tailscale serve status` lists them first);
+- to end only Pi Web's port, repeat the form the serve was made with and add `off`, for example
+  `tailscale serve --http=30141 off` (or `--https=30141` / `--tcp=30141`);
+- or turn access on (`pi-agent remote on`): Pi Web then stays behind the password, on `127.0.0.1` while the serve holds
+  the port, and the tailnet name meets the password too.
+
+Pi Agent only reads tailscale's status; it never changes a tailscale setting itself.
 
 `pi-agent remote status` says what **runs**, not only what is saved (0.2.29): it reads the listeners of Pi Web's port
 from the system -- `/proc/net/tcp` and `tcp6` on Linux and WSL2, `netstat -an -p tcp` on a Mac (every user's sockets,

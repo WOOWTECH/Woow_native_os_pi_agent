@@ -18,7 +18,8 @@
 #      file; on -> 0.0.0.0 with the file's password; on but not possible -> 127.0.0.1 and a WARN (also when another
 #      program holds the port on a network address only, as tailscale serve does: then WITH the password, 0.2.29); the
 #      saved port; a port another program holds -> exit 75 with a plain message, before the preview-mode secrets are
-#      touched
+#      touched; off (or on but not possible) -> a PI_WEB_ALLOWED_HOSTS from outside is dropped too, and another program
+#      on a network address at the port (tailscale serve) is named with a WARN and `tailscale serve reset` (0.2.29)
 #   E  update-check: reads the newest release, compares with VERSION, prints the steps, downloads nothing; on a Mac it
 #      promises no .pkg on the release page
 #   F  open: xdg-open, then wslview, explorer.exe, cmd.exe /c start
@@ -36,7 +37,7 @@
 #   K  what runs, not what is saved (0.2.29): `pi-agent remote status` reads the listeners of the port (/proc/net/tcp on
 #      Linux, netstat on a Mac) and offers "other devices open: http://IP:PORT" only while something listens on every
 #      interface; 127.0.0.1 only, nothing, unknown are said as such; another program on another address of the port
-#      (tailscale serve) is named by `remote status` and `remote on`, with or without the password as it is
+#      (tailscale serve) is named by `remote status`, `remote on` and `remote off`, with or without the password as it is (with access off: `tailscale serve reset`)
 #
 #   tests/desktop-controls.sh
 #
@@ -395,6 +396,8 @@ else skip "the tailnet name with the port held on a network address: no 127.0.0.
 chmod 644 "$PA/remote-access-password"
 start; rc=$?
 WHY="$(cat "$W/piweb.env") $(grep WARN "$W/start.log")"; check "a password file others can read: loopback only, no password, and a WARN" bash -c '[ "$1" = 127.0.0.1 ] && [ "$2" = unset ] && grep -q "WARN: access from other devices is on in the settings but not possible here: .*can be read by others" "$3"' _ "$(seen HOSTNAME)" "$(seen PASSWORD)" "$W/start.log"
+start PI_WEB_ALLOWED_HOSTS="pi.example.org"
+WHY="$(cat "$W/piweb.env") $(grep ALLOWED "$W/start.log")"; check "...and a PI_WEB_ALLOWED_HOSTS from the environment is dropped there too (no password: no names), the log says why (0.2.29)" bash -c '[ "$1" = unset ] && [ "$2" = unset ] && grep -q "PI_WEB_ALLOWED_HOSTS=pi.example.org from the environment is not used" "$3"' _ "$(seen ALLOWED)" "$(seen PASSWORD)" "$W/start.log"
 chmod 600 "$PA/remote-access-password"
 sed -i.bak 's/"version": "0.25.0"/"version": "0.24.9"/' "$TREE/package.json"
 start
@@ -411,6 +414,27 @@ WHY="rc=$rc $(cat "$W/piweb.env" 2>/dev/null)"; check "remote off: 127.0.0.1, no
 : > "$W/ts.calls"; start PATH="$TSD:$BASE_PATH"; rc=$?
 WHY="rc=$rc $(cat "$W/piweb.env" 2>/dev/null) calls: $(cat "$W/ts.calls")"; check "remote off with tailscale present: no tailnet name is added (requests under it stay refused, 403), tailscale is not even asked" \
   bash -c '[ "$1" = 0 ] && [ "$2" = unset ] && [ "$3" = 127.0.0.1 ] && [ ! -s "$4" ]' _ "$rc" "$(seen ALLOWED)" "$(seen HOSTNAME)" "$W/ts.calls"
+# 0.2.29 (review note N2): a PI_WEB_ALLOWED_HOSTS from the service environment would let a ts.net or custom name in
+# WITHOUT a password while access is off; it is dropped as PI_WEB_HOSTNAME is (and kept, appended to, with access on).
+start PI_WEB_ALLOWED_HOSTS="pi.example.org,MyMac.tailb7a69b.ts.net"; rc=$?
+WHY="rc=$rc $(cat "$W/piweb.env" 2>/dev/null) $(grep ALLOWED "$W/start.log")"; check "remote off: a PI_WEB_ALLOWED_HOSTS from the environment is dropped (Pi Web gets none), and the log says why" \
+  bash -c '[ "$1" = 0 ] && [ "$2" = unset ] && [ "$3" = 127.0.0.1 ] && grep -q "PI_WEB_ALLOWED_HOSTS=pi.example.org,MyMac.tailb7a69b.ts.net from the environment is not used: with access from other devices off there is no password" "$4"' _ "$rc" "$(seen ALLOWED)" "$(seen HOSTNAME)" "$W/start.log"
+: > "$W/ts.calls"; start PATH="$TSD:$BASE_PATH" PI_WEB_ALLOWED_HOSTS="pi.example.org"
+WHY="$(cat "$W/piweb.env" 2>/dev/null) calls: $(cat "$W/ts.calls")"; check "...also with tailscale present (still not asked)" bash -c '[ "$1" = unset ] && [ ! -s "$2" ]' _ "$(seen ALLOWED)" "$W/ts.calls"
+start
+WHY="$(cat "$W/start.log")"; check "...and with no PI_WEB_ALLOWED_HOSTS in the environment the start says nothing about it" bash -c '! grep -q "PI_WEB_ALLOWED_HOSTS" "$1"' _ "$W/start.log"
+# 0.2.29 (review note N1): with access off, another program on a network address of this machine at Pi Web's port
+# (tailscale serve) hands Pi Web out WITHOUT a password to a device that names that IP address (Pi Web trusts IP
+# literals). Pi Web is not patched; the start warns and says how to turn that serve off.
+WHY="$(cat "$W/start.log")"; check "remote off, nothing else on the port: no WARN about another program" bash -c '! grep -q "WARN: another program listens" "$1"' _ "$W/start.log"
+P_OFF="$(free_port)"
+if listen_on "$P_OFF" 127.0.0.2; then
+  start PI_WEB_PORT="$P_OFF"; rc=$?
+  WHY="rc=$rc $(cat "$W/piweb.env" 2>/dev/null) $(grep WARN "$W/start.log")"
+  check "remote off, the port held on a network address (tailscale serve): Pi Web starts on 127.0.0.1 without a password, and a WARN says http://IP:PORT gets it WITHOUT a password and to run tailscale serve reset" \
+    bash -c '[ "$1" = 0 ] && [ "$2" = 127.0.0.1 ] && [ "$3" = unset ] && grep -q "WARN: another program listens on 127.0.0.2:$4 (for example tailscale serve). If it forwards to 127.0.0.1:$4, a device that opens http://127.0.0.2:$4 gets Pi Web WITHOUT a password" "$5" && grep -q "turn that serve off: tailscale serve reset" "$5" && grep -q -- "--http=$4 / --https=$4 / --tcp=$4" "$5"' _ "$rc" "$(seen HOSTNAME)" "$(seen PASSWORD)" "$P_OFF" "$W/start.log"
+elif [ "$(uname -s)" = Linux ]; then no "a listener on 127.0.0.2 (the stand-in of a tailnet address)" "$(cat "$W/listen.$P_OFF" 2>/dev/null)"
+else skip "remote off with the port held on a network address: no 127.0.0.2 here"; fi
 start PI_WEB_HOSTNAME=0.0.0.0
 WHY="$(cat "$W/piweb.env") $(grep HOSTNAME "$W/start.log")"; check "remote off: a PI_WEB_HOSTNAME=0.0.0.0 from outside is replaced by 127.0.0.1, and the log says why" bash -c '[ "$1" = 127.0.0.1 ] && grep -q "is not used: other devices are let in only with pi-agent remote on" "$2"' _ "$(seen HOSTNAME)" "$W/start.log"
 start PI_WEB_PASSWORD=local-only-pw
@@ -423,7 +447,9 @@ start PI_AGENT_PORT_WAIT_S=0
 WHY="$(cat "$W/piweb.env" 2>/dev/null) $(grep -e pi-web-port -e refusing "$W/start.log")"; check "a pi-web-port without a usable port: 30141 and a WARN" bash -c 'grep -q "WARN: .*pi-web-port holds no port" "$2" && { [ "$1" = 30141 ] || grep -q "port 30141 is already used" "$2"; }' _ "$(seen PORT)" "$W/start.log"
 printf '%s\n' "$P6" > "$PA/pi-web-port"
 before_manifest="$(cat "$TREE/.next/server/preview-props.json")"
-start PI_WEB_PORT="$BUSY" PI_AGENT_PORT_WAIT_S=1; rc=$?
+# A listener of its own: the one of section A ($BUSY) lives 120 s, and section D has grown past that on a slow machine.
+P_HELD="$(free_port)"; listen_on "$P_HELD" || no "listener on $P_HELD" "did not start"
+start PI_WEB_PORT="$P_HELD" PI_AGENT_PORT_WAIT_S=1; rc=$?
 WHY="rc=$rc $(tail -2 "$W/start.log")"; check "a port another program holds: exit 75 with a plain message, Pi Web not started" bash -c '[ "$1" = 75 ] && grep -q "refusing to start: port .* is already used by another program" "$2" && [ ! -e "$3" ]' _ "$rc" "$W/start.log" "$W/piweb.env"
 check "...and the preview-mode secrets of the tree are left as they were (the check comes first)" test "$(cat "$TREE/.next/server/preview-props.json")" = "$before_manifest"
 
@@ -656,6 +682,12 @@ if [ "$(uname -s)" = Linux ]; then
     out="$(PATH_OVERRIDE="$TSD:$BASE_PATH" EXTRA_ENV="PI_WEB_PORT=$PK" pa remote status 2>&1)"
     WHY="$out"; check "remote off with that program: remote status says the ts.net name gets 403 \"Untrusted request\", and an IP address in the URL gets Pi Web WITHOUT a password" \
       bash -c 'printf "%s" "$1" | grep -q "WARN: another program listens on 127.0.0.2:$2" && printf "%s" "$1" | grep -q "403 \"Untrusted request\" (access is off, so the name is not allowed)" && printf "%s" "$1" | grep -q "http://127.0.0.2:$2) gets Pi Web through it WITHOUT a password"' _ "$out" "$PK"
+    WHY="$out"; check "...and tells how to turn that serve off: tailscale serve reset, or that port only (0.2.29, review note N1)" \
+      bash -c 'printf "%s" "$1" | grep -q "turn that serve off: tailscale serve reset" && printf "%s" "$1" | grep -q -- "--http=$2 / --https=$2 / --tcp=$2" && printf "%s" "$1" | grep -q "pi-agent remote on"' _ "$out" "$PK"
+    pa remote on --no-restart > /dev/null 2>&1
+    out="$(EXTRA_ENV="PI_WEB_PORT=$PK" pa remote off --no-restart 2>&1)"; rc=$?
+    WHY="rc=$rc $out"; check "remote off warns up front about that program: WITHOUT a password once access is off, and tailscale serve reset" \
+      bash -c '[ "$1" = 0 ] && printf "%s" "$2" | grep -q "WARN: another program listens on 127.0.0.2:$3 (for example tailscale serve)" && printf "%s" "$2" | grep -q "gets Pi Web WITHOUT a password once access is off" && printf "%s" "$2" | grep -q "tailscale serve reset"' _ "$rc" "$out" "$PK"
     pa remote on --no-restart > /dev/null 2>&1
   else no "a listener on 127.0.0.2 (the stand-in of a tailnet address)" "$(cat "$W/listen.$PK" 2>/dev/null)"; fi
 else
