@@ -51,6 +51,8 @@
  *   PIWEB_WORK       parent directory for the private install (~40 MiB). Default: the system temp directory.
  *   PIWEB_PIDS_FILE  append one line per server process started ("<unix time> <label> <pid>").
  *   PIWEB_KEEP=1     keep the private install (it holds the rotated files; it is removed otherwise).
+ *   PIWEB_PUBLISHED_MANIFEST  a copy of the build's .next/prerender-manifest.json taken before any start: its preview set is
+ *                    the published one (for a tree whose own files a start has already rotated).
  *   PIWEB_SERVER_LOG append what each start printed (start script + server output) to this file, for diagnosis.
  *
  * Exit: 0 all checks passed, 1 a check failed, 2 the test could not run (usage, missing files, no server).
@@ -347,7 +349,15 @@ async function main() {
   const liveHost = headerDropped ? 403 : 200;
   const liveName = headerDropped ? 'refused too: the launcher drops the header (Pi Web >= 0.26.1)' : 'positive control: the header does bypass';
   console.log(`tree: bin/next-server.js present (the launcher drops ${HEADER}): ${headerDropped}`);
-  const published = previewSets(treePkg); // the values every copy of this build carries
+  let published = previewSets(treePkg); // the values every copy of this build carries
+  // PIWEB_PUBLISHED_MANIFEST: a copy of .next/prerender-manifest.json taken right after the build, for a tree that has
+  // been started since (each start rotates its files). Its preview set is then the published one.
+  if (process.env.PIWEB_PUBLISHED_MANIFEST) {
+    let set = null;
+    try { set = readJson(path.resolve(process.env.PIWEB_PUBLISHED_MANIFEST)).preview; } catch { set = null; }
+    if (!isSecretSet(set)) throw new SetupError('PIWEB_PUBLISHED_MANIFEST holds no preview-mode set');
+    published = { props: published.props ? set : null, manifest: set };
+  }
   const buildIds = []; // [where it was found, the id]: the published ids to try
   if (published.props) buildIds.push(['props file', published.props.previewModeId]);
   if (published.manifest && (!published.props || published.manifest.previewModeId !== published.props.previewModeId)) buildIds.push(['manifest', published.manifest.previewModeId]);

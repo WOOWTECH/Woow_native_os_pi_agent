@@ -3,20 +3,20 @@
   "baseTree": "4ebb37ac864d1a423eccfb6cdd838f1f94bbf21f",
   "componentSource": {
     "archive": {
-      "bytes": 371442,
+      "bytes": 371312,
       "memberCount": 38,
-      "sha256": "bc954c6bb0c616054270d0945770af0edf09abff06c30ab93cb2110c416cf0b5",
-      "sourceRowsSha256": "e8f807805cd66ee56acb6708f6d956d587029370483db90bdb142c50214bc05c"
+      "sha256": "ce9c2185e8768cf364b55673a114cba89a9fa3e73b59d69c1ece300657e6109e",
+      "sourceRowsSha256": "ebb164b39a1c310a8cc3d4389ddb045f9918a532b179d9ad25f245004d4fda83"
     },
     "fileCount": 38,
     "files": [
       {
-        "bytes": 20148,
-        "gitBlob": "6b2c4b074407aa208c1ef9c602198b2a85a38560",
+        "bytes": 19197,
+        "gitBlob": "556ccbeece7c5b26e999c2a94952e6b9e4652071",
         "gitMode": "100644",
         "mode": 420,
         "path": ".github/workflows/deployment-ci.yml",
-        "sha256": "2bb3e2ee532219ddc1dad7344ae0a2971b024f227a93fa307375c5fbb95a7c1b"
+        "sha256": "f2dc610074f28d1b7658c117d521f4f38a1c73a4277489b91f15f06596306a1c"
       },
       {
         "bytes": 17436,
@@ -235,12 +235,12 @@
         "sha256": "53a076722b5c2712ccbc77fb1cd19d5e918aead42e9d1331c122d4bdac2cce6a"
       },
       {
-        "bytes": 31895,
-        "gitBlob": "52d138111ab6879ab27386a2445b320df0f8f387",
+        "bytes": 32691,
+        "gitBlob": "0aaec153e1f0edbdae023a8bc59656283e1ba859",
         "gitMode": "100755",
         "mode": 493,
         "path": "tests/pi-web-preview-live.mjs",
-        "sha256": "b1c616b8ac1db6edd73c2a1b6cf5a7db54fc40bf01362f6ab95c3093911bb38c"
+        "sha256": "aa72280560ca95b362ab20f3155586f376801bc6ecbd90c22173ea0b7957bee3"
       },
       {
         "bytes": 3357,
@@ -319,13 +319,13 @@
       "bytes": 12660,
       "mode": 420,
       "path": "tests/owned-acceptance-component-source.json",
-      "sha256": "12f0efa5eceef3ce79e97ed54e1ca925697073a114bcfc3b935cf3499f50822e"
+      "sha256": "b44467c670830b1ca684762bbfbffc50bee1fdcb64700d1c067c3bcb6d036961"
     },
     "handoff": {
       "bytes": 5534,
       "mode": 420,
       "path": "tests/owned-acceptance-component-handoff.json",
-      "sha256": "3247343a8e7ca03b55e297e1f4cf5eefba27691f574f8ba3f186ddce968f18af"
+      "sha256": "fb2a2158199b3dd158c6f82de4d5c9eeca0634813dfb852368c5373168573eeb"
     },
     "roles": {
       "compatibilityEntries": [
@@ -390,7 +390,7 @@
         ".github/workflows/release.yml"
       ]
     },
-    "sourceRowsSha256": "e8f807805cd66ee56acb6708f6d956d587029370483db90bdb142c50214bc05c"
+    "sourceRowsSha256": "ebb164b39a1c310a8cc3d4389ddb045f9918a532b179d9ad25f245004d4fda83"
   },
   "historicalSupersededAuthority": {
     "acceptedCommit": "ec0a52a20958d7ca8ad779a5b5d2391b52248892",

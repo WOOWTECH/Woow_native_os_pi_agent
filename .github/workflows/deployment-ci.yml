@@ -261,20 +261,7 @@ jobs:
         run: PIWEB_TREE="$RUNNER_TEMP/pi-web" PIWEB_PUBLISHED_MANIFEST="$RUNNER_TEMP/published-prerender-manifest.json" node --test --test-timeout=240000 tests/piweb-same-origin-live.mjs
       - name: "Preview-mode door on that build through pi-web-start.sh (published id, live id, launcher process, Next without the launcher as positive control)"
         timeout-minutes: 15
-        run: |
-          # The test copies .next and bin of the tree it is given; the tree's own files are only read. It wants the
-          # build-time preview values, so it gets a copy of the tree's .next with the published manifest put back.
-          pub="$RUNNER_TEMP/piweb-published"
-          mkdir -p "$pub"
-          shopt -s nullglob dotglob
-          for e in "$RUNNER_TEMP/pi-web"/*; do
-            n="$(basename "$e")"; case "$n" in .next|bin|.git) continue ;; esac; ln -s "$e" "$pub/$n"
-          done
-          cp -R "$RUNNER_TEMP/pi-web/.next" "$pub/.next"
-          cp -R "$RUNNER_TEMP/pi-web/bin" "$pub/bin"
-          node -e 'const fs=require("fs");const [m,p,pub]=process.argv.slice(1);const b=JSON.parse(fs.readFileSync(pub,"utf8")).preview;const man=JSON.parse(fs.readFileSync(m,"utf8"));man.preview=b;fs.writeFileSync(m,JSON.stringify(man));fs.writeFileSync(p,JSON.stringify(b))' \
-            "$pub/.next/prerender-manifest.json" "$pub/.next/server/preview-props.json" "$RUNNER_TEMP/published-prerender-manifest.json"
-          PIWEB_TREE="$pub" PIWEB_SERVER_LOG="$RUNNER_TEMP/preview-live-server.log" node tests/pi-web-preview-live.mjs
+        run: PIWEB_TREE="$RUNNER_TEMP/pi-web" PIWEB_PUBLISHED_MANIFEST="$RUNNER_TEMP/published-prerender-manifest.json" PIWEB_SERVER_LOG="$RUNNER_TEMP/preview-live-server.log" node tests/pi-web-preview-live.mjs
       - name: Settings › AI 帳號 in that build in a browser (desktop and phone widths)
         timeout-minutes: 10
         run: |
