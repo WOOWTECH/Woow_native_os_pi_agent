@@ -132,8 +132,22 @@ got Pi Web without one while the user had turned access on with a password. Ever
 this case (Pi Web 0.25.0 or later, a writable `.next`, a usable password), so the password is as good on `127.0.0.1` as
 on every interface; the WARN of the start says so and names `tailscale serve`. The other fallbacks still drop it: there
 a condition fails (WSL2, an old Pi Web, a tree whose published preview-mode secret cannot be replaced, a password file
-that cannot be used), so the password would not protect anything or cannot be read. With `tailscale serve` already
-forwarding to Pi Web, the tailnet needs no access on at all; turning it on adds the password.
+that cannot be used), so the password would not protect anything or cannot be read.
+
+**The tailnet name (0.2.29).** `tailscale serve` forwards with the Host the tailnet device asked for, this machine's
+MagicDNS name (`<machine>.<tailnet>.ts.net`), and so does a device that opens `http://<machine>.<tailnet>.ts.net:PORT`.
+Pi Web (`proxy.ts`, `lib/request-security.ts` of the pinned 0.25.0) checks the `Host` header before the password: a
+loopback name (`localhost`, `*.localhost`), any IP literal, `PI_WEB_HOSTNAME` and the comma-separated names of
+`PI_WEB_ALLOWED_HOSTS` pass; any other name gets **403 "Untrusted request"** (`Untrusted API request` under `/api`).
+`X-Forwarded-Host` is not read. So with remote access on, the start adds this machine's tailnet name (`Self.DNSName` of
+`tailscale status --json`, without the trailing dot; `tailscale` on `PATH`, on a Mac also the app's own
+`/Applications/Tailscale.app/Contents/MacOS/Tailscale`; never on WSL2) to `PI_WEB_ALLOWED_HOSTS`, after any value from
+the environment, and logs the name: tailnet devices then meet the password (401 without, 200 with). It only reads
+tailscale's status (5 s at most) and changes no tailscale setting. With no tailscale, tailscale not logged in, or no
+answer, nothing is added, and a ts.net Host stays refused with 403. With remote access **off**, nothing is added: what
+`tailscale serve` forwards under the ts.net name gets 403, so it is not handed out that way -- but a device that names
+this machine's tailnet IP address in the URL (`http://100.x.y.z:PORT`, where `tailscale serve` of that port listens)
+passes the Host check, and with access off there is no password. Turn access on to require it, or turn that serve off.
 
 `pi-agent remote status` says what **runs**, not only what is saved (0.2.29): it reads the listeners of Pi Web's port
 from the system -- `/proc/net/tcp` and `tcp6` on Linux and WSL2, `netstat -an -p tcp` on a Mac (every user's sockets,
@@ -144,7 +158,9 @@ while Pi Web listens on every interface; with access on and Pi Web on `127.0.0.1
 `pi-agent logs`, with access off and Pi Web still on every interface (not restarted yet) a WARN too. Another program
 that listens on another address of this machine at the same port (a tailnet address: `tailscale serve`) is named with a
 WARN, by `remote status` and, before anything is restarted, by `pi-agent remote on`: with access off, such a program
-that forwards to Pi Web hands it out WITHOUT a password.
+that forwards to Pi Web hands it out WITHOUT a password to a device that names an IP address in the URL, and Pi Web
+refuses it with 403 under the ts.net name; with access on, both meet the password when this machine's tailnet name was
+found (else the ts.net name gets 403). Both commands name this machine's tailnet name when tailscale gives one.
 
 With remote access on, every browser signs in, this machine's too: a page answers 307 to `/login`, the login API answers
 401 to a wrong password and 200 to the right one, an API call without the session cookie answers 401, and Basic auth

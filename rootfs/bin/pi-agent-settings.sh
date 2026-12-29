@@ -389,6 +389,64 @@ pa_set_own_server_on() {
   return 1
 }
 
+# ------------------------------------------------------------------------------------------------- tailnet name ---
+# tailscale serve forwards a tailnet device's request to 127.0.0.1:PORT with the Host that device asked for, this
+# machine's MagicDNS name (<machine>.<tailnet>.ts.net). Pi Web (proxy.ts, lib/request-security.ts) answers such a Host
+# with 403 "Untrusted request", before its password check, unless the name is in PI_WEB_ALLOWED_HOSTS; loopback names and
+# IP literals always pass. So with access from other devices on, pi-web-start.sh adds this machine's name there.
+
+# pa_set_tailscale_cli -> the tailscale command line tool, or nothing. On PATH, else (macOS) the app's own copy. Nothing
+# on WSL2: access from other devices is never possible there, and a tailscale there would name another machine.
+pa_set_tailscale_cli() {
+  local c
+  [ "$(pa_set_os)" != wsl ] || return 0
+  c="$(command -v tailscale 2>/dev/null || true)"
+  if [ -z "$c" ] && [ "$(uname -s)" = Darwin ] && [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]; then
+    c=/Applications/Tailscale.app/Contents/MacOS/Tailscale
+  fi
+  [ -z "$c" ] || printf '%s\n' "$c"
+}
+
+# pa_set_tailscale_names -> this machine's MagicDNS name, lower case, without the trailing dot (Self.DNSName of
+# `tailscale status --json`), or nothing: no tailscale, not logged in, no answer within 5 s, no node to read the JSON, or
+# a name that is not a plain DNS name. Only reads; never changes tailscale's settings, never asks for sudo.
+pa_set_tailscale_names() {
+  local cli node out p i=0
+  cli="$(pa_set_tailscale_cli)"; [ -n "$cli" ] || return 0
+  node="$(pa_set_node)"; [ -n "$node" ] || return 0
+  # Into a file, not a pipe: a child the tool leaves behind would hold a pipe open past the 5 s.
+  out="$(mktemp "${TMPDIR:-/tmp}/pi-agent-tailscale.XXXXXX" 2>/dev/null)" || return 0
+  "$cli" status --json > "$out" 2>/dev/null < /dev/null &
+  p=$!
+  while kill -0 "$p" 2>/dev/null; do
+    [ "$i" -lt 50 ] || { kill "$p" 2>/dev/null; break; }
+    sleep 0.1; i=$((i + 1))
+  done
+  wait "$p" 2>/dev/null || true
+  "$node" -e '
+    let t = ""; process.stdin.setEncoding("utf8");
+    process.stdin.on("data", c => { t += c; });
+    process.stdin.on("end", () => {
+      try {
+        const n = String((JSON.parse(t).Self || {}).DNSName || "").toLowerCase().replace(/\.$/, "");
+        if (n.length <= 253 && /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/.test(n)) console.log(n);
+      } catch {}
+    });' < "$out" 2>/dev/null || true
+  rm -f "$out"
+}
+
+# pa_set_join_hosts EXISTING NAME... -> EXISTING (a comma list, as PI_WEB_ALLOWED_HOSTS) with the NAMEs that are not in
+# it yet appended, comma separated; nothing when both are empty.
+pa_set_join_hosts() {
+  local out="$1" n low; shift
+  for n in "$@"; do
+    [ -n "$n" ] || continue
+    low="$(printf '%s' "$out" | tr '[:upper:]' '[:lower:]' | tr -d ' \t')"
+    case ",$low," in *",$n,"*) ;; *) out="${out:+$out,}$n" ;; esac
+  done
+  printf '%s\n' "$out"
+}
+
 # pa_set_web_curl ARGS...: curl to this install's Pi Web, with its password (Basic auth, user "pi") when other devices
 # may connect. The password goes to curl on stdin as a config line, never on its command line.
 pa_set_web_curl() {
