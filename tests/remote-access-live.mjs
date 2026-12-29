@@ -157,6 +157,62 @@ if (!tree || !fs.existsSync(path.join(tree, 'bin/pi-web.js'))) {
     assert.ok(!s.output.includes(password), 'the password is in no log line');
   });
 
+  // tailscale serve keeps the Host the tailnet device asked for (<machine>.<tailnet>.ts.net) when it forwards to
+  // 127.0.0.1:PORT, and Pi Web's proxy.ts answers 403 "Untrusted request" to a Host name that is not loopback, not an IP
+  // literal, not PI_WEB_HOSTNAME and not in PI_WEB_ALLOWED_HOSTS -- before the password check. Here a listener on
+  // 127.0.0.2:PORT stands in for tailscale serve (as in tests/desktop-controls.sh and macOS 1b), and a request to
+  // 127.0.0.1:PORT with the ts.net Host stands in for what tailscale serve forwards.
+  const TSNET = 'pi-ci-stand-in.tailnet-0000.ts.net';
+  const TSIP = '100.100.100.100';
+  const holdOn = async (t, port, address) => {
+    const holder = net.createServer();
+    await new Promise((resolve, reject) => { holder.once('error', reject); holder.listen(port, address, resolve); });
+    t.after(() => holder.close());
+  };
+  const statuses = async (port, host, extra = {}) => {
+    const page = await request('127.0.0.1', port, '/', { headers: { host, ...extra } });
+    const api = await request('127.0.0.1', port, '/api/home', { headers: { host, ...extra } });
+    return { page: page.status, api: api.status, pageText: page.text.slice(0, 80), location: page.headers.location || '' };
+  };
+
+  test('tailscale serve stand-in, remote on: the port held on 127.0.0.2, a ts.net Host (reproduction)', async t => {
+    const inst = makeInstall(t);
+    const port = await freePort();
+    await holdOn(t, port, '127.0.0.2');
+    const password = `throwaway-${crypto.randomBytes(9).toString('hex')}`;
+    writeSettings(inst, { port, remote: true, password });
+    const s = await start(inst, port);
+    t.after(() => stop(s));
+    assert.match(s.output, /another program holds port \d+ on a network address/);
+    const addrs = listening(port);
+    if (addrs) assert.ok(addrs.includes('0100007F') && !addrs.includes('00000000'), `Pi Web fell back to 127.0.0.1: ${addrs}`);
+    const name = await statuses(port, `${TSNET}`);
+    const ip = await statuses(port, `${TSIP}:${port}`);
+    console.log(`REPRO remote-on ts.net Host: / ${name.page} (${JSON.stringify(name.pageText)}), /api/home ${name.api}; tailnet IP Host: / ${ip.page} ${ip.location}, /api/home ${ip.api}`);
+    assert.equal(name.page, 403, 'BEFORE THE FIX: the ts.net Host is refused before the password check');
+    assert.match(name.pageText, /Untrusted request/);
+    assert.equal(name.api, 403);
+    assert.equal(ip.page, 307, 'an IP literal Host passes the Host check and meets the password');
+    assert.equal(ip.api, 401);
+    assert.ok(!s.output.includes(password), 'the password is in no log line');
+  });
+
+  test('tailscale serve stand-in, remote off: a ts.net Host and a tailnet IP Host (reproduction)', async t => {
+    const inst = makeInstall(t);
+    const port = await freePort();
+    await holdOn(t, port, '127.0.0.2');
+    writeSettings(inst, { port, remote: false, password: 'throwaway-unused-2' });
+    const s = await start(inst, port);
+    t.after(() => stop(s));
+    const name = await statuses(port, `${TSNET}`);
+    const ip = await statuses(port, `${TSIP}:${port}`);
+    console.log(`REPRO remote-off ts.net Host: / ${name.page}, /api/home ${name.api}; tailnet IP Host: / ${ip.page}, /api/home ${ip.api}`);
+    assert.equal(name.page, 403, 'remote off: the ts.net Host is refused (Untrusted request)');
+    assert.equal(name.api, 403);
+    assert.equal(ip.page, 200, 'remote off: an IP literal Host passes the Host check, and there is no password');
+    assert.equal(ip.api, 200);
+  });
+
   test('remote off: 127.0.0.1 only, no password; a port saved by pi-agent port is used at the next start', async t => {
     const inst = makeInstall(t);
     const first = await freePort();

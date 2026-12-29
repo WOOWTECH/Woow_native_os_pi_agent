@@ -163,6 +163,10 @@ if sudo -n /sbin/ifconfig lo0 alias 127.0.0.2 up 2>/dev/null; then
   anon="$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$NEW_PORT/api/home")"
   new_log="$(tail -n +"$((lines_before + 1))" "$LOG" 2>/dev/null)"
   record 1 "remote on with the port held on a network address: Pi Web still answers on 127.0.0.1:$NEW_PORT (loopback), behind the password (401 without it, 200 with it)" "$([ "$code" = 200 ] && [ "$anon" = 401 ]; echo $?)" "remote on exit $rc; HTTP $code with the password, $anon without; $(printf '%s' "$new_log" | grep -a -e WARN -e refusing | tail -n 3 | tr '\n' ' ')"
+  # tailscale serve forwards with the Host the tailnet device used (<machine>.<tailnet>.ts.net); Pi Web's Host check
+  # answers 403 "Untrusted request" to a name it was not given (reproduction, before the ts.net fix).
+  tsn="$(curl -s -o /dev/null -m 5 -w '%{http_code}' -H 'Host: pi-ci-stand-in.tailnet-0000.ts.net' "http://127.0.0.1:$NEW_PORT/")"
+  record 1 "REPRO: a ts.net Host through the stand-in is refused by Pi Web's Host check (403), before the password" "$([ "$tsn" = 403 ]; echo $?)" "HTTP $tsn"
   st="$(app_env "$INSTALL/bin/pi-agent" remote status < /dev/null 2>&1)"
   record 1 "...pi-agent remote status says 127.0.0.1 only and names the holder on 127.0.0.2:$NEW_PORT, and offers no 'other devices open'" "$(printf '%s' "$st" | grep -q 'Pi Web now: listening on 127.0.0.1 only' && printf '%s' "$st" | grep -q "another program listens on 127.0.0.2:$NEW_PORT" && ! printf '%s' "$st" | grep -q 'other devices open'; echo $?)" "$(printf '%s' "$st" | tr '\n' ' ' | cut -c1-900)"
   record 1 "...and the log says why with a WARN naming the port, not a refusal" "$(printf '%s' "$new_log" | grep -aq "another program holds port $NEW_PORT on a network address" && ! printf '%s' "$new_log" | grep -aq 'refusing to start'; echo $?)"
