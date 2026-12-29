@@ -85,7 +85,7 @@ jobs:
           node --test "$RUNNER_TEMP/shared-runtime/tests/distribution.test.mjs"
           bash tests/antigravity-installer.sh
           # Resolve the same immutable Pi Web + combined-adapter graph as install.sh.
-          # Pi Web 0.25.0 ships Pi SDK 1.11.0; the combined adapter keeps it and pins semver 7.8.6 (root and SDK).
+          # Pi Web 0.26.1 ships Pi SDK 1.12.0 and semver 7.8.6; the combined adapter keeps them and pins semver 7.8.6 (root and SDK).
           git init -q "$RUNNER_TEMP/pi-web-sdk"
           git -C "$RUNNER_TEMP/pi-web-sdk" fetch --depth=1 "$PIN_PI_WEB_REPO" "$PIN_PI_WEB_REF"
           git -C "$RUNNER_TEMP/pi-web-sdk" checkout --detach -q FETCH_HEAD
@@ -93,6 +93,9 @@ jobs:
           echo "$PIN_OMNIGENT_PLUGIN_SHA256  candidate-packages/woowtech-pi-omnigent-plugin-$PIN_OMNIGENT_PLUGIN_VERSION.tgz" | sha256sum --check --strict
           tar -xOf "candidate-packages/woowtech-pi-omnigent-plugin-$PIN_OMNIGENT_PLUGIN_VERSION.tgz" package/integrations/pi-web/combined.adapter.patch > "$RUNNER_TEMP/combined.adapter.patch"
           echo "$PIN_OMNIGENT_UI_SHA256  $RUNNER_TEMP/combined.adapter.patch" | sha256sum --check --strict
+          # The plugin's copy above is made for Pi Web 0.25.0; the kit carries it made again on the pinned Pi Web.
+          cp "$PIN_PIWEB_ADAPTER_PATCH" "$RUNNER_TEMP/combined.adapter.patch"
+          echo "$PIN_PIWEB_ADAPTER_SHA256  $RUNNER_TEMP/combined.adapter.patch" | sha256sum --check --strict
           git -C "$RUNNER_TEMP/pi-web-sdk" apply --check "$RUNNER_TEMP/combined.adapter.patch"
           git -C "$RUNNER_TEMP/pi-web-sdk" apply "$RUNNER_TEMP/combined.adapter.patch"
           npm ci --prefix "$RUNNER_TEMP/pi-web-sdk" --omit=dev --ignore-scripts --no-audit --no-fund
@@ -219,7 +222,7 @@ jobs:
       - name: AI accounts page, contained link writes, keychain backend (stand-in security) and the native start
         timeout-minutes: 10
         run: node --test --test-timeout=120000 tests/ai-accounts.test.mjs tests/ai-accounts-disabled.test.mjs tests/ai-accounts-contain.test.mjs tests/ai-accounts-keychain.test.mjs tests/ai-accounts-native.test.mjs
-      - name: Pi Web 0.25.0 with the combined adapter and the AI accounts patch, as the piweb stage builds it
+      - name: Pi Web (lib/pins.sh, 0.26.1) with the kit's combined adapter and the AI accounts patch, as the piweb stage builds it
         timeout-minutes: 25
         run: |
           . lib/pins.sh
@@ -231,6 +234,9 @@ jobs:
           echo "$PIN_OMNIGENT_PLUGIN_SHA256  candidate-packages/woowtech-pi-omnigent-plugin-$PIN_OMNIGENT_PLUGIN_VERSION.tgz" | sha256sum --check --strict
           tar -xOf "candidate-packages/woowtech-pi-omnigent-plugin-$PIN_OMNIGENT_PLUGIN_VERSION.tgz" package/integrations/pi-web/combined.adapter.patch > "$RUNNER_TEMP/combined.adapter.patch"
           echo "$PIN_OMNIGENT_UI_SHA256  $RUNNER_TEMP/combined.adapter.patch" | sha256sum --check --strict
+          # The plugin's copy above is made for Pi Web 0.25.0; the kit carries it made again on the pinned Pi Web.
+          cp "$PIN_PIWEB_ADAPTER_PATCH" "$RUNNER_TEMP/combined.adapter.patch"
+          echo "$PIN_PIWEB_ADAPTER_SHA256  $RUNNER_TEMP/combined.adapter.patch" | sha256sum --check --strict
           echo "$PIN_AI_ACCOUNTS_PATCH_SHA256  rootfs/pi-web/native-ai-accounts.patch" | sha256sum --check --strict
           git -C "$src" apply --check "$RUNNER_TEMP/combined.adapter.patch"
           git -C "$src" apply "$RUNNER_TEMP/combined.adapter.patch"
@@ -241,13 +247,34 @@ jobs:
           node --experimental-strip-types --test lib/settings-navigation.test.mjs components/SettingsPanel.test.mjs
           NEXT_TELEMETRY_DISABLED=1 npm run build
           for f in .next/server/app/ai-accounts/route.js '.next/server/app/ai-accounts/[file]/route.js' .next/server/app/api/ai-accounts/route.js; do test -f "$f"; done
+          # The preview-mode id as published in this build, before any start rotates it (tests/piweb-same-origin-live.mjs).
+          cp .next/prerender-manifest.json "$RUNNER_TEMP/published-prerender-manifest.json"
+          test -f bin/next-server.js
       - name: Settings › AI 帳號 in that build over HTTP (Host, password, token, logins, contained links, stop with Pi Web)
         timeout-minutes: 10
         run: PIWEB_TREE="$RUNNER_TEMP/pi-web" node --test --test-timeout=240000 tests/ai-accounts-piweb-live.mjs
       - name: Access from other devices and the saved port in that build (pi-web-start.sh; 307 to /login, 401/200, loopback when off, exit 75 on a busy port)
         timeout-minutes: 10
         run: PIWEB_TREE="$RUNNER_TEMP/pi-web" node --test --test-timeout=240000 tests/remote-access-live.mjs
-      - name: Settings › AI 帳號 in that build in a browser (desktop and phone widths)
+      - name: "Pi Web 0.26.1 guards in that build: same-origin kit pages/API via 127.0.0.1 and the ts.net Host (remote on) pass; same-site/cross-site/empty Origin refused; the published preview id refused"
+        timeout-minutes: 10
+        run: PIWEB_TREE="$RUNNER_TEMP/pi-web" PIWEB_PUBLISHED_MANIFEST="$RUNNER_TEMP/published-prerender-manifest.json" node --test --test-timeout=240000 tests/piweb-same-origin-live.mjs
+      - name: "Preview-mode door on that build through pi-web-start.sh (published id, live id, launcher process, Next without the launcher as positive control)"
+        timeout-minutes: 15
+        run: |
+          # The test copies .next and bin of the tree it is given; the tree's own files are only read. It wants the
+          # build-time preview values, so it gets a copy of the tree's .next with the published manifest put back.
+          pub="$RUNNER_TEMP/piweb-published"
+          mkdir -p "$pub"
+          shopt -s nullglob dotglob
+          for e in "$RUNNER_TEMP/pi-web"/*; do
+            n="$(basename "$e")"; case "$n" in .next|bin|.git) continue ;; esac; ln -s "$e" "$pub/$n"
+          done
+          cp -R "$RUNNER_TEMP/pi-web/.next" "$pub/.next"
+          cp -R "$RUNNER_TEMP/pi-web/bin" "$pub/bin"
+          node -e 'const fs=require("fs");const [m,p,pub]=process.argv.slice(1);const b=JSON.parse(fs.readFileSync(pub,"utf8")).preview;const man=JSON.parse(fs.readFileSync(m,"utf8"));man.preview=b;fs.writeFileSync(m,JSON.stringify(man));fs.writeFileSync(p,JSON.stringify(b))' \
+            "$pub/.next/prerender-manifest.json" "$pub/.next/server/preview-props.json" "$RUNNER_TEMP/published-prerender-manifest.json"
+          PIWEB_TREE="$pub" PIWEB_SERVER_LOG="$RUNNER_TEMP/preview-live-server.log" node tests/pi-web-preview-live.mjs
         timeout-minutes: 10
         run: |
           npm install --prefix "$RUNNER_TEMP/playwright" --no-audit --no-fund playwright-core@1.55.0

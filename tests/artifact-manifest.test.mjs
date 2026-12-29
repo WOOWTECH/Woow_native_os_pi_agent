@@ -11,14 +11,20 @@ import { expectedManifest, receiptName, verifyManifest, writeManifest } from '..
 
 const repo = path.resolve(import.meta.dirname, '..');
 const pins = Object.fromEntries(execFileSync('bash', ['-c',
-  '. "$1/lib/pins.sh"; printf "%s\\n" "$PIN_PI_WEB_VERSION" "$PIN_PI_WEB_REF" "$PIN_OMNIGENT_UI_SHA256" "$PIN_OMNIGENT_PLUGIN_VERSION" "$PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT" "$PIN_PASEO_PLUGIN_VERSION" "$PIN_PASEO_PLUGIN_SHA256"', '_', repo],
-{ encoding: 'utf8' }).trim().split('\n').map((value, i) => [['version', 'ref', 'adapter', 'pluginVersion', 'pluginCommit', 'paseoVersion', 'paseoSha256'][i], value]));
+  '. "$1/lib/pins.sh"; printf "%s\\n" "$PIN_PI_WEB_VERSION" "$PIN_PI_WEB_REF" "$PIN_OMNIGENT_UI_SHA256" "$PIN_OMNIGENT_PLUGIN_VERSION" "$PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT" "$PIN_PASEO_PLUGIN_VERSION" "$PIN_PASEO_PLUGIN_SHA256" "$PIN_PIWEB_ADAPTER_SHA256" "$PIN_PIWEB_ADAPTER_PATCH"', '_', repo],
+{ encoding: 'utf8' }).trim().split('\n').map((value, i) => [['version', 'ref', 'adapter', 'pluginVersion', 'pluginCommit', 'paseoVersion', 'paseoSha256', 'kitAdapter', 'kitAdapterPath'][i], value]));
 // The Omnigent plugin that is bundled: the package, and the commit of the plugin's repository that it was built from, are the ones that
 // lib/pins.sh pins. The manifest has to agree with them (it is the other place that names them, so a build vendored again by changing one
 // and not the other fails here); neither is written out in this file.
 const pluginFile = `woowtech-pi-omnigent-plugin-${pins.pluginVersion}.tgz`;
 const paseoFile = `woowtech-pi-paseo-${pins.paseoVersion}.tgz`;
-const expected = () => expectedManifest(repo, 'linux', 'x64', pins.version, pins.ref, pins.adapter);
+// The receipt names the adapter the piweb stage applies: the kit's own copy of the combined adapter, made again on the
+// pinned Pi Web (lib/pins.sh PIN_PIWEB_ADAPTER_PATCH), not the plugin's copy (PIN_OMNIGENT_UI_SHA256, made for 0.25.0).
+const expected = () => expectedManifest(repo, 'linux', 'x64', pins.version, pins.ref, pins.kitAdapter);
+test("the kit's combined adapter on disk is the pinned one, and differs from the plugin's", () => {
+  assert.equal(createHash('sha256').update(fs.readFileSync(path.join(repo, pins.kitAdapterPath))).digest('hex'), pins.kitAdapter);
+  assert.notEqual(pins.kitAdapter, pins.adapter);
+});
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-artifact-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

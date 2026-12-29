@@ -161,7 +161,7 @@ try {
   const expectedPi = read(path.join(sdk, 'package.json')).dependencies['@earendil-works/pi-coding-agent'];
   assert.match(expectedPi, /^\d+\.\d+\.\d+$/);
   assert.equal(read(path.join(sdk, 'node_modules/@earendil-works/pi-coding-agent/package.json')).version, expectedPi);
-  receipt.sdkGraph = { expectedPi, lockSha256: sha(path.join(sdk, 'package-lock.json')), combinedAdapterSha256: pins.PIN_OMNIGENT_UI_SHA256 };
+  receipt.sdkGraph = { expectedPi, lockSha256: sha(path.join(sdk, 'package-lock.json')), combinedAdapterSha256: pins.PIN_PIWEB_ADAPTER_SHA256, pluginCombinedAdapterSha256: pins.PIN_OMNIGENT_UI_SHA256 };
   for (const [name, expected] of [['claude', pins.PIN_CLAUDE_VERSION], ['codex', pins.PIN_CODEX_VERSION], ['pi', expectedPi]]) {
     const actual = run(bin(name), ['--version']).match(/\d+\.\d+\.\d+/)?.[0];
     assert.equal(actual, expected, `${name} installed wrapper`); receipt.versions[name] = actual;

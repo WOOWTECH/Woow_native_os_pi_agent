@@ -69,9 +69,9 @@ def fixture_node_wrapper(node):
 def fixture_manifest(run, node):
     module = (run.ws.root / 'source/lib/artifact-manifest.mjs').as_uri()
     code = ("import {expectedManifest} from " + json.dumps(module)
-            + ";console.log(JSON.stringify(expectedManifest(process.argv[1], 'linux', 'x64', '0.25.0',"
-            + "'167d493f94a52682f70fe63bbc918cd8792886b7',"
-            + "'56e35da1da5404eb0202e449c43d6d892651d2a3e52f93d4c680c5c81db12078')));")
+            + ";console.log(JSON.stringify(expectedManifest(process.argv[1], 'linux', 'x64', '0.26.1',"
+            + "'5e5d582f24409adcbe4f81cdb22e485f3bc66696',"
+            + "'c0df30dd698b632d6243ce3352a598610feefdde5b7f33be74267db9870d0b85')));")
     return json.loads(run.command([node, '--input-type=module', '-e', code,
                                    str(run.ws.root / 'source')], seconds=5))
 
@@ -1052,7 +1052,9 @@ class ScenarioTests(unittest.TestCase):
 
     def test_source_lock_substitution_and_mode_rejected(self):
         source = mod.verify_source(HERE.parent)['files']
-        self.assertEqual(len(source), 73)
+        self.assertEqual(len(source), 74)
+        # Pi Web 0.26.1 (prep): the kit's own combined adapter, applied by the piweb stage in place of the plugin's.
+        self.assertIn('rootfs/pi-web/combined-0.26.1.adapter.patch', {row['path'] for row in source})
         # 0.2.28: the Ubuntu tray and its two icons, installed by the wire stage on Linux.
         for name in ('linux/tray/pi-agent-tray', 'linux/tray/pi-agent-tray.png', 'linux/tray/pi-agent-tray-update.png'):
             self.assertIn(name, {row['path'] for row in source})

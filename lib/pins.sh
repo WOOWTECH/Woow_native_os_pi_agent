@@ -11,9 +11,11 @@ PIN_NODE_SHA256_darwin_x64=f42abca7aaac61efc57d49fb42ea84fc53bbeba9a749cb03a291c
 PIN_NODE_SHA256_linux_arm64=6287aa46b6c375d816e63ae66d024fbbfd70404825aabdfdf898a970871d2f4b
 PIN_NODE_SHA256_linux_x64=1805bcd35e6815559bd2eb97db438d3fdb0eb3a5e6a977b7c1badca76337e9ce
 
-# Pi Web 0.25.0 needs Node >= 22.19.0 (its package.json engines and bin/node-version.js); the Node above meets it.
-PIN_PI_WEB_VERSION=0.25.0
-PIN_PI_WEB_REF=167d493f94a52682f70fe63bbc918cd8792886b7
+# Pi Web 0.26.1 needs Node >= 22.19.0 (its package.json engines and bin/node-version.js); the Node above meets it.
+# PREP ONLY (draft branch prep/piweb-0261): the owner has not decided to move to 0.26.1. The ref is the commit of the
+# annotated tag v0.26.1 (the tag object itself is 090f3018...; pins name commits).
+PIN_PI_WEB_VERSION=0.26.1
+PIN_PI_WEB_REF=5e5d582f24409adcbe4f81cdb22e485f3bc66696
 PIN_PI_WEB_REPO=https://github.com/agegr/pi-web.git
 
 PIN_OMNIGENT_PLUGIN_VERSION=0.3.51-antigravity.0
@@ -22,8 +24,16 @@ PIN_OMNIGENT_PLUGIN_SHA256=91230ff0f675ad1ca4769561c160edb6fb641dfe5b2e7edf33093
 # same one, and tests/artifact-manifest.test.mjs fails when the two differ: a plugin build is vendored again by changing the
 # version, the sha256 and this commit here and the file, sha256 and sourceCommit of its row in that manifest, together.
 PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT=d0a69190d89388526d18142b1af119bdf73528de
+# The combined adapter as the plugin above ships it (made for Pi Web 0.25.0). install.sh still checks it in the fetch
+# stage, so the vendored plugin is the one pinned, but it no longer applies to Pi Web 0.26.1 (5 files fail).
 PIN_OMNIGENT_UI_SHA256=56e35da1da5404eb0202e449c43d6d892651d2a3e52f93d4c680c5c81db12078
-# Native's own Pi Web patch, applied after the combined adapter above: Settings › AI 帳號 (rootfs/pi-web/
+# The same combined adapter made again on Pi Web 0.26.1 and carried by the kit until an Omnigent plugin release carries
+# it: rootfs/pi-web/combined-0.26.1.adapter.patch. Only app/settings.css, components/AppShell.tsx,
+# lib/request-security.ts (merged with upstream's #2328 same-site refusal), package.json and package-lock.json differ
+# from the plugin's copy. This is the adapter the piweb stage applies and the prebuilt artifact's receipt records.
+PIN_PIWEB_ADAPTER_PATCH=rootfs/pi-web/combined-0.26.1.adapter.patch
+PIN_PIWEB_ADAPTER_SHA256=c0df30dd698b632d6243ce3352a598610feefdde5b7f33be74267db9870d0b85
+# Native's own Pi Web patch, applied after the kit's combined adapter above (unchanged for 0.26.1): Settings › AI 帳號 (rootfs/pi-web/
 # native-ai-accounts.patch; docs/AI-ACCOUNTS.md). install.sh refuses a patch with another sha256, and the prebuilt
 # artifact's receipt records it (lib/artifact-manifest.mjs), so a tree built without it is not installed.
 PIN_AI_ACCOUNTS_PATCH_SHA256=d798b730a088b07b2edb112afa86ea05425b915052a10459f1f977ccc1b95dcd

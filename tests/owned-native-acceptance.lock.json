@@ -39,10 +39,10 @@
     },
     {
       "path": "install.sh",
-      "bytes": 96181,
+      "bytes": 96960,
       "mode": 493,
-      "sha256": "838582d2ed5fe1d6fd6594cbf613b6a3840e3862da0846ae68573ca20829d10f",
-      "gitBlob": "feac5a20d9ce933481f646d69a3f1e0fe67379fd"
+      "sha256": "1eea6bb1588a098fffba2b8992b2532e60cd7a2c2dadb1733f76333fe2955a6c",
+      "gitBlob": "2ca766011e0e50ec0131d471cdb2fc8bc905c13b"
     },
     {
       "path": "lib/artifact-manifest.mjs",
@@ -67,10 +67,10 @@
     },
     {
       "path": "lib/pins.sh",
-      "bytes": 8566,
+      "bytes": 9633,
       "mode": 420,
-      "sha256": "70f73bf0a84facff9f12320178c9c5efb5cb291e6a725ab8533f107f0ba20cf3",
-      "gitBlob": "be1e7ff6f8ede9081f3530f43c428551fba71f77"
+      "sha256": "e4e53f94e04c5b120284d5ba275fd40e5f915e60533acfcb5e99086a06304577",
+      "gitBlob": "ce15dd0aa6b500dbd8fbd06f72c999e006ead645"
     },
     {
       "path": "lib/shared-helpers.mjs",
@@ -470,6 +470,13 @@
       "mode": 420,
       "sha256": "b5420b4327aafbe6d44987df36be5abc18abe9c9aa7404fa906dbee72795da8d",
       "gitBlob": "9acaa12acde075cc18c8038d88fb49ec90efd66a"
+    },
+    {
+      "path": "rootfs/pi-web/combined-0.26.1.adapter.patch",
+      "bytes": 387797,
+      "mode": 420,
+      "sha256": "c0df30dd698b632d6243ce3352a598610feefdde5b7f33be74267db9870d0b85",
+      "gitBlob": "985865ecbe4c52ae0dd1d50d41bf5e3ed2d1218f"
     },
     {
       "path": "rootfs/pi-web/native-ai-accounts.patch",

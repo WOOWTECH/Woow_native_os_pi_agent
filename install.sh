@@ -569,7 +569,7 @@ piweb_from_artifact() {
   rm -rf "$staged"; mkdir -p "$staged"
   tar xzf "$tarball" -C "$staged"
   PA_NODE "$HERE/lib/artifact-manifest.mjs" verify "$staged" "$HERE" "$want_os" "$ARCH" \
-    "$PIN_PI_WEB_VERSION" "$PIN_PI_WEB_REF" "$PIN_OMNIGENT_UI_SHA256" \
+    "$PIN_PI_WEB_VERSION" "$PIN_PI_WEB_REF" "$PIN_PIWEB_ADAPTER_SHA256" \
     || die "prebuilt Pi Web release binding failed; existing pi-web retained"
   rm -rf "$PA_PIWEB_DIR"
   mv "$staged" "$PA_PIWEB_DIR"
@@ -577,9 +577,12 @@ piweb_from_artifact() {
 
   # The same assertion the source build makes: the settings routes must exist,
   # or the Omnigent/Paseo tabs silently will not be there. Next 16.5 (Pi Web
-  # 0.25.0) keeps the .next/server/app/** layout of 16.4 (checked on the 0.2.25
-  # build). server/preview-props.json must be there too: Pi Web 0.25.0 refuses
-  # to start without it (bin/rotate-preview-secrets.js).
+  # 0.25.0 and 0.26.1) keeps the .next/server/app/** layout of 16.4 (checked on
+  # the 0.2.25 build). server/preview-props.json must be there too: next build
+  # writes it, and pi-web-rotate-preview.mjs (pi-web-start.sh) refuses to start
+  # without it. (Pi Web 0.25.0 also refused, in bin/rotate-preview-secrets.js;
+  # 0.26.1 removed that script and drops the x-prerender-revalidate header in
+  # bin/next-server.js instead, upstream #2381.)
   local w="$PA_PIWEB_DIR/lib/node_modules/@agegr/pi-web"
   for f in .next/BUILD_ID .next/server/app/omnigent/page.js .next/server/app/paseo/setup/page.js .next/server/app/api/omnigent/route.js .next/server/app/ai-accounts/route.js .next/server/app/api/ai-accounts/route.js .next/server/preview-props.json .next/prerender-manifest.json; do
     [ -e "$w/$f" ] || die "prebuilt pi-web is missing $f — rebuild the artifact"
@@ -594,8 +597,12 @@ stage_piweb() {
     return 0
   fi
   log "stage piweb — build pi-web $PIN_PI_WEB_VERSION @ ${PIN_PI_WEB_REF:0:12} + settings patch"
-  local patch="$PA_PLUGINS_DIR/pi-omnigent-plugin/integrations/pi-web/combined.adapter.patch"
-  [ -f "$patch" ] || die "run 'fetch' first (settings patch not present)"
+  [ -f "$PA_PLUGINS_DIR/pi-omnigent-plugin/integrations/pi-web/combined.adapter.patch" ] || die "run 'fetch' first (settings patch not present)"
+  # The plugin's combined adapter is made for Pi Web 0.25.0; the kit carries the same adapter made again on the pinned
+  # Pi Web (lib/pins.sh PIN_PIWEB_ADAPTER_PATCH) until an Omnigent plugin release carries it.
+  local patch="$HERE/$PIN_PIWEB_ADAPTER_PATCH"
+  [ -f "$patch" ] || die "$PIN_PIWEB_ADAPTER_PATCH is missing from $HERE"
+  [ "$(sha256_of "$patch")" = "$PIN_PIWEB_ADAPTER_SHA256" ] || die "$PIN_PIWEB_ADAPTER_PATCH sha256 differs from PIN_PIWEB_ADAPTER_SHA256"
   # Native's own patch on top of the combined adapter: Settings › AI 帳號 (docs/AI-ACCOUNTS.md).
   local ai_patch="$HERE/rootfs/pi-web/native-ai-accounts.patch"
   [ -f "$ai_patch" ] || die "rootfs/pi-web/native-ai-accounts.patch is missing from $HERE"
@@ -628,9 +635,10 @@ stage_piweb() {
     log "npm run build (Next.js) — $workers worker(s), ${heap}MiB heap cap (host has $(pa_ram_mib)MiB RAM)"
     NEXT_TELEMETRY_DISABLED=1 CIRCLE_NODE_TOTAL="$workers" \
       NODE_OPTIONS="--max-old-space-size=$heap" PA_NPM run build
-    # Next 16.5 (Pi Web 0.25.0) keeps the .next/server/app/** layout of 16.4. The two preview-mode files are
-    # what Pi Web's own rotation and pi-web-rotate-preview.mjs rewrite at every start; Pi Web refuses to start
-    # without server/preview-props.json, so a build without it is stopped here and not at the first start.
+    # Next 16.5 (Pi Web 0.25.0, 0.26.1) keeps the .next/server/app/** layout of 16.4. The two preview-mode files are
+    # what pi-web-rotate-preview.mjs rewrites at every start (a second layer since Pi Web 0.26.1, whose
+    # bin/next-server.js drops the x-prerender-revalidate header); the helper refuses to start without
+    # server/preview-props.json, so a build without it is stopped here and not at the first start.
     for f in .next/BUILD_ID .next/server/app/omnigent/page.js .next/server/app/paseo/setup/page.js .next/server/app/api/omnigent/route.js .next/server/app/ai-accounts/route.js .next/server/app/api/ai-accounts/route.js .next/server/preview-props.json .next/prerender-manifest.json; do
       [ -e "$f" ] || die "expected built artifact missing: $f (settings routes did not compile)"
     done
@@ -650,7 +658,7 @@ stage_piweb() {
   mv "$src" "$PA_PIWEB_DIR/lib/node_modules/@agegr/pi-web"
   local artifact_os="$OS"; [ "$artifact_os" = wsl ] && artifact_os=linux
   PA_NODE "$HERE/lib/artifact-manifest.mjs" write "$PA_PIWEB_DIR" "$HERE" "$artifact_os" "$ARCH" \
-    "$PIN_PI_WEB_VERSION" "$PIN_PI_WEB_REF" "$PIN_OMNIGENT_UI_SHA256"
+    "$PIN_PI_WEB_VERSION" "$PIN_PI_WEB_REF" "$PIN_PIWEB_ADAPTER_SHA256"
   piweb_postbuild
 }
 

@@ -134,7 +134,7 @@ jobs:
         env:
           AI_ACCOUNTS_REAL_KEYCHAIN: '1'
         run: node --test --test-timeout=120000 tests/ai-accounts.test.mjs tests/ai-accounts-disabled.test.mjs tests/ai-accounts-contain.test.mjs tests/ai-accounts-keychain.test.mjs tests/ai-accounts-native.test.mjs
-      - name: Pi Web 0.25.0 with the combined adapter and the AI accounts patch, as the piweb stage builds it
+      - name: Pi Web (lib/pins.sh, 0.26.1) with the kit's combined adapter and the AI accounts patch, as the piweb stage builds it
         timeout-minutes: 25
         run: |
           . lib/pins.sh
@@ -146,6 +146,9 @@ jobs:
           echo "$PIN_OMNIGENT_PLUGIN_SHA256  candidate-packages/woowtech-pi-omnigent-plugin-$PIN_OMNIGENT_PLUGIN_VERSION.tgz" | shasum -a 256 -c
           tar -xOf "candidate-packages/woowtech-pi-omnigent-plugin-$PIN_OMNIGENT_PLUGIN_VERSION.tgz" package/integrations/pi-web/combined.adapter.patch > "$RUNNER_TEMP/combined.adapter.patch"
           echo "$PIN_OMNIGENT_UI_SHA256  $RUNNER_TEMP/combined.adapter.patch" | shasum -a 256 -c
+          # The plugin's copy above is made for Pi Web 0.25.0; the kit carries it made again on the pinned Pi Web.
+          cp "$PIN_PIWEB_ADAPTER_PATCH" "$RUNNER_TEMP/combined.adapter.patch"
+          echo "$PIN_PIWEB_ADAPTER_SHA256  $RUNNER_TEMP/combined.adapter.patch" | shasum -a 256 -c
           echo "$PIN_AI_ACCOUNTS_PATCH_SHA256  rootfs/pi-web/native-ai-accounts.patch" | shasum -a 256 -c
           git -C "$src" apply "$RUNNER_TEMP/combined.adapter.patch"
           git -C "$src" apply "$PWD/rootfs/pi-web/native-ai-accounts.patch"

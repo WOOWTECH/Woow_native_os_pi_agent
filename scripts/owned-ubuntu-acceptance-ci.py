@@ -29,18 +29,18 @@ import time
 
 SOURCE = Path(__file__).resolve().parent.parent
 PATH = '/usr/bin:/bin'
-ARTIFACT = 'piweb-0.25.0-linux-x64.tar.gz'
+ARTIFACT = 'piweb-0.26.1-linux-x64.tar.gz'
 LOCK = 'scripts/owned-ubuntu-acceptance-ci.lock.json'
 FREEZE = 'tests/owned-acceptance-component-source.json'
 HANDOFF = 'tests/owned-acceptance-component-handoff.json'
 # The page that records the review, and the only files that may change between the last reviewed commit and a release.
 REVIEW = 'docs/OWNED-DRAFT-AUTHORITY-REVIEW.md'
 REVIEW_FILES = {REVIEW, LOCK, FREEZE, HANDOFF, 'tests/owned-acceptance-component-source.tar.gz'}
-INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': 'cfd6a823cb8a44e559d8bc9903bae02d8a28d84d5b73965c2cdb38fbd6b70bbe', 'count': 73, 'bytes': 26077}
+INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': 'a29372d867310e3c962b6493f16ede0eb7680443b679f14b6d2468c3166c538c', 'count': 74, 'bytes': 26337}
 PLUGIN_SHA = '91230ff0f675ad1ca4769561c160edb6fb641dfe5b2e7edf330939523a95c195'
 PACKAGER = {'path': 'scripts/build-piweb-artifact.sh',
-            'sha256': '157eae7044a6dcb641f60306fb60cf1e2d024be9c64130ca714a170648ad0263',
-            'bytes': 2416, 'mode': 0o755}
+            'sha256': '760f2521eac255f7a3285fa034ff248776cedfe612d46ce3fd66f7c0a8aad11f',
+            'bytes': 2418, 'mode': 0o755}
 BASE_COMMIT = '172522c8a4065f80e813d6d4710b26b13b6094c7'
 BASE_TREE = '4ebb37ac864d1a423eccfb6cdd838f1f94bbf21f'
 ROLE_BASE = {
