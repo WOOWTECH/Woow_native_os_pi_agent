@@ -414,12 +414,26 @@ async function main() {
       expectStatus(`A1 the id the files hold now, with the header (${liveName})`, await get(server.port, { headers: withId(first) }), liveAuth);
       if (headerDropped && process.platform === 'linux') {
         // E1: the start path. pi-web-start.sh execs node bin/pi-web.js, which spawns node bin/next-server.js.
-        const cmdlines = descendants(server.child.pid).concat([server.child.pid]).map((pid) => {
-          try { return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0'); } catch { return []; }
+        // Next's start-server sets process.title = "next-server (vX.Y.Z)", which on Linux overwrites the argv that
+        // /proc/<pid>/cmdline shows, so the bin/next-server.js argument cannot be read back once Next is up. What
+        // is left to see: a direct child of the bin/pi-web.js process that carries the environment only that spawn
+        // gets (PI_WEB_LAUNCHER_IPC=1, bin/pi-web.js) and has Next's title, while the installed bin/pi-web.js
+        // spawns bin/next-server.js and nothing else. (The header drop itself is proven by A1/A2 against E2.)
+        const procs = descendants(server.child.pid).concat([server.child.pid]).map((pid) => {
+          const read = (name) => { try { return fs.readFileSync(`/proc/${pid}/${name}`, 'utf8').split('\0'); } catch { return []; } };
+          return { pid, ppid: procStat(pid)?.ppid, argv: read('cmdline'), env: read('environ') };
         });
-        const runs = (file) => cmdlines.some((argv) => argv.some((arg) => arg === path.join(inst.pkg, 'bin', file)));
-        expectTrue('E1 the server pi-web-start.sh started runs bin/pi-web.js of the installed tree', runs('pi-web.js'));
-        expectTrue('E1 ...and Next runs under bin/next-server.js (the launcher that drops the header)', runs('next-server.js'));
+        const piWebJs = path.join(inst.pkg, 'bin', 'pi-web.js');
+        const launcher = procs.find((p) => p.argv.includes(piWebJs));
+        expectTrue('E1 the server pi-web-start.sh started runs bin/pi-web.js of the installed tree', Boolean(launcher));
+        const launcherSource = fs.readFileSync(piWebJs, 'utf8');
+        const spawnsNextServer = /spawn\(process\.execPath,\s*getNextNodeArgs\(path\.join\(__dirname,\s*"next-server\.js"\)/.test(launcherSource)
+          && (launcherSource.match(/spawn\(/g) || []).length === 1;
+        const nextChild = launcher && procs.find((p) => p.ppid === launcher.pid
+          && (p.argv.includes(path.join(inst.pkg, 'bin', 'next-server.js'))
+            || (/^next-server \(v\d/.test(p.argv[0] || '') && p.env.includes('PI_WEB_LAUNCHER_IPC=1'))));
+        console.log(`  E1 detail: launcher pid ${launcher?.pid}, Next child ${nextChild ? `${nextChild.pid} "${(nextChild.argv[0] || '').trim()}"` : 'none'}, bin/pi-web.js spawns only bin/next-server.js: ${spawnsNextServer}`);
+        expectTrue('E1 ...and Next runs under bin/next-server.js (the launcher that drops the header)', Boolean(nextChild) && spawnsNextServer);
       }
     } finally {
       await stopChecks('A1', server);

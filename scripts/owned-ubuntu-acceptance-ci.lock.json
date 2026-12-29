@@ -3,10 +3,10 @@
   "baseTree": "4ebb37ac864d1a423eccfb6cdd838f1f94bbf21f",
   "componentSource": {
     "archive": {
-      "bytes": 371312,
+      "bytes": 371818,
       "memberCount": 38,
-      "sha256": "ce9c2185e8768cf364b55673a114cba89a9fa3e73b59d69c1ece300657e6109e",
-      "sourceRowsSha256": "ebb164b39a1c310a8cc3d4389ddb045f9918a532b179d9ad25f245004d4fda83"
+      "sha256": "1df0e7c3fb1ee2cfc71ea31d9470f5a0fbf1b41d572fe0934b040b6e66ad6c8b",
+      "sourceRowsSha256": "cc57a3325f2c982854baba41fb594919a14f71125b478b16646e2f21ff886eb4"
     },
     "fileCount": 38,
     "files": [
@@ -235,12 +235,12 @@
         "sha256": "53a076722b5c2712ccbc77fb1cd19d5e918aead42e9d1331c122d4bdac2cce6a"
       },
       {
-        "bytes": 32691,
-        "gitBlob": "0aaec153e1f0edbdae023a8bc59656283e1ba859",
+        "bytes": 34184,
+        "gitBlob": "4a808f108d73da2cccd436037d4b88535c8e005d",
         "gitMode": "100755",
         "mode": 493,
         "path": "tests/pi-web-preview-live.mjs",
-        "sha256": "aa72280560ca95b362ab20f3155586f376801bc6ecbd90c22173ea0b7957bee3"
+        "sha256": "44d9a1386a8ff4486215d8f0db0abcf5062baebdf56e3f9cd1b529a937e1d054"
       },
       {
         "bytes": 3357,
@@ -319,13 +319,13 @@
       "bytes": 12660,
       "mode": 420,
       "path": "tests/owned-acceptance-component-source.json",
-      "sha256": "b44467c670830b1ca684762bbfbffc50bee1fdcb64700d1c067c3bcb6d036961"
+      "sha256": "65a0eaf8713f3b38cc811bc1358607af59a07b2041e450453945cfbaed8fdeaa"
     },
     "handoff": {
       "bytes": 5534,
       "mode": 420,
       "path": "tests/owned-acceptance-component-handoff.json",
-      "sha256": "fb2a2158199b3dd158c6f82de4d5c9eeca0634813dfb852368c5373168573eeb"
+      "sha256": "817a243e3ecb5cfb5fcd8fe95e5cd0c19df7a3a535bd75032bc8f62a0b3aafce"
     },
     "roles": {
       "compatibilityEntries": [
@@ -390,7 +390,7 @@
         ".github/workflows/release.yml"
       ]
     },
-    "sourceRowsSha256": "ebb164b39a1c310a8cc3d4389ddb045f9918a532b179d9ad25f245004d4fda83"
+    "sourceRowsSha256": "cc57a3325f2c982854baba41fb594919a14f71125b478b16646e2f21ff886eb4"
   },
   "historicalSupersededAuthority": {
     "acceptedCommit": "ec0a52a20958d7ca8ad779a5b5d2391b52248892",

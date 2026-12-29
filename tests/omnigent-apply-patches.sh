@@ -729,7 +729,8 @@ for name in names:
     assert words.index(name) < words.index("pi-web-rotate-preview.mjs") < words.index("pi-web-start.sh"), name
 PYEOF
 code_of() { grep -v '^[[:space:]]*\(#\|//\|\*\|/\*\)' "$1"; }
-[ "$(code_of "$START" | grep -c -- '-patch\.py')" = 0 ] && code_of "$START" | grep -q 'omnigent-apply-patches\.py' && ok "pi-web-start.sh: its code calls the step and names no patch (the table is the one list)" || no "pi-web-start.sh names a patch directly, or does not call the step"
+# (grep >/dev/null, not grep -q: with pipefail, grep -q leaving at the first match can kill code_of with SIGPIPE.)
+[ "$(code_of "$START" | grep -c -- '-patch\.py')" = 0 ] && code_of "$START" | grep 'omnigent-apply-patches\.py' >/dev/null && ok "pi-web-start.sh: its code calls the step and names no patch (the table is the one list)" || no "pi-web-start.sh names a patch directly, or does not call the step"
 [ "$(code_of "$HOOK" | grep -v '^[[:space:]]*$' | grep -c -- '-patch\.py')" = 0 ] && grep -q 'omnigent-apply-patches\.py' "$HOOK" && grep -q "'--running-host', 'ignore'" "$HOOK" && ok "the plugin hook: its code calls the step with --running-host ignore and names no patch" || no "the plugin hook names a patch directly, or lacks --running-host ignore"
 BLOCK="$(sed -n '/^# omnigent-patches: begin/,/^# omnigent-patches: end/p' "$START")"
 if [ -z "$BLOCK" ]; then no "pi-web-start.sh has no begin/end markers around the patch block"

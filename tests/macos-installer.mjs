@@ -228,8 +228,17 @@ try {
   for (const plugin of ['pi-paseo-plugin', 'pi-omnigent-plugin']) assert.ok(settings.packages.includes(path.join(install, 'plugins', plugin)));
   assert.equal(sha(path.join(install, 'plugins/pi-omnigent-plugin/integrations/pi-web/combined.adapter.patch')), pins.PIN_OMNIGENT_UI_SHA256);
   const combined = read(path.join(install, 'plugins/pi-omnigent-plugin/integrations/pi-web/combined.adapter-meta.json'));
-  assert.equal(combined.baseCommit, pins.PIN_PI_WEB_REF);
-  assert.equal(combined.piWebVersion, pins.PIN_PI_WEB_VERSION);
+  if (pins.PIN_PIWEB_ADAPTER_PATCH) {
+    // The plugin's adapter (and its metadata) is made for an older Pi Web; the kit carries the same adapter made again
+    // on the pinned Pi Web (lib/pins.sh PIN_PIWEB_ADAPTER_PATCH), and that is the one the piweb stage applies.
+    assert.match(combined.baseCommit, /^[0-9a-f]{40}$/);
+    assert.match(combined.piWebVersion, /^\d+\.\d+\.\d+$/);
+    assert.equal(sha(path.join(repo, pins.PIN_PIWEB_ADAPTER_PATCH)), pins.PIN_PIWEB_ADAPTER_SHA256);
+    receipt.sdkGraph.pluginCombinedAdapterBase = { baseCommit: combined.baseCommit, piWebVersion: combined.piWebVersion };
+  } else {
+    assert.equal(combined.baseCommit, pins.PIN_PI_WEB_REF);
+    assert.equal(combined.piWebVersion, pins.PIN_PI_WEB_VERSION);
+  }
   assert.equal(combined.patchSha256, pins.PIN_OMNIGENT_UI_SHA256);
   assert.equal(combined.paseo.packageVersion, pins.PIN_PASEO_PLUGIN_VERSION);
   assert.equal(combined.omnigent.packageVersion, pins.PIN_OMNIGENT_PLUGIN_VERSION);

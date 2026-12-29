@@ -226,12 +226,12 @@
       "sha256": "53a076722b5c2712ccbc77fb1cd19d5e918aead42e9d1331c122d4bdac2cce6a"
     },
     {
-      "bytes": 32691,
-      "gitBlob": "0aaec153e1f0edbdae023a8bc59656283e1ba859",
+      "bytes": 34184,
+      "gitBlob": "4a808f108d73da2cccd436037d4b88535c8e005d",
       "gitMode": "100755",
       "mode": 493,
       "path": "tests/pi-web-preview-live.mjs",
-      "sha256": "aa72280560ca95b362ab20f3155586f376801bc6ecbd90c22173ea0b7957bee3"
+      "sha256": "44d9a1386a8ff4486215d8f0db0abcf5062baebdf56e3f9cd1b529a937e1d054"
     },
     {
       "bytes": 3357,
@@ -370,5 +370,5 @@
     ]
   },
   "schema": "owned-component-source/v1",
-  "sourceRowsSha256": "ebb164b39a1c310a8cc3d4389ddb045f9918a532b179d9ad25f245004d4fda83"
+  "sourceRowsSha256": "cc57a3325f2c982854baba41fb594919a14f71125b478b16646e2f21ff886eb4"
 }
