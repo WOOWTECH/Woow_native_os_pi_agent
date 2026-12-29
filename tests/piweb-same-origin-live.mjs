@@ -154,13 +154,20 @@ if (!tree || !fs.existsSync(path.join(tree, 'bin/pi-web.js'))) {
       rows.push(`${label}: ${r.status}`);
       if (want === 'not403') assert.notEqual(r.status, 403, `${label}: not refused (got ${r.status} ${r.text.slice(0, 80)})`);
       else assert.equal(r.status, want, `${label}: want ${want}, got ${r.status} ${r.text.slice(0, 80)}`);
+      // A refusal must be Pi Web's own (proxy.ts), not a later check of the route.
+      if (want === 403) assert.match(r.text, /Untrusted API request/, `${label}: refused by Pi Web's origin check`);
     };
+    // The AI 帳號 API also wants the page's own token (rootfs/lib/pi-ai-accounts/server.mjs); the page carries it.
+    const page = await request(port, '/ai-accounts?embedded=1', { headers: { host: h127, cookie, 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'iframe' } });
+    const aiToken = page.text.match(/name="ai-accounts-token" content="([a-f0-9]{64})"/)?.[1];
+    assert.ok(aiToken, 'the AI 帳號 page carries its token');
+    const tok = { 'x-ai-accounts-token': aiToken };
     const same = origin => ({ origin, 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors' });
     const nav = { 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate' };
     // Same origin, 127.0.0.1.
     await check('127 /api/home same-origin', h127, '/api/home', same(o127), 200);
     await check('127 /api/home GET without Origin, same-origin', h127, '/api/home', { 'sec-fetch-site': 'same-origin' }, 200);
-    await check('127 /api/ai-accounts same-origin', h127, '/api/ai-accounts', same(o127), 'not403');
+    await check('127 /api/ai-accounts same-origin, with the page token', h127, '/api/ai-accounts', { ...same(o127), ...tok }, 200);
     await check('127 /api/omnigent same-origin', h127, '/api/omnigent', same(o127), 'not403');
     await check('127 / navigate', h127, '/', nav, 200);
     await check('127 /ai-accounts?embedded=1 same-origin (the Settings iframe)', h127, '/ai-accounts?embedded=1', { 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'iframe' }, 200);
@@ -168,7 +175,7 @@ if (!tree || !fs.existsSync(path.join(tree, 'bin/pi-web.js'))) {
     for (const scheme of ['https', 'http']) {
       const o = `${scheme}://${TSNET}`;
       await check(`ts.net /api/home same-origin (${scheme} Origin)`, TSNET, '/api/home', same(o), 200);
-      await check(`ts.net /api/ai-accounts same-origin (${scheme} Origin)`, TSNET, '/api/ai-accounts', same(o), 'not403');
+      await check(`ts.net /api/ai-accounts same-origin, with the page token (${scheme} Origin)`, TSNET, '/api/ai-accounts', { ...same(o), ...tok }, 200);
       await check(`ts.net /api/omnigent same-origin (${scheme} Origin)`, TSNET, '/api/omnigent', same(o), 'not403');
     }
     await check('ts.net / navigate', TSNET, '/', nav, 200);
@@ -183,6 +190,7 @@ if (!tree || !fs.existsSync(path.join(tree, 'bin/pi-web.js'))) {
     await check('127 same-site, GET without Origin', h127, '/api/home', { 'sec-fetch-site': 'same-site' }, 403);
     await check('ts.net same-site from another ts.net name', TSNET, '/api/home', { origin: 'https://other.tailnet-0000.ts.net', 'sec-fetch-site': 'same-site' }, 403);
     await check('127 cross-site', h127, '/api/home', { origin: 'https://example.invalid', 'sec-fetch-site': 'cross-site' }, 403);
+    await check('127 /api/ai-accounts same-site with the page token', h127, '/api/ai-accounts', { origin: `http://127.0.0.1:${port + 1}`, 'sec-fetch-site': 'same-site', ...tok }, 403);
     await check('127 empty Origin, same-origin', h127, '/api/home', { origin: '', 'sec-fetch-site': 'same-origin' }, 403);
     await check('127 Origin "null"', h127, '/api/home', { origin: 'null' }, 403);
     await check('127 foreign Origin without Fetch Metadata', h127, '/api/home', { origin: 'https://example.invalid' }, 403);
