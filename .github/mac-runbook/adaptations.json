@@ -1,0 +1,74 @@
+[
+ {
+  "block": 0,
+  "old": "W=/Users/<owner>/pi-agent-0229-test",
+  "new": "W=$HOME/pi-agent-0229-test",
+  "why": "runner user is \"runner\", not the owner; same layout under $HOME"
+ },
+ {
+  "block": 2,
+  "old": "TSN=<owner-mac>.<tailnet>.ts.net",
+  "new": "TSN=mymac.tailb7a69b.ts.net",
+  "why": "runbook says \"use the name serve status shows\"; the stub tailscale reports mymac.tailb7a69b.ts.net"
+ },
+ {
+  "block": 3,
+  "old": "curl -fL -o WoowPiAgent-0.2.28-macos-arm64-unsigned.pkg \\\n  https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.28/WoowPiAgent-0.2.28-macos-arm64-unsigned.pkg\nshasum -a 256 WoowPiAgent-0.2.28-macos-arm64-unsigned.pkg",
+  "new": "PKG=WoowPiAgent-0.2.28-macos-arm64-unsigned.pkg; PKGSHA=a0f1ef17f9816a7ee21da2325b59fac577d9d74a8661d82cd1aee0c1b96ab768\n[ \"$(uname -m)\" = x86_64 ] && { PKG=WoowPiAgent-0.2.28-macos-x64-unsigned.pkg; PKGSHA=078a30adb8240b14136154571c2476adcd69499d17f59a1be376e171b9d4129a; }\ncurl -fL -o $PKG \\\n  https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.28/$PKG\nshasum -a 256 $PKG | tee \"$W/evidence/01-pkg.sha256\"; echo \"expected $PKGSHA\" >> \"$W/evidence/01-pkg.sha256\"",
+  "why": "runbook says: on x86_64 use the x64 pkg and its sha256 (prose under 2-1); written as code so the Intel row runs it. sha256 also saved as evidence"
+ },
+ {
+  "block": 3,
+  "old": "xattr -l WoowPiAgent-0.2.28-macos-arm64-unsigned.pkg",
+  "new": "xattr -l $PKG",
+  "why": "same file name variable as above"
+ },
+ {
+  "block": 3,
+  "old": "open WoowPiAgent-0.2.28-macos-arm64-unsigned.pkg",
+  "new": "sudo /usr/sbin/installer -pkg $PKG -target / > \"$W/evidence/01-installer.txt\" 2>&1; echo \"installer exit $?\" >> \"$W/evidence/01-installer.txt\"; cat \"$W/evidence/01-installer.txt\"",
+  "why": "no person at a runner: the GUI Installer + admin password step is replaced by sudo installer (task allows sudo on the runner; the real Mac keeps open + owner types the password)"
+ },
+ {
+  "block": 9,
+  "old": "\"another program listens on <owner-tailnet-ip>:30141\"",
+  "new": "\"another program listens on $TSIP:30141\"",
+  "why": "<owner-tailnet-ip> is the owner Mac's tailnet IP; the runner stand-in is $TSIP (127.0.0.2)"
+ },
+ {
+  "block": 10,
+  "old": "screencapture -x evidence/T6a-screen.png   # 先手動點開選單列的 π，再跑這行（或用 -T 3 延遲 3 秒）",
+  "new": "screencapture -x evidence/T6a-screen.png || echo \"screencapture failed (no screen-recording permission on the runner)\"   # nobody clicks the π menu on a runner: info only",
+  "why": "no person to open the menu; screenshot is info only"
+ },
+ {
+  "block": 11,
+  "old": "\"(http://<owner-tailnet-ip>:30141) gets Pi Web through it WITHOUT a password. turn that serve off: tailscale serve reset\"",
+  "new": "\"(http://$TSIP:30141) gets Pi Web through it WITHOUT a password. turn that serve off: tailscale serve reset\"",
+  "why": "<owner-tailnet-ip> -> $TSIP (stand-in tailnet IP)"
+ },
+ {
+  "block": "-",
+  "old": "(section 1 run before 2-1)",
+  "new": "snapshot saved as 00-snapshot-before-2-1.txt, then section 1 run again",
+  "why": "runbook: \"裝完重跑第 1 節\"; the first snapshot is kept"
+ },
+ {
+  "block": "-",
+  "old": "\"stop here if the snapshot differs\"",
+  "new": "not stopped on the runner",
+  "why": "a fresh runner has no kit before 2-1; the judge reads the after-2-1 snapshot"
+ },
+ {
+  "block": "T6b",
+  "old": "(prose only)",
+  "new": "pgrep + screencapture, info only",
+  "why": "no person to click"
+ },
+ {
+  "block": "env",
+  "old": "real tailscale + serve",
+  "new": "stub CLI at /Applications/Tailscale.app/Contents/MacOS/Tailscale; root TLS holder on 127.0.0.2:30141 forwarding to 127.0.0.1:30141 with the original Host and X-Forwarded-*; /etc/hosts maps the ts.net name to 127.0.0.2; a throwaway CA trusted in the System keychain",
+  "why": "stands in for tailscale serve (SNI picks the target, Host passed through) on a runner"
+ }
+]

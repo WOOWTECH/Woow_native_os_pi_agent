@@ -1,0 +1,104 @@
+# Rehearsal of the owner-Mac runbook for PR #50 (b76ad78) on GitHub macOS runners (DRAFT, evidence only, not for merge).
+#
+# The runbook's own zsh blocks (.github/mac-runbook/rehearse.zsh, generated from the runbook; every change is listed in
+# adaptations.json) run as the runner user:
+#   route B: the published v0.2.28 unsigned pkg (sudo installer stands in for the owner typing the admin password),
+#   then the 3 runtime files of b76ad78 from raw.githubusercontent.com checked against the listed sha256,
+#   then T1 / T2 / T3 / T4 / T5 (+ T6a/T6b screenshots, info only), the settings put back (T9) and the rollback to v0.2.28.
+# Tailscale is replaced by stand-ins (setup-fakes.sh): a stub CLI at the Tailscale app's path (the only place a launchd
+# start looks), a root TLS listener on 127.0.0.2:30141 that forwards to 127.0.0.1:30141 like `tailscale serve` (SNI picks
+# the target, Host passed through, X-Forwarded-Proto https), /etc/hosts for the ts.net name and a throwaway CA.
+# judge.py applies the runbook's PASS conditions per step. The test password lives only in a 0600 file and is never printed.
+name: mac runbook rehearsal (draft, evidence only)
+on:
+  pull_request:
+    paths:
+      - .github/workflows/mac-runbook-rehearsal.yml
+      - .github/mac-runbook/**
+permissions:
+  contents: read
+jobs:
+  rehearse:
+    name: macOS 15 / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    env:
+      W: /Users/runner/pi-agent-0229-test
+      OUT: ${{ github.workspace }}/out
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Runner facts
+        run: |
+          mkdir -p "$OUT"
+          { sw_vers; uname -m; id; echo "console user: $(stat -f%Su /dev/console)"; echo "HOME=$HOME"; command -v zsh curl node openssl
+            /usr/bin/curl --version | head -1; echo "tailscale on PATH: $(command -v tailscale || echo none)"
+            [ "$HOME/pi-agent-0229-test" = "$W" ] && echo "W matches \$HOME" || { echo "HOME is not /Users/runner"; exit 1; }
+            ls -d "$HOME/.local/share/pi-agent" 2>/dev/null && echo "a kit is already installed (unexpected)" || echo "no kit installed (fresh runner)"
+            zsh -n .github/mac-runbook/rehearse.zsh && echo "rehearse.zsh: zsh syntax ok"; } 2>&1 | tee "$OUT/runner-facts.txt"
+      - name: Tailscale stand-ins (stub CLI, 127.0.0.2 holder, ts.net name, throwaway CA)
+        run: |
+          sudo /bin/bash .github/mac-runbook/setup-fakes.sh "$OUT" "$USER" "$(command -v node)"
+          TSN=mymac.tailb7a69b.ts.net
+          rc=0; code=$(/usr/bin/curl -s -o /dev/null -m 8 -w '%{http_code}' "https://$TSN:30141/") || rc=$?
+          echo "curl https://$TSN:30141/ before Pi Web exists -> http $code, curl exit $rc (want 502: TLS trusted, nothing behind)" | tee -a "$OUT/fakes-setup.txt"
+          if [ "$rc" = 60 ] || [ "$rc" = 35 ]; then
+            cat /etc/ssl/cert.pem "$OUT/standin-ca.pem" > "$RUNNER_TEMP/ca-bundle.pem"
+            echo "CURL_CA_BUNDLE=$RUNNER_TEMP/ca-bundle.pem" >> "$GITHUB_ENV"
+            rc=0; code=$(CURL_CA_BUNDLE="$RUNNER_TEMP/ca-bundle.pem" /usr/bin/curl -s -o /dev/null -m 8 -w '%{http_code}' "https://$TSN:30141/") || rc=$?
+            echo "ADAPT: System keychain trust not used by /usr/bin/curl; CURL_CA_BUNDLE=system roots + stand-in CA -> http $code, exit $rc" | tee -a "$OUT/fakes-setup.txt"
+          fi
+          [ "$code" = 502 ] || { echo "stand-in serve not reachable over trusted TLS"; exit 1; }
+          echo "no SNI (IP URL) -> $(/usr/bin/curl -s -o /dev/null -m 8 -w '%{http_code}' https://127.0.0.2:30141/ || true) (want 000, like tailscale)" | tee -a "$OUT/fakes-setup.txt"
+      - name: Runbook (as written, with the listed adaptations)
+        id: runbook
+        timeout-minutes: 60
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          zsh .github/mac-runbook/rehearse.zsh 2>&1 | tee "$OUT/runbook-console.log"
+      - name: Judge (the runbook's PASS conditions, per step)
+        id: judge
+        continue-on-error: true
+        run: python3 .github/mac-runbook/judge.py "$W" "$OUT/runbook-console.log" "$OUT/results"
+      - name: Collect evidence (24-hex values redacted; the pkg is not kept)
+        if: always()
+        run: |
+          mkdir -p "$OUT/evidence" "$OUT/logs"
+          [ -d "$W/evidence" ] && cp -R "$W/evidence/." "$OUT/evidence/" || true
+          for f in "$HOME/.local/share/pi-agent/logs/"*.log; do [ -f "$f" ] && cp "$f" "$OUT/logs/" || true; done
+          sudo cp /var/log/woow-pi-agent-install.log "$OUT/logs/" 2>/dev/null || true
+          cp /private/tmp/ts-stub-calls.log /private/tmp/holder.log /private/tmp/holder.out "$OUT/logs/" 2>/dev/null || true
+          sudo chown -R "$USER" "$OUT"
+          ls -la "$W" > "$OUT/w-listing.txt" 2>&1 || true
+          [ ! -e "$W/rpw" ] || echo "WARNING: rpw still exists (runbook did not reach the end)" >> "$OUT/w-listing.txt"
+          rm -f "$W/rpw"
+          find "$OUT" -type f \( -name '*.txt' -o -name '*.log' -o -name '*.json' -o -name '*.md' -o -name '*.sha256' \) -print0 | xargs -0 sed -i '' -E 's/(^|[^0-9a-f])[0-9a-f]{24}([^0-9a-f]|$)/\1<redacted-24hex>\2/g'
+          { echo "runbook step: ${{ steps.runbook.outcome }}"; echo "judge: ${{ steps.judge.outcome }}"; } > "$OUT/outcomes.txt"
+          [ -f "$OUT/results.md" ] && cat "$OUT/results.md" >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-runbook-rehearsal-${{ matrix.arch }}
+          path: ${{ github.workspace }}/out
+          retention-days: 14
+      - name: Stand-ins off
+        if: always()
+        run: |
+          [ -f /private/tmp/holder.pid ] && sudo kill "$(cat /private/tmp/holder.pid)" 2>/dev/null || true
+          sudo /sbin/ifconfig lo0 -alias 127.0.0.2 2>/dev/null || true
+      - name: Verdict
+        if: always()
+        run: |
+          cat "$OUT/outcomes.txt" 2>/dev/null || true
+          [ "${{ steps.runbook.outcome }}" = success ] && [ "${{ steps.judge.outcome }}" = success ]
