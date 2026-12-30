@@ -48,6 +48,7 @@ jobs:
       - name: Tailscale stand-ins (stub CLI, 127.0.0.2 holder, ts.net name, throwaway CA)
         run: |
           sudo /bin/bash .github/mac-runbook/setup-fakes.sh "$OUT" "$USER" "$(command -v node)"
+          sudo chown -R "$USER" "$OUT"
           TSN=mymac.tailb7a69b.ts.net
           rc=0; code=$(/usr/bin/curl -s -o /dev/null -m 8 -w '%{http_code}' "https://$TSN:30141/") || rc=$?
           echo "curl https://$TSN:30141/ before Pi Web exists -> http $code, curl exit $rc (want 502: TLS trusted, nothing behind)" | tee -a "$OUT/fakes-setup.txt"
