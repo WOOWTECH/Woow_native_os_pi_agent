@@ -291,10 +291,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent",
-      "bytes": 41282,
+      "bytes": 43569,
       "mode": 493,
-      "sha256": "3cd432f53a30dd38bb056077f11e7d0bf88d3d01975f2231e8ea3ec92341b7d0",
-      "gitBlob": "985a2cd68339b140d1de1985175eba43ede55104"
+      "sha256": "91419b4d736c5427c5b5baa4162750bef92d12d6f7b846c72e146e4c2e695bc8",
+      "gitBlob": "84b195d29bf87537fc76cc6e559f0d6c7c54394d"
     },
     {
       "path": "rootfs/bin/pi-agent-adopt-logins",
@@ -375,10 +375,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent-settings.sh",
-      "bytes": 19395,
+      "bytes": 23278,
       "mode": 420,
-      "sha256": "748f896ed689bef9aa26365b22139f74b7be4cce1648e51aa70e0e5ba51bfc1a",
-      "gitBlob": "a3ede59702e0bbb8ef39be8f84ad62ba7a715443"
+      "sha256": "67ed89de92422abce86699986889471732f3a7e370ca4bf1f38eacbbe5e2c2af",
+      "gitBlob": "6af2cb810c810025e2ca0cbceccace8deb44540e"
     },
     {
       "path": "rootfs/bin/pi-agent-share-state.mjs",
@@ -424,10 +424,10 @@
     },
     {
       "path": "rootfs/bin/pi-web-start.sh",
-      "bytes": 19291,
+      "bytes": 22470,
       "mode": 493,
-      "sha256": "41936c2b2a4301a5f0d4c0f44f85bfcf3f9975e58397f077c5bc139a67d3fd67",
-      "gitBlob": "153a3e89f94715f74adac07bd6ea6fc3955754c4"
+      "sha256": "b5fc0d2960fffe3b265165220ef2acf3f0357eeb21355b46f671f679020f5d3a",
+      "gitBlob": "0825687cc76c401a782d79bb2d2fcf173dc220a8"
     },
     {
       "path": "rootfs/lib/pi-ai-accounts/disabled.mjs",
