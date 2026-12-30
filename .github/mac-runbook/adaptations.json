@@ -30,19 +30,19 @@
   "why": "no person at a runner: the GUI Installer + admin password step is replaced by sudo installer (task allows sudo on the runner; the real Mac keeps open + owner types the password)"
  },
  {
-  "block": 9,
+  "block": 10,
   "old": "\"another program listens on <owner-tailnet-ip>:30141\"",
   "new": "\"another program listens on $TSIP:30141\"",
   "why": "<owner-tailnet-ip> is the owner Mac's tailnet IP; the runner stand-in is $TSIP (127.0.0.2)"
  },
  {
-  "block": 10,
+  "block": 11,
   "old": "screencapture -x evidence/T6a-screen.png   # 先手動點開選單列的 π，再跑這行（或用 -T 3 延遲 3 秒）",
   "new": "screencapture -x evidence/T6a-screen.png || echo \"screencapture failed (no screen-recording permission on the runner)\"   # nobody clicks the π menu on a runner: info only",
   "why": "no person to open the menu; screenshot is info only"
  },
  {
-  "block": 11,
+  "block": 12,
   "old": "\"(http://<owner-tailnet-ip>:30141) gets Pi Web through it WITHOUT a password. turn that serve off: tailscale serve reset\"",
   "new": "\"(http://$TSIP:30141) gets Pi Web through it WITHOUT a password. turn that serve off: tailscale serve reset\"",
   "why": "<owner-tailnet-ip> -> $TSIP (stand-in tailnet IP)"
