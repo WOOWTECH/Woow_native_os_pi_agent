@@ -1,5 +1,40 @@
 # Testing / QA
 
+## 0.2.30: Pi Web 0.26.1 with the kit's combined adapter
+
+The source changes of this release (the pins, the kit's adapter, `install.sh`, `scripts/build-piweb-artifact.sh`, the
+tests on the real 0.26.1 build) were made and run in CI on draft pull request 51 before the release was decided; the
+commit that makes it 0.2.30 changes `VERSION`, a comment in `rootfs/bin/pi-web-start.sh`, the documents and the pin
+chain only. The CI runs of the final head are recorded in the pull request.
+
+CI on the draft head `d0f337e` (stacked on 0.2.29, pull request 49): 13 checks pass and 2 fail on purpose because the
+source is a draft (`owned-ubuntu-acceptance`: `HOLD: prepare: DRAFT_AUTHORITY_NOT_REVIEWED`; `deployment-ci` /
+`recovery-and-plugin`: the authority test of the review page). On the real 0.26.1 build (job `ai-accounts`): the build
+step 20 pass / 0 fail; `tests/piweb-same-origin-live.mjs` (same-origin over `127.0.0.1` and the ts.net Host 200;
+same-site, cross-site, empty and `null` Origin 403; the published preview-mode id 401); `tests/pi-web-preview-live.mjs`
+31 passed / 0 failed (E1: launcher pid, Next child `next-server (v16.5.1)`, `bin/pi-web.js` spawns only
+`bin/next-server.js`; E2, Next without the launcher, 200); AI 帳號 48 pass / 0 fail. macOS full installer, menu bar app
+and AI accounts on arm64 and x64; Ubuntu tray on 22.04 and 24.04 and the GNOME live job (80 checks, 0 failed); the
+Windows tray build (two builds, one SHA-256) and WSL2; the upgrade rehearsal (A 34/0, B 21/0).
+
+On one Linux x64 host (a container on a shared machine: Node 22, a temporary `TMPDIR` without the setgid bit), every
+suite alone under a memory, time, process and file-size guard (6 GiB, 50 minutes, 384 processes, 300 MiB per file), on
+this commit:
+
+| What | Result |
+|---|---|
+| `python3 -B tests/test_owned_ci_authority.py` | 80 run: 1 fail on purpose (`test_the_review_page_is_about_the_release_that_version_names`: the review page has no owner acceptance for 0.2.30) and 1 error from the guard (`test_artifact_512_mib_cap_rejects_sparse_oversize_before_read`, `EFBIG` under the 300 MiB file limit), as for 0.2.27 |
+| `python3 -B tests/test_owned_native_acceptance.py` | 46 OK (a first run had 4 `CUSTODY_READ_BOUND` holds while the shared machine's `/proc/net/tcp` was large; the next two runs and the run of `d0f337e` were 46 OK) |
+| `node --test tests/artifact-manifest.test.mjs` · `python3 -B tests/test_ubuntu_tray.py` · `tests/pi-web-start-rotation.sh` · `tests/cli-wrappers.sh` | 43 pass · 36 OK · 99 passed · 47 passed |
+
+**The owned-acceptance pin chain.** Refreshed with the integrator's tools and never by hand: `regen.py installer
+--write` (moves `INSTALLER` and `SOURCE_LOCK_SHA`), then `regen.py chain --write` with the classification left at
+`DRAFT_SOURCE_ONLY`, then check mode. 74 installer rows; from 0.2.29 the row of
+`rootfs/pi-web/combined-0.26.1.adapter.patch` is added and the rows of `VERSION`, `install.sh`, `lib/pins.sh` and
+`rootfs/bin/pi-web-start.sh` move. 38 component rows. Check mode finds nothing to change.
+
+Not run here: a Mac, WSL2, a real upgrade from 0.2.29, a running Pi Web of this kit with a new conversation.
+
 ## 0.2.28: the macOS menu bar app, the Windows tray and the Ubuntu tray (the combined candidate)
 
 The two parts were built and reviewed in their own pull requests (42 and 43); their records follow unchanged. The

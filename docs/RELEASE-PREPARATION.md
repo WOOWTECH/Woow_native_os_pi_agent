@@ -1,5 +1,76 @@
 # Native release preparation
 
+## 0.2.30
+
+Changes from 0.2.29 (pull request 49, not released when this was written; this release is stacked on it and ships after
+it): **Pi Web moves from 0.25.0 (`167d493f`) to 0.26.1** (`5e5d582f`, the commit of the annotated tag `v0.26.1`, whose
+tag object is `090f3018`; Next 16.5.1, Pi SDK 1.12.0, semver 7.8.6 and parse5 8.1.1 now upstream's own). AI agents wrote
+it and AI agents checked it; no person has read it. The plugins (Omnigent `0.3.51-antigravity.0`, Agent Connect
+`0.1.34-antigravity.0`), the AI 帳號 patch (`d798b730...`), the shared runtime, the desktop controls and apps, Omnigent
+0.23.0 and Node 22.23.4 (Pi Web 0.26.1 needs >= 22.19.0) are those of 0.2.29.
+
+- **The combined adapter made again on Pi Web 0.26.1**, carried by the kit: `rootfs/pi-web/combined-0.26.1.adapter.patch`
+  (`lib/pins.sh` `PIN_PIWEB_ADAPTER_PATCH`, `PIN_PIWEB_ADAPTER_SHA256 = c0df30dd...`). The plugin's own copy is made for
+  0.25.0 and five of its files no longer apply. The fetch stage still checks the plugin's copy against
+  `PIN_OMNIGENT_UI_SHA256` (`56e35da1...`), so the vendored plugin stays the pinned one, but the `piweb` stage applies
+  the kit's copy, and `scripts/build-piweb-artifact.sh` and `lib/artifact-manifest.mjs` bind the prebuilt artifact's
+  receipt to it. Of the adapter's 55 files only these differ from the plugin's copy:
+  - `lib/request-security.ts`: upstream's #2328 refusal is kept as it is (with `Sec-Fetch-Site` sent, only
+    `same-origin` and `none` pass, so an API read from another origin of the same site is refused); the kit's own check
+    follows it and refuses an `Origin` header that is present but empty or malformed.
+  - `components/AppShell.tsx`, `app/settings.css`: the same hunks at the anchors where they now sit.
+  - `package.json`, `package-lock.json`: the adapter's overrides stay (`semver@6` 6.3.2, dompurify 3.5.1, ws 8.23.1,
+    es-toolkit 1.53.1, hast-util-raw 9.2.2, hast-util-from-html 2.1.0) with their lock entries; CI's `npm ci` checks the
+    lock.
+  - The AI 帳號 patch applies on top unchanged (`PIN_AI_ACCOUNTS_PATCH_SHA256` is the same).
+- **Kept until the Omnigent plugin carries the 0.26.1 adapter** (planned as `0.3.52`): `PIN_PIWEB_ADAPTER_PATCH` and the
+  plugin pins stay as they are in this release. When a plugin release carries the adapter, the plugin is vendored again
+  and `PIN_PIWEB_ADAPTER_PATCH` is removed; `tests/macos-installer.mjs` then goes back to the strict check that the
+  plugin's adapter base is the pinned Pi Web (today, with the kit's adapter, it checks the kit's adapter sha256 and
+  records the plugin's base in the receipt as `sdkGraph.pluginCombinedAdapterBase`).
+- **Preview mode (upstream #2381)**: Pi Web 0.26.1 no longer rotates the preview-mode secrets itself
+  (`bin/rotate-preview-secrets.js` is gone); `bin/pi-web.js` starts Next through `bin/next-server.js`, which drops the
+  `x-prerender-revalidate` header. The kit still starts Pi Web as `pi-web-start.sh` -> `node bin/pi-web.js`, and
+  `pi-web-rotate-preview.mjs` keeps rotating both files at every start as a second guard
+  ([OPERATIONS-GOTCHAS.md](OPERATIONS-GOTCHAS.md) §23). `install.sh` still requires `server/preview-props.json` in a
+  prebuilt tree (the start script refuses to start without it).
+- **Tests on the real 0.26.1 build** (job `ai-accounts` of `deployment-ci.yml`): `tests/piweb-same-origin-live.mjs`
+  (new): remote access on with a password and `tailscale serve` simulated as for 0.2.29; the kit's own API
+  (`/api/home`, `/api/ai-accounts`, `/api/omnigent`), the login, `/` and `/ai-accounts?embedded=1` pass same-origin from
+  `127.0.0.1` and from the ts.net Host; same-site requests (another port, another ts.net name), cross-site requests, an
+  empty Origin, `Origin: null` and a foreign Origin without Fetch Metadata get 403; the published (build-time)
+  preview-mode id, the id in the files and a random id get 401. `tests/pi-web-preview-live.mjs` now expects the id in
+  the files to be refused through the launcher (on 0.25.0 it expected 200), checks on Linux that `bin/pi-web.js` started
+  Next through `bin/next-server.js` (E1), and starts Next without the launcher as the positive control, which accepts
+  that id (E2). The Mac jobs build 0.26.1 the same way.
+- **User-visible upstream changes** (0.26.0 and 0.26.1): pasting a file attaches it, quoting text selected in the
+  Markdown preview, a table of contents in the Markdown preview, the progress of running subagents, syntax colours in
+  the file cards, Page Up / Page Down from the input, input-method renames in the file list, and **the terminal follows
+  the app theme by default** (light with a light theme; its theme button brings dark back). Upstream's "Phone Access
+  from Anywhere" is part of its desktop apps and not of this installation.
+- **Installer inputs**: 74 (73 of 0.2.29 and `rootfs/pi-web/combined-0.26.1.adapter.patch`); the rows of `VERSION`,
+  `install.sh`, `lib/pins.sh` and `rootfs/bin/pi-web-start.sh` (a comment) move.
+- **Upgrade from 0.2.29**: `./install.sh` from the 0.2.30 checkout with the 0.2.30 Pi Web artifact replaces the Pi Web
+  tree; restart Pi Web once from a terminal on that machine (`pi-agent restart`), which ends the conversations that are
+  running. Keep a copy of `data/settings.json` and `data/models-store.json` first, as for 0.2.25 (whether Pi SDK 1.12
+  rewrites them was not checked). **Way back**: reinstall from the v0.2.29 tag with its own `piweb-0.25.0-*` artifact
+  and restart Pi Web; nothing else of the install changes in 0.2.30. If Pi Web 0.25.0 then does not read the settings
+  or saved models, stop Pi Web, put the two copies back one at a time and start it again (as in §30 of
+  OPERATIONS-GOTCHAS.md, without putting back the whole `data/` folder).
+
+### Before tagging 0.2.30
+
+- 0.2.29 (pull request 49) is merged and released first; this branch is then brought onto `main` without changing its
+  tree beyond 0.2.29's own merge.
+- The repository owner's acceptance sentence for 0.2.30 must be in [the review record](OWNED-DRAFT-AUTHORITY-REVIEW.md),
+  with the classification `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and the review files frozen again, after a
+  non-author review of the final head. Keep the existing review and CI requirements. The tag must have the same tree as
+  the reviewed and tested pull request head.
+- The release workflow builds the three Pi Web artifacts for 0.2.30 (`piweb-0.26.1-*`, receipts naming 0.2.30 and the
+  kit's adapter `c0df30dd...`).
+- A person opens Pi Web 0.26.1 once on a real Mac (the pkg or `./install.sh`), starts a new conversation and opens
+  Settings › Omnigent, Agent Connect and AI 帳號, or the release notes say that this was not done.
+
 ## 0.2.28
 
 Changes from 0.2.27: the desktop apps of the plan for upstream Pi Web's desktop features, all controls of the kit's own

@@ -6,8 +6,8 @@
       "path": "VERSION",
       "bytes": 7,
       "mode": 420,
-      "sha256": "636418acc9d222c5da1706a876f2052fcc1f1f8599fb131cbeb514344a0dbe93",
-      "gitBlob": "8bc53d5207ddd7fa5b770f1902612e5e8bd52694"
+      "sha256": "73cc63374713b2629e5fba455fb0f85716119888dc8ba0477b111d8f65d70658",
+      "gitBlob": "f2ba2e8fa8c1747c46e9036cd49d89360afb77ed"
     },
     {
       "path": "candidate-packages/manifest.json",
@@ -67,10 +67,10 @@
     },
     {
       "path": "lib/pins.sh",
-      "bytes": 9633,
+      "bytes": 9607,
       "mode": 420,
-      "sha256": "e4e53f94e04c5b120284d5ba275fd40e5f915e60533acfcb5e99086a06304577",
-      "gitBlob": "ce15dd0aa6b500dbd8fbd06f72c999e006ead645"
+      "sha256": "b30cc2b109e843e1ef84a287f21bdb1703c5fc81902cad2603ab0d5cbc52fd82",
+      "gitBlob": "413bfdb39c756f130fb1321d57e2f89add871405"
     },
     {
       "path": "lib/shared-helpers.mjs",
@@ -424,10 +424,10 @@
     },
     {
       "path": "rootfs/bin/pi-web-start.sh",
-      "bytes": 22470,
+      "bytes": 22463,
       "mode": 493,
-      "sha256": "b5fc0d2960fffe3b265165220ef2acf3f0357eeb21355b46f671f679020f5d3a",
-      "gitBlob": "0825687cc76c401a782d79bb2d2fcf173dc220a8"
+      "sha256": "92b3f6b849fa89646b71b7466217ea35117770dad4315a4aabb62ebf6db56043",
+      "gitBlob": "b5b52ed2496281a749a0e786599a1fdfd14fabed"
     },
     {
       "path": "rootfs/lib/pi-ai-accounts/disabled.mjs",

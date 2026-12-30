@@ -12,8 +12,8 @@ PIN_NODE_SHA256_linux_arm64=6287aa46b6c375d816e63ae66d024fbbfd70404825aabdfdf898
 PIN_NODE_SHA256_linux_x64=1805bcd35e6815559bd2eb97db438d3fdb0eb3a5e6a977b7c1badca76337e9ce
 
 # Pi Web 0.26.1 needs Node >= 22.19.0 (its package.json engines and bin/node-version.js); the Node above meets it.
-# PREP ONLY (draft branch prep/piweb-0261): the owner has not decided to move to 0.26.1. The ref is the commit of the
-# annotated tag v0.26.1 (the tag object itself is 090f3018...; pins name commits).
+# Native 0.2.30 moves Pi Web from 0.25.0 (167d493f) to 0.26.1. The ref is the commit of the annotated tag v0.26.1 (the
+# tag object itself is 090f3018...; pins name commits).
 PIN_PI_WEB_VERSION=0.26.1
 PIN_PI_WEB_REF=5e5d582f24409adcbe4f81cdb22e485f3bc66696
 PIN_PI_WEB_REPO=https://github.com/agegr/pi-web.git
