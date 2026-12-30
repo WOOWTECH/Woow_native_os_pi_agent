@@ -625,6 +625,7 @@ EOF
   [ -z "$bad" ] || { printf '%s' "$bad"; return 1; }
 }
 dstep() { PI_AGENT_HOME="$pah" "$PY" -I -B "$STEP" "$@" 2>&1; }
+# The pipelines below end in grep >/dev/null, not grep -q: under pipefail an early-exiting grep -q can SIGPIPE the grep before it (same as code_of further down).
 before="$(snap "$sp")"
 out="$(dstep --tool-dir "$tool" --check)"; rc=$?
 n="$(printf '%s\n' "$out" | grep -c 'needs the patch')"
@@ -632,14 +633,14 @@ case "$out" in *"omnigent-model-options-patch] "*"needs the patch"*"omnigent-agy
 case "$out" in *"has no --check"*) no "a patch is said to have no --check, but every row has it" "$out";; *) ok "... and no patch is left out of --check mode";; esac
 out="$(dstep --tool-dir "$tool")"; rc=$?
 bad=""; for p in omnigent-model-options-patch omnigent-agy-onboarding-patch omnigent-agy-model-switch-patch omnigent-agy-rpc-port-patch omnigent-agy-instructions-patch; do
-  printf '%s\n' "$out" | grep "^\[$p\] " | grep -v 'already patched' | grep -q 'patched' || bad="$bad $p"; done
+  printf '%s\n' "$out" | grep "^\[$p\] " | grep -v 'already patched' | grep 'patched' >/dev/null || bad="$bad $p"; done
 first="$(printf '%s\n' "$out" | grep -n '^\[omnigent-model-options-patch\] ' | head -1 | cut -d: -f1)"; last="$(printf '%s\n' "$out" | grep -n '^\[omnigent-agy-instructions-patch\] ' | tail -1 | cut -d: -f1)"
 [ "$rc" = 0 ] && [ -z "$bad" ] && [ -n "$first" ] && [ "$first" -lt "$last" ] && ok "the real run, in the table's order: all five patch the tree (the model-options patch has a recipe for 0.23.0 too)" || no "the real run" "rc=$rc not patched:$bad
 $out"
 bad="$(is_final "$sp")"; [ -z "$bad" ] && ok "... and every one of the eleven files is the pinned final bytes (bridge.py has the changes of three patches, app.py those of two)" || no "the real run: bytes" "$bad"
 snapshot="$(snap "$sp")"; out="$(dstep --tool-dir "$tool" --strict)"; rc=$?
 bad=""; for p in omnigent-model-options-patch omnigent-agy-onboarding-patch omnigent-agy-model-switch-patch omnigent-agy-rpc-port-patch omnigent-agy-instructions-patch; do
-  printf '%s\n' "$out" | grep -q "^\[$p\] .*already patched" || bad="$bad $p"; done
+  printf '%s\n' "$out" | grep "^\[$p\] .*already patched" >/dev/null || bad="$bad $p"; done
 [ "$rc" = 0 ] && [ -z "$bad" ] && [ "$(snap "$sp")" = "$snapshot" ] && ok "a second run with --strict: all five say already patched, nothing changes, exit 0 (no patch reports a file it does not know)" || no "the second run" "rc=$rc not 'already patched':$bad $out"
 # a host runs while the three host_loaded patches have not been written yet
 d2="$WORK/d2"; pah="$d2/pah"; tool="$pah/data/omnigent-plugin/uv/tools/omnigent"; mktree "$tool"; sp="$tool/lib/python3.12/site-packages"
@@ -681,32 +682,32 @@ CRED016="$(sha256_file "$FIX/../omnigent-0.16.0-pi_native-credentials.py")"; BRI
 out="$(dstep --tool-dir "$tool" --check)"; rc=$?
 case "$out" in *"omnigent-agy-onboarding-patch] "*"needs the patch"*) n=ok;; *) n="";; esac
 bad=""; for p in omnigent-agy-model-switch-patch omnigent-agy-rpc-port-patch omnigent-agy-instructions-patch; do
-  printf '%s\n' "$out" | grep "^\[$p\] " | grep -q 'SKIPPING' || bad="$bad $p"; done
+  printf '%s\n' "$out" | grep "^\[$p\] " | grep 'SKIPPING' >/dev/null || bad="$bad $p"; done
 [ "$rc" = 0 ] && [ -n "$n" ] && [ -z "$bad" ] && [ "$(sha256_file "$sp/omnigent/harnesses/pi_native/credentials.py")" = "$CRED016" ] \
   && ok "0.16.0, --check: the first-run patch needs the patch, the three patches of 0.23.0 say SKIPPING, nothing is written, exit 0" || no "--check on 0.16.0" "rc=$rc not SKIPPING:$bad $out"
 out="$(dstep --tool-dir "$tool")"; rc=$?
-printf '%s\n' "$out" | grep "^\[omnigent-model-options-patch\] " | grep -v 'already patched' | grep -q 'patched' && m1=ok || m1=""
-printf '%s\n' "$out" | grep "^\[omnigent-agy-onboarding-patch\] " | grep -v 'already patched' | grep -q 'patched' && m2=ok || m2=""
+printf '%s\n' "$out" | grep "^\[omnigent-model-options-patch\] " | grep -v 'already patched' | grep 'patched' >/dev/null && m1=ok || m1=""
+printf '%s\n' "$out" | grep "^\[omnigent-agy-onboarding-patch\] " | grep -v 'already patched' | grep 'patched' >/dev/null && m2=ok || m2=""
 bad=""; for p in omnigent-agy-model-switch-patch omnigent-agy-rpc-port-patch omnigent-agy-instructions-patch; do
-  printf '%s\n' "$out" | grep "^\[$p\] " | grep -q 'SKIPPING' || bad="$bad $p"; done
+  printf '%s\n' "$out" | grep "^\[$p\] " | grep 'SKIPPING' >/dev/null || bad="$bad $p"; done
 [ "$rc" = 0 ] && [ -n "$m1" ] && [ -n "$m2" ] && [ -z "$bad" ] && ok "0.16.0, the real run: the Pi picker and the first-run patch are applied, the other three say SKIPPING, exit 0" || no "the real run on 0.16.0" "rc=$rc model-options=$m1 onboarding=$m2 not SKIPPING:$bad $out"
 [ "$(sha256_file "$sp/omnigent/harnesses/pi_native/credentials.py.orig")" = "$CRED016" ] && [ "$(sha256_file "$sp/omnigent/$ANT/bridge.py.orig")" = "$BRIDGE016" ] \
   && [ "$(sha256_file "$sp/omnigent/harnesses/pi_native/credentials.py")" != "$CRED016" ] && [ "$(sha256_file "$sp/omnigent/$ANT/bridge.py")" != "$BRIDGE016" ] \
   && [ -z "$(find "$sp" -type f ! -name credentials.py ! -name 'credentials.py.orig' ! -name bridge.py ! -name 'bridge.py.orig' ! -path '*dist-info*' | head -1)" ] \
   && ok "... both files changed with a pristine .orig each, and nothing else was created (no models.py, no file of the 0.23.0 patches)" || no "the files after the real run on 0.16.0" "$(find "$sp" -type f | sort | tr '\n' ' ')"
 snapshot="$(snap "$sp")"; out="$(dstep --tool-dir "$tool")"; rc=$?
-bad=""; for p in omnigent-model-options-patch omnigent-agy-onboarding-patch; do printf '%s\n' "$out" | grep -q "^\[$p\] .*already patched" || bad="$bad $p"; done
-for p in omnigent-agy-model-switch-patch omnigent-agy-rpc-port-patch omnigent-agy-instructions-patch; do printf '%s\n' "$out" | grep "^\[$p\] " | grep -q 'SKIPPING' || bad="$bad $p"; done
+bad=""; for p in omnigent-model-options-patch omnigent-agy-onboarding-patch; do printf '%s\n' "$out" | grep "^\[$p\] .*already patched" >/dev/null || bad="$bad $p"; done
+for p in omnigent-agy-model-switch-patch omnigent-agy-rpc-port-patch omnigent-agy-instructions-patch; do printf '%s\n' "$out" | grep "^\[$p\] " | grep 'SKIPPING' >/dev/null || bad="$bad $p"; done
 [ "$rc" = 0 ] && [ -z "$bad" ] && [ "$(snap "$sp")" = "$snapshot" ] && ok "a second run on 0.16.0: 'already patched' twice, SKIPPING three times, nothing changes, exit 0" || no "the second run on 0.16.0" "rc=$rc $bad $out"
 # the old host runs (a Mac, or a host the service did not take down): the same, and not a word about deferring
 d4="$WORK/d4"; pah="$d4/pah"; tool="$pah/data/omnigent-plugin/uv/tools/omnigent"; mktree016 "$tool"; sp="$tool/lib/python3.12/site-packages"
 if start_host "$tool"; then
   host="$LASTHOST"
   out="$(dstep --tool-dir "$tool")"; rc=$?
-  printf '%s\n' "$out" | grep "^\[omnigent-model-options-patch\] " | grep -v 'already patched' | grep -q 'patched' && m1=ok || m1=""
-  printf '%s\n' "$out" | grep "^\[omnigent-agy-onboarding-patch\] " | grep -v 'already patched' | grep -q 'patched' && m2=ok || m2=""
+  printf '%s\n' "$out" | grep "^\[omnigent-model-options-patch\] " | grep -v 'already patched' | grep 'patched' >/dev/null && m1=ok || m1=""
+  printf '%s\n' "$out" | grep "^\[omnigent-agy-onboarding-patch\] " | grep -v 'already patched' | grep 'patched' >/dev/null && m2=ok || m2=""
   bad=""; for p in omnigent-agy-model-switch-patch omnigent-agy-rpc-port-patch omnigent-agy-instructions-patch; do
-    printf '%s\n' "$out" | grep "^\[$p\] " | grep -q 'SKIPPING' || bad="$bad $p"; done
+    printf '%s\n' "$out" | grep "^\[$p\] " | grep 'SKIPPING' >/dev/null || bad="$bad $p"; done
   case "$out" in *"NOT applied now"*) bad="$bad deferred";; esac
   [ "$rc" = 0 ] && [ -n "$m1" ] && [ -n "$m2" ] && [ -z "$bad" ] && ok "0.16.0 under a running host: the two patches that are not host_loaded are applied as in 0.2.18, the three others say SKIPPING and nothing is reported as deferred" || no "0.16.0 under a running host" "rc=$rc model-options=$m1 onboarding=$m2 $bad $out"
   stop_host "$host"
