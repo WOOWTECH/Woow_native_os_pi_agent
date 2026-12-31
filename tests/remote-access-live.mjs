@@ -236,7 +236,10 @@ if (!tree || !fs.existsSync(path.join(tree, 'bin/pi-web.js'))) {
     assert.ok(!s.output.includes(password), 'the password is in no log line');
   });
 
-  test('tailscale serve stand-in, remote off, tailscale names this machine: the ts.net Host is refused (403); a tailnet IP Host gets Pi Web without a password', async t => {
+  // 0.2.30: with access off pi-web-start.sh sets PI_WEB_LOOPBACK_HOSTS_ONLY=1, and the kit's adapter (lib/request-security.ts)
+  // accepts only localhost, 127.0.0.1 and [::1] as the Host then, and no request that X-Forwarded-For says came from
+  // another address (tailscale serve names the tailnet device there). 0.2.29 let a tailnet IP Host in without a password.
+  test('tailscale serve stand-in, remote off, tailscale names this machine: the ts.net Host and a tailnet IP Host are refused (403); loopback Hosts get Pi Web', async t => {
     const inst = makeInstall(t);
     const port = await freePort();
     await holdOn(t, port, '127.0.0.2');
@@ -245,12 +248,29 @@ if (!tree || !fs.existsSync(path.join(tree, 'bin/pi-web.js'))) {
     t.after(() => stop(s));
     const name = await statuses(port, `${TSNET}`);
     const ip = await statuses(port, `${TSIP}:${port}`);
+    const ipNoPort = await statuses(port, TSIP);
+    const lanIp = lan ? await statuses(port, `${lan}:${port}`) : null;
+    const forwarded = await statuses(port, `127.0.0.1:${port}`, { 'x-forwarded-for': TSIP });
+    const loop = {};
+    for (const host of [`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`, 'localhost', `LOCALHOST:${port}`]) loop[host] = await statuses(port, host);
+    const viaLoopbackProxy = await statuses(port, `localhost:${port}`, { 'x-forwarded-for': '127.0.0.1' });
     assert.doesNotMatch(s.output, /tailnet name is allowed/);
-    console.log(`AFTER remote-off ts.net Host: / ${name.page}, /api/home ${name.api}; tailnet IP Host: / ${ip.page}, /api/home ${ip.api}`);
+    if (process.platform === 'linux') assert.match(s.output, new RegExp(`WARN: another program listens on 127\\.0\\.0\\.2:${port} .*Pi Web refuses what it forwards with 403`));
+    console.log(`AFTER remote-off ts.net Host: / ${name.page}, /api/home ${name.api}; tailnet IP Host: / ${ip.page}, /api/home ${ip.api}; `
+      + `X-Forwarded-For tailnet: / ${forwarded.page}; loopback: ${Object.entries(loop).map(([h, r]) => `${h} ${r.page}/${r.api}`).join(', ')}`);
     assert.equal(name.page, 403, 'remote off: the ts.net Host is refused (Untrusted request)');
     assert.equal(name.api, 403);
-    assert.equal(ip.page, 200, 'remote off: an IP literal Host passes the Host check, and there is no password');
-    assert.equal(ip.api, 200);
+    for (const [label, r] of [['tailnet IP Host', ip], ['tailnet IP Host without a port', ipNoPort], ...(lanIp ? [['this machine\'s network address as the Host', lanIp]] : []),
+      ['127.0.0.1 Host forwarded for a tailnet address', forwarded]]) {
+      assert.equal(r.page, 403, `remote off: ${label}: the page is refused (0.2.30; 0.2.29 answered 200 without a password)`);
+      assert.match(r.pageText, /Untrusted request/, label);
+      assert.equal(r.api, 403, `remote off: ${label}: the API is refused`);
+    }
+    for (const [host, r] of Object.entries(loop)) {
+      assert.equal(r.page, 200, `remote off: Host ${host} gets Pi Web without a password`);
+      assert.equal(r.api, 200, `remote off: Host ${host}: the API answers`);
+    }
+    assert.equal(viaLoopbackProxy.page, 200, 'remote off: X-Forwarded-For naming 127.0.0.1 is this machine');
   });
 
   test('remote off: 127.0.0.1 only, no password; a port saved by pi-agent port is used at the next start', async t => {

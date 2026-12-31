@@ -29,10 +29,10 @@ PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT=d0a69190d89388526d18142b1af119bdf73528de
 PIN_OMNIGENT_UI_SHA256=56e35da1da5404eb0202e449c43d6d892651d2a3e52f93d4c680c5c81db12078
 # The same combined adapter made again on Pi Web 0.26.1 and carried by the kit until an Omnigent plugin release carries
 # it: rootfs/pi-web/combined-0.26.1.adapter.patch. Only app/settings.css, components/AppShell.tsx,
-# lib/request-security.ts (merged with upstream's #2328 same-site refusal), package.json and package-lock.json differ
-# from the plugin's copy. This is the adapter the piweb stage applies and the prebuilt artifact's receipt records.
+# lib/request-security.ts (merged with upstream's #2328 same-site refusal; from 0.2.30 also PI_WEB_LOOPBACK_HOSTS_ONLY, which
+# pi-web-start.sh sets with access off: only loopback Hosts), package.json and package-lock.json differ from the plugin's copy. This is the adapter the piweb stage applies and the prebuilt artifact's receipt records.
 PIN_PIWEB_ADAPTER_PATCH=rootfs/pi-web/combined-0.26.1.adapter.patch
-PIN_PIWEB_ADAPTER_SHA256=c0df30dd698b632d6243ce3352a598610feefdde5b7f33be74267db9870d0b85
+PIN_PIWEB_ADAPTER_SHA256=e541327ea3e42a58cce0e5aeea0507d26163ad50e71280cb17f3f913d66b3a33
 # Native's own Pi Web patch, applied after the kit's combined adapter above (unchanged for 0.26.1): Settings › AI 帳號 (rootfs/pi-web/
 # native-ai-accounts.patch; docs/AI-ACCOUNTS.md). install.sh refuses a patch with another sha256, and the prebuilt
 # artifact's receipt records it (lib/artifact-manifest.mjs), so a tree built without it is not installed.

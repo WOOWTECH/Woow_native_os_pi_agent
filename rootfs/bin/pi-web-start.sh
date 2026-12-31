@@ -233,7 +233,7 @@ if [ -n "$PA_SETTINGS" ] && pa_set_remote_configured; then
       # shellcheck disable=SC2086 # one name per line, plain DNS names
       PI_WEB_ALLOWED_HOSTS="$(pa_set_join_hosts "${PI_WEB_ALLOWED_HOSTS:-}" ${tailnet_names})"
       export PI_WEB_ALLOWED_HOSTS
-      log "this machine's tailnet name is allowed as a Host (PI_WEB_ALLOWED_HOSTS): $(printf '%s' "${tailnet_names}" | tr '\n' ' ')-- tailnet devices that open it, through tailscale serve too, sign in with the password"
+      log "this machine's tailnet name is allowed as a Host (PI_WEB_ALLOWED_HOSTS): $(printf '%s' "${tailnet_names}" | tr '\n' ' ') -- tailnet devices that open it, through tailscale serve too, sign in with the password"
     fi
   else
     unset PI_WEB_PASSWORD
@@ -253,14 +253,24 @@ if [ -z "${remote_effective}" ] && [ -n "${PI_WEB_ALLOWED_HOSTS:-}" ]; then
   log "PI_WEB_ALLOWED_HOSTS=${PI_WEB_ALLOWED_HOSTS} from the environment is not used: with access from other devices off there is no password, so Pi Web allows no other names (pi-agent remote on uses it, behind the password; docs/DESKTOP-CONTROLS.md)"
 fi
 [ -n "${remote_effective}" ] || unset PI_WEB_ALLOWED_HOSTS
-# ...but Pi Web lets every IP literal through its Host check. Another program that listens on a network address of this
-# machine at Pi Web's port -- tailscale serve of that port on the tailnet address -- and forwards to 127.0.0.1:PORT hands
-# Pi Web out WITHOUT a password to a device that names that address in the URL. The kit does not patch Pi Web for that:
-# the start says so and how to turn that serve off (pi-agent remote status says it too).
+# ...and only this machine's own names (native 0.2.30). Upstream's Pi Web lets every IP literal through its Host check,
+# so another program that listens on a network address of this machine at Pi Web's port -- tailscale serve of that port
+# on the tailnet address -- and forwards to 127.0.0.1:PORT handed Pi Web out WITHOUT a password to a device that named
+# that address in the URL (0.2.29 only warned). PI_WEB_LOOPBACK_HOSTS_ONLY=1, which the kit's combined adapter adds to
+# lib/request-security.ts, makes Pi Web accept only localhost, 127.0.0.1 and [::1] (any port) as the Host, and no request
+# whose X-Forwarded-For names another address; everything else gets 403 "Untrusted request", as a name it was not given
+# does. With access on it is not set (the password guards every name, as before), and a value from the environment is
+# dropped. A raw TCP forward (tailscale serve --tcp) carries no Host of its own and no X-Forwarded-For: a client that
+# sends one of this machine's names through it still gets in, so the start still warns about such a program.
+if [ -z "${remote_effective}" ]; then
+  export PI_WEB_LOOPBACK_HOSTS_ONLY=1
+else
+  unset PI_WEB_LOOPBACK_HOSTS_ONLY
+fi
 if [ -z "${remote_effective}" ] && [ -n "$PA_SETTINGS" ]; then
   pa_set_port_other_holders "${PORT}" | while IFS= read -r _pa_a; do
     [ -n "${_pa_a}" ] || continue
-    log "WARN: another program listens on ${_pa_a}:${PORT} (for example tailscale serve). If it forwards to 127.0.0.1:${PORT}, a device that opens http://${_pa_a}:${PORT} gets Pi Web WITHOUT a password: access from other devices is off, and Pi Web lets IP addresses through. $(pa_set_serve_off_hint "${PORT}")"
+    log "WARN: another program listens on ${_pa_a}:${PORT} (for example tailscale serve). If it forwards to 127.0.0.1:${PORT}, Pi Web refuses what it forwards with 403 \"Untrusted request\": access from other devices is off, so Pi Web accepts only this machine's own names (localhost, 127.0.0.1, [::1]), and a device that opens http://${_pa_a}:${PORT} gets that 403. A plain TCP forward (tailscale serve --tcp=${PORT}) can still carry a request that names localhost into Pi Web WITHOUT a password. $(pa_set_serve_off_hint "${PORT}")"
   done
 fi
 

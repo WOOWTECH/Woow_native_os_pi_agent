@@ -393,7 +393,8 @@ pa_set_own_server_on() {
 # tailscale serve forwards a tailnet device's request to 127.0.0.1:PORT with the Host that device asked for, this
 # machine's MagicDNS name (<machine>.<tailnet>.ts.net). Pi Web (proxy.ts, lib/request-security.ts) answers such a Host
 # with 403 "Untrusted request", before its password check, unless the name is in PI_WEB_ALLOWED_HOSTS; loopback names and
-# IP literals always pass. So with access from other devices on, pi-web-start.sh adds this machine's name there.
+# IP literals pass with access on. So with access from other devices on, pi-web-start.sh adds this machine's name there.
+# With access off it sets PI_WEB_LOOPBACK_HOSTS_ONLY=1 (native 0.2.30): only localhost, 127.0.0.1 and [::1] pass.
 
 # pa_set_tailscale_cli -> the tailscale command line tool, or nothing. On PATH, else (macOS) the app's own copy. Nothing
 # on WSL2: access from other devices is never possible there, and a tailscale there would name another machine.
@@ -448,10 +449,12 @@ pa_set_join_hosts() {
 }
 
 # pa_set_serve_off_hint PORT -> how to turn off what tailscale serve does with PORT (one line). With access from other
-# devices off, Pi Web has no password, and it lets any IP literal through its Host check (proxy.ts, by design): so a
-# device that opens http://<tailnet IP>:PORT, where tailscale serve of that port listens and forwards to 127.0.0.1:PORT,
-# gets Pi Web WITHOUT a password. The kit does not patch Pi Web for that; it tells the user to stop that serve. Only
-# text: Pi Agent never changes tailscale's settings.
+# devices off, Pi Web has no password; upstream lets any IP literal through its Host check (proxy.ts, by design), and
+# 0.2.29 handed Pi Web out WITHOUT a password to a device that opened http://<tailnet IP>:PORT, where tailscale serve of
+# that port listens and forwards to 127.0.0.1:PORT. From 0.2.30 the start sets PI_WEB_LOOPBACK_HOSTS_ONLY=1 then (the
+# kit's adapter: only localhost, 127.0.0.1 and [::1] as the Host, nothing forwarded from another address), and that
+# device gets 403; a plain TCP forward can still carry a request that names localhost. The hint says how to stop that
+# serve. Only text: Pi Agent never changes tailscale's settings.
 pa_set_serve_off_hint() {
   printf '%s\n' "turn that serve off: tailscale serve reset (it ends every tailscale serve of this machine; tailscale serve status lists them, and the --http=$1 / --https=$1 / --tcp=$1 form the serve was made with, followed by off, ends only that port), or turn access on (pi-agent remote on) to require the password"
 }

@@ -5818,10 +5818,35 @@ index 0000000..9ab367a
 +  return serializeByKey(Symbol.for("pi-web:plugin-package-lifecycle"), "packages", task);
 +}
 diff --git a/lib/request-security.ts b/lib/request-security.ts
-index 8ca5167..9de29f6 100644
+index 8ca5167..7617f47 100644
 --- a/lib/request-security.ts
 +++ b/lib/request-security.ts
-@@ -54,7 +54,9 @@ function configuredHostnamesFromEnvironment(): string[] {
+@@ -45,6 +45,24 @@ function isLoopbackHostname(hostname: string): boolean {
+   return hostname === "localhost" || hostname.endsWith(".localhost");
+ }
+ 
++function isLoopbackAddress(value: string): boolean {
++  const address = normalizeHostname(value.trim()).replace(/^::ffff:/, "");
++  return address === "::1" || (isIP(address) === 4 && address.startsWith("127."));
++}
++
++/**
++ * Native kit, access from other devices off (PI_WEB_LOOPBACK_HOSTS_ONLY=1, no
++ * password): only this machine's own names. A program that forwards another
++ * address of the machine to 127.0.0.1 (tailscale serve) keeps the Host the
++ * device asked for, often an IP literal, and names the device in
++ * X-Forwarded-For; both are refused, as any name outside the list is.
++ */
++function isLoopbackOnlyRequest(request: Request, hostname: string): boolean {
++  if (hostname !== "localhost" && hostname !== "127.0.0.1" && hostname !== "::1") return false;
++  const forwardedFor = request.headers.get("x-forwarded-for");
++  return forwardedFor === null || forwardedFor.split(",").every(isLoopbackAddress);
++}
++
+ function configuredHostnamesFromEnvironment(): string[] {
+   return [
+     process.env.PI_WEB_HOSTNAME,
+@@ -54,7 +72,9 @@ function configuredHostnamesFromEnvironment(): string[] {
  
  function canonicalOrigin(value: string): string | null {
    try {
@@ -5832,7 +5857,15 @@ index 8ca5167..9de29f6 100644
    } catch {
      return null;
    }
-@@ -161,7 +163,8 @@ export function isApiRequestOriginAllowed(request: Request): boolean {
+@@ -116,6 +136,7 @@ export function isApiRequestHostAllowed(
+   const host = request.headers.get("host");
+   const hostname = host ? hostnameFromAuthority(host) : null;
+   if (!hostname) return false;
++  if (process.env.PI_WEB_LOOPBACK_HOSTS_ONLY === "1") return isLoopbackOnlyRequest(request, hostname);
+   if (isLoopbackHostname(hostname) || isIP(hostname)) return true;
+ 
+   return configuredHostnames.some(
+@@ -161,7 +182,8 @@ export function isApiRequestOriginAllowed(request: Request): boolean {
    const origin = request.headers.get("origin");
    const fetchSite = request.headers.get("sec-fetch-site");
    if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") return false;

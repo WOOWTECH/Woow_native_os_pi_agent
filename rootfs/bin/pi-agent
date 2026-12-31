@@ -251,9 +251,10 @@ remote_status() {
         for a in $(pa_set_lan_addresses); do say "other devices open, if Pi Web listens on every interface (pi-agent logs says so at its start): http://$a:$PORT"; done
       fi ;;
   esac
-  # What tailscale serve forwards keeps the Host the device asked for. Pi Web lets an IP address or a name it was given
-  # (PI_WEB_ALLOWED_HOSTS: this machine's tailnet name, added by pi-web-start.sh only with access on) reach its password
-  # check, and refuses any other name with 403 "Untrusted request".
+  # What tailscale serve forwards keeps the Host the device asked for. With access on, Pi Web lets an IP address or a name
+  # it was given (PI_WEB_ALLOWED_HOSTS: this machine's tailnet name, added by pi-web-start.sh only with access on) reach
+  # its password check, and refuses any other name with 403 "Untrusted request". With access off (native 0.2.30,
+  # PI_WEB_LOOPBACK_HOSTS_ONLY) it accepts only localhost, 127.0.0.1 and [::1], and refuses the rest, IP addresses too.
   printf '%s\n' "$others" | while IFS= read -r a; do
     [ -n "$a" ] || continue
     if [ -n "$on" ] && [ -n "$names" ]; then
@@ -261,7 +262,7 @@ remote_status() {
     elif [ -n "$on" ]; then
       say "WARN: another program listens on $a:$PORT (for example tailscale serve), so Pi Web cannot listen on every interface on this port. If that program forwards to 127.0.0.1:$PORT, a device that names an IP address in the URL opens Pi Web through it behind the password; under a ts.net name Pi Web refuses it with 403 \"Untrusted request\" (no tailscale name of this machine was found)"
     else
-      say "WARN: another program listens on $a:$PORT (for example tailscale serve). If it forwards to 127.0.0.1:$PORT: under this machine's ts.net name Pi Web refuses it with 403 \"Untrusted request\" (access is off, so the name is not allowed), but a device that names an IP address in the URL (http://$a:$PORT) gets Pi Web through it WITHOUT a password. $(pa_set_serve_off_hint "$PORT")"
+      say "WARN: another program listens on $a:$PORT (for example tailscale serve). If it forwards to 127.0.0.1:$PORT, Pi Web refuses it with 403 \"Untrusted request\" under this machine's ts.net name and under an IP address in the URL (http://$a:$PORT): access is off, so Pi Web accepts only this machine's own names (localhost, 127.0.0.1, [::1]; from a start of Pi Agent 0.2.30 or later). A plain TCP forward (tailscale serve --tcp=$PORT) can still carry a request that names localhost into Pi Web WITHOUT a password. $(pa_set_serve_off_hint "$PORT")"
     fi
   done
   say "Pi Web reads this at its start: a change takes effect after pi-agent restart"
@@ -323,7 +324,7 @@ cmd_remote() {
       say "access from other devices: off (saved). Until Pi Web restarts, it still listens on every interface if it did before."
       pa_set_port_other_holders "$PORT" | while IFS= read -r a; do
         [ -n "$a" ] || continue
-        say "WARN: another program listens on $a:$PORT (for example tailscale serve). If it forwards to 127.0.0.1:$PORT, a device that opens http://$a:$PORT gets Pi Web WITHOUT a password once access is off: Pi Web lets IP addresses through. $(pa_set_serve_off_hint "$PORT")"
+        say "WARN: another program listens on $a:$PORT (for example tailscale serve). If it forwards to 127.0.0.1:$PORT, a device that opens http://$a:$PORT gets 403 \"Untrusted request\" once access is off: Pi Web then accepts only this machine's own names (localhost, 127.0.0.1, [::1]). A plain TCP forward (tailscale serve --tcp=$PORT) can still carry a request that names localhost into Pi Web WITHOUT a password. $(pa_set_serve_off_hint "$PORT")"
       done
       offer_restart "$RESTART_MODE" ;;
     *) err "usage: pi-agent remote {status|on|off|password} [--restart|--no-restart]"; exit 2 ;;

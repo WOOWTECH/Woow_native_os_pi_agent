@@ -57,13 +57,15 @@ annotated tag `v0.26.1`), Next 16.5.1, Pi SDK 1.12.0, from 0.25.0
 
 **The combined adapter made again on 0.26.1**
 (`rootfs/pi-web/combined-0.26.1.adapter.patch`, `PIN_PIWEB_ADAPTER_PATCH`,
-`c0df30dd...`): the plugin's adapter (`56e35da1...`, made for 0.25.0) is
+`e541327e...`): the plugin's adapter (`56e35da1...`, made for 0.25.0) is
 still checked in the fetch stage but no longer applied; `install.sh`
 applies the kit's copy after checking its sha256, and the prebuilt
 artifact's receipt records it (`scripts/build-piweb-artifact.sh`,
 `lib/artifact-manifest.mjs`; `install.sh` verifies a prebuilt tree against
 `PIN_PIWEB_ADAPTER_SHA256`). Only `lib/request-security.ts` (upstream's
-#2328 same-site refusal kept; an empty or malformed `Origin` refused),
+#2328 same-site refusal kept; an empty or malformed `Origin` refused;
+with `PI_WEB_LOOPBACK_HOSTS_ONLY=1`, which the start sets with access
+off, only loopback Hosts),
 `components/AppShell.tsx`, `app/settings.css`, `package.json` and
 `package-lock.json` differ from the plugin's copy. The AI 帳號 patch
 applies on top unchanged (`d798b730...`).

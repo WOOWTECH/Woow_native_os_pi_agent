@@ -67,10 +67,10 @@
     },
     {
       "path": "lib/pins.sh",
-      "bytes": 9607,
+      "bytes": 9717,
       "mode": 420,
-      "sha256": "b30cc2b109e843e1ef84a287f21bdb1703c5fc81902cad2603ab0d5cbc52fd82",
-      "gitBlob": "413bfdb39c756f130fb1321d57e2f89add871405"
+      "sha256": "0536cfb64e26b26c59286306259adf3cf80a86468320d91d28bac57b288a5e44",
+      "gitBlob": "aa89e80da0001c307cf99ad38e8ff16c51994a97"
     },
     {
       "path": "lib/shared-helpers.mjs",
@@ -291,10 +291,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent",
-      "bytes": 43569,
+      "bytes": 44077,
       "mode": 493,
-      "sha256": "91419b4d736c5427c5b5baa4162750bef92d12d6f7b846c72e146e4c2e695bc8",
-      "gitBlob": "84b195d29bf87537fc76cc6e559f0d6c7c54394d"
+      "sha256": "0bb29c9fb06e38868151171e27670e7e1335628ee2a876924623eac141f949d0",
+      "gitBlob": "95728ba5a16a9a9528378fc84014254fd53f3f60"
     },
     {
       "path": "rootfs/bin/pi-agent-adopt-logins",
@@ -375,10 +375,10 @@
     },
     {
       "path": "rootfs/bin/pi-agent-settings.sh",
-      "bytes": 23278,
+      "bytes": 23648,
       "mode": 420,
-      "sha256": "67ed89de92422abce86699986889471732f3a7e370ca4bf1f38eacbbe5e2c2af",
-      "gitBlob": "6af2cb810c810025e2ca0cbceccace8deb44540e"
+      "sha256": "248ce5a21061ee78a263ec817885d34a85d4b098a6e85aa78433bb1e1dd1bc60",
+      "gitBlob": "13e9fd350f21ae636a2f17ba1b0dafe768f532f1"
     },
     {
       "path": "rootfs/bin/pi-agent-share-state.mjs",
@@ -424,10 +424,10 @@
     },
     {
       "path": "rootfs/bin/pi-web-start.sh",
-      "bytes": 22463,
+      "bytes": 23420,
       "mode": 493,
-      "sha256": "92b3f6b849fa89646b71b7466217ea35117770dad4315a4aabb62ebf6db56043",
-      "gitBlob": "b5b52ed2496281a749a0e786599a1fdfd14fabed"
+      "sha256": "d93becd1ac7103c8afeff854f689f28742726ea0852675b07fec74ce4623bb20",
+      "gitBlob": "15738047caa00fc8a633e16db0d569fb97abda77"
     },
     {
       "path": "rootfs/lib/pi-ai-accounts/disabled.mjs",
@@ -473,10 +473,10 @@
     },
     {
       "path": "rootfs/pi-web/combined-0.26.1.adapter.patch",
-      "bytes": 387797,
+      "bytes": 389398,
       "mode": 420,
-      "sha256": "c0df30dd698b632d6243ce3352a598610feefdde5b7f33be74267db9870d0b85",
-      "gitBlob": "985865ecbe4c52ae0dd1d50d41bf5e3ed2d1218f"
+      "sha256": "e541327ea3e42a58cce0e5aeea0507d26163ad50e71280cb17f3f913d66b3a33",
+      "gitBlob": "a1e06b8ca319932e341b446ba780ca2c2f7a927f"
     },
     {
       "path": "rootfs/pi-web/native-ai-accounts.patch",
