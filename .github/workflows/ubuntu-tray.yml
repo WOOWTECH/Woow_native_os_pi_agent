@@ -258,6 +258,8 @@ jobs:
           curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" -o /tmp/releases-latest.json && \
             sudo install -o tester -m 644 /tmp/releases-latest.json /home/tester/releases-latest.json || echo "no release json"
+      - name: How the driver finds the icon in the top bar (tests/test_ubuntu_tray_gnome_icon.py, with Pillow)
+        run: /usr/bin/python3 -B tests/test_ubuntu_tray_gnome_icon.py 2>&1 | tee "$EVID/icon-boxes.log"; exit "${PIPESTATUS[0]}"
       - name: As the user in GNOME (install.sh, Install Packages…, the tray clicked item by item, log out and in)
         id: live
         timeout-minutes: 85

@@ -265,6 +265,104 @@ pa_set_port_in_use() {
   (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null
 }
 
+# ------------------------------------------------------------------------------------------- who listens on a port ---
+# What runs, not what is saved (native 0.2.29): `pi-agent remote status` and `pi-agent remote on` read the listeners of
+# the port from the system, the sources the menu apps use (the Ubuntu tray reads /proc/net/tcp, the Mac menu bar app
+# lsof). No connection to a network address is made (on macOS 15 that would need the Local Network permission).
+# "loopback" is 127.0.0.1 and ::1, where Pi Web listens; another 127.x address is reported as itself, like any other
+# address of this machine: a listener there holds the port for every interface too (the tests stand in for a tailnet
+# address with 127.0.0.2).
+
+# pa_set_hex_address HEX -> "every", "loopback" or the address, for a local address of /proc/net/tcp (8 hex digits, the
+# IPv4 address in host byte order) or /proc/net/tcp6 (32 hex digits, four 32-bit words in host byte order). Little-endian
+# hosts only (x86-64, arm64: every platform of the kit).
+pa_set_hex_address() {
+  local h="$1"
+  case "$h" in
+    00000000|00000000000000000000000000000000) echo every; return 0 ;;
+    00000000000000000000000001000000) echo loopback; return 0 ;;
+    0000000000000000FFFF0000????????|0000000000000000ffff0000????????) h="${h#????????????????????????}" ;;
+  esac
+  if [ "${#h}" -eq 8 ]; then
+    pa_set_classify_address "$((16#${h:6:2})).$((16#${h:4:2})).$((16#${h:2:2})).$((16#${h:0:2}))"
+    return 0
+  fi
+  echo "an IPv6 address"
+}
+
+# pa_set_classify_address ADDR -> "every", "loopback" or ADDR, for an address as netstat or lsof print it.
+pa_set_classify_address() {
+  case "$1" in
+    '*'|0.0.0.0|::|'[::]'|::0) echo every ;;
+    127.0.0.1|::1|'[::1]'|::ffff:127.0.0.1|'[::ffff:127.0.0.1]'|*%lo0|*%lo) echo loopback ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
+# pa_set_port_listeners PORT -> one line per TCP listener of this machine on PORT, of every program and user the system
+# shows: "every" (all interfaces: 0.0.0.0, ::, *), "loopback" (127.0.0.1, ::1) or another address of this machine (a
+# tailnet address, where `tailscale serve` listens). Duplicates removed; nothing when nothing listens. Exit 2 when this
+# machine's listeners cannot be read. Linux and WSL2: /proc/net/tcp and tcp6. macOS: netstat -an -p tcp (every user's
+# sockets: Tailscale's extension runs as root), else lsof (this user's only).
+pa_set_port_listeners() {
+  local port="$1" f la st found="" out=""
+  case "$port" in ''|*[!0-9]*) return 2 ;; esac
+  case "$(uname -s)" in
+    Linux)
+      for f in /proc/net/tcp /proc/net/tcp6; do
+        [ -r "$f" ] || continue
+        found=1
+        while read -r _ la _ st _; do
+          [ "$st" = 0A ] || continue
+          case "${la##*:}" in ''|*[!0-9A-Fa-f]*) continue ;; esac
+          [ "$((16#${la##*:}))" = "$port" ] || continue
+          out="$out$(pa_set_hex_address "${la%:*}")
+"
+        done < "$f"
+      done
+      [ -n "$found" ] || return 2 ;;
+    Darwin)
+      if command -v netstat > /dev/null 2>&1 && la="$(netstat -an -p tcp 2>/dev/null)"; then
+        la="$(printf '%s\n' "$la" | awk -v p=".$port" '$1 ~ /^tcp/ && $6 == "LISTEN" && length($4) > length(p) && substr($4, length($4) - length(p) + 1) == p { print substr($4, 1, length($4) - length(p)) }')"
+      elif [ -x /usr/sbin/lsof ]; then
+        la="$(/usr/sbin/lsof -nP -iTCP:"$port" -sTCP:LISTEN -Fn 2>/dev/null || true)"
+        la="$(printf '%s\n' "$la" | sed -n "s/^n\(.*\):$port\$/\1/p")"
+      else
+        return 2
+      fi
+      # One address per line, read as a line: "*" is never a pattern of the shell here.
+      while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        out="$out$(pa_set_classify_address "$f")
+"
+      done <<EOF_PA_LISTENERS
+$la
+EOF_PA_LISTENERS
+      ;;
+    *) return 2 ;;
+  esac
+  printf '%s' "$out" | awk 'NF && !seen[$0]++'
+}
+
+# pa_set_listen_scope PORT -> "every" (something listens on every interface: Pi Web with access from other devices),
+# "loopback" (on 127.0.0.1 only), "none" (neither) or "unknown" (the listeners cannot be read). Another program on
+# another address of this machine (pa_set_port_other_holders) does not count: Pi Web never listens on one address only.
+pa_set_listen_scope() {
+  local l rc=0
+  l="$(pa_set_port_listeners "$1")" || rc=$?
+  if [ "$rc" -ne 0 ]; then echo unknown; return 0; fi
+  if printf '%s\n' "$l" | grep -qx every; then echo every
+  elif printf '%s\n' "$l" | grep -qx loopback; then echo loopback
+  else echo none; fi
+}
+
+# pa_set_port_other_holders PORT -> the other addresses of this machine on which some program listens on PORT, one per
+# line (`tailscale serve` of the same port on the tailnet address, for instance). Nothing when there are none or when
+# the listeners cannot be read.
+pa_set_port_other_holders() {
+  { pa_set_port_listeners "$1" 2>/dev/null || true; } | grep -vx -e every -e loopback || true
+}
+
 # pa_set_port_suggestion PORT -> the first free port of the next 20 (what upstream's app suggests), or nothing.
 pa_set_port_suggestion() {
   local p=$(( $1 + 1 )) end=$(( $1 + 21 ))
@@ -289,6 +387,73 @@ pa_set_own_server_on() {
     kill -0 "$pid" 2>/dev/null && return 0
   done
   return 1
+}
+
+# ------------------------------------------------------------------------------------------------- tailnet name ---
+# tailscale serve forwards a tailnet device's request to 127.0.0.1:PORT with the Host that device asked for, this
+# machine's MagicDNS name (<machine>.<tailnet>.ts.net). Pi Web (proxy.ts, lib/request-security.ts) answers such a Host
+# with 403 "Untrusted request", before its password check, unless the name is in PI_WEB_ALLOWED_HOSTS; loopback names and
+# IP literals always pass. So with access from other devices on, pi-web-start.sh adds this machine's name there.
+
+# pa_set_tailscale_cli -> the tailscale command line tool, or nothing. On PATH, else (macOS) the app's own copy. Nothing
+# on WSL2: access from other devices is never possible there, and a tailscale there would name another machine.
+pa_set_tailscale_cli() {
+  local c
+  [ "$(pa_set_os)" != wsl ] || return 0
+  c="$(command -v tailscale 2>/dev/null || true)"
+  if [ -z "$c" ] && [ "$(uname -s)" = Darwin ] && [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]; then
+    c=/Applications/Tailscale.app/Contents/MacOS/Tailscale
+  fi
+  [ -z "$c" ] || printf '%s\n' "$c"
+}
+
+# pa_set_tailscale_names -> this machine's MagicDNS name, lower case, without the trailing dot (Self.DNSName of
+# `tailscale status --json`), or nothing: no tailscale, not logged in, no answer within 5 s, no node to read the JSON, or
+# a name that is not a plain DNS name. Only reads; never changes tailscale's settings, never asks for sudo.
+pa_set_tailscale_names() {
+  local cli node out p i=0
+  cli="$(pa_set_tailscale_cli)"; [ -n "$cli" ] || return 0
+  node="$(pa_set_node)"; [ -n "$node" ] || return 0
+  # Into a file, not a pipe: a child the tool leaves behind would hold a pipe open past the 5 s.
+  out="$(mktemp "${TMPDIR:-/tmp}/pi-agent-tailscale.XXXXXX" 2>/dev/null)" || return 0
+  "$cli" status --json > "$out" 2>/dev/null < /dev/null &
+  p=$!
+  while kill -0 "$p" 2>/dev/null; do
+    [ "$i" -lt 50 ] || { kill "$p" 2>/dev/null; break; }
+    sleep 0.1; i=$((i + 1))
+  done
+  wait "$p" 2>/dev/null || true
+  "$node" -e '
+    let t = ""; process.stdin.setEncoding("utf8");
+    process.stdin.on("data", c => { t += c; });
+    process.stdin.on("end", () => {
+      try {
+        const n = String((JSON.parse(t).Self || {}).DNSName || "").toLowerCase().replace(/\.$/, "");
+        if (n.length <= 253 && /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/.test(n)) console.log(n);
+      } catch {}
+    });' < "$out" 2>/dev/null || true
+  rm -f "$out"
+}
+
+# pa_set_join_hosts EXISTING NAME... -> EXISTING (a comma list, as PI_WEB_ALLOWED_HOSTS) with the NAMEs that are not in
+# it yet appended, comma separated; nothing when both are empty.
+pa_set_join_hosts() {
+  local out="$1" n low; shift
+  for n in "$@"; do
+    [ -n "$n" ] || continue
+    low="$(printf '%s' "$out" | tr '[:upper:]' '[:lower:]' | tr -d ' \t')"
+    case ",$low," in *",$n,"*) ;; *) out="${out:+$out,}$n" ;; esac
+  done
+  printf '%s\n' "$out"
+}
+
+# pa_set_serve_off_hint PORT -> how to turn off what tailscale serve does with PORT (one line). With access from other
+# devices off, Pi Web has no password, and it lets any IP literal through its Host check (proxy.ts, by design): so a
+# device that opens http://<tailnet IP>:PORT, where tailscale serve of that port listens and forwards to 127.0.0.1:PORT,
+# gets Pi Web WITHOUT a password. The kit does not patch Pi Web for that; it tells the user to stop that serve. Only
+# text: Pi Agent never changes tailscale's settings.
+pa_set_serve_off_hint() {
+  printf '%s\n' "turn that serve off: tailscale serve reset (it ends every tailscale serve of this machine; tailscale serve status lists them, and the --http=$1 / --https=$1 / --tcp=$1 form the serve was made with, followed by off, ends only that port), or turn access on (pi-agent remote on) to require the password"
 }
 
 # pa_set_web_curl ARGS...: curl to this install's Pi Web, with its password (Basic auth, user "pi") when other devices

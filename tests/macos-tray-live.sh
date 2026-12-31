@@ -155,13 +155,42 @@ if sudo -n /sbin/ifconfig lo0 alias 127.0.0.2 up 2>/dev/null; then
   sleep 2
   held="$(netstat -anv -p tcp 2>/dev/null | grep -E "127\.0\.0\.2\.$NEW_PORT .*LISTEN" | head -n 1)"
   record 1 "root listens on 127.0.0.2:$NEW_PORT (stand-in of tailscale serve)" "$([ -n "$held" ]; echo $?)" "$held"
+  # A tailscale stand-in where the Mac app keeps its command line tool (Pi Web's start finds it there when tailscale is
+  # not on PATH): `status --json` names this machine pi-ci-stand-in.tailnet-0000.ts.net.
+  TSAPP=/Applications/Tailscale.app/Contents/MacOS
+  ts_stub=0
+  if [ ! -e /Applications/Tailscale.app ] && ! command -v tailscale >/dev/null 2>&1; then
+    printf '%s\n' '#!/bin/sh' '[ "$1 $2" = "status --json" ] && printf "%s\n" "{\"Self\":{\"DNSName\":\"pi-ci-stand-in.tailnet-0000.ts.net.\"}}"' 'exit 0' > "$SCRATCH/ts-stub"
+    sudo -n /bin/mkdir -p "$TSAPP" && sudo -n /usr/bin/install -m 0755 "$SCRATCH/ts-stub" "$TSAPP/Tailscale" && ts_stub=1
+  fi
   lines_before="$(wc -l < "$LOG" 2>/dev/null || echo 0)"
   out="$(app_env "$INSTALL/bin/pi-agent" remote on --restart < /dev/null 2>&1)"; rc=$?
-  code=000; for _ in $(seq 1 90); do code="$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$NEW_PORT/api/home")"; [ "$code" = 200 ] && break; sleep 2; done
+  # 0.2.29: on 127.0.0.1 then, but still behind the password (tailscale serve forwards the tailnet to 127.0.0.1:PORT;
+  # 0.2.28 dropped the password there).
+  code=000; for _ in $(seq 1 90); do code="$(printf 'user = "pi:%s"\n' "$PW" | curl -s -o /dev/null -m 5 -w '%{http_code}' -K - "http://127.0.0.1:$NEW_PORT/api/home")"; [ "$code" = 200 ] && break; sleep 2; done
+  anon="$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$NEW_PORT/api/home")"
   new_log="$(tail -n +"$((lines_before + 1))" "$LOG" 2>/dev/null)"
-  record 1 "remote on with the port held on a network address: Pi Web still answers on 127.0.0.1:$NEW_PORT (200, loopback, no password)" "$([ "$code" = 200 ]; echo $?)" "remote on exit $rc; HTTP $code; $(printf '%s' "$new_log" | grep -a -e WARN -e refusing | tail -n 3 | tr '\n' ' ')"
+  record 1 "remote on with the port held on a network address: Pi Web still answers on 127.0.0.1:$NEW_PORT (loopback), behind the password (401 without it, 200 with it)" "$([ "$code" = 200 ] && [ "$anon" = 401 ]; echo $?)" "remote on exit $rc; HTTP $code with the password, $anon without; $(printf '%s' "$new_log" | grep -a -e WARN -e refusing | tail -n 3 | tr '\n' ' ')"
+  # tailscale serve forwards with the Host the tailnet device used (<machine>.<tailnet>.ts.net); Pi Web's Host check
+  # answers 403 "Untrusted request" to a name it was not given. With access on, the start allows this machine's name.
+  TSH='Host: pi-ci-stand-in.tailnet-0000.ts.net'
+  tsn="$(curl -s -o /dev/null -m 5 -w '%{http_code}' -H "$TSH" "http://127.0.0.1:$NEW_PORT/api/home")"
+  tsp="$(printf 'user = "pi:%s"\n' "$PW" | curl -s -o /dev/null -m 5 -w '%{http_code}' -K - -H "$TSH" "http://127.0.0.1:$NEW_PORT/api/home")"
+  if [ "$ts_stub" = 1 ]; then
+    record 1 "remote on, tailscale (stand-in at $TSAPP) names this machine: a ts.net Host meets the password (401 without, 200 with)" "$([ "$tsn" = 401 ] && [ "$tsp" = 200 ] && printf '%s' "$new_log" | grep -aq 'tailnet name is allowed as a Host'; echo $?)" "HTTP $tsn without, $tsp with; $(printf '%s' "$new_log" | grep -a 'tailnet name' | tail -n 1)"
+  else
+    record 0 "remote on, a ts.net Host with a tailscale stand-in (needs sudo -n and no Tailscale on this runner)" 1 "HTTP $tsn without, $tsp with"
+  fi
+  st="$(app_env "$INSTALL/bin/pi-agent" remote status < /dev/null 2>&1)"
+  record 1 "...pi-agent remote status says 127.0.0.1 only and names the holder on 127.0.0.2:$NEW_PORT, and offers no 'other devices open'" "$(printf '%s' "$st" | grep -q 'Pi Web now: listening on 127.0.0.1 only' && printf '%s' "$st" | grep -q "another program listens on 127.0.0.2:$NEW_PORT" && ! printf '%s' "$st" | grep -q 'other devices open'; echo $?)" "$(printf '%s' "$st" | tr '\n' ' ' | cut -c1-900)"
   record 1 "...and the log says why with a WARN naming the port, not a refusal" "$(printf '%s' "$new_log" | grep -aq "another program holds port $NEW_PORT on a network address" && ! printf '%s' "$new_log" | grep -aq 'refusing to start'; echo $?)"
   app_env "$INSTALL/bin/pi-agent" remote off --restart < /dev/null > /dev/null 2>&1
+  if [ "$ts_stub" = 1 ]; then
+    code=000; for _ in $(seq 1 90); do code="$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$NEW_PORT/api/home")"; [ "$code" = 200 ] && break; sleep 2; done
+    tsn="$(curl -s -o /dev/null -m 5 -w '%{http_code}' -H "$TSH" "http://127.0.0.1:$NEW_PORT/api/home")"
+    record 1 "remote off, tailscale names this machine: the ts.net Host stays refused by Pi Web (403), no password asked" "$([ "$tsn" = 403 ]; echo $?)" "HTTP $tsn (127.0.0.1: $code)"
+    sudo -n /bin/rm -f "$TSAPP/Tailscale"; sudo -n /bin/rmdir "$TSAPP" /Applications/Tailscale.app/Contents /Applications/Tailscale.app 2>/dev/null
+  fi
   sudo -n pkill -f "$HOLD" 2>/dev/null
   sudo -n /sbin/ifconfig lo0 -alias 127.0.0.2 2>/dev/null
   code=000; for _ in $(seq 1 90); do code="$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$NEW_PORT/api/home")"; [ "$code" = 200 ] && break; sleep 2; done

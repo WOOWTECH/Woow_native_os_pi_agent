@@ -217,11 +217,24 @@ case "${PI_WEB_HOSTNAME:-127.0.0.1}" in
   *) log "PI_WEB_HOSTNAME=${PI_WEB_HOSTNAME} from the environment is not used: other devices are let in only with pi-agent remote on (docs/DESKTOP-CONTROLS.md); listening on 127.0.0.1"
      export PI_WEB_HOSTNAME=127.0.0.1 ;;
 esac
+tailnet_names=""
+remote_effective=""
 if [ -n "$PA_SETTINGS" ] && pa_set_remote_configured; then
   remote_blockers="$(pa_set_remote_blockers "${PIWEB_ROOT}")"
   if [ -z "${remote_blockers}" ] && PI_WEB_PASSWORD="$(pa_set_read_password)" && [ -n "${PI_WEB_PASSWORD}" ]; then
     export PI_WEB_PASSWORD PI_WEB_HOSTNAME=0.0.0.0
+    remote_effective=1
     log "access from other devices is on: listening on every interface, every browser needs the password (pi-agent remote off turns it off)"
+    # The tailnet name (native 0.2.29): tailscale serve, and a tailnet device that opens http://<name>.ts.net:PORT,
+    # send this machine's MagicDNS name as the Host; Pi Web refuses a name it was not given with 403 "Untrusted request",
+    # before the password. Only with access on, so the name meets the password; with access off it stays refused.
+    tailnet_names="$(pa_set_tailscale_names)"
+    if [ -n "${tailnet_names}" ]; then
+      # shellcheck disable=SC2086 # one name per line, plain DNS names
+      PI_WEB_ALLOWED_HOSTS="$(pa_set_join_hosts "${PI_WEB_ALLOWED_HOSTS:-}" ${tailnet_names})"
+      export PI_WEB_ALLOWED_HOSTS
+      log "this machine's tailnet name is allowed as a Host (PI_WEB_ALLOWED_HOSTS): $(printf '%s' "${tailnet_names}" | tr '\n' ' ')-- tailnet devices that open it, through tailscale serve too, sign in with the password"
+    fi
   else
     unset PI_WEB_PASSWORD
     export PI_WEB_HOSTNAME=127.0.0.1
@@ -231,6 +244,24 @@ if [ -n "$PA_SETTINGS" ] && pa_set_remote_configured; then
     log "WARN: listening on 127.0.0.1 only (pi-agent remote status)"
   fi
   unset remote_blockers
+fi
+# Access off (or on in the settings but not possible here): no password, so no name beyond loopback and IP literals
+# (native 0.2.29). A PI_WEB_ALLOWED_HOSTS from the service environment -- a ts.net or custom name -- would let what is
+# sent under that name, through tailscale serve or a proxy, into Pi Web WITHOUT a password; it is dropped, as a
+# non-loopback PI_WEB_HOSTNAME is above, and is used (with this machine's tailnet name appended) only with access on.
+if [ -z "${remote_effective}" ] && [ -n "${PI_WEB_ALLOWED_HOSTS:-}" ]; then
+  log "PI_WEB_ALLOWED_HOSTS=${PI_WEB_ALLOWED_HOSTS} from the environment is not used: with access from other devices off there is no password, so Pi Web allows no other names (pi-agent remote on uses it, behind the password; docs/DESKTOP-CONTROLS.md)"
+fi
+[ -n "${remote_effective}" ] || unset PI_WEB_ALLOWED_HOSTS
+# ...but Pi Web lets every IP literal through its Host check. Another program that listens on a network address of this
+# machine at Pi Web's port -- tailscale serve of that port on the tailnet address -- and forwards to 127.0.0.1:PORT hands
+# Pi Web out WITHOUT a password to a device that names that address in the URL. The kit does not patch Pi Web for that:
+# the start says so and how to turn that serve off (pi-agent remote status says it too).
+if [ -z "${remote_effective}" ] && [ -n "$PA_SETTINGS" ]; then
+  pa_set_port_other_holders "${PORT}" | while IFS= read -r _pa_a; do
+    [ -n "${_pa_a}" ] || continue
+    log "WARN: another program listens on ${_pa_a}:${PORT} (for example tailscale serve). If it forwards to 127.0.0.1:${PORT}, a device that opens http://${_pa_a}:${PORT} gets Pi Web WITHOUT a password: access from other devices is off, and Pi Web lets IP addresses through. $(pa_set_serve_off_hint "${PORT}")"
+  done
 fi
 
 # The port, before anything a second start must not do (the preview-mode rotation below rewrites the .next of the tree
@@ -248,13 +279,19 @@ if [ -n "$PA_SETTINGS" ] && pa_set_port_in_use "${PORT}" "${PI_WEB_HOSTNAME}"; t
   done
   # Access from other devices on, every interface taken but 127.0.0.1 free: another program holds the port on a network
   # address only -- `tailscale serve` of the same port on the tailnet address (a real Mac, 2026-12-28; on macOS a
-  # listener of another user, like Tailscale's root extension, blocks 0.0.0.0). Like a failed condition above: loopback
-  # only and a WARN, never no Pi Web at all.
+  # listener of another user, like Tailscale's root extension, blocks 0.0.0.0). Loopback only and a WARN, never no Pi Web
+  # at all -- but, unlike a failed condition above, WITH the password (native 0.2.29): every condition of access from
+  # other devices holds, and `tailscale serve` forwards its tailnet address to 127.0.0.1:PORT, so without the password
+  # every device of the tailnet would get Pi Web without one, while the user turned access on with a password.
   if [ "${PI_WEB_HOSTNAME}" = 0.0.0.0 ] && pa_set_port_in_use "${PORT}" 0.0.0.0 \
      && ! pa_set_port_in_use "${PORT}" 127.0.0.1 && ! pa_set_own_server_on "${PORT}"; then
     log "WARN: access from other devices is on in the settings but not possible here: another program holds port ${PORT} on a network address of this machine (for example tailscale serve on the same port), so Pi Web cannot listen on every interface"
-    log "WARN: listening on 127.0.0.1 only (pi-agent remote status); to let other devices in, give Pi Web another port (pi-agent port <N>) or move that program off port ${PORT}"
-    unset PI_WEB_PASSWORD
+    if [ -n "${tailnet_names:-}" ]; then
+      log "WARN: listening on 127.0.0.1 only, and still behind the password of pi-agent remote: tailscale serve forwards the tailnet to 127.0.0.1:${PORT}, and its devices that open this machine's tailnet name sign in with that password (pi-agent remote status)"
+    else
+      log "WARN: listening on 127.0.0.1 only, and still behind the password of pi-agent remote: tailscale serve forwards the tailnet to 127.0.0.1:${PORT}, but no tailscale name of this machine was found, so Pi Web refuses what it forwards under a ts.net name with 403 \"Untrusted request\"; a tailnet IP address in the URL meets the password (pi-agent remote status)"
+    fi
+    log "WARN: to let other devices in directly, give Pi Web another port (pi-agent port <N>) or move that program off port ${PORT}"
     export PI_WEB_HOSTNAME=127.0.0.1
   fi
   if pa_set_port_in_use "${PORT}" "${PI_WEB_HOSTNAME}"; then

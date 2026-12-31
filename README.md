@@ -22,6 +22,33 @@ acceptance require separate host evidence.
 | **macOS** (Intel x86_64, 13.7 + 15.4 verified) | ✅ installs end to end with no compiler, Omnigent dependencies complete · since v0.2.5 · see [`docs/MACOS.md`](docs/MACOS.md#intel-macs-x86_64) |
 | **Windows (WSL2)** | ⏳ reuses the Linux path; since 0.2.28 the **Pi Agent Tray.exe** tray for the Windows side · see [`docs/WSL2.md`](docs/WSL2.md) |
 
+**0.2.29 fixes access from other devices behind `tailscale serve`** (draft).
+When another program holds Pi Web's port on a network address only --
+`tailscale serve` of the same port on the tailnet address, found on a real
+Mac -- Pi Web falls back to `127.0.0.1` as in 0.2.28, and now **keeps the
+password** of `pi-agent remote` there (0.2.28 dropped it, and `tailscale
+serve` forwards the tailnet to `127.0.0.1`). With access on, this machine's
+tailnet name (`*.ts.net`) is allowed as a Host, so tailnet devices get the
+login instead of 403 "Untrusted request". `pi-agent remote status` now reads
+what runs (`Pi Web now: listening on every interface / on 127.0.0.1 only /
+nothing listens`) and names another program on Pi Web's port. Known: with
+access **off**, a `tailscale serve` of Pi Web's port still hands Pi Web out
+without a password to a device that opens `http://<tailnet IP>:PORT` (so
+since 0.2.28); 0.2.29 warns about it and says how to end the serve
+(`tailscale serve reset`), it does not block it. Pi Web 0.25.0, the plugins,
+the AI 帳號 patch and the desktop apps are those of 0.2.28. Upgrade from
+0.2.28: run `./install.sh` from the 0.2.29 checkout with the 0.2.29 Pi Web
+artifact (on a Mac the 0.2.29 pkg), then `pi-agent restart`. See the
+[release notes](docs/RELEASE-PREPARATION.md#0229).
+
+白話摘要（0.2.29，草稿）：
+
+- 「允許其他裝置存取」開著、而 tailscale serve 佔住同一個連接埠時，Pi Web 會改成只聽本機（跟 0.2.28 一樣），但現在**照樣要密碼**；0.2.28 在這種情況會變成不用密碼。
+- 開著遠端時，這台電腦的 tailnet 名稱（`*.ts.net`）可以直接打開登入畫面，不會再出現 403「Untrusted request」。
+- `pi-agent remote status` 會照實講 Pi Web 現在聽在哪裡（所有介面／只有本機／沒在聽），也會講出還有哪個程式佔著同一個連接埠。
+- 已知問題：遠端**關著**時，如果 tailscale serve 佔著 Pi Web 的連接埠，別台裝置用 tailnet IP 打開還是不用密碼（0.2.28 起就有）。0.2.29 只會警告、並說怎麼關掉（`tailscale serve reset`），沒有擋。
+- Ubuntu GNOME 托盤的自動測試修好了找圖示的方法（只改測試）；Pi Web、外掛、AI 帳號、桌面程式都沒換。升級後在那台電腦跑一次 `pi-agent restart`。
+
 **0.2.28 adds the desktop apps: Pi Agent.app, a menu bar control on macOS,
 Pi Agent Tray.exe, a tray for Pi Agent on WSL2, and Pi Agent Tray, a panel
 indicator on Ubuntu desktops** (draft). All three are
@@ -337,21 +364,21 @@ defers the replacement by itself when its own room is not there).
 Check out the source that matches the release:
 
 ```bash
-git clone --branch v0.2.27 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.29 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
 ```
 
 Then run the command for your Mac. **Apple silicon (arm64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.27/piweb-0.25.0-macos-arm64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.29/piweb-0.25.0-macos-arm64.tar.gz \
   ./install.sh
 ```
 
 **Intel (x64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.27/piweb-0.25.0-macos-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.29/piweb-0.25.0-macos-x64.tar.gz \
   ./install.sh
 ```
 
@@ -372,9 +399,9 @@ full toolchain. Releases ship that tree prebuilt per platform, so no compiler is
 needed and the build disappears entirely.
 
 ```bash
-git clone --branch v0.2.27 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.29 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.27/piweb-0.25.0-linux-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.29/piweb-0.25.0-linux-x64.tar.gz \
   ./install.sh
 ```
 

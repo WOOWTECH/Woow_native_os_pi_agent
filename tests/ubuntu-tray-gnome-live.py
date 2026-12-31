@@ -443,21 +443,86 @@ def stop_session(tag, quiet=False):
 PANEL_H = 34
 
 
+# The top bar right of the clock, where GNOME Shell adds the indicator (x from 720 to the screen's edge, 1280).
+ICON_AREA = (720, 0, 1280, PANEL_H)
+ICON_BASE = {}
+
+
+def icon_boxes(changed, x_off=0, gap=3, ratio=3.0):
+    """The areas of the top bar that changed, as icon-sized boxes, the rightmost first.
+
+    CHANGED holds the (x, y) of the changed pixels, X_OFF is added to every x. Changed columns closer than GAP empty
+    columns form one area. GNOME adds the indicator next to the system menu, so the new icon is the rightmost area; the
+    other changes (the clock's minute, the notification dot next to it after Install Packages...) lie further left. An
+    area wider than RATIO times its height is no icon: it is cut to the icon-sized part at its right end. One bounding
+    box of every changed pixel, as before 0.2.29, spanned from the dot to the icon (720, 11, 1229, 21) and the click in
+    its middle (x 974) missed the icon, three runs in a row on PR 48 (then 'no menu found' and 25 failed checks)."""
+    cols = {}
+    for x, y in changed:
+        lo, hi = cols.get(x, (y, y))
+        cols[x] = (min(lo, y), max(hi, y))
+    areas, cur = [], []
+    for x in sorted(cols):
+        if cur and x - cur[-1] > gap + 1:
+            areas.append(cur)
+            cur = []
+        cur.append(x)
+    if cur:
+        areas.append(cur)
+    boxes = []
+    for xs in areas:
+        x0, x1 = xs[0], xs[-1] + 1
+        y0, y1 = min(cols[x][0] for x in xs), max(cols[x][1] for x in xs) + 1
+        w, h = x1 - x0, y1 - y0
+        if w < 3 and h < 3:
+            continue  # a stray pixel or two
+        if w > ratio * h:
+            x0 = x1 - (h + 1)
+        boxes.append((x0 + x_off, y0, x1 + x_off, y1))
+    boxes.sort(key=lambda b: -b[2])
+    return boxes
+
+
+def changed_pixels(base, img, box=ICON_AREA):
+    d = ImageChops.difference(base.crop(box), img.crop(box)).convert("L").point(lambda v: 255 if v > 40 else 0)
+    w = d.size[0]
+    return [(i % w, i // w) for i, v in enumerate(d.getdata()) if v]
+
+
 def locate_icon(base, timeout=40):
-    """The new icon in the top bar: the pixels right of the clock that changed since BASE."""
+    """The new icon in the top bar: the rightmost icon-sized area right of the clock that changed since BASE."""
     def find():
         img = grab()
-        box = (720, 0, 1280, PANEL_H)
-        d = ImageChops.difference(base.crop(box), img.crop(box)).convert("L").point(lambda v: 255 if v > 40 else 0)
-        bb = d.getbbox()
-        if not bb:
-            return None
-        return (bb[0] + 720, bb[1], bb[2] + 720, bb[3])
-    bb = wait(find, timeout, 2)
-    if bb:
-        MODE["icon"] = bb
-        save()
-    return bb
+        boxes = icon_boxes(changed_pixels(base, img), ICON_AREA[0])
+        return boxes or None
+    boxes = wait(find, timeout, 2)
+    ICON_BASE["img"] = base
+    if not boxes:
+        return None
+    MODE["icon"] = boxes[0]
+    MODE["icon_candidates"] = boxes[:6]
+    if len(boxes) > 1:
+        note("top bar: %d changed areas %s; the icon is taken as the rightmost, %s" % (len(boxes), boxes[:6], boxes[0]))
+    save()
+    return boxes[0]
+
+
+def refind_icon(tried):
+    """After the menu did not open: the icon looked for again (the bar as it is now against the bar before the tray
+    started), skipping the places already clicked; else the next area found by locate_icon."""
+    def far(b):
+        c = ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
+        return all(abs(c[0] - t[0]) > 4 for t in tried)
+    fresh = []
+    if ICON_BASE.get("img") is not None:
+        fresh = icon_boxes(changed_pixels(ICON_BASE["img"], grab()), ICON_AREA[0])
+    for b in fresh + list(MODE.get("icon_candidates") or []):
+        if far(b):
+            MODE["icon"] = tuple(b)
+            note("the menu did not open at %s; the icon looked for again: %s" % (tried, MODE["icon"]))
+            save()
+            return MODE["icon"]
+    return None
 
 
 def icon_center():
@@ -466,8 +531,13 @@ def icon_center():
 
 
 def open_menu(lang="eng", expect=("quit pi agent tray",)):
-    for attempt in range(3):
+    tried = []
+    for attempt in range(5):
+        # Twice where the icon was found (a menu can be slow to draw), then at a place not clicked yet.
+        if attempt >= 2 and not refind_icon(tried) and attempt > 2:
+            break  # no other place left to try
         x, y = icon_center()
+        tried.append((x, y))
         xdo("mousemove", x, y)
         time.sleep(0.4)
         xdo("click", 1)

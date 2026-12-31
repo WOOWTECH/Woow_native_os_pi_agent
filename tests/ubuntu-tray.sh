@@ -3,7 +3,8 @@
 #
 #   A  tests/test_ubuntu_tray.py: the words, the checks, how it runs pi-agent (no secret in its environment, a hung command
 #      stopped with its process group and nothing else, open left running), every menu item against a stand-in pi-agent
-#      (the --selftest order and its exact commands), a hung pi-agent does not freeze the menu, busy skips status reads
+#      (the --selftest order and its exact commands), a hung pi-agent does not freeze the menu, busy skips status reads;
+#      tests/test_ubuntu_tray_gnome_icon.py: how the GNOME live job finds the icon in the top bar and opens its menu (0.2.29)
 #   B  pi-agent desktop install|remove|status and pi-agent tray login on|off|status with the tray in the install: the
 #      launcher next to the applications-menu entry, the autostart entry only when turned on (Exec ... --login),
 #      desktop-file-validate on both, another install's entries left alone, a moved home refreshed by desktop install;
@@ -43,6 +44,9 @@ echo "== A. the tray without GTK (tests/test_ubuntu_tray.py)"
 out="$(python3 -B "$HERE/tests/test_ubuntu_tray.py" 2>&1)"; rc=$?
 WHY="$(printf '%s\n' "$out" | grep -E 'FAIL|ERROR|Error|Ran ' | head -20)"
 check "tests/test_ubuntu_tray.py passes ($(printf '%s\n' "$out" | grep -E '^Ran ' | head -1))" test "$rc" = 0
+out="$(python3 -B "$HERE/tests/test_ubuntu_tray_gnome_icon.py" 2>&1)"; rc=$?
+WHY="$(printf '%s\n' "$out" | grep -E 'FAIL|ERROR|Error|Ran ' | head -20)"
+check "tests/test_ubuntu_tray_gnome_icon.py passes: the GNOME live job finds the icon, not the whole changed bar (0.2.29; $(printf '%s\n' "$out" | grep -E '^Ran |^OK' | tr '\n' ' '))" test "$rc" = 0
 
 echo "== B. pi-agent desktop and pi-agent tray with the tray in the install"
 H="$W/home"; PA="$W/pa"
