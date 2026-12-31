@@ -57,7 +57,7 @@ annotated tag `v0.26.1`), Next 16.5.1, Pi SDK 1.12.0, from 0.25.0
 
 **The combined adapter made again on 0.26.1**
 (`rootfs/pi-web/combined-0.26.1.adapter.patch`, `PIN_PIWEB_ADAPTER_PATCH`,
-`e541327e...`): the plugin's adapter (`56e35da1...`, made for 0.25.0) is
+`9e943020...`): the plugin's adapter (`56e35da1...`, made for 0.25.0) is
 still checked in the fetch stage but no longer applied; `install.sh`
 applies the kit's copy after checking its sha256, and the prebuilt
 artifact's receipt records it (`scripts/build-piweb-artifact.sh`,

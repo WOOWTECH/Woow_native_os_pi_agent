@@ -69,8 +69,8 @@
       "path": "lib/pins.sh",
       "bytes": 9717,
       "mode": 420,
-      "sha256": "0536cfb64e26b26c59286306259adf3cf80a86468320d91d28bac57b288a5e44",
-      "gitBlob": "aa89e80da0001c307cf99ad38e8ff16c51994a97"
+      "sha256": "c2feec8a4f1c3d9f01eba3e0bf33e0ae67a7f2c3138ec436772e2278b1520a21",
+      "gitBlob": "8973f383c4764c431b075de47d9d002553a3face"
     },
     {
       "path": "lib/shared-helpers.mjs",
@@ -475,8 +475,8 @@
       "path": "rootfs/pi-web/combined-0.26.1.adapter.patch",
       "bytes": 389398,
       "mode": 420,
-      "sha256": "e541327ea3e42a58cce0e5aeea0507d26163ad50e71280cb17f3f913d66b3a33",
-      "gitBlob": "a1e06b8ca319932e341b446ba780ca2c2f7a927f"
+      "sha256": "9e943020da8dbad408217f45ecb290280fdb734c4058dfb7ae8dc8e4444063bf",
+      "gitBlob": "f719258e6f9d5a7ef4f2b0f7a02fe53b73e8156b"
     },
     {
       "path": "rootfs/pi-web/native-ai-accounts.patch",

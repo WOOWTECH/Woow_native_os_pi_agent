@@ -32,7 +32,7 @@ PIN_OMNIGENT_UI_SHA256=56e35da1da5404eb0202e449c43d6d892651d2a3e52f93d4c680c5c81
 # lib/request-security.ts (merged with upstream's #2328 same-site refusal; from 0.2.30 also PI_WEB_LOOPBACK_HOSTS_ONLY, which
 # pi-web-start.sh sets with access off: only loopback Hosts), package.json and package-lock.json differ from the plugin's copy. This is the adapter the piweb stage applies and the prebuilt artifact's receipt records.
 PIN_PIWEB_ADAPTER_PATCH=rootfs/pi-web/combined-0.26.1.adapter.patch
-PIN_PIWEB_ADAPTER_SHA256=e541327ea3e42a58cce0e5aeea0507d26163ad50e71280cb17f3f913d66b3a33
+PIN_PIWEB_ADAPTER_SHA256=9e943020da8dbad408217f45ecb290280fdb734c4058dfb7ae8dc8e4444063bf
 # Native's own Pi Web patch, applied after the kit's combined adapter above (unchanged for 0.26.1): Settings › AI 帳號 (rootfs/pi-web/
 # native-ai-accounts.patch; docs/AI-ACCOUNTS.md). install.sh refuses a patch with another sha256, and the prebuilt
 # artifact's receipt records it (lib/artifact-manifest.mjs), so a tree built without it is not installed.

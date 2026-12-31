@@ -10,7 +10,7 @@ it and AI agents checked it; no person has read it. The plugins (Omnigent `0.3.5
 0.23.0 and Node 22.23.4 (Pi Web 0.26.1 needs >= 22.19.0) are those of 0.2.29.
 
 - **The combined adapter made again on Pi Web 0.26.1**, carried by the kit: `rootfs/pi-web/combined-0.26.1.adapter.patch`
-  (`lib/pins.sh` `PIN_PIWEB_ADAPTER_PATCH`, `PIN_PIWEB_ADAPTER_SHA256 = e541327e...`). The plugin's own copy is made for
+  (`lib/pins.sh` `PIN_PIWEB_ADAPTER_PATCH`, `PIN_PIWEB_ADAPTER_SHA256 = 9e943020...`). The plugin's own copy is made for
   0.25.0 and five of its files no longer apply. The fetch stage still checks the plugin's copy against
   `PIN_OMNIGENT_UI_SHA256` (`56e35da1...`), so the vendored plugin stays the pinned one, but the `piweb` stage applies
   the kit's copy, and `scripts/build-piweb-artifact.sh` and `lib/artifact-manifest.mjs` bind the prebuilt artifact's
@@ -28,9 +28,11 @@ it and AI agents checked it; no person has read it. The plugins (Omnigent `0.3.5
     [DESKTOP-CONTROLS.md](DESKTOP-CONTROLS.md) has what remains (a plain TCP forward: `tailscale serve --tcp`,
     `ssh -L`, `socat`) and how to avoid it.
   - `components/AppShell.tsx`, `app/settings.css`: the same hunks at the anchors where they now sit.
-  - `package.json`, `package-lock.json`: the adapter's overrides stay (`semver@6` 6.3.2, dompurify 3.5.1, ws 8.23.1,
+  - `package.json`, `package-lock.json`: the adapter's overrides stay (`semver@6` 6.3.2, dompurify 3.5.1, ws 8.23.4,
     es-toolkit 1.53.1, hast-util-raw 9.2.2, hast-util-from-html 2.1.0) with their lock entries; CI's `npm ci` checks the
     lock.
+  - **ws 8.23.4** (was 8.23.1): ws 8.0.0-8.23.3 got four high-severity denial-of-service advisories on 2026-12-30/31,
+    all fixed only in 8.23.4; the override and the lock's only `node_modules/ws` entry name 8.23.4.
   - The AI 帳號 patch applies on top unchanged (`PIN_AI_ACCOUNTS_PATCH_SHA256` is the same).
 - **Kept until the Omnigent plugin carries the 0.26.1 adapter** (planned as `0.3.52`): `PIN_PIWEB_ADAPTER_PATCH` and the
   plugin pins stay as they are in this release. When a plugin release carries the adapter, the plugin is vendored again
@@ -76,7 +78,7 @@ it and AI agents checked it; no person has read it. The plugins (Omnigent `0.3.5
   non-author review of the final head. Keep the existing review and CI requirements. The tag must have the same tree as
   the reviewed and tested pull request head.
 - The release workflow builds the three Pi Web artifacts for 0.2.30 (`piweb-0.26.1-*`, receipts naming 0.2.30 and the
-  kit's adapter `e541327e...`).
+  kit's adapter `9e943020...`).
 - A person opens Pi Web 0.26.1 once on a real Mac (the pkg or `./install.sh`), starts a new conversation and opens
   Settings › Omnigent, Agent Connect and AI 帳號, or the release notes say that this was not done.
 
