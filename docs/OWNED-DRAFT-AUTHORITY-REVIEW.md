@@ -1,47 +1,31 @@
-# Source authority of 0.2.28: review of the macOS menu bar app (Pi Agent.app), the Windows tray for Pi Agent on WSL2 and the Ubuntu tray icon
+# Source authority of 0.2.29: review of access from other devices behind tailscale serve, the honest remote status and the GNOME tray icon box
 
 **No person has reviewed the source changes in this release.**
 
 ## Review record
 
-Last reviewed commit: `2cd27024b4a56e8fb82622d0e982e344f1f4311e`
+Not complete at this commit: the recorded classification is still `DRAFT_SOURCE_ONLY`.
 
-Accepted by the repository owner on 2026-12-28 for native 0.2.28 only,
-on the basis of the non-author AI reviews of the source named above in
-pull requests 42, 43, 47 and 48, combined on the 0.2.28 candidate of
-pull request 44, knowing that no person reviewed the source. The owner
-gave this acceptance in writing on 2026-12-28 (Taipei): after the
-non-author reviews had passed and the test on the owner's Mac had been
-run, by answering "同意" (agree) in the same session to the question
-whether the agent should merge pull request 44, tag the release and
-publish it, with the macOS pkg and the Windows tray exe unsigned. The
-agent wrote this sentence on the owner's behalf; an AI agent wrote it and
-no person reviewed it. On the owner's Mac the pkg upgrade, opening Pi
-Web, restart, a port change, the update check, "Open This Menu at Login"
-and quitting the menu while Pi Web keeps running passed; remote access
-passed on another port, and failed on port 30141 because Tailscale Serve
-held that port on the tailnet address; pull request 48 makes Pi Web fall
-back to this Mac only in that case, tested in CI and not again on the
-Mac. New chats there got no answer because that Mac's model key is
-invalid; new chats were checked in CI with a mock model. The Ubuntu tray
-icon was tested on a GNOME desktop in CI, not on a person's desktop. The
-owner authorized merge and publication only if existing policy permits
-them and every necessary check passes.
+## Owner acceptance: placeholder
 
-The source classification is `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY`.
-
-0.2.28 has two parts that were built and reviewed apart, each in its own
-pull request: the macOS menu bar app (pull request 42) and the Windows tray
-(pull request 43). This page describes both, combined on one head (the
-0.2.28 candidate); the two pull requests stay open as history until 0.2.28
-ships. On that head the minor findings of the non-author review of the
-macOS part were fixed (below); the candidate needs a non-author review of
-its own before the owner's acceptance.
+**OWNER ACCEPTANCE REQUIRED BEFORE TAG.** This section is a placeholder
+written by the integrator. It is not an acceptance and no one has accepted
+0.2.29. The repository owner agreed on 2026-12-30 that the work is prepared
+in branches and pull requests; merging, publishing and production were
+left to be asked separately, so that agreement is not an acceptance of this
+source. After the test on a real Mac and the non-author reviews of the
+whole difference from `main` have passed, the repository owner, or someone
+the owner names in writing, replaces the review record above with the last
+reviewed commit and the owner's acceptance sentence for native 0.2.29,
+sets the classification to `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and
+freezes again (below). Until then the owned Ubuntu target and `release`
+refuse this source, and the authority test of the review page fails on
+purpose.
 
 ## Scope and release requirements
 
-The starting point is v0.2.27. The following requirements are carried
-forward verbatim from that tag. All three apply to this release.
+The starting point is v0.2.28. The following requirements are carried
+forward verbatim from v0.2.27. All three apply to this release.
 
 1. AI reviewers that did not write the change review the whole difference from `main`. Every confirmed finding is fixed,
    or listed under "Known limits" below.
@@ -54,127 +38,80 @@ forward verbatim from that tag. All three apply to this release.
 No acceptance for a previous release transfers. The tests described
 below are limited to isolated processes and temporary installs.
 
-The source lock covers the same 70 installer inputs as 0.2.27; the rows
-of `VERSION` and `rootfs/bin/pi-agent` (the macOS restart waits for
-launchd; the macOS answer of `pi-agent autostart` names the menu bar app)
-moved with their bytes. The apps' sources (`macos/tray/`,
-`windows/tray/`), their build scripts, workflows and tests are not
-installer inputs: `install.sh` installs neither app (the macOS pkg installs
-Pi Agent.app; the tray exe is put in place by the user). The plugin
-identity (`pluginSha256`) and the expected installed Linux plugin members
-are unchanged (no bundled archive changed). The component freeze covers the
-same files as for 0.2.27; the rows that moved (among them
-`.github/workflows/macos-installer.yml`, `scripts/build-macos-pkg.sh` and
-`tests/build-macos-pkg.sh`) are listed by the pin chain's recomputation in
-`docs/TESTING.md`. The Windows tray (`windows/tray/`), its workflow
-(`.github/workflows/windows-tray.yml`, `.github/windows-tray/`),
-`.github/e2e-newchat/`, `macos/tray/`, `docs/WSL2.md` and
-`docs/MACOS-MENU-BAR-APP.md` are not in the component freeze: the review
-covers them as source of this release. Any change after the last review, outside this page and the four
-generated review files allowed by the controller, requires another review.
-The controller rejects draft authority before running the owned target or
-building a tag.
+The source lock covers the same 73 installer inputs as 0.2.28; the rows
+of `VERSION`, `rootfs/bin/pi-agent`, `rootfs/bin/pi-agent-settings.sh` and
+`rootfs/bin/pi-web-start.sh` moved with their bytes and are listed by the
+pin chain's recomputation in `docs/TESTING.md`. The plugin identity
+(`pluginSha256`) and the expected installed Linux plugin members are
+unchanged (no bundled archive changed). The component freeze covers the
+same 38 files as for 0.2.28. The tests added for this release
+(`tests/remote-access-live.mjs`, `tests/test_ubuntu_tray_gnome_icon.py`)
+and `docs/DESKTOP-CONTROLS.md` are not in the component freeze: the review
+covers them as source of this release. Any change after the last review,
+outside this page and the four generated review files allowed by the
+controller, requires another review. The controller rejects draft
+authority before running the owned target or building a tag.
 
 ## Changes and evidence
 
-### macOS: Pi Agent.app
+**The remote fallback keeps the password** (`rootfs/bin/pi-web-start.sh`).
+With access from other devices on, when another program holds Pi Web's
+port on a network address only (`tailscale serve` of the same port on the
+tailnet address, found on a real Mac on 2026-12-28), the start falls back
+to `127.0.0.1` as in 0.2.28 and now keeps the password of `pi-agent
+remote`. `tailscale serve` forwards the tailnet to `127.0.0.1:PORT`, so
+0.2.28 handed Pi Web to the tailnet without a password while access was on
+with one. The other fallbacks are unchanged. Evidence: section D of
+`tests/desktop-controls.sh`; `tests/macos-tray-live.sh` 1b on the macOS
+runners (401 without and 200 with the password behind a holder of the
+port).
 
-**Pi Agent.app** (`macos/tray/*.swift`, new; docs/MACOS-MENU-BAR-APP.md):
-the menu bar control of the install, forked from upstream pi-web's
-`packaging/macos/launcher` at v0.25.0 (MIT, Copyright (c) 2026 agegr;
-`macos/tray/THIRD_PARTY_NOTICES`, copied into the app). It starts nothing
-of its own: every item that changes something runs the install's
-`pi-agent` command (`open`, `restart` or `start`, `port N --restart`,
-`remote password --stdin`, `remote on|off --restart`, `update-check
---json`), with a plain `PATH` and a short list of environment names (never
-an inherited `PI_WEB_PASSWORD`, `PI_WEB_HOSTNAME`, `PI_WEB_PORT` or
-`PI_CODING_AGENT_DIR`); the password reaches it on stdin only. Removed from
-upstream: the payload copy, the server process and the self-updater
-(including the `replaceItemAt` swap in `main.swift`). Start at login is
-`SMAppService.mainApp`, for the app only. Bundle identifier
-`io.woowtech.pi-agent.menu`, macOS 13 or later, English and Taiwan Chinese.
-The status (`pi-agent url`, `pi-agent status`, the port probe, `lsof`) is
-read on a queue of its own, never on the main thread: when the menu opens
-(it opens at once with the last state and changes in place), every 30 s
-and after each change, each command stopped after 5 s together with what it
-started (its own process group: SIGTERM, then SIGKILL after 2 s), so a
-`pi-agent` that hangs cannot freeze the menu or leave a hung program
-behind; while a change runs, no status read is started. The CI hooks `--selftest`, `--snapshot`,
-`--screenshot-menu` and `PI_AGENT_TRAY_CLI` stay in the shipped binary;
-docs/MACOS-MENU-BAR-APP.md ("Test hooks in the shipped app") says why that
-gives nobody more than running `pi-agent` as the same user.
+**`pi-agent remote status` says what runs** (`rootfs/bin/pi-agent`,
+`rootfs/bin/pi-agent-settings.sh`): the listeners of Pi Web's port from
+`/proc/net/tcp` and `tcp6` on Linux and WSL2, `netstat -an -p tcp` (else
+`lsof`) on a Mac, never a network connection; `Pi Web now: ...` and
+`other devices open: http://IP:PORT` only while Pi Web listens on every
+interface; another program on another address of the port named with a
+WARN, also by `pi-agent remote on` before anything is restarted. Evidence:
+section K of `tests/desktop-controls.sh` (real listeners on `127.0.0.1`
+and `127.0.0.2`, a stand-in macOS `netstat`).
 
-**Build and package**: `scripts/build-macos-tray.sh` (new) builds the app
-with `swiftc` and an ad-hoc signature. `scripts/build-macos-pkg.sh` builds
-it into `/Applications` next to `Pi Agent.command`, marks it not
-relocatable, signs it with `--sign-app` together with tmux, and allows
-exactly tmux and the app's binary as Mach-O files.
+**The tailnet name with access on** (pull request 50, merged into pull
+request 49 on the repository owner's decision of 2026-12-30). Pi Web 0.25
+(`proxy.ts`, `lib/request-security.ts`) refuses a Host name it was not
+given with 403 "Untrusted request" before the password check, and
+`tailscale serve` keeps the tailnet device's Host. With access on, the
+start appends this machine's MagicDNS name (`Self.DNSName` of `tailscale
+status --json`, validated as a plain DNS name, read only, 5 s at most,
+never on WSL2) to `PI_WEB_ALLOWED_HOSTS`. With access off nothing is
+added, a `PI_WEB_ALLOWED_HOSTS` from the service environment is dropped
+with a log line, and the ts.net name keeps getting 403. Evidence: the
+reproduction before the fix (deployment-ci run 52532298186: a ts.net Host
+403 with access on and off) and after it (`tests/remote-access-live.mjs`
+on the real Pi Web in the `ai-accounts` job: 307 / 401 / 200 with access
+on, 403 with access off); `tests/macos-tray-live.sh` 1b with a stand-in at
+the Tailscale app's CLI path; the tailnet-name cases of
+`tests/desktop-controls.sh` with a stand-in `tailscale`.
 
-**`rootfs/bin/pi-agent`**: on macOS `restart` stops (a job that is not
-loaded is fine), waits up to 30 s until launchd no longer knows the label,
-then starts. Before, a bootstrap right after `launchctl bootout` failed
-with "Bootstrap failed: 5: Input/output error" and Pi Web stayed stopped
-(found by the menu's Restart in CI); every `--restart` of `pi-agent port`
-and `pi-agent remote` goes through it. The macOS answer of `pi-agent
-autostart` names the app. `pi-agent status` on macOS prints only the
-`launchctl list` line whose label is exactly the install's (a prefix match
-also printed `io.woowtech.pi-agent.session-home` and the app's
-`application.io.woowtech.pi-agent.menu.*` lines instead of "not loaded").
+**Access off and `tailscale serve` on the same port: a WARN.** Pi Web lets
+every IP literal through its Host check and the kit does not patch Pi Web.
+The start, `pi-agent remote status` and `pi-agent remote off` print a WARN
+for each such address with the ways to end the serve (`tailscale serve
+reset`, or the form it was made with plus `off`) or to turn access on.
+Pi Agent never changes a tailscale setting.
 
-**Tests.** `tests/macos-tray.sh` (new): the strings tables, the absence of
-upstream's updater and server code, and the app against a stand-in
-`pi-agent` (the exact commands of each menu item, the password on stdin
-only, the environment not handed on, one instance, a `pi-agent` whose
-`url` and `status` hang). `tests/macos-launchd-restart.sh` (new): `pi-agent
-restart` on the ephemeral launchd path (bootstrap / bootout, where
-"Bootstrap failed: 5" was seen). `tests/macos-tray-live.sh` (new) and the
-job "Menu bar app" of `macos-installer.yml`, arm64 and x64: the app in
-`/Applications` against a real install of the checkout, every menu item
-through its `--selftest` with the commands written down outside the app,
-the menu opened without waiting on the main thread, Pi Web over 127.0.0.1
-and from the network side, menu screenshots and one after Open Pi Web once
-the browser shows the page drawn, Quit leaves Pi Web running, then two new chats
-in Pi Web without the dependency warning (`.github/e2e-newchat`, copied
-from the 0.2.27 acceptance draft). Section J of `tests/desktop-controls.sh`
-checks `pi-agent status` and both restart paths against a stand-in
-launchctl; `tests/build-macos-pkg.sh` checks the app in the pkg. See
-`docs/TESTING.md` for the checks of this tree.
+**The GNOME live job of the Ubuntu tray** (`tests/ubuntu-tray-gnome-live.py`,
+`.github/workflows/ubuntu-tray.yml`, `tests/ubuntu-tray.sh`): one bounding
+box of every changed top-bar pixel spanned the notification dot to the
+icon and the click missed (run 52212583827). Changed columns now form
+areas, an area wider than three times its height is cut to its right end,
+and a menu that does not open is looked for again at another area.
+`tests/test_ubuntu_tray_gnome_icon.py` (new, 10 tests) holds it. Test
+only; `linux/tray/` is unchanged.
 
-### Windows (WSL2): Pi Agent Tray.exe
-
-**`Pi Agent Tray.exe`** (`windows/tray/`, new), C# 7.3 for .NET Framework
-4.8, forked from upstream Pi Web's Windows launcher at v0.25.0 (`167d493`,
-MIT; `windows/tray/THIRD_PARTY_NOTICES.md`). It runs no Pi Web of its own
-and replaces nothing: upstream's bundled Node and Pi Web, its ownership of
-the server process, its DPAPI remote-access password and network switch,
-and the download of upstream's zip are gone. It holds one `wsl.exe -d
-<distro> --exec /usr/bin/sleep infinity` in a kill-on-close Job Object that
-only the tray holds (created suspended and put in the job before it runs;
-started again with a back-off when it ends, and then the tray runs
-`pi-agent start` if Pi Web does not come back by itself), and runs every
-action through the kit's own `pi-agent` inside WSL (`url`, `start`,
-`stop`, `restart`, `port <N> --restart` after a Windows-side port check,
-`remote status`, `update-check --json`, the journal). The status and the
-port are read again every 30 s, when the menu opens and before Open, so a
-stop or a port change made in a WSL terminal shows. Access from other
-devices is shown as not available on WSL2 and is never a switch (the kit
-refuses it there). Start at Login is the tray's own value in the user's Run
-key. `--selftest` and `--screenshots` exist for CI.
-
-**CI** (`.github/workflows/windows-tray.yml`, new): the exe built on
-`windows-latest` (target framework read back, built a second time from
-another folder and compared byte for byte), then on `windows-2025` with
-WSL 2 Ubuntu 24.04 and this commit's kit installed inside WSL: the
-self-test of every action and of a stop, a start and a port change made
-outside the tray, pictures of the menu and the dialogs, the running tray's
-status read following such changes, the keepalive (the idle distribution
-stops without the tray; it stays Running with it; it comes back after
-`wsl --shutdown` with autostart off and the tray starts Pi Web; it is
-released when the tray is killed), a second tray, and two new chats from a
-Windows browser at
-the tray's address with no dependency warning (scripts copied unchanged from
-the draft acceptance pull request #41). **Docs**: `docs/WSL2.md` (new),
-README, release notes, `docs/TESTING.md`.
+**The commit that makes it 0.2.29** changes `VERSION`, the documents
+(`README.md`, `docs/RELEASE-PREPARATION.md`, `docs/TESTING.md`, this page)
+and the pin chain only.
 
 ### Bundled components
 
@@ -184,34 +121,29 @@ README, release notes, `docs/TESTING.md`.
 | Omnigent plugin | 0.3.51-antigravity.0 | `d0a69190d89388526d18142b1af119bdf73528de` (PR #49, squash-merged) | `91230ff0f675ad1ca4769561c160edb6fb641dfe5b2e7edf330939523a95c195` |
 | Shared runtime | 0.1.7-antigravity.1 | `1a1c1772c0b607856d6fb2d1576da01a3d2208ab` | `103184cedd040cb7361300479ac623593fb1baa6789bbf45e43f3742ac4a6b61` |
 
-No bundled component changed from 0.2.27. The official Runtime releases
+No bundled component changed from 0.2.28. The official Runtime releases
 are not bundled; `lib/shared-releases.json` names them, unchanged.
 
 ## Known limits
 
-macOS. Not run: a Mac of a person, with the menu clicked by mouse (CI chooses the
-same items through the app's `--selftest`; the dialogs are scripted
-there), a Developer ID signed and notarized app (the app is ad-hoc signed;
-the signing Mac's secrets are not available to CI), Gatekeeper on another
-Mac, and "Open This Menu at Login" as a requirement (SMAppService's answer
-on the GitHub runner is recorded, not required). The app is installed only
-by the pkg; an install made with `./install.sh` has no app.
+With access off, a `tailscale serve` of Pi Web's port on the tailnet
+address hands Pi Web out without a password to a tailnet device that names
+the tailnet IP address in the URL (Pi Web trusts every IP literal as a
+Host). This is so since 0.2.28; 0.2.29 warns about it and does not block
+it. A ts.net name gets 403 in that case. With access on and the tailnet
+name not found (no `tailscale` on `PATH` or in the Mac app, not logged in,
+a timeout), the ts.net name gets 403 and the WARN says so.
 
-Windows. Not run: a real Windows 10 or 11 PC, the tray menu clicked by a person
-(the self-test calls the same code without the dialogs; the pictures show
-it drawn on a runner's desktop), SmartScreen, Start at Login across a real
-sign-in or restart, sleep and resume, ARM64, a real Claude Code or Codex
-login through the localhost OAuth callback; the repository owner decided on
-2026-12-27 that 0.2.28 ships without these tests on a real PC. The exe is
-not code-signed: the owner decided the same day that 0.2.28 ships it
-unsigned, with SmartScreen's "More info" then "Run anyway" in the docs.
-`release.yml` does not build or attach it; the exe of `windows-tray.yml`
-is reproducible (built twice, the second time from another folder without
-`.git`, the same SHA-256).
+Not run: a real Windows 10 or 11 PC (the tray is unchanged from 0.2.28;
+`remote status` on WSL2 is tested in CI only). The Ubuntu tray's GNOME
+icon box is tested on GNOME Shell 46 under Xvfb in CI, not on a person's
+desktop. The tailnet checks on a real Mac are those of the Mac runbook of
+this release; their result is written in the owner's acceptance, not
+here.
 
 The limitations recorded in the section “Known limits” of this page at tag
-v0.2.27 continue to apply. That record can be read with
-`git show v0.2.27:docs/OWNED-DRAFT-AUTHORITY-REVIEW.md`.
+v0.2.28 continue to apply. That record can be read with
+`git show v0.2.28:docs/OWNED-DRAFT-AUTHORITY-REVIEW.md`.
 
 ## For a person who reviews it later
 
