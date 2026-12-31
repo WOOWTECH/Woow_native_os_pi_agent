@@ -71,7 +71,7 @@ def fixture_manifest(run, node):
     code = ("import {expectedManifest} from " + json.dumps(module)
             + ";console.log(JSON.stringify(expectedManifest(process.argv[1], 'linux', 'x64', '0.26.1',"
             + "'5e5d582f24409adcbe4f81cdb22e485f3bc66696',"
-            + "'c0df30dd698b632d6243ce3352a598610feefdde5b7f33be74267db9870d0b85')));")
+            + "'ef5e2165b8fa9f49a77466478d0528eebf9a52ee92556c6087030d57c8f81904')));")
     return json.loads(run.command([node, '--input-type=module', '-e', code,
                                    str(run.ws.root / 'source')], seconds=5))
 
