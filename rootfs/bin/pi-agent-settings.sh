@@ -452,7 +452,7 @@ pa_set_join_hosts() {
 # devices off, Pi Web has no password; upstream lets any IP literal through its Host check (proxy.ts, by design), and
 # 0.2.29 handed Pi Web out WITHOUT a password to a device that opened http://<tailnet IP>:PORT, where tailscale serve of
 # that port listens and forwards to 127.0.0.1:PORT. From 0.2.30 the start sets PI_WEB_LOOPBACK_HOSTS_ONLY=1 then (the
-# kit's adapter: only localhost, 127.0.0.1 and [::1] as the Host, nothing forwarded from another address), and that
+# combined adapter: only localhost, 127.0.0.1 and [::1] as the Host, nothing forwarded from another address), and that
 # device gets 403; a plain TCP forward can still carry a request that names localhost. The hint says how to stop that
 # serve. Only text: Pi Agent never changes tailscale's settings.
 pa_set_serve_off_hint() {

@@ -4,41 +4,63 @@
 
 Changes from 0.2.29 (pull request 49, not released when this was written; this release is stacked on it and ships after
 it): **Pi Web moves from 0.25.0 (`167d493f`) to 0.26.1** (`5e5d582f`, the commit of the annotated tag `v0.26.1`, whose
-tag object is `090f3018`; Next 16.5.1, Pi SDK 1.12.0, semver 7.8.6 and parse5 8.1.1 now upstream's own). AI agents wrote
-it and AI agents checked it; no person has read it. The plugins (Omnigent `0.3.51-antigravity.0`, Agent Connect
-`0.1.34-antigravity.0`), the AI 帳號 patch (`d798b730...`), the shared runtime, the desktop controls and apps, Omnigent
-0.23.0 and Node 22.23.4 (Pi Web 0.26.1 needs >= 22.19.0) are those of 0.2.29.
+tag object is `090f3018`; Next 16.5.1, Pi SDK 1.12.0, semver 7.8.6 and parse5 8.1.1 now upstream's own), with **Omnigent
+plugin `0.3.53-antigravity.0`** and **Agent Connect `0.1.35-antigravity.0`**, whose adapters are made on 0.26.1. AI
+agents wrote it and AI agents checked it; no person has read it. The AI 帳號 patch (`d798b730...`), the shared runtime,
+the desktop controls and apps, Omnigent 0.23.0 and Node 22.23.4 (Pi Web 0.26.1 needs >= 22.19.0) are those of 0.2.29.
 
-- **The combined adapter made again on Pi Web 0.26.1**, carried by the kit: `rootfs/pi-web/combined-0.26.1.adapter.patch`
-  (`lib/pins.sh` `PIN_PIWEB_ADAPTER_PATCH`, `PIN_PIWEB_ADAPTER_SHA256 = 9e943020...`). The plugin's own copy is made for
-  0.25.0 and five of its files no longer apply. The fetch stage still checks the plugin's copy against
-  `PIN_OMNIGENT_UI_SHA256` (`56e35da1...`), so the vendored plugin stays the pinned one, but the `piweb` stage applies
-  the kit's copy, and `scripts/build-piweb-artifact.sh` and `lib/artifact-manifest.mjs` bind the prebuilt artifact's
-  receipt to it. Of the adapter's 55 files only these differ from the plugin's copy:
+- **DRAFT plugin packages.** Both are packed from the heads of draft pull requests that are not merged:
+  Omnigent plugin `0.3.53-antigravity.0` from `a02ab62` (WOOWTECH/pi-omnigent-plugin#52; `3b56a010...`) and Agent
+  Connect `0.1.35-antigravity.0` from `911ad26` (WOOWTECH/pi-paseo-plugin#39; `22efd026...`, the `archiveSha256` that
+  #52's `draftProvenance` records), each by `git archive` of the commit and `npm pack --ignore-scripts` with umask 022
+  (the same method gives the vendored `91230ff0...` for 0.3.51's `d0a6919` and `bc8c5b5a...` for 0.1.34's `a82d0ea`).
+  **0.2.30 can only be released after #39 and then #52 are merged and both are packed again from `main`**; the
+  versions may stay, but `PIN_OMNIGENT_PLUGIN_SHA256`, `PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT`, `PIN_PASEO_PLUGIN_SHA256`,
+  `candidate-packages/manifest.json` and the pin chain change once more (Before tagging, below).
+- **The combined adapter is the plugin's again** (`PIN_OMNIGENT_UI_SHA256 = ed65858e...`, made on `5e5d582f`). The
+  kit's own copy of the earlier 0.2.30 drafts (`rootfs/pi-web/combined-0.26.1.adapter.patch`, `PIN_PIWEB_ADAPTER_PATCH`,
+  `PIN_PIWEB_ADAPTER_SHA256`) is removed; the `piweb` stage, `scripts/build-piweb-artifact.sh` and
+  `lib/artifact-manifest.mjs` apply and bind the plugin's adapter, as up to 0.2.29, and `tests/macos-installer.mjs`
+  checks strictly again that the adapter's `baseCommit` and `piWebVersion` are the pinned Pi Web. The plugin's adapter
+  was made from the kit's (pi-omnigent-plugin#52), so what the kit's carried is in it:
   - `lib/request-security.ts`: upstream's #2328 refusal is kept as it is (with `Sec-Fetch-Site` sent, only
-    `same-origin` and `none` pass, so an API read from another origin of the same site is refused); the kit's own check
-    follows it and refuses an `Origin` header that is present but empty or malformed. **Access off, loopback Hosts
-    only** (pull request on `fix/remote-off-loopback-host`): with `PI_WEB_LOOPBACK_HOSTS_ONLY=1`, which
-    `pi-web-start.sh` sets when access from other devices is off, `isApiRequestHostAllowed` accepts only `localhost`,
-    `127.0.0.1` and `[::1]` (any port) and refuses a request whose `X-Forwarded-For` names another address, with the
-    same 403 `Untrusted request`. In 0.2.29 a tailnet device that opened `http://<tailnet IP>:PORT` through
-    `tailscale serve` got Pi Web without a password (an IP literal always passed); 0.2.29 only warned. With access on
-    nothing changes. Also refused with access off: `*.localhost` names (upstream lets them through) and a reverse
-    proxy on this machine that serves other devices and names them in `X-Forwarded-For` (turn access on for that).
-    [DESKTOP-CONTROLS.md](DESKTOP-CONTROLS.md) has what remains (a plain TCP forward: `tailscale serve --tcp`,
-    `ssh -L`, `socat`) and how to avoid it.
+    `same-origin` and `none` pass, so an API read from another origin of the same site is refused); after it, an
+    `Origin` header that is present but empty or malformed is refused.
   - `components/AppShell.tsx`, `app/settings.css`: the same hunks at the anchors where they now sit.
-  - `package.json`, `package-lock.json`: the adapter's overrides stay (`semver@6` 6.3.2, dompurify 3.5.1, ws 8.23.4,
-    es-toolkit 1.53.1, hast-util-raw 9.2.2, hast-util-from-html 2.1.0) with their lock entries; CI's `npm ci` checks the
-    lock.
-  - **ws 8.23.4** (was 8.23.1): ws 8.0.0-8.23.3 got four high-severity denial-of-service advisories on 2026-12-30/31,
-    all fixed only in 8.23.4; the override and the lock's only `node_modules/ws` entry name 8.23.4.
-  - The AI 帳號 patch applies on top unchanged (`PIN_AI_ACCOUNTS_PATCH_SHA256` is the same).
-- **Kept until the Omnigent plugin carries the 0.26.1 adapter** (planned as `0.3.52`): `PIN_PIWEB_ADAPTER_PATCH` and the
-  plugin pins stay as they are in this release. When a plugin release carries the adapter, the plugin is vendored again
-  and `PIN_PIWEB_ADAPTER_PATCH` is removed; `tests/macos-installer.mjs` then goes back to the strict check that the
-  plugin's adapter base is the pinned Pi Web (today, with the kit's adapter, it checks the kit's adapter sha256 and
-  records the plugin's base in the receipt as `sdkGraph.pluginCombinedAdapterBase`).
+  - `package.json`, `package-lock.json`: the overrides (`semver@6` 6.3.2, dompurify 3.5.1, **ws 8.23.4**, es-toolkit
+    1.53.1, hast-util-raw 9.2.2, hast-util-from-html 2.1.0) with their lock entries; CI's `npm ci` checks the lock.
+  - Differences from the kit's copy: Omnigent plugin 0.3.52's change (no Omnigent hint under the home page's "Get
+    started", six languages); and the opt-in loopback rule of pull request 53 in `lib/request-security.ts`
+    (`PI_WEB_LOOPBACK_HOSTS_ONLY=1`: only `localhost`, `127.0.0.1` and `[::1]` as the Host, and no `X-Forwarded-For`).
+    That rule is **off unless the variable is 1**; on this branch (pull request 53) `pi-web-start.sh` sets it when
+    access from other devices is off (next item). Only comments of the hunk differ from the kit's copy of pull request 53.
+  - The AI 帳號 patch applies on top unchanged (`PIN_AI_ACCOUNTS_PATCH_SHA256` is the same; checked with
+    `git apply --cached` on `5e5d582f`).
+- **Access off, loopback Hosts only** (pull request on `fix/remote-off-loopback-host`): with `PI_WEB_LOOPBACK_HOSTS_ONLY=1`,
+  which `pi-web-start.sh` sets when access from other devices is off, `isApiRequestHostAllowed` (the plugin's combined
+  adapter, `lib/request-security.ts`) accepts only `localhost`, `127.0.0.1` and `[::1]` (any port) and refuses a request
+  whose `X-Forwarded-For` names another address, with the same 403 `Untrusted request`. In 0.2.29 a tailnet device that
+  opened `http://<tailnet IP>:PORT` through `tailscale serve` got Pi Web without a password (an IP literal always
+  passed); 0.2.29 only warned. With access on nothing changes. Also refused with access off: `*.localhost` names
+  (upstream lets them through) and a reverse proxy on this machine that serves other devices and names them in
+  `X-Forwarded-For` (turn access on for that). [DESKTOP-CONTROLS.md](DESKTOP-CONTROLS.md) has what remains (a plain TCP
+  forward: `tailscale serve --tcp`, `ssh -L`, `socat`) and how to avoid it.
+- **ws 8.23.4 everywhere the kit ships it.** ws 8.0.0-8.23.3 got four high-severity denial-of-service advisories on
+  2026-12-30/31 (GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525), all fixed only in
+  8.23.4:
+  - Pi Web (the combined adapter's override; the lock's only `node_modules/ws`): 8.23.1 in 0.2.28 and 0.2.29 -> 8.23.4.
+    Pi Web has no WebSocket server; ws is a client of the AI providers there.
+  - Agent Connect's Paseo runtime (`runtime/package-lock.json`, the daemon's WebSocket **server** on `127.0.0.1:6769`
+    and its connection to the relay): **8.23.0** in Agent Connect 0.1.34 (0.2.27-0.2.29) -> 8.23.4. The runtime lock
+    changes, so the runtime revision moves from `0.18.1-r1-650ff47586d4` to **`0.18.1-r1-379bf00e0178`**
+    (`379bf00e...`): the first start after the upgrade installs the new runtime in the background (about 0.6-0.7 GB),
+    as for any runtime revision change.
+  - Agent Connect's and the Omnigent plugin's own `ws` (8.23.1 in 0.1.34 / 0.3.51) -> 8.23.4.
+  - `tests/artifact-manifest.test.mjs` fails when the vendored runtime lock, Agent Connect's dependency or the combined
+    adapter's override names a ws below 8.23.4.
+- **Plugin patches**: the four `rootfs/bin/omnigent-plugin-*-patch.mjs` add `0.3.53-antigravity.0` to their version
+  lists; of the plugin source only `bin/install-ui.mjs` and `src/ui-retention.mjs` (the Pi Web version they name)
+  changed from 0.3.51, so the anchors are the same. `tests/plugin-patch-coverage.mjs` reads 0.3.51 from v0.2.28.
 - **Preview mode (upstream #2381)**: Pi Web 0.26.1 no longer rotates the preview-mode secrets itself
   (`bin/rotate-preview-secrets.js` is gone); `bin/pi-web.js` starts Next through `bin/next-server.js`, which drops the
   `x-prerender-revalidate` header. The kit still starts Pi Web as `pi-web-start.sh` -> `node bin/pi-web.js`, and
@@ -54,31 +76,40 @@ it and AI agents checked it; no person has read it. The plugins (Omnigent `0.3.5
   the files to be refused through the launcher (on 0.25.0 it expected 200), checks on Linux that `bin/pi-web.js` started
   Next through `bin/next-server.js` (E1), and starts Next without the launcher as the positive control, which accepts
   that id (E2). The Mac jobs build 0.26.1 the same way.
-- **User-visible upstream changes** (0.26.0 and 0.26.1): pasting a file attaches it, quoting text selected in the
+- **User-visible changes** (upstream 0.26.0 and 0.26.1): pasting a file attaches it, quoting text selected in the
   Markdown preview, a table of contents in the Markdown preview, the progress of running subagents, syntax colours in
   the file cards, Page Up / Page Down from the input, input-method renames in the file list, and **the terminal follows
   the app theme by default** (light with a light theme; its theme button brings dark back). Upstream's "Phone Access
-  from Anywhere" is part of its desktop apps and not of this installation.
-- **Installer inputs**: 74 (73 of 0.2.29 and `rootfs/pi-web/combined-0.26.1.adapter.patch`); the rows of `VERSION`,
-  `install.sh`, `lib/pins.sh` and `rootfs/bin/pi-web-start.sh` (a comment) move.
+  from Anywhere" is part of its desktop apps and not of this installation. From the plugins: no Omnigent hint under
+  "Get started" on the home page (Omnigent plugin 0.3.52).
+- **Installer inputs**: 73, as in 0.2.29 (the kit's adapter row of the earlier drafts is gone again); the rows of
+  `VERSION`, `install.sh`, `lib/pins.sh`, `candidate-packages/manifest.json`, the two plugin archives, the four plugin
+  patch scripts and `rootfs/bin/pi-web-start.sh` (a comment) move.
 - **Upgrade from 0.2.29**: `./install.sh` from the 0.2.30 checkout with the 0.2.30 Pi Web artifact replaces the Pi Web
-  tree; restart Pi Web once from a terminal on that machine (`pi-agent restart`), which ends the conversations that are
-  running. Keep a copy of `data/settings.json` and `data/models-store.json` first, as for 0.2.25 (whether Pi SDK 1.12
-  rewrites them was not checked). **Way back**: reinstall from the v0.2.29 tag with its own `piweb-0.25.0-*` artifact
-  and restart Pi Web; nothing else of the install changes in 0.2.30. If Pi Web 0.25.0 then does not read the settings
-  or saved models, stop Pi Web, put the two copies back one at a time and start it again (as in §30 of
-  OPERATIONS-GOTCHAS.md, without putting back the whole `data/` folder).
+  tree and the two plugins; restart Pi Web once from a terminal on that machine (`pi-agent restart`), which ends the
+  conversations that are running. Agent Connect then installs the new Paseo runtime (`379bf00e0178`) in the background.
+  Keep a copy of `data/settings.json` and `data/models-store.json` first, as for 0.2.25 (whether Pi SDK 1.12 rewrites
+  them was not checked). **Way back**: reinstall from the v0.2.29 tag with its own `piweb-0.25.0-*` artifact and
+  restart Pi Web; that also puts Omnigent plugin 0.3.51 and Agent Connect 0.1.34 (runtime `650ff47586d4`, ws 8.23.0)
+  back. If Pi Web 0.25.0 then does not read the settings or saved models, stop Pi Web, put the two copies back one at a
+  time and start it again (as in §30 of OPERATIONS-GOTCHAS.md, without putting back the whole `data/` folder).
 
 ### Before tagging 0.2.30
 
 - 0.2.29 (pull request 49) is merged and released first; this branch is then brought onto `main` without changing its
   tree beyond 0.2.29's own merge.
+- WOOWTECH/pi-paseo-plugin#39 is merged (squash), then WOOWTECH/pi-omnigent-plugin#52 is pointed at that `main` commit
+  and its archive, tested and merged; both plugins are packed again from their `main` commits by the method above, and
+  `lib/pins.sh`, `candidate-packages/` (archives and `manifest.json`: sourceCommit on `main`, the DRAFT status words
+  removed), `tests/artifact-manifest.test.mjs` (Agent Connect `sourceCommit`), the controller's and driver's
+  `PLUGIN_SHA`, the installed plugin members and the pin chain follow. `PIN_OMNIGENT_UI_SHA256` stays `ed65858e...`
+  unless the adapter itself changes.
 - The repository owner's acceptance sentence for 0.2.30 must be in [the review record](OWNED-DRAFT-AUTHORITY-REVIEW.md),
   with the classification `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and the review files frozen again, after a
   non-author review of the final head. Keep the existing review and CI requirements. The tag must have the same tree as
   the reviewed and tested pull request head.
 - The release workflow builds the three Pi Web artifacts for 0.2.30 (`piweb-0.26.1-*`, receipts naming 0.2.30 and the
-  kit's adapter `9e943020...`).
+  plugin's adapter `ed65858e...`).
 - A person opens Pi Web 0.26.1 once on a real Mac (the pkg or `./install.sh`), starts a new conversation and opens
   Settings › Omnigent, Agent Connect and AI 帳號, or the release notes say that this was not done.
 

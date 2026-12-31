@@ -155,7 +155,7 @@ literal through its Host check by design. So in 0.2.29, when access is off and a
 address of this machine at Pi Web's port -- `tailscale serve` of that port on the tailnet address, forwarding to
 `127.0.0.1:PORT` -- a tailnet device that opens `http://<tailnet IP>:PORT` got Pi Web **without a password**; 0.2.29
 only warned. From 0.2.30, with access off (or on in the settings but not possible at that start), `pi-web-start.sh`
-sets `PI_WEB_LOOPBACK_HOSTS_ONLY=1`, and the kit's combined adapter (`lib/request-security.ts`) then accepts only
+sets `PI_WEB_LOOPBACK_HOSTS_ONLY=1`, and the combined adapter (the Omnigent plugin's, `lib/request-security.ts`) then accepts only
 `localhost`, `127.0.0.1` and `[::1]` (with any port) as the Host, and refuses a request whose `X-Forwarded-For` names
 another address (`tailscale serve` names the tailnet device there); everything else gets the same **403 "Untrusted
 request"** (`Untrusted API request` under `/api`) as a name Pi Web was not given. Spellings that a URL turns into one of

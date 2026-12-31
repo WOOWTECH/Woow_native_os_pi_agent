@@ -11,19 +11,23 @@ import { expectedManifest, receiptName, verifyManifest, writeManifest } from '..
 
 const repo = path.resolve(import.meta.dirname, '..');
 const pins = Object.fromEntries(execFileSync('bash', ['-c',
-  '. "$1/lib/pins.sh"; printf "%s\\n" "$PIN_PI_WEB_VERSION" "$PIN_PI_WEB_REF" "$PIN_OMNIGENT_UI_SHA256" "$PIN_OMNIGENT_PLUGIN_VERSION" "$PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT" "$PIN_PASEO_PLUGIN_VERSION" "$PIN_PASEO_PLUGIN_SHA256" "$PIN_PIWEB_ADAPTER_SHA256" "$PIN_PIWEB_ADAPTER_PATCH"', '_', repo],
-{ encoding: 'utf8' }).trim().split('\n').map((value, i) => [['version', 'ref', 'adapter', 'pluginVersion', 'pluginCommit', 'paseoVersion', 'paseoSha256', 'kitAdapter', 'kitAdapterPath'][i], value]));
+  '. "$1/lib/pins.sh"; printf "%s\\n" "$PIN_PI_WEB_VERSION" "$PIN_PI_WEB_REF" "$PIN_OMNIGENT_UI_SHA256" "$PIN_OMNIGENT_PLUGIN_VERSION" "$PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT" "$PIN_PASEO_PLUGIN_VERSION" "$PIN_PASEO_PLUGIN_SHA256"', '_', repo],
+{ encoding: 'utf8' }).trim().split('\n').map((value, i) => [['version', 'ref', 'adapter', 'pluginVersion', 'pluginCommit', 'paseoVersion', 'paseoSha256'][i], value]));
 // The Omnigent plugin that is bundled: the package, and the commit of the plugin's repository that it was built from, are the ones that
 // lib/pins.sh pins. The manifest has to agree with them (it is the other place that names them, so a build vendored again by changing one
 // and not the other fails here); neither is written out in this file.
 const pluginFile = `woowtech-pi-omnigent-plugin-${pins.pluginVersion}.tgz`;
 const paseoFile = `woowtech-pi-paseo-${pins.paseoVersion}.tgz`;
-// The receipt names the adapter the piweb stage applies: the kit's own copy of the combined adapter, made again on the
-// pinned Pi Web (lib/pins.sh PIN_PIWEB_ADAPTER_PATCH), not the plugin's copy (PIN_OMNIGENT_UI_SHA256, made for 0.25.0).
-const expected = () => expectedManifest(repo, 'linux', 'x64', pins.version, pins.ref, pins.kitAdapter);
-test("the kit's combined adapter on disk is the pinned one, and differs from the plugin's", () => {
-  assert.equal(createHash('sha256').update(fs.readFileSync(path.join(repo, pins.kitAdapterPath))).digest('hex'), pins.kitAdapter);
-  assert.notEqual(pins.kitAdapter, pins.adapter);
+// The receipt names the adapter the piweb stage applies: the plugin's combined adapter (PIN_OMNIGENT_UI_SHA256). From
+// 0.2.30 with Omnigent plugin 0.3.53 it is made on the pinned Pi Web 0.26.1 again, so the kit no longer carries its own
+// copy (rootfs/pi-web/combined-0.26.1.adapter.patch, PIN_PIWEB_ADAPTER_PATCH, of the earlier 0.2.30 drafts).
+const expected = () => expectedManifest(repo, 'linux', 'x64', pins.version, pins.ref, pins.adapter);
+test("the kit carries no combined adapter of its own: the plugin's is made on the pinned Pi Web", () => {
+  assert.doesNotMatch(fs.readFileSync(path.join(repo, 'lib/pins.sh'), 'utf8'), /^PIN_PIWEB_ADAPTER_/m);
+  assert.equal(fs.existsSync(path.join(repo, 'rootfs/pi-web/combined-0.26.1.adapter.patch')), false);
+  const meta = JSON.parse(execFileSync('tar', ['-xOzf', path.join(repo, 'candidate-packages', pluginFile), 'package/integrations/pi-web/combined.adapter-meta.json']));
+  assert.equal(meta.baseCommit, pins.ref);
+  assert.equal(meta.piWebVersion, pins.version);
 });
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-artifact-'));
@@ -227,13 +231,15 @@ for (const [label, mutate] of [
 
 test('paired archives bind exact source and runtime provenance', () => {
   const rows = JSON.parse(fs.readFileSync(path.join(repo, 'candidate-packages/manifest.json'))).artifacts;
-  assert.equal(pins.paseoVersion, '0.1.34-antigravity.0');
+  assert.equal(pins.paseoVersion, '0.1.35-antigravity.0');
   const paseo = rows.find(x => x.file === paseoFile);
   assert.equal(paseo.sha256, pins.paseoSha256);
   const omni = rows.find(x => x.file === pluginFile);
-  assert.equal(paseo.sourceCommit, 'a82d0eab36793855b80dbcc444548f67f76f7082');
-  assert.equal(paseo.runtimeRevision, '0.18.1-r1-650ff47586d4');
-  assert.equal(paseo.runtimeLockSha256, '650ff47586d46437f4c838fbd43af5b9c1b262109b1123ef0905ca5d3c3509d3');
+  // DRAFT: the head of draft WOOWTECH/pi-paseo-plugin#39; the main commit replaces it after the merge.
+  assert.equal(paseo.sourceCommit, '911ad26c6cc458c0541303ae2b048cda6807e2b6');
+  // 0.1.35-antigravity.0: the Paseo runtime's ws 8.23.0 -> 8.23.4 (the 2026-12-30/31 advisories) moves the runtime revision.
+  assert.equal(paseo.runtimeRevision, '0.18.1-r1-379bf00e0178');
+  assert.equal(paseo.runtimeLockSha256, '379bf00e01786bf06aa1bedf9181b78d1ae88d157a07fdd007d84da557213319');
   assert.equal(omni.sourceCommit, pins.pluginCommit);
   for (const row of [paseo, omni]) {
     assert.match(row.status, /not released separately/);
@@ -257,6 +263,13 @@ test('actual paired archives agree on adapter, runtime lock and provenance', () 
   assert.equal(meta.omnigent.packageVersion, pins.pluginVersion);
   const lock = member(paseo, 'runtime/package-lock.json');
   assert.equal(sha(lock), paseo.runtimeLockSha256);
+  // ws 8.0.0-8.23.3: four high advisories (2026-12-30/31), fixed in 8.23.4. The Paseo daemon is a WebSocket server
+  // (127.0.0.1:6769 and the relay); Agent Connect's own ws and Pi Web's (the combined adapter's override) are clients.
+  const wsAtLeast = version => { const [a, b, c] = version.split('.').map(Number); return a > 8 || (a === 8 && (b > 23 || (b === 23 && c >= 4))); };
+  const runtimeWs = Object.entries(JSON.parse(lock).packages).filter(([key]) => key.endsWith('node_modules/ws')).map(([, row]) => row.version);
+  assert.ok(runtimeWs.length >= 1 && runtimeWs.every(wsAtLeast), `Paseo runtime ws ${runtimeWs}`);
+  assert.ok(wsAtLeast(ac.dependencies.ws), `Agent Connect ws ${ac.dependencies.ws}`);
+  assert.match(String(member(omni, 'integrations/pi-web/combined.adapter.patch')), /^\+    "ws": "8\.23\.4",$/m);
   assert.equal(paseo.runtimeRevision, `0.18.1-r1-${sha(lock).slice(0, 12)}`);
   assert.equal(sha(member(omni, 'integrations/pi-web/combined.adapter.patch')), pins.adapter);
   assert.equal(meta.patchSha256, pins.adapter);

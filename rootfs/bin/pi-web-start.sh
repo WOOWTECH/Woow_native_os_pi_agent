@@ -256,7 +256,7 @@ fi
 # ...and only this machine's own names (native 0.2.30). Upstream's Pi Web lets every IP literal through its Host check,
 # so another program that listens on a network address of this machine at Pi Web's port -- tailscale serve of that port
 # on the tailnet address -- and forwards to 127.0.0.1:PORT handed Pi Web out WITHOUT a password to a device that named
-# that address in the URL (0.2.29 only warned). PI_WEB_LOOPBACK_HOSTS_ONLY=1, which the kit's combined adapter adds to
+# that address in the URL (0.2.29 only warned). PI_WEB_LOOPBACK_HOSTS_ONLY=1, which the combined adapter (Omnigent plugin 0.3.53) adds to
 # lib/request-security.ts, makes Pi Web accept only localhost, 127.0.0.1 and [::1] (any port) as the Host, and no request
 # whose X-Forwarded-For names another address; everything else gets 403 "Untrusted request", as a name it was not given
 # does. With access on it is not set (the password guards every name, as before), and a value from the environment is

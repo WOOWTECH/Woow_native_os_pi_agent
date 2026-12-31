@@ -39,11 +39,16 @@ Pi Web drops the Next.js preview-mode header in its own start (#2381), so the
 preview-mode id published in every Pi Web tree no longer opens anything; the
 installer's start script keeps rotating that id as a second guard. Upstream's
 "Phone Access from Anywhere" belongs to its desktop app and is not part of this
-installation. The Omnigent plugin `0.3.51-antigravity.0` and Agent Connect
-`0.1.34-antigravity.0` stay; the plugin's Pi Web adapter is made for 0.25.0, so
-the kit carries the same adapter made again on 0.26.1
-(`rootfs/pi-web/combined-0.26.1.adapter.patch`, until a plugin release carries
-it), and the AI 帳號 patch applies on top unchanged. Upgrade from 0.2.29: run
+installation. The Omnigent plugin moves to `0.3.53-antigravity.0` and Agent
+Connect to `0.1.35-antigravity.0` (draft packages from unmerged pull requests;
+0.2.30 is released only after they are merged and packed again from `main`):
+their Pi Web adapter is made on 0.26.1, so the kit no longer carries its own
+copy, the home page no longer shows the Omnigent hint under "Get started", and
+**ws is 8.23.4 everywhere** (four high denial-of-service advisories of
+2026-12-30/31 for ws up to 8.23.3; 0.2.29 ships Pi Web's ws 8.23.1 and the Paseo
+daemon's ws 8.23.0). The AI 帳號 patch applies on top unchanged. After the
+upgrade, Agent Connect installs its new Paseo runtime (`0.18.1-r1-379bf00e0178`)
+in the background at the first start. Upgrade from 0.2.29: run
 `./install.sh` from the 0.2.30 checkout with the 0.2.30 Pi Web artifact, then
 **restart Pi Web once** from a terminal on that machine (`pi-agent restart`);
 the restart ends the conversations that are running. Logins, sessions,
@@ -61,7 +66,8 @@ and start it again. See the
 - Pi Web 從 0.25.0 升到 0.26.1（Mac、Ubuntu、WSL2 都一樣）。新功能例如：檔案可以直接貼進輸入框當附件、Markdown 預覽可以引用選取的文字、有目錄、看得到子代理的進度；用輸入法在檔案列表改名不會提早送出。
 - 終端機預設跟著畫面主題：用淺色主題的話終端機會變淺色，按終端機上方的主題按鈕可以換回深色。
 - 安全性：同一個網站但不同來源的 API 讀取會被拒絕；本機和遠端（tailnet 名稱）開啟都測過可以正常用。Pi Web 自己會丟掉預覽模式的標頭，安裝程式的啟動腳本照樣每次換新密鑰，當第二層保護。
-- 外掛（Omnigent、Agent Connect）和 AI 帳號沒換；外掛帶的 Pi Web 轉接補丁是給 0.25.0 的，所以這版由安裝套件自己帶一份在 0.26.1 上重做的，等外掛 0.3.52 出了再拿掉。
+- 外掛換成 Omnigent 0.3.53、Agent Connect 0.1.35（目前是還沒合併的草稿封包，外掛合併、從 main 重新打包之後才能發這版）。它們的 Pi Web 轉接補丁已經是給 0.26.1 的，所以安裝套件不再自己帶一份；首頁「Get started」下面的 Omnigent 提示拿掉了。AI 帳號補丁沒換。
+- ws 全部換成 8.23.4：ws 8.23.3 以前有 4 個高風險的阻斷服務公告（12-30／31）。0.2.29 的 Pi Web 是 8.23.1，Agent Connect 的 Paseo 背景服務（WebSocket 伺服器）是 8.23.0。升級後第一次啟動，Agent Connect 會在背景裝新的 Paseo runtime。
 - 升級後要在那台電腦的終端機重新啟動 Pi Web 一次（`pi-agent restart`），會中斷正在進行的對話。升級前先備份 `data/settings.json`（有的話連 `data/models-store.json`）。要退回：用 v0.2.29 的 tag 和它自己的 Pi Web 檔重新安裝，再重新啟動 Pi Web。
 
 **0.2.29 fixes access from other devices behind `tailscale serve`** (draft).

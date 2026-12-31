@@ -347,7 +347,7 @@ start; rc=$?
 WHY="rc=$rc $(cat "$W/piweb.env" 2>/dev/null) $(tail -3 "$W/start.log")"; check "remote on: Pi Web gets 0.0.0.0, the saved port and the file's password" bash -c '[ "$1" = 0 ] && [ "$2" = 0.0.0.0 ] && [ "$3" = "$4" ] && [ "$5" = "$6" ]' _ "$rc" "$(seen HOSTNAME)" "$(seen PORT)" "$P6" "$(seen PASSWORD_SHA)" "$pw_sha"
 WHY="$(cat "$W/start.log")"; check "...the log says so and never shows the password" bash -c 'grep -q "access from other devices is on" "$1" && ! grep -qF throwaway "$1"' _ "$W/start.log"
 start PI_WEB_PASSWORD=from-outside; check "...the file's password wins over one from the environment" test "$(seen PASSWORD_SHA)" = "$pw_sha"
-# 0.2.30: PI_WEB_LOOPBACK_HOSTS_ONLY (the kit's adapter: only localhost, 127.0.0.1 and [::1] as the Host) is for access off
+# 0.2.30: PI_WEB_LOOPBACK_HOSTS_ONLY (the combined adapter: only localhost, 127.0.0.1 and [::1] as the Host) is for access off
 # only; with access on the password guards every name, as before, and a value from the environment is dropped.
 WHY="$(cat "$W/piweb.env" 2>/dev/null)"; check "remote on: PI_WEB_LOOPBACK_HOSTS_ONLY is not set (0.2.30)" test "$(seen LOOPBACK)" = unset
 start PI_WEB_LOOPBACK_HOSTS_ONLY=1
@@ -432,7 +432,7 @@ start
 WHY="$(cat "$W/start.log")"; check "...and with no PI_WEB_ALLOWED_HOSTS in the environment the start says nothing about it" bash -c '! grep -q "PI_WEB_ALLOWED_HOSTS" "$1"' _ "$W/start.log"
 # 0.2.29 (review note N1): with access off, another program on a network address of this machine at Pi Web's port
 # (tailscale serve) handed Pi Web out WITHOUT a password to a device that named that IP address (Pi Web trusts IP
-# literals). 0.2.30: Pi Web accepts only loopback Hosts then (PI_WEB_LOOPBACK_HOSTS_ONLY, the kit's adapter), so that
+# literals). 0.2.30: Pi Web accepts only loopback Hosts then (PI_WEB_LOOPBACK_HOSTS_ONLY, the combined adapter), so that
 # device gets 403; the start still warns (a plain TCP forward can carry a request that names localhost) and says how to
 # turn that serve off.
 WHY="$(cat "$W/start.log")"; check "remote off, nothing else on the port: no WARN about another program" bash -c '! grep -q "WARN: another program listens" "$1"' _ "$W/start.log"

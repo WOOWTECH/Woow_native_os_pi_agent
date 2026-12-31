@@ -1,8 +1,19 @@
 # Testing / QA
 
-## 0.2.30: Pi Web 0.26.1 with the kit's combined adapter
+## 0.2.30: Pi Web 0.26.1, Omnigent plugin 0.3.53 and Agent Connect 0.1.35 (draft packages)
 
-The source changes of this release (the pins, the kit's adapter, `install.sh`, `scripts/build-piweb-artifact.sh`, the
+**Plugin repin (N2).** The kit's own adapter (`rootfs/pi-web/combined-0.26.1.adapter.patch`, `PIN_PIWEB_ADAPTER_PATCH`)
+is removed; the plugin packages are packed from the draft heads `a02ab62` (pi-omnigent-plugin#52) and `911ad26`
+(pi-paseo-plugin#39): `git archive`, `npm pack --ignore-scripts`, `umask 022`, node 22.24.0 / npm 10.9.9, giving
+`3b56a010...` and `22efd026...` (the `archiveSha256` that #52's `draftProvenance` records); the same method gives the
+earlier vendored `91230ff0...` (`d0a6919`) and `bc8c5b5a...` (`a82d0ea`). Their combined adapter is `ed65858e...`;
+on a clean `5e5d582f` it applies with `git apply --cached` and the AI 帳號 patch applies after it. Installed Linux plugin
+members recomputed with the integrator's `members.py` (46, 10 changed; with the four patch scripts' new lists the
+0.3.51 members are unchanged), then `regen.py installer --write` (73 rows; the adapter row is removed, the two archive
+rows renamed) and `regen.py chain --write --classification DRAFT_SOURCE_ONLY` (38 rows); check mode finds nothing to
+change. The CI runs of this head are recorded in the pull request.
+
+The source changes of the first 0.2.30 drafts (the pins, the kit's adapter, `install.sh`, `scripts/build-piweb-artifact.sh`, the
 tests on the real 0.26.1 build) were made and run in CI on draft pull request 51 before the release was decided; the
 commit that makes it 0.2.30 changes `VERSION`, a comment in `rootfs/bin/pi-web-start.sh`, the documents and the pin
 chain only. The CI runs of the final head are recorded in the pull request.

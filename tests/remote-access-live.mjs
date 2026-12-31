@@ -237,7 +237,7 @@ if (!tree || !fs.existsSync(path.join(tree, 'bin/pi-web.js'))) {
     assert.ok(!s.output.includes(password), 'the password is in no log line');
   });
 
-  // 0.2.30: with access off pi-web-start.sh sets PI_WEB_LOOPBACK_HOSTS_ONLY=1, and the kit's adapter (lib/request-security.ts)
+  // 0.2.30: with access off pi-web-start.sh sets PI_WEB_LOOPBACK_HOSTS_ONLY=1, and the combined adapter (lib/request-security.ts)
   // accepts only localhost, 127.0.0.1 and [::1] as the Host then, and no request that X-Forwarded-For says came from
   // another address (tailscale serve names the tailnet device there). 0.2.29 let a tailnet IP Host in without a password.
   test('tailscale serve stand-in, remote off, tailscale names this machine: the ts.net Host and a tailnet IP Host are refused (403); loopback Hosts get Pi Web', async t => {
