@@ -71,6 +71,77 @@ it and AI agents checked it; no person has read it. The plugins (Omnigent `0.3.5
 - A person opens Pi Web 0.26.1 once on a real Mac (the pkg or `./install.sh`), starts a new conversation and opens
   Settings › Omnigent, Agent Connect and AI 帳號, or the release notes say that this was not done.
 
+## 0.2.29
+
+Changes from 0.2.28: access from other devices and the tailnet, `pi-agent remote status`, and the GNOME live job of the
+Ubuntu tray (pull request 49, with pull request 50 merged into it). AI agents wrote it and AI agents checked it; no
+person has read it. Apart from `VERSION`, `rootfs/bin/pi-agent`, `rootfs/bin/pi-agent-settings.sh` and
+`rootfs/bin/pi-web-start.sh`, nothing that `install.sh` installs changes: Pi Web 0.25.0 (`167d493f`), the combined
+adapter `56e35da1...`, the AI 帳號 patch `d798b730...`, the plugins (Omnigent `0.3.51-antigravity.0`, Agent Connect
+`0.1.34-antigravity.0`), the shared runtime, the desktop apps, Omnigent 0.23.0 and Node 22.23.4 are those of 0.2.28.
+
+- **The remote fallback keeps the password** (`rootfs/bin/pi-web-start.sh`). With access from other devices on, when
+  another program holds Pi Web's port on a network address only (`tailscale serve` of the same port on the tailnet
+  address, found on a real Mac on 2026-12-28), the start falls back to `127.0.0.1` as in 0.2.28 but now keeps the
+  password of `pi-agent remote`. `tailscale serve` forwards the tailnet to `127.0.0.1:PORT`, so 0.2.28 handed Pi Web to
+  the tailnet without a password while access was on with one. The WARN of the start says so and names `tailscale
+  serve`; `pi-agent remote on` warns up front. The other fallbacks are unchanged
+  ([DESKTOP-CONTROLS.md](DESKTOP-CONTROLS.md)).
+- **`pi-agent remote status` says what runs** (`rootfs/bin/pi-agent`, `rootfs/bin/pi-agent-settings.sh`): the listeners
+  of Pi Web's port from `/proc/net/tcp` and `tcp6` on Linux and WSL2, `netstat -an -p tcp` (else `lsof`) on a Mac,
+  never a network connection; `Pi Web now: listening on every interface / on 127.0.0.1 only / nothing listens /
+  unknown`; `other devices open: http://IP:PORT` only while Pi Web listens on every interface; another program on
+  another address of the port is named with a WARN.
+- **The tailnet name with access on** (pull request 50, the repository owner's decision of 2026-12-30). `tailscale
+  serve` forwards with the Host the tailnet device asked for (`<machine>.<tailnet>.ts.net`), and Pi Web 0.25 refuses a
+  name it was not given with 403 "Untrusted request" before the password check. With access on, the start appends this
+  machine's MagicDNS name (`Self.DNSName` of `tailscale status --json`, read only, 5 s at most, never on WSL2) to
+  `PI_WEB_ALLOWED_HOSTS`: tailnet devices then meet the password (401 without, 200 with). With access off nothing is
+  added, a `PI_WEB_ALLOWED_HOSTS` from the service environment is dropped (with a log line), and the ts.net name keeps
+  getting 403.
+- **Access off and `tailscale serve` on the same port: a WARN, not a fix.** Pi Web lets every IP literal through its
+  Host check, and the kit does not patch Pi Web. With access off, a tailnet device that opens `http://<tailnet IP>:PORT`
+  of such a serve gets Pi Web **without a password**; this is so since 0.2.28. The start, `pi-agent remote status` and
+  `pi-agent remote off` now print a WARN that says how to end the serve (`tailscale serve reset`, or the form the serve
+  was made with plus `off`) or to turn access on.
+- **The GNOME live job of the Ubuntu tray** (`tests/ubuntu-tray-gnome-live.py`, `.github/workflows/ubuntu-tray.yml`):
+  the driver found one bounding box from the notification dot to the icon and clicked beside the icon (run 52212583827).
+  The changed columns of the top bar now form areas, an area wider than three times its height is cut to its right end,
+  and a menu that does not open is looked for again at another area; `tests/test_ubuntu_tray_gnome_icon.py` (new, run
+  by `tests/ubuntu-tray.sh` and by the GNOME job) holds it. Test only; the tray itself is unchanged.
+- **Tests**: `tests/desktop-controls.sh` (the fallback keeps the password; section K, the listeners; the tailnet name with
+  a stand-in `tailscale`), `tests/remote-access-live.mjs` (new; real Pi Web in `deployment-ci.yml`: a ts.net Host with
+  access on 307 / 401 / 200, with access off 403), `tests/macos-tray-live.sh` 1b (401 without and 200 with the password,
+  `remote status` naming the holder, the ts.net Host through a stand-in at the Tailscale app's CLI path). See
+  [TESTING.md](TESTING.md#0229).
+- **Installer inputs**: the same 73 as 0.2.28; the rows of `VERSION`, `rootfs/bin/pi-agent`,
+  `rootfs/bin/pi-agent-settings.sh` and `rootfs/bin/pi-web-start.sh` move.
+- **Upgrade from 0.2.28**: `./install.sh` from the 0.2.29 checkout with the 0.2.29 Pi Web artifact (on a Mac the 0.2.29
+  pkg) keeps everything else and brings the new start script and `pi-agent`; then `pi-agent restart` once, so that Pi
+  Web starts with the new start script. Nothing changes for an install with access from other devices off and no
+  `tailscale serve` on Pi Web's port. **Way back**: reinstall from the v0.2.28 tag with its own Pi Web artifact (on a
+  Mac the 0.2.28 pkg) and run `pi-agent restart`; the remote settings and the password file are kept.
+
+### Before tagging 0.2.29
+
+- The repository owner's acceptance sentence for 0.2.29 must be in [the review record](OWNED-DRAFT-AUTHORITY-REVIEW.md),
+  with the classification `AI_REVIEWED_OWNER_ACCEPTED_SOURCE_ONLY` and the review files frozen again, after a
+  non-author review of the whole difference from `main` (pull requests 49 and 50 and the commit that makes it 0.2.29).
+  Keep the existing review and CI requirements. The tag must have the same tree as the reviewed and tested pull request
+  head.
+- The tray ships unsigned, as in 0.2.28. `release.yml` does not build or attach `Pi Agent Tray.exe`: attach the exe of
+  the `pi-agent-tray` artifact of `windows-tray.yml` on the accepted pull request head, write the exe's SHA-256 from
+  that job's summary (both builds the same) in the release notes, and say in them how to get past SmartScreen ("Unknown
+  publisher": More info → Run anyway, [WSL2.md](WSL2.md)).
+- The unsigned macOS pkgs come from a manual dispatch of `release.yml` on `main` (as for 0.2.28); signing the app with a
+  Developer ID and notarizing the pkg happen on the signing Mac.
+- The release workflow builds the three Pi Web artifacts again for 0.2.29 (receipts naming 0.2.29).
+- A person runs the tailnet checks of the Mac runbook once on a real Mac (access on behind `tailscale serve`: the
+  password kept, the ts.net name 401 / 200; `pi-agent remote status`), or the release notes say what was not done.
+- A real Windows 10 or 11 PC is **not tested for 0.2.29**; the release notes say so.
+- The Ubuntu tray's GNOME icon box is tested in CI only (the GNOME live job), unless a person clicks the tray on a real
+  Ubuntu Desktop before the tag; the release notes say which.
+
 ## 0.2.28
 
 Changes from 0.2.27: the desktop apps of the plan for upstream Pi Web's desktop features, all controls of the kit's own

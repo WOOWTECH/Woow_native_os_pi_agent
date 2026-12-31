@@ -35,6 +35,44 @@ this commit:
 
 Not run here: a Mac, WSL2, a real upgrade from 0.2.29, a running Pi Web of this kit with a new conversation.
 
+## 0.2.29: access from other devices behind tailscale serve, the honest remote status, the GNOME tray icon box
+
+The source changes of this release were made and run in CI on draft pull request 49 (`747ff88`) and draft pull request
+50 (`4e8dae7`, `7a7fc61`, `b76ad78`), merged into 49 (`225938a`); the commit that makes it 0.2.29 changes `VERSION`, the
+documents and the pin chain only. The CI runs of the final head are recorded in the pull request.
+
+CI on `225938a` (before the commit that makes it 0.2.29): 13 checks pass and 2 fail on purpose because the source is a
+draft (`owned-ubuntu-acceptance` run 52658025447: `HOLD: prepare: DRAFT_AUTHORITY_NOT_REVIEWED`; `deployment-ci` run
+52658025506, `recovery-and-plugin`: only `test_the_review_record_says_what_the_label_says`, the review page still
+carried the acceptance of 0.2.28). Passing: the macOS full installer, menu bar app and AI accounts on arm64 and x64 (run
+52658025415, `tests/macos-tray-live.sh` 1b: 401 without and 200 with the password behind a holder of the port, `remote
+status` naming the holder, the ts.net Host through a stand-in at the Tailscale app's CLI path), the Ubuntu tray on 22.04
+and 24.04 and the GNOME live job with `tests/test_ubuntu_tray_gnome_icon.py` (run 52658025475), the Windows tray build
+and WSL2 (run 52658025413), `ai-accounts` with `tests/remote-access-live.mjs` on the real Pi Web 0.25.0 (a ts.net Host
+with access on 307 / 401 / 200, with access off 403) and the upgrade rehearsal.
+
+The ts.net 403 was first reproduced in CI before the fix (pull request 50, `4e8dae7`, deployment-ci run 52532298186: a
+ts.net Host 403 with access on and off, a tailnet IP Host 307 / 401 with access on and 200 with access off), and the
+same requests on the macOS runners gave 403 on arm64 and x64.
+
+On one Linux x64 host (a container on a shared machine with a load average of 30 to 40: Node 22, a temporary `TMPDIR`),
+every suite alone under a memory, time, process and file-size guard (6 GiB, 50 minutes, 384 processes, 300 MiB per
+file), on this commit:
+
+| What | Result |
+|---|---|
+| `python3 -B tests/test_owned_ci_authority.py` | 80 run: 1 fail on purpose (`test_the_review_page_is_about_the_release_that_version_names`: the review page has no owner acceptance for 0.2.29) and 1 error from the guard (`test_artifact_512_mib_cap_rejects_sparse_oversize_before_read`, `EFBIG` under the 300 MiB file limit), as for 0.2.27 |
+| `python3 -B tests/test_owned_native_acceptance.py` | 46 OK |
+| `bash tests/desktop-controls.sh` | 148 passed, 3 failed, twice, a different 3 each time (first run: the port held by section A's listener, which lives 120 s, was free again by the time section C asked for it, and two checks of section D followed from the moved port; second run, 607 s: three start checks of section D under load). The same file passed in CI on `225938a` and locally on `b76ad78` (151 passed, 0 failed); nothing it runs changed in this commit. |
+
+**The owned-acceptance pin chain.** Refreshed with the integrator's tools and never by hand: `regen.py installer
+--write` (73 installer rows, 1 changed: `VERSION`; moves `INSTALLER` and `SOURCE_LOCK_SHA`), then `regen.py chain
+--write` with the classification left at `DRAFT_SOURCE_ONLY` (38 component rows), then check mode: nothing to change.
+From 0.2.28 the installer rows of `VERSION`, `rootfs/bin/pi-agent`, `rootfs/bin/pi-agent-settings.sh` and
+`rootfs/bin/pi-web-start.sh` move.
+
+Not run here: a Mac, WSL2, a real upgrade from 0.2.28, a real `tailscale serve`, a person's Ubuntu desktop.
+
 ## 0.2.28: the macOS menu bar app, the Windows tray and the Ubuntu tray (the combined candidate)
 
 The two parts were built and reviewed in their own pull requests (42 and 43); their records follow unchanged. The
