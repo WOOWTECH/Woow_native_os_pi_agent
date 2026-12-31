@@ -146,16 +146,42 @@ loopback name (`localhost`, `*.localhost`), any IP literal, `PI_WEB_HOSTNAME` an
 the environment, and logs the name: tailnet devices then meet the password (401 without, 200 with). It only reads
 tailscale's status (5 s at most) and changes no tailscale setting. With no tailscale, tailscale not logged in, or no
 answer, nothing is added, and a ts.net Host stays refused with 403. With remote access **off**, nothing is added: what
-`tailscale serve` forwards under the ts.net name gets 403, so it is not handed out that way -- but a device that names
-this machine's tailnet IP address in the URL (`http://100.x.y.z:PORT`, where `tailscale serve` of that port listens)
-passes the Host check, and with access off there is no password. Turn access on to require it, or turn that serve off.
+`tailscale serve` forwards under the ts.net name gets 403, so it is not handed out that way. In 0.2.29 a device that
+named this machine's tailnet IP address in the URL (`http://100.x.y.z:PORT`, where `tailscale serve` of that port
+listens) passed the Host check, and with access off there is no password; from 0.2.30 it gets 403 too (below).
 
-**Access off and `tailscale serve` on the same port (0.2.29).** Pi Web lets every IP literal through its Host check by
-design, and the kit does not patch Pi Web. So when access is off and another program listens on a network address of
-this machine at Pi Web's port -- `tailscale serve` of that port on the tailnet address, forwarding to `127.0.0.1:PORT`
--- a tailnet device that opens `http://<tailnet IP>:PORT` gets Pi Web **without a password**. The start logs a WARN
-for each such address, and `pi-agent remote status` and `pi-agent remote off` print one too. They all say how to stop
-it:
+**Access off and `tailscale serve` on the same port (0.2.29; fixed in 0.2.30).** Upstream's Pi Web lets every IP
+literal through its Host check by design. So in 0.2.29, when access is off and another program listens on a network
+address of this machine at Pi Web's port -- `tailscale serve` of that port on the tailnet address, forwarding to
+`127.0.0.1:PORT` -- a tailnet device that opens `http://<tailnet IP>:PORT` got Pi Web **without a password**; 0.2.29
+only warned. From 0.2.30, with access off (or on in the settings but not possible at that start), `pi-web-start.sh`
+sets `PI_WEB_LOOPBACK_HOSTS_ONLY=1`, and the combined adapter (the Omnigent plugin's, `lib/request-security.ts`) then accepts only
+`localhost`, `127.0.0.1` and `[::1]` (with any port) as the Host, and refuses a request whose `X-Forwarded-For` names
+another address (`tailscale serve` names the tailnet device there); everything else gets the same **403 "Untrusted
+request"** (`Untrusted API request` under `/api`) as a name Pi Web was not given. Spellings that a URL turns into one of
+those three count as them (`127.1`, `LOCALHOST`, a trailing dot); `*.localhost` names, which upstream lets through,
+`[::ffff:127.0.0.1]`, `0.0.0.0` and `[::]` are refused, and `X-Forwarded-Host` is not read. With access on it is not
+set (a value from the environment is dropped): every name meets the password, as before.
+
+Another change with access off: a reverse proxy on this machine that serves other devices and names them in
+`X-Forwarded-For` (Caddy and most tunnel clients do by default, nginx when set up to) gets 403 too, even when it
+rewrites the Host to `localhost` (0.2.29 let that through without a password); one that rewrites the Host to
+`localhost` and sends no `X-Forwarded-For` lets every device in, as a plain forward does (below). To serve other
+devices, turn access on (`pi-agent remote on`): the password then guards every name.
+
+What remains: a plain TCP forward -- `tailscale serve --tcp=PORT`, `ssh -L` / `ssh -R` to `127.0.0.1:PORT`, `socat`
+or any other port forwarder that copies bytes -- carries neither a Host of its own nor an `X-Forwarded-For`, so a
+client that sends `Host: localhost` through it on purpose still reaches Pi Web without a password; a browser that opens
+the forwarder's network address sends that address and gets 403 (one that opens `http://localhost:N` of an `ssh -L`
+on its own machine gets in, but whoever can run `ssh` to this machine has a shell here already). An `ssh -R` run
+from this machine is different: it puts Pi Web on the other machine's `localhost` for anyone who can use that machine
+(and, with `GatewayPorts` there, for its network), who then gets in without a password; it listens only on the other
+machine, so nothing here can see it and no WARN names it. To avoid it, do not
+run a plain TCP forward to Pi Web's port while access is off: end it (below for `tailscale serve`; stop the `ssh` or
+`socat`), or turn access on so the password guards what it carries. The start still logs a WARN for each such address
+it finds (a forwarder that listens on another address of this machine at Pi Web's port; an `ssh -L` on another machine
+and an `ssh -R` from here cannot be seen from here), and `pi-agent remote status` and `pi-agent remote off` print one too. They all say how to
+stop it:
 
 - `tailscale serve reset` ends every `tailscale serve` of this machine (`tailscale serve status` lists them first);
 - to end only Pi Web's port, repeat the form the serve was made with and add `off`, for example
@@ -174,8 +200,8 @@ while Pi Web listens on every interface; with access on and Pi Web on `127.0.0.1
 `pi-agent logs`, with access off and Pi Web still on every interface (not restarted yet) a WARN too. Another program
 that listens on another address of this machine at the same port (a tailnet address: `tailscale serve`) is named with a
 WARN, by `remote status` and, before anything is restarted, by `pi-agent remote on`: with access off, such a program
-that forwards to Pi Web hands it out WITHOUT a password to a device that names an IP address in the URL, and Pi Web
-refuses it with 403 under the ts.net name; with access on, both meet the password when this machine's tailnet name was
+that forwards to Pi Web gets 403 under an IP address in the URL and under the ts.net name from 0.2.30 (0.2.29 handed it
+out WITHOUT a password under an IP address), and a plain TCP forward can still carry a request that names localhost; with access on, both meet the password when this machine's tailnet name was
 found (else the ts.net name gets 403). Both commands name this machine's tailnet name when tailscale gives one.
 
 With remote access on, every browser signs in, this machine's too: a page answers 307 to `/login`, the login API answers

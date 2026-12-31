@@ -32,10 +32,19 @@ the desktop controls and apps, Omnigent 0.23.0 and Node 22.23.4 (Pi Web 0.26.1 n
   - Differences from the kit's copy: Omnigent plugin 0.3.52's change (no Omnigent hint under the home page's "Get
     started", six languages); and the opt-in loopback rule of pull request 53 in `lib/request-security.ts`
     (`PI_WEB_LOOPBACK_HOSTS_ONLY=1`: only `localhost`, `127.0.0.1` and `[::1]` as the Host, and no `X-Forwarded-For`).
-    That rule is **off unless the variable is 1**; only pull request 53's `pi-web-start.sh` sets it (with access from
-    other devices off), so on this branch alone the code is present and does nothing.
+    That rule is **off unless the variable is 1**; on this branch (pull request 53) `pi-web-start.sh` sets it when
+    access from other devices is off (next item). Only comments of the hunk differ from the kit's copy of pull request 53.
   - The AI 帳號 patch applies on top unchanged (`PIN_AI_ACCOUNTS_PATCH_SHA256` is the same; checked with
     `git apply --cached` on `5e5d582f`).
+- **Access off, loopback Hosts only** (pull request on `fix/remote-off-loopback-host`): with `PI_WEB_LOOPBACK_HOSTS_ONLY=1`,
+  which `pi-web-start.sh` sets when access from other devices is off, `isApiRequestHostAllowed` (the plugin's combined
+  adapter, `lib/request-security.ts`) accepts only `localhost`, `127.0.0.1` and `[::1]` (any port) and refuses a request
+  whose `X-Forwarded-For` names another address, with the same 403 `Untrusted request`. In 0.2.29 a tailnet device that
+  opened `http://<tailnet IP>:PORT` through `tailscale serve` got Pi Web without a password (an IP literal always
+  passed); 0.2.29 only warned. With access on nothing changes. Also refused with access off: `*.localhost` names
+  (upstream lets them through) and a reverse proxy on this machine that serves other devices and names them in
+  `X-Forwarded-For` (turn access on for that). [DESKTOP-CONTROLS.md](DESKTOP-CONTROLS.md) has what remains (a plain TCP
+  forward: `tailscale serve --tcp`, `ssh -L`, `socat`) and how to avoid it.
 - **ws 8.23.4 everywhere the kit ships it.** ws 8.0.0-8.23.3 got four high-severity denial-of-service advisories on
   2026-12-30/31 (GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525), all fixed only in
   8.23.4:

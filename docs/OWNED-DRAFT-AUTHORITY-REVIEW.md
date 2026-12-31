@@ -71,8 +71,9 @@ keeps upstream's #2328 same-site refusal and refuses an empty or
 malformed `Origin`, and the overrides name ws 8.23.4. Two differences from
 the kit's copy: no Omnigent hint under the home page's "Get started"
 (plugin 0.3.52), and the opt-in loopback rule of pull request 53
-(`PI_WEB_LOOPBACK_HOSTS_ONLY=1`), off unless that variable is 1, which
-only pull request 53's start script sets. The AI 帳號 patch applies on
+(`PI_WEB_LOOPBACK_HOSTS_ONLY=1`), off unless that variable is 1; on this
+branch (pull request 53) the start sets it with access off, so only
+loopback Hosts pass then. The AI 帳號 patch applies on
 top unchanged (`d798b730...`).
 
 **ws 8.23.4** (four high-severity advisories of 2026-12-30/31 for ws
