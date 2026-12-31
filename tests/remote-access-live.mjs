@@ -263,6 +263,13 @@ if (!tree || !fs.existsSync(path.join(tree, 'bin/pi-web.js'))) {
     more.push([`Host [${TSIP6}]:${port} with X-Forwarded-Host localhost`, await statuses(port, `[${TSIP6}]:${port}`, { 'x-forwarded-host': 'localhost' })]);
     more.push([`Host localhost:${port} with X-Forwarded-For ${TSIP6}`, await statuses(port, `localhost:${port}`, { 'x-forwarded-for': TSIP6 })]);
     more.push([`Host localhost:${port} with X-Forwarded-For 127.0.0.1, ${TSIP}`, await statuses(port, `localhost:${port}`, { 'x-forwarded-for': `127.0.0.1, ${TSIP}` })]);
+    // Loopback look-alikes the docs say are not accepted (non-author review R59): an IPv4-mapped IPv6 Host, another
+    // 127/8 address as the Host (only 127.0.0.1 is listed), an empty X-Forwarded-For, and an X-Forwarded-For with a port.
+    for (const host of [`[::ffff:127.0.0.1]:${port}`, `127.0.0.2:${port}`]) {
+      more.push([`Host ${host}`, await statuses(port, host)]);
+    }
+    more.push([`Host localhost:${port} with an empty X-Forwarded-For`, await statuses(port, `localhost:${port}`, { 'x-forwarded-for': '' })]);
+    more.push([`Host localhost:${port} with X-Forwarded-For 127.0.0.1:5`, await statuses(port, `localhost:${port}`, { 'x-forwarded-for': '127.0.0.1:5' })]);
     const loop = {};
     for (const host of [`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`, 'localhost', `LOCALHOST:${port}`]) loop[host] = await statuses(port, host);
     const viaLoopbackProxy = await statuses(port, `localhost:${port}`, { 'x-forwarded-for': '127.0.0.1' });

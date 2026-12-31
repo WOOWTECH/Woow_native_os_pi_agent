@@ -173,11 +173,14 @@ What remains: a plain TCP forward -- `tailscale serve --tcp=PORT`, `ssh -L` / `s
 or any other port forwarder that copies bytes -- carries neither a Host of its own nor an `X-Forwarded-For`, so a
 client that sends `Host: localhost` through it on purpose still reaches Pi Web without a password; a browser that opens
 the forwarder's network address sends that address and gets 403 (one that opens `http://localhost:N` of an `ssh -L`
-on its own machine gets in, but whoever can run `ssh` to this machine has a shell here already). To avoid it, do not
+on its own machine gets in, but whoever can run `ssh` to this machine has a shell here already). An `ssh -R` run
+from this machine is different: it puts Pi Web on the other machine's `localhost` for anyone who can use that machine
+(and, with `GatewayPorts` there, for its network), who then gets in without a password; it listens only on the other
+machine, so nothing here can see it and no WARN names it. To avoid it, do not
 run a plain TCP forward to Pi Web's port while access is off: end it (below for `tailscale serve`; stop the `ssh` or
 `socat`), or turn access on so the password guards what it carries. The start still logs a WARN for each such address
 it finds (a forwarder that listens on another address of this machine at Pi Web's port; an `ssh -L` on another machine
-cannot be seen from here), and `pi-agent remote status` and `pi-agent remote off` print one too. They all say how to
+and an `ssh -R` from here cannot be seen from here), and `pi-agent remote status` and `pi-agent remote off` print one too. They all say how to
 stop it:
 
 - `tailscale serve reset` ends every `tailscale serve` of this machine (`tailscale serve status` lists them first);
