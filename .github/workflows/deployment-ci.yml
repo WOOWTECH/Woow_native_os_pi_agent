@@ -93,9 +93,6 @@ jobs:
           echo "$PIN_OMNIGENT_PLUGIN_SHA256  candidate-packages/woowtech-pi-omnigent-plugin-$PIN_OMNIGENT_PLUGIN_VERSION.tgz" | sha256sum --check --strict
           tar -xOf "candidate-packages/woowtech-pi-omnigent-plugin-$PIN_OMNIGENT_PLUGIN_VERSION.tgz" package/integrations/pi-web/combined.adapter.patch > "$RUNNER_TEMP/combined.adapter.patch"
           echo "$PIN_OMNIGENT_UI_SHA256  $RUNNER_TEMP/combined.adapter.patch" | sha256sum --check --strict
-          # The plugin's copy above is made for Pi Web 0.25.0; the kit carries it made again on the pinned Pi Web.
-          cp "$PIN_PIWEB_ADAPTER_PATCH" "$RUNNER_TEMP/combined.adapter.patch"
-          echo "$PIN_PIWEB_ADAPTER_SHA256  $RUNNER_TEMP/combined.adapter.patch" | sha256sum --check --strict
           git -C "$RUNNER_TEMP/pi-web-sdk" apply --check "$RUNNER_TEMP/combined.adapter.patch"
           git -C "$RUNNER_TEMP/pi-web-sdk" apply "$RUNNER_TEMP/combined.adapter.patch"
           npm ci --prefix "$RUNNER_TEMP/pi-web-sdk" --omit=dev --ignore-scripts --no-audit --no-fund
@@ -170,7 +167,7 @@ jobs:
   # `pi-omnigent install-dependencies --update`. Its own job: it needs the whole history (the 0.2.18 commit), about 2.5 GB of disk and
   # some minutes, and it can be run by hand on a Linux machine the same way (see docs/TESTING.md).
   # Scenario A (the clean replacement) is expected to pass. Scenario B (the download of the new Omnigent fails after uv has resolved
-  # it) is expected to pass with the plugin that lib/pins.sh pins (0.3.51-antigravity.0, with its source commit in
+  # it) is expected to pass with the plugin that lib/pins.sh pins (0.3.53-antigravity.0, with its source commit in
   # candidate-packages/manifest.json): it downloads first, installs offline and puts the old environment back when that fails. It
   # fails against a plugin that replaces with `uv tool install --force`, which removes the working environment before it downloads:
   # the plugin 0.3.44, and the first candidate of 0.3.45 (source commit beda9dd); the run labels a failure with 0.3.44 as that
@@ -222,7 +219,7 @@ jobs:
       - name: AI accounts page, contained link writes, keychain backend (stand-in security) and the native start
         timeout-minutes: 10
         run: node --test --test-timeout=120000 tests/ai-accounts.test.mjs tests/ai-accounts-disabled.test.mjs tests/ai-accounts-contain.test.mjs tests/ai-accounts-keychain.test.mjs tests/ai-accounts-native.test.mjs
-      - name: Pi Web (lib/pins.sh, 0.26.1) with the kit's combined adapter and the AI accounts patch, as the piweb stage builds it
+      - name: Pi Web (lib/pins.sh, 0.26.1) with the Omnigent plugin's combined adapter and the AI accounts patch, as the piweb stage builds it
         timeout-minutes: 25
         run: |
           . lib/pins.sh
@@ -234,9 +231,6 @@ jobs:
           echo "$PIN_OMNIGENT_PLUGIN_SHA256  candidate-packages/woowtech-pi-omnigent-plugin-$PIN_OMNIGENT_PLUGIN_VERSION.tgz" | sha256sum --check --strict
           tar -xOf "candidate-packages/woowtech-pi-omnigent-plugin-$PIN_OMNIGENT_PLUGIN_VERSION.tgz" package/integrations/pi-web/combined.adapter.patch > "$RUNNER_TEMP/combined.adapter.patch"
           echo "$PIN_OMNIGENT_UI_SHA256  $RUNNER_TEMP/combined.adapter.patch" | sha256sum --check --strict
-          # The plugin's copy above is made for Pi Web 0.25.0; the kit carries it made again on the pinned Pi Web.
-          cp "$PIN_PIWEB_ADAPTER_PATCH" "$RUNNER_TEMP/combined.adapter.patch"
-          echo "$PIN_PIWEB_ADAPTER_SHA256  $RUNNER_TEMP/combined.adapter.patch" | sha256sum --check --strict
           echo "$PIN_AI_ACCOUNTS_PATCH_SHA256  rootfs/pi-web/native-ai-accounts.patch" | sha256sum --check --strict
           git -C "$src" apply --check "$RUNNER_TEMP/combined.adapter.patch"
           git -C "$src" apply "$RUNNER_TEMP/combined.adapter.patch"

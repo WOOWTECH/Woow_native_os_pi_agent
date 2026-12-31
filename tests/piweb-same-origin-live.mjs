@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Pi Web 0.26.1 (upstream #2328) refuses a browser API request whose Sec-Fetch-Site is anything but same-origin or none,
-// and the kit's combined adapter (rootfs/pi-web/combined-0.26.1.adapter.patch, lib/request-security.ts) also refuses an
+// and the combined adapter (the Omnigent plugin's since 0.3.53; the kit's own copy in the earlier 0.2.30 drafts;
+// lib/request-security.ts) also refuses an
 // Origin header that is present but empty or not an origin. This checks, on the real built tree, that both together still
 // let the kit's own pages and API through when they are used the way a browser uses them, and that the published preview
 // id opens nothing through the kit's start path.

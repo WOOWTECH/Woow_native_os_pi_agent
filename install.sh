@@ -569,7 +569,7 @@ piweb_from_artifact() {
   rm -rf "$staged"; mkdir -p "$staged"
   tar xzf "$tarball" -C "$staged"
   PA_NODE "$HERE/lib/artifact-manifest.mjs" verify "$staged" "$HERE" "$want_os" "$ARCH" \
-    "$PIN_PI_WEB_VERSION" "$PIN_PI_WEB_REF" "$PIN_PIWEB_ADAPTER_SHA256" \
+    "$PIN_PI_WEB_VERSION" "$PIN_PI_WEB_REF" "$PIN_OMNIGENT_UI_SHA256" \
     || die "prebuilt Pi Web release binding failed; existing pi-web retained"
   rm -rf "$PA_PIWEB_DIR"
   mv "$staged" "$PA_PIWEB_DIR"
@@ -597,12 +597,12 @@ stage_piweb() {
     return 0
   fi
   log "stage piweb — build pi-web $PIN_PI_WEB_VERSION @ ${PIN_PI_WEB_REF:0:12} + settings patch"
-  [ -f "$PA_PLUGINS_DIR/pi-omnigent-plugin/integrations/pi-web/combined.adapter.patch" ] || die "run 'fetch' first (settings patch not present)"
-  # The plugin's combined adapter is made for Pi Web 0.25.0; the kit carries the same adapter made again on the pinned
-  # Pi Web (lib/pins.sh PIN_PIWEB_ADAPTER_PATCH) until an Omnigent plugin release carries it.
-  local patch="$HERE/$PIN_PIWEB_ADAPTER_PATCH"
-  [ -f "$patch" ] || die "$PIN_PIWEB_ADAPTER_PATCH is missing from $HERE"
-  [ "$(sha256_of "$patch")" = "$PIN_PIWEB_ADAPTER_SHA256" ] || die "$PIN_PIWEB_ADAPTER_PATCH sha256 differs from PIN_PIWEB_ADAPTER_SHA256"
+  # The plugin's combined adapter, made on the pinned Pi Web (Omnigent plugin 0.3.53 on 0.26.1; the fetch stage checked it
+  # against PIN_OMNIGENT_UI_SHA256). Up to the earlier 0.2.30 drafts the kit carried its own copy for 0.26.1
+  # (PIN_PIWEB_ADAPTER_PATCH), because the plugin's was made for 0.25.0.
+  local patch="$PA_PLUGINS_DIR/pi-omnigent-plugin/integrations/pi-web/combined.adapter.patch"
+  [ -f "$patch" ] || die "run 'fetch' first (settings patch not present)"
+  [ "$(sha256_of "$patch")" = "$PIN_OMNIGENT_UI_SHA256" ] || die "combined.adapter.patch sha256 differs from PIN_OMNIGENT_UI_SHA256"
   # Native's own patch on top of the combined adapter: Settings › AI 帳號 (docs/AI-ACCOUNTS.md).
   local ai_patch="$HERE/rootfs/pi-web/native-ai-accounts.patch"
   [ -f "$ai_patch" ] || die "rootfs/pi-web/native-ai-accounts.patch is missing from $HERE"
@@ -658,7 +658,7 @@ stage_piweb() {
   mv "$src" "$PA_PIWEB_DIR/lib/node_modules/@agegr/pi-web"
   local artifact_os="$OS"; [ "$artifact_os" = wsl ] && artifact_os=linux
   PA_NODE "$HERE/lib/artifact-manifest.mjs" write "$PA_PIWEB_DIR" "$HERE" "$artifact_os" "$ARCH" \
-    "$PIN_PI_WEB_VERSION" "$PIN_PI_WEB_REF" "$PIN_PIWEB_ADAPTER_SHA256"
+    "$PIN_PI_WEB_VERSION" "$PIN_PI_WEB_REF" "$PIN_OMNIGENT_UI_SHA256"
   piweb_postbuild
 }
 

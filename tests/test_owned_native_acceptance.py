@@ -71,7 +71,7 @@ def fixture_manifest(run, node):
     code = ("import {expectedManifest} from " + json.dumps(module)
             + ";console.log(JSON.stringify(expectedManifest(process.argv[1], 'linux', 'x64', '0.26.1',"
             + "'5e5d582f24409adcbe4f81cdb22e485f3bc66696',"
-            + "'ef5e2165b8fa9f49a77466478d0528eebf9a52ee92556c6087030d57c8f81904')));")
+            + "'ed65858e1219917142f5cb547899a05afa8c0e6de7e4719457fa2a46e74b7814')));")
     return json.loads(run.command([node, '--input-type=module', '-e', code,
                                    str(run.ws.root / 'source')], seconds=5))
 
@@ -537,7 +537,7 @@ class ScenarioTests(unittest.TestCase):
             self.assertFalse(receipt['realWSL2Acceptance'])
 
     def seed_static_packages(self, run):
-        for name, dest in [('woowtech-pi-omnigent-plugin-0.3.51-antigravity.0.tgz', 'install/plugins/pi-omnigent-plugin'),
+        for name, dest in [('woowtech-pi-omnigent-plugin-0.3.53-antigravity.0.tgz', 'install/plugins/pi-omnigent-plugin'),
                            ('woowtech-pi-agent-shared-runtime-0.1.7-antigravity.1.tgz', 'install/shared-runtime')]:
             with tarfile.open(HERE.parent / 'candidate-packages' / name) as archive:
                 for member in archive:
@@ -1052,9 +1052,10 @@ class ScenarioTests(unittest.TestCase):
 
     def test_source_lock_substitution_and_mode_rejected(self):
         source = mod.verify_source(HERE.parent)['files']
-        self.assertEqual(len(source), 74)
-        # Pi Web 0.26.1 (prep): the kit's own combined adapter, applied by the piweb stage in place of the plugin's.
-        self.assertIn('rootfs/pi-web/combined-0.26.1.adapter.patch', {row['path'] for row in source})
+        self.assertEqual(len(source), 73)
+        # 0.2.30: the kit's own combined adapter for Pi Web 0.26.1 is gone again; the piweb stage applies the Omnigent
+        # plugin's (0.3.53, made on 0.26.1), which the plugin archive row covers.
+        self.assertNotIn('rootfs/pi-web/combined-0.26.1.adapter.patch', {row['path'] for row in source})
         # 0.2.28: the Ubuntu tray and its two icons, installed by the wire stage on Linux.
         for name in ('linux/tray/pi-agent-tray', 'linux/tray/pi-agent-tray.png', 'linux/tray/pi-agent-tray-update.png'):
             self.assertIn(name, {row['path'] for row in source})

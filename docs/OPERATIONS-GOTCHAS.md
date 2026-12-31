@@ -1816,9 +1816,10 @@ way back.
 ## 31. Pi Web 0.26.1 (native 0.2.30): what changes on an installed machine
 
 **Upgrade.** `./install.sh` from the 0.2.30 checkout with the 0.2.30 Pi Web artifact replaces the Pi Web tree (0.25.0
--> 0.26.1, Next 16.5.1, Pi SDK 1.12.0). The Omnigent plugin and Agent Connect stay; the kit applies its own copy of the
-combined adapter, made again on 0.26.1 (`rootfs/pi-web/combined-0.26.1.adapter.patch`), until a plugin release
-carries it. Restart Pi Web once from a terminal on that machine (`pi-agent restart`); the restart ends the
+-> 0.26.1, Next 16.5.1, Pi SDK 1.12.0) and the two plugins (Omnigent plugin 0.3.53, Agent Connect 0.1.35, whose
+combined adapter is made on 0.26.1; the earlier 0.2.30 drafts carried the kit's own copy). Agent Connect's Paseo runtime
+moves to `0.18.1-r1-379bf00e0178` (ws 8.23.4 in the daemon's WebSocket server), so its first start after the upgrade
+installs the new runtime in the background (about 0.6-0.7 GB) before the daemon runs. Restart Pi Web once from a terminal on that machine (`pi-agent restart`); the restart ends the
 conversations that are running. `pi-web update` stays refused and Pi Web's update notice stays off (section 30).
 
 **Requests from another origin of the same site are refused** (upstream #2328): with Fetch Metadata sent, only

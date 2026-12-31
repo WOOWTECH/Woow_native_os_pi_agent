@@ -18,22 +18,22 @@ PIN_PI_WEB_VERSION=0.26.1
 PIN_PI_WEB_REF=5e5d582f24409adcbe4f81cdb22e485f3bc66696
 PIN_PI_WEB_REPO=https://github.com/agegr/pi-web.git
 
-PIN_OMNIGENT_PLUGIN_VERSION=0.3.51-antigravity.0
-PIN_OMNIGENT_PLUGIN_SHA256=91230ff0f675ad1ca4769561c160edb6fb641dfe5b2e7edf330939523a95c195
+PIN_OMNIGENT_PLUGIN_VERSION=0.3.53-antigravity.0
+PIN_OMNIGENT_PLUGIN_SHA256=3b56a010ca0dd1a86b1266b3fe626a24f4b2efcb9b070e7ff9a9d16f3796b6af
 # The commit of the plugin's repository that the package above was built from. candidate-packages/manifest.json names the
 # same one, and tests/artifact-manifest.test.mjs fails when the two differ: a plugin build is vendored again by changing the
 # version, the sha256 and this commit here and the file, sha256 and sourceCommit of its row in that manifest, together.
-PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT=d0a69190d89388526d18142b1af119bdf73528de
-# The combined adapter as the plugin above ships it (made for Pi Web 0.25.0). install.sh still checks it in the fetch
-# stage, so the vendored plugin is the one pinned, but it no longer applies to Pi Web 0.26.1 (5 files fail).
-PIN_OMNIGENT_UI_SHA256=56e35da1da5404eb0202e449c43d6d892651d2a3e52f93d4c680c5c81db12078
-# The same combined adapter made again on Pi Web 0.26.1 and carried by the kit until an Omnigent plugin release carries
-# it: rootfs/pi-web/combined-0.26.1.adapter.patch. Only app/settings.css, components/AppShell.tsx,
-# lib/request-security.ts (merged with upstream's #2328 same-site refusal), package.json and package-lock.json differ
-# from the plugin's copy. This is the adapter the piweb stage applies and the prebuilt artifact's receipt records.
-PIN_PIWEB_ADAPTER_PATCH=rootfs/pi-web/combined-0.26.1.adapter.patch
-PIN_PIWEB_ADAPTER_SHA256=ef5e2165b8fa9f49a77466478d0528eebf9a52ee92556c6087030d57c8f81904
-# Native's own Pi Web patch, applied after the kit's combined adapter above (unchanged for 0.26.1): Settings › AI 帳號 (rootfs/pi-web/
+# DRAFT (0.2.30): a02ab62 is the head of draft WOOWTECH/pi-omnigent-plugin#52, not merged; the package was packed from it
+# (git archive + npm pack --ignore-scripts, umask 022, the method that gives 91230ff0... for 0.3.51's d0a6919). After #52 is
+# merged this names the main commit and the package packed from it, so the version, sha256 and commit change once more.
+PIN_OMNIGENT_PLUGIN_SOURCE_COMMIT=a02ab62242c0c0c3d66eb56e36eafffe95128b40
+# The combined adapter as the plugin above ships it, made on Pi Web 0.26.1 (5e5d582f). install.sh checks it in the fetch
+# stage and the piweb stage applies it; the prebuilt artifact's receipt records it. Since 0.3.53 it carries what the kit
+# carried for 0.2.30 in rootfs/pi-web/combined-0.26.1.adapter.patch (PIN_PIWEB_ADAPTER_PATCH, removed): upstream's #2328
+# same-site refusal with the refusal of an empty or malformed Origin, ws 8.23.4, and the opt-in PI_WEB_LOOPBACK_HOSTS_ONLY
+# rule of lib/request-security.ts (off unless that variable is 1); and no Omnigent hint under the home page's Get started.
+PIN_OMNIGENT_UI_SHA256=ed65858e1219917142f5cb547899a05afa8c0e6de7e4719457fa2a46e74b7814
+# Native's own Pi Web patch, applied after the plugin's combined adapter above (unchanged for 0.26.1): Settings › AI 帳號 (rootfs/pi-web/
 # native-ai-accounts.patch; docs/AI-ACCOUNTS.md). install.sh refuses a patch with another sha256, and the prebuilt
 # artifact's receipt records it (lib/artifact-manifest.mjs), so a tree built without it is not installed.
 PIN_AI_ACCOUNTS_PATCH_SHA256=d798b730a088b07b2edb112afa86ea05425b915052a10459f1f977ccc1b95dcd
@@ -41,8 +41,11 @@ PIN_OMNIGENT_PLUGIN_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
 # Agent Connect 0.1.34-antigravity.0 (native 0.2.27) declares the Pi SDK as a peer, not a dependency: Pi SDK 1.11 warned
 # about 0.1.33-antigravity.0 in every new conversation. tests/artifact-manifest.test.mjs checks every vendored package for it.
-PIN_PASEO_PLUGIN_VERSION=0.1.34-antigravity.0
-PIN_PASEO_PLUGIN_SHA256=bc8c5b5a5be8fbe34709f827afb26f3d6630e1fd37df018a6ee7ec05750f17c6
+# 0.1.35-antigravity.0 (native 0.2.30): the host patch made on Pi Web 0.26.1, its own ws 8.23.4 / minimatch 11.0.31, and the
+# Paseo runtime's ws 8.23.0 -> 8.23.4 (the daemon's WebSocket server), so the runtime revision is 0.18.1-r1-379bf00e0178.
+# DRAFT: packed from 911ad26, the head of draft WOOWTECH/pi-paseo-plugin#39, not merged (same method as above).
+PIN_PASEO_PLUGIN_VERSION=0.1.35-antigravity.0
+PIN_PASEO_PLUGIN_SHA256=22efd0268165b18a76296572f930367e12bc4b587586166e76b8343b86ac1cce
 PIN_PASEO_PLUGIN_TGZ="file://$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/candidate-packages/woowtech-pi-paseo-${PIN_PASEO_PLUGIN_VERSION}.tgz"
 PIN_GETPASEO_CLI_VERSION=0.18.1
 

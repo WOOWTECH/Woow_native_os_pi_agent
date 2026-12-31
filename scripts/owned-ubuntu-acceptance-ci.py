@@ -36,11 +36,11 @@ HANDOFF = 'tests/owned-acceptance-component-handoff.json'
 # The page that records the review, and the only files that may change between the last reviewed commit and a release.
 REVIEW = 'docs/OWNED-DRAFT-AUTHORITY-REVIEW.md'
 REVIEW_FILES = {REVIEW, LOCK, FREEZE, HANDOFF, 'tests/owned-acceptance-component-source.tar.gz'}
-INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': '537d693a2a2e2304f53adcd54aacbe93c818322ad22419f54622b0bf46fbc2f0', 'count': 74, 'bytes': 26337}
-PLUGIN_SHA = '91230ff0f675ad1ca4769561c160edb6fb641dfe5b2e7edf330939523a95c195'
+INSTALLER = {'path': 'tests/owned-native-acceptance.lock.json', 'sha256': 'f94bb4a1586b770d004ace2995fa93791030e697d507495212baf8d3af53d592', 'count': 73, 'bytes': 26078}
+PLUGIN_SHA = '3b56a010ca0dd1a86b1266b3fe626a24f4b2efcb9b070e7ff9a9d16f3796b6af'
 PACKAGER = {'path': 'scripts/build-piweb-artifact.sh',
-            'sha256': '760f2521eac255f7a3285fa034ff248776cedfe612d46ce3fd66f7c0a8aad11f',
-            'bytes': 2418, 'mode': 0o755}
+            'sha256': '157eae7044a6dcb641f60306fb60cf1e2d024be9c64130ca714a170648ad0263',
+            'bytes': 2416, 'mode': 0o755}
 BASE_COMMIT = '172522c8a4065f80e813d6d4710b26b13b6094c7'
 BASE_TREE = '4ebb37ac864d1a423eccfb6cdd838f1f94bbf21f'
 ROLE_BASE = {
