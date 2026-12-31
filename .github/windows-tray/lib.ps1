@@ -35,12 +35,13 @@ function Wait-State {
     return -1
 }
 
-# Any HTTP answer below 500 from Pi Web's /api/home, from the Windows side.
+# Pi Web's /api/home answers 200 from the Windows side (localhost, WSL2's forward). Access from other devices is always
+# off on WSL2, so no password; a 403 (Pi Web refusing the Host, native 0.2.30's loopback Hosts only) or a 401 is a fail.
 function Test-PiWeb {
     param([string]$Url)
     try {
         $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 -MaximumRedirection 0 -SkipHttpErrorCheck "$Url/api/home"
-        return ([int]$r.StatusCode -lt 500)
+        return ([int]$r.StatusCode -eq 200)
     } catch { return $false }
 }
 

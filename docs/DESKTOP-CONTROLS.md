@@ -158,12 +158,27 @@ only warned. From 0.2.30, with access off (or on in the settings but not possibl
 sets `PI_WEB_LOOPBACK_HOSTS_ONLY=1`, and the kit's combined adapter (`lib/request-security.ts`) then accepts only
 `localhost`, `127.0.0.1` and `[::1]` (with any port) as the Host, and refuses a request whose `X-Forwarded-For` names
 another address (`tailscale serve` names the tailnet device there); everything else gets the same **403 "Untrusted
-request"** (`Untrusted API request` under `/api`) as a name Pi Web was not given. With access on it is not set (a
-value from the environment is dropped): every name meets the password, as before. What remains: a plain TCP forward
-(`tailscale serve --tcp=PORT`) carries neither, so a client that sends `Host: localhost` through it on purpose still
-reaches Pi Web without a password -- a browser that opens the tailnet address sends that address and gets 403. So the
-start still logs a WARN for each such address, and `pi-agent remote status` and `pi-agent remote off` print one too.
-They all say how to stop it:
+request"** (`Untrusted API request` under `/api`) as a name Pi Web was not given. Spellings that a URL turns into one of
+those three count as them (`127.1`, `LOCALHOST`, a trailing dot); `*.localhost` names, which upstream lets through,
+`[::ffff:127.0.0.1]`, `0.0.0.0` and `[::]` are refused, and `X-Forwarded-Host` is not read. With access on it is not
+set (a value from the environment is dropped): every name meets the password, as before.
+
+Another change with access off: a reverse proxy on this machine that serves other devices and names them in
+`X-Forwarded-For` (Caddy and most tunnel clients do by default, nginx when set up to) gets 403 too, even when it
+rewrites the Host to `localhost` (0.2.29 let that through without a password); one that rewrites the Host to
+`localhost` and sends no `X-Forwarded-For` lets every device in, as a plain forward does (below). To serve other
+devices, turn access on (`pi-agent remote on`): the password then guards every name.
+
+What remains: a plain TCP forward -- `tailscale serve --tcp=PORT`, `ssh -L` / `ssh -R` to `127.0.0.1:PORT`, `socat`
+or any other port forwarder that copies bytes -- carries neither a Host of its own nor an `X-Forwarded-For`, so a
+client that sends `Host: localhost` through it on purpose still reaches Pi Web without a password; a browser that opens
+the forwarder's network address sends that address and gets 403 (one that opens `http://localhost:N` of an `ssh -L`
+on its own machine gets in, but whoever can run `ssh` to this machine has a shell here already). To avoid it, do not
+run a plain TCP forward to Pi Web's port while access is off: end it (below for `tailscale serve`; stop the `ssh` or
+`socat`), or turn access on so the password guards what it carries. The start still logs a WARN for each such address
+it finds (a forwarder that listens on another address of this machine at Pi Web's port; an `ssh -L` on another machine
+cannot be seen from here), and `pi-agent remote status` and `pi-agent remote off` print one too. They all say how to
+stop it:
 
 - `tailscale serve reset` ends every `tailscale serve` of this machine (`tailscale serve status` lists them first);
 - to end only Pi Web's port, repeat the form the serve was made with and add `off`, for example

@@ -260,8 +260,9 @@ fi
 # lib/request-security.ts, makes Pi Web accept only localhost, 127.0.0.1 and [::1] (any port) as the Host, and no request
 # whose X-Forwarded-For names another address; everything else gets 403 "Untrusted request", as a name it was not given
 # does. With access on it is not set (the password guards every name, as before), and a value from the environment is
-# dropped. A raw TCP forward (tailscale serve --tcp) carries no Host of its own and no X-Forwarded-For: a client that
-# sends one of this machine's names through it still gets in, so the start still warns about such a program.
+# dropped. A raw TCP forward (tailscale serve --tcp, ssh -L, socat) carries no Host of its own and no X-Forwarded-For: a
+# client that sends one of this machine's names through it still gets in, so the start still warns about such a program.
+# A reverse proxy here that serves other devices and names them in X-Forwarded-For gets 403 too (turn access on).
 if [ -z "${remote_effective}" ]; then
   export PI_WEB_LOOPBACK_HOSTS_ONLY=1
 else
@@ -270,7 +271,7 @@ fi
 if [ -z "${remote_effective}" ] && [ -n "$PA_SETTINGS" ]; then
   pa_set_port_other_holders "${PORT}" | while IFS= read -r _pa_a; do
     [ -n "${_pa_a}" ] || continue
-    log "WARN: another program listens on ${_pa_a}:${PORT} (for example tailscale serve). If it forwards to 127.0.0.1:${PORT}, Pi Web refuses what it forwards with 403 \"Untrusted request\": access from other devices is off, so Pi Web accepts only this machine's own names (localhost, 127.0.0.1, [::1]), and a device that opens http://${_pa_a}:${PORT} gets that 403. A plain TCP forward (tailscale serve --tcp=${PORT}) can still carry a request that names localhost into Pi Web WITHOUT a password. $(pa_set_serve_off_hint "${PORT}")"
+    log "WARN: another program listens on ${_pa_a}:${PORT} (for example tailscale serve). If it forwards to 127.0.0.1:${PORT}, Pi Web refuses what it forwards with 403 \"Untrusted request\": access from other devices is off, so Pi Web accepts only this machine's own names (localhost, 127.0.0.1, [::1]), and a device that opens http://${_pa_a}:${PORT} gets that 403. A plain TCP forward (tailscale serve --tcp=${PORT}; ssh -L or socat to 127.0.0.1:${PORT} too) can still carry a request that names localhost into Pi Web WITHOUT a password: do not keep one to this port while access is off (end it, or turn access on). $(pa_set_serve_off_hint "${PORT}")"
   done
 fi
 

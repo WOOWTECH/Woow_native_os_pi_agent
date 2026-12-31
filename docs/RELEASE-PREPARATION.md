@@ -23,7 +23,10 @@ it and AI agents checked it; no person has read it. The plugins (Omnigent `0.3.5
     `127.0.0.1` and `[::1]` (any port) and refuses a request whose `X-Forwarded-For` names another address, with the
     same 403 `Untrusted request`. In 0.2.29 a tailnet device that opened `http://<tailnet IP>:PORT` through
     `tailscale serve` got Pi Web without a password (an IP literal always passed); 0.2.29 only warned. With access on
-    nothing changes. [DESKTOP-CONTROLS.md](DESKTOP-CONTROLS.md) has what remains (a plain TCP forward).
+    nothing changes. Also refused with access off: `*.localhost` names (upstream lets them through) and a reverse
+    proxy on this machine that serves other devices and names them in `X-Forwarded-For` (turn access on for that).
+    [DESKTOP-CONTROLS.md](DESKTOP-CONTROLS.md) has what remains (a plain TCP forward: `tailscale serve --tcp`,
+    `ssh -L`, `socat`) and how to avoid it.
   - `components/AppShell.tsx`, `app/settings.css`: the same hunks at the anchors where they now sit.
   - `package.json`, `package-lock.json`: the adapter's overrides stay (`semver@6` 6.3.2, dompurify 3.5.1, ws 8.23.1,
     es-toolkit 1.53.1, hast-util-raw 9.2.2, hast-util-from-html 2.1.0) with their lock entries; CI's `npm ci` checks the

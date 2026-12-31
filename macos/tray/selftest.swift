@@ -210,8 +210,12 @@ final class SelfTest {
         check("the item is unchecked with access off", !s3.remoteConfigured)
         if http {
             check("Pi Web listens on 127.0.0.1 only again (lsof)", s3.answering && !s3.remoteListening)
-            let r = Self.get("http://127.0.0.1:\(s3.port)/")
-            check("/ no longer sends this Mac to /login", r.status > 0 && !(r.status == 307 && (r.location ?? "").contains("/login")),
+            // 200 only: neither 307 to /login (access on) nor 403 (Pi Web refusing this Mac's own 127.0.0.1 with
+            // access off, native 0.2.30's loopback Hosts only) passes. A few tries while the restarted Pi Web settles.
+            var r = Self.get("http://127.0.0.1:\(s3.port)/")
+            var tries = 0
+            while r.status != 200 && tries < 15 { Thread.sleep(forTimeInterval: 2); tries += 1; r = Self.get("http://127.0.0.1:\(s3.port)/") }
+            check("/ answers 200 on this Mac without a password (not 307 to /login, not 403)", r.status == 200,
                   "\(r.status) \(r.location ?? r.error ?? "")")
         }
         handshakeWith("remote-off", port: s3.port)
