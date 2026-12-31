@@ -22,6 +22,54 @@ acceptance require separate host evidence.
 | **macOS** (Intel x86_64, 13.7 + 15.4 verified) | ✅ installs end to end with no compiler, Omnigent dependencies complete · since v0.2.5 · see [`docs/MACOS.md`](docs/MACOS.md#intel-macs-x86_64) |
 | **Windows (WSL2)** | ⏳ reuses the Linux path; since 0.2.28 the **Pi Agent Tray.exe** tray for the Windows side · see [`docs/WSL2.md`](docs/WSL2.md) |
 
+**0.2.30 moves Pi Web from 0.25.0 to 0.26.1** (upstream `5e5d582`, Next.js
+16.5.1, Pi SDK 1.12.0), on macOS, Ubuntu/Linux and WSL2 (draft; it follows
+0.2.29, pull request 49, which is not released yet). What you get from
+upstream, among others: pasting a file into the input as an attachment,
+quoting text selected in the Markdown preview, a table of contents in the
+Markdown preview, the progress of running subagents, syntax colours in the
+file read and write cards, Page Up / Page Down in the input scroll the chat,
+renaming with an input method in the file list no longer submits early, and
+**the terminal follows the app theme by default** (with a light theme it turns
+light; its theme button brings dark back). Two security changes of upstream
+apply: **API reads from another origin of the same site are refused** (#2328;
+same-origin pages and the kit's own Settings pages pass, checked in CI over
+`127.0.0.1` and over the tailnet name with access from other devices on), and
+Pi Web drops the Next.js preview-mode header in its own start (#2381), so the
+preview-mode id published in every Pi Web tree no longer opens anything; the
+installer's start script keeps rotating that id as a second guard. Upstream's
+"Phone Access from Anywhere" belongs to its desktop app and is not part of this
+installation. The Omnigent plugin moves to `0.3.53-antigravity.0` and Agent
+Connect to `0.1.35-antigravity.0` (draft packages from unmerged pull requests;
+0.2.30 is released only after they are merged and packed again from `main`):
+their Pi Web adapter is made on 0.26.1, so the kit no longer carries its own
+copy, the home page no longer shows the Omnigent hint under "Get started", and
+**ws is 8.23.4 everywhere** (four high denial-of-service advisories of
+2026-12-30/31 for ws up to 8.23.3; 0.2.29 ships Pi Web's ws 8.23.1 and the Paseo
+daemon's ws 8.23.0). The AI 帳號 patch applies on top unchanged. After the
+upgrade, Agent Connect installs its new Paseo runtime (`0.18.1-r1-379bf00e0178`)
+in the background at the first start. Upgrade from 0.2.29: run
+`./install.sh` from the 0.2.30 checkout with the 0.2.30 Pi Web artifact, then
+**restart Pi Web once** from a terminal on that machine (`pi-agent restart`);
+the restart ends the conversations that are running. Logins, sessions,
+settings and the AI 帳號 are kept. Before the upgrade, keep a copy of
+`$PI_AGENT_HOME/data/settings.json` and, if it exists,
+`$PI_AGENT_HOME/data/models-store.json`, as for 0.2.25 (whether Pi SDK 1.12
+rewrites them was not checked). Way back: reinstall from the v0.2.29 tag with
+its own `piweb-0.25.0-*` artifact and restart Pi Web; if Pi Web 0.25.0 then
+does not read your settings or saved models, stop it, put those two files back
+and start it again. See the
+[release notes](docs/RELEASE-PREPARATION.md#0230).
+
+白話摘要（0.2.30，草稿）：
+
+- Pi Web 從 0.25.0 升到 0.26.1（Mac、Ubuntu、WSL2 都一樣）。新功能例如：檔案可以直接貼進輸入框當附件、Markdown 預覽可以引用選取的文字、有目錄、看得到子代理的進度；用輸入法在檔案列表改名不會提早送出。
+- 終端機預設跟著畫面主題：用淺色主題的話終端機會變淺色，按終端機上方的主題按鈕可以換回深色。
+- 安全性：同一個網站但不同來源的 API 讀取會被拒絕；本機和遠端（tailnet 名稱）開啟都測過可以正常用。Pi Web 自己會丟掉預覽模式的標頭，安裝程式的啟動腳本照樣每次換新密鑰，當第二層保護。
+- 外掛換成 Omnigent 0.3.53、Agent Connect 0.1.35（目前是還沒合併的草稿封包，外掛合併、從 main 重新打包之後才能發這版）。它們的 Pi Web 轉接補丁已經是給 0.26.1 的，所以安裝套件不再自己帶一份；首頁「Get started」下面的 Omnigent 提示拿掉了。AI 帳號補丁沒換。
+- ws 全部換成 8.23.4：ws 8.23.3 以前有 4 個高風險的阻斷服務公告（12-30／31）。0.2.29 的 Pi Web 是 8.23.1，Agent Connect 的 Paseo 背景服務（WebSocket 伺服器）是 8.23.0。升級後第一次啟動，Agent Connect 會在背景裝新的 Paseo runtime。
+- 升級後要在那台電腦的終端機重新啟動 Pi Web 一次（`pi-agent restart`），會中斷正在進行的對話。升級前先備份 `data/settings.json`（有的話連 `data/models-store.json`）。要退回：用 v0.2.29 的 tag 和它自己的 Pi Web 檔重新安裝，再重新啟動 Pi Web。
+
 **0.2.29 fixes access from other devices behind `tailscale serve`** (draft).
 When another program holds Pi Web's port on a network address only --
 `tailscale serve` of the same port on the tailnet address, found on a real
@@ -364,21 +412,21 @@ defers the replacement by itself when its own room is not there).
 Check out the source that matches the release:
 
 ```bash
-git clone --branch v0.2.29 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.30 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
 ```
 
 Then run the command for your Mac. **Apple silicon (arm64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.29/piweb-0.25.0-macos-arm64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.30/piweb-0.26.1-macos-arm64.tar.gz \
   ./install.sh
 ```
 
 **Intel (x64):**
 
 ```bash
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.29/piweb-0.25.0-macos-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.30/piweb-0.26.1-macos-x64.tar.gz \
   ./install.sh
 ```
 
@@ -399,9 +447,9 @@ full toolchain. Releases ship that tree prebuilt per platform, so no compiler is
 needed and the build disappears entirely.
 
 ```bash
-git clone --branch v0.2.29 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
+git clone --branch v0.2.30 --depth 1 https://github.com/WOOWTECH/Woow_native_os_pi_agent
 cd Woow_native_os_pi_agent
-PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.29/piweb-0.25.0-linux-x64.tar.gz \
+PI_AGENT_PIWEB_ARTIFACT=https://github.com/WOOWTECH/Woow_native_os_pi_agent/releases/download/v0.2.30/piweb-0.26.1-linux-x64.tar.gz \
   ./install.sh
 ```
 
@@ -410,8 +458,8 @@ This release uses that Linux route; the separate signed Windows EXE preview
 channel is not a prerequisite.
 
 The installer verifies the asset's published `.sha256` and refuses one built for
-another platform (a Mac without the pkg uses `piweb-0.25.0-macos-arm64.tar.gz`,
-or `piweb-0.25.0-macos-x64.tar.gz` on an Intel Mac).
+another platform (a Mac without the pkg uses `piweb-0.26.1-macos-arm64.tar.gz`,
+or `piweb-0.26.1-macos-x64.tar.gz` on an Intel Mac).
 A release receipt inside the tree must also match the native version, platform,
 Pi Web source, combined adapter and all three frozen package hashes. An older
 asset fails before replacing an existing installation. The three packages are
@@ -463,7 +511,10 @@ sends it in `x-prerender-revalidate` skips Pi Web's password gate and its Host /
 never replaced it, so the installer's own start script does, on every start: `pi-web-start.sh` runs
 `pi-web-rotate-preview.mjs` before it starts anything and refuses to start (`[pi-web] refusing to start:`) when it
 cannot. Pi Web 0.25.0 (native 0.2.25) rotates both files itself as well, right before it starts Next, and refuses to
-start when it cannot; the start script's step stays as a second guard, and the two accept each other's files. A
+start when it cannot; the start script's step stays as a second guard, and the two accept each other's files. Pi Web
+0.26.1 (native 0.2.30) removed its own rotation and instead drops the `x-prerender-revalidate` header before Next sees
+it (`bin/next-server.js`, upstream #2381), so a request with the published id gets no further than any other; the start
+script still rotates the files at every start. A
 server already running keeps the old id until its next start, so restart pi-web once after upgrading.
 Details, the messages and what is not covered: [`docs/OPERATIONS-GOTCHAS.md`](docs/OPERATIONS-GOTCHAS.md) §23.
 

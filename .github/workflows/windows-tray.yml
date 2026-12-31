@@ -23,7 +23,7 @@ permissions:
   contents: read
 env:
   PW_VERSION: 1.55.0
-  PI_WEB_VERSION: 0.25.0
+  PI_WEB_VERSION: 0.26.1
   # The release whose prebuilt Pi Web is used when this commit's VERSION, pins and Pi Web patch are still its own.
   PIWEB_RELEASE: v0.2.27
 jobs:

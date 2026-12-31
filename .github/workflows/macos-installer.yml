@@ -134,7 +134,7 @@ jobs:
         env:
           AI_ACCOUNTS_REAL_KEYCHAIN: '1'
         run: node --test --test-timeout=120000 tests/ai-accounts.test.mjs tests/ai-accounts-disabled.test.mjs tests/ai-accounts-contain.test.mjs tests/ai-accounts-keychain.test.mjs tests/ai-accounts-native.test.mjs
-      - name: Pi Web 0.25.0 with the combined adapter and the AI accounts patch, as the piweb stage builds it
+      - name: Pi Web (lib/pins.sh, 0.26.1) with the Omnigent plugin's combined adapter and the AI accounts patch, as the piweb stage builds it
         timeout-minutes: 25
         run: |
           . lib/pins.sh

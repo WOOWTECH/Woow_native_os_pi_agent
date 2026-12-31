@@ -32,6 +32,13 @@
  * that script run one after the other on the private copy, each accepts what the other wrote, each leaves one fresh set
  * in both files, and both refuse a malformed server/preview-props.json.
  *
+ * Pi Web >= 0.26.1 (upstream #2381): bin/pi-web.js starts Next through bin/next-server.js, which drops the
+ * `x-prerender-revalidate` header from every request. With that tree the header opens nothing, not even with the id the
+ * files hold now, so the "positive control" rows above expect 401 / 403 instead of 200, and section E checks (Linux)
+ * that the server pi-web-start.sh started really is bin/next-server.js under bin/pi-web.js, and (positive control
+ * of the drop) that Next started WITHOUT the launcher does let the id the files hold through. The kit's own rotation
+ * stays as a second layer: the A rows that the helper rotated both files still apply.
+ *
  * Not part of the pull-request checks: it needs the multi-hundred-MiB asset (the release's
  * piweb-<version>-<platform>.tar.gz, unpacked) and starts a Next.js server. release.yml runs it on each tree it has
  * just packaged, on that tree's own platform, before anything is published. tests/pi-web-rotate-preview.test.mjs and
@@ -44,6 +51,8 @@
  *   PIWEB_WORK       parent directory for the private install (~40 MiB). Default: the system temp directory.
  *   PIWEB_PIDS_FILE  append one line per server process started ("<unix time> <label> <pid>").
  *   PIWEB_KEEP=1     keep the private install (it holds the rotated files; it is removed otherwise).
+ *   PIWEB_PUBLISHED_MANIFEST  a copy of the build's .next/prerender-manifest.json taken before any start: its preview set is
+ *                    the published one (for a tree whose own files a start has already rotated).
  *   PIWEB_SERVER_LOG append what each start printed (start script + server output) to this file, for diagnosis.
  *
  * Exit: 0 all checks passed, 1 a check failed, 2 the test could not run (usage, missing files, no server).
@@ -334,7 +343,21 @@ async function main() {
   }
   ok(semverCheck);
 
-  const published = previewSets(treePkg); // the values every copy of this build carries
+  // Pi Web >= 0.26.1 drops the header in bin/next-server.js (upstream #2381): nothing that reaches Next carries it.
+  const headerDropped = fs.existsSync(path.join(treePkg, 'bin', 'next-server.js'));
+  const liveAuth = headerDropped ? 401 : 200;
+  const liveHost = headerDropped ? 403 : 200;
+  const liveName = headerDropped ? 'refused too: the launcher drops the header (Pi Web >= 0.26.1)' : 'positive control: the header does bypass';
+  console.log(`tree: bin/next-server.js present (the launcher drops ${HEADER}): ${headerDropped}`);
+  let published = previewSets(treePkg); // the values every copy of this build carries
+  // PIWEB_PUBLISHED_MANIFEST: a copy of .next/prerender-manifest.json taken right after the build, for a tree that has
+  // been started since (each start rotates its files). Its preview set is then the published one.
+  if (process.env.PIWEB_PUBLISHED_MANIFEST) {
+    let set = null;
+    try { set = readJson(path.resolve(process.env.PIWEB_PUBLISHED_MANIFEST)).preview; } catch { set = null; }
+    if (!isSecretSet(set)) throw new SetupError('PIWEB_PUBLISHED_MANIFEST holds no preview-mode set');
+    published = { props: published.props ? set : null, manifest: set };
+  }
   const buildIds = []; // [where it was found, the id]: the published ids to try
   if (published.props) buildIds.push(['props file', published.props.previewModeId]);
   if (published.manifest && (!published.props || published.manifest.previewModeId !== published.props.previewModeId)) buildIds.push(['manifest', published.manifest.previewModeId]);
@@ -388,7 +411,30 @@ async function main() {
       expectStatus('A1 no header: gate closed', await get(server.port), 401);
       for (const [name, id] of buildIds) expectStatus(`A1 published id (${name}) with the header: gate closed`, await get(server.port, { headers: withId(id) }), 401);
       expectStatus('A1 random id with the header: gate closed', await get(server.port, { headers: withId(randomId()) }), 401);
-      expectStatus('A1 the id the files hold now, with the header (positive control: the header does bypass)', await get(server.port, { headers: withId(first) }), 200);
+      expectStatus(`A1 the id the files hold now, with the header (${liveName})`, await get(server.port, { headers: withId(first) }), liveAuth);
+      if (headerDropped && process.platform === 'linux') {
+        // E1: the start path. pi-web-start.sh execs node bin/pi-web.js, which spawns node bin/next-server.js.
+        // Next's start-server sets process.title = "next-server (vX.Y.Z)", which on Linux overwrites the argv that
+        // /proc/<pid>/cmdline shows, so the bin/next-server.js argument cannot be read back once Next is up. What
+        // is left to see: a direct child of the bin/pi-web.js process that carries the environment only that spawn
+        // gets (PI_WEB_LAUNCHER_IPC=1, bin/pi-web.js) and has Next's title, while the installed bin/pi-web.js
+        // spawns bin/next-server.js and nothing else. (The header drop itself is proven by A1/A2 against E2.)
+        const procs = descendants(server.child.pid).concat([server.child.pid]).map((pid) => {
+          const read = (name) => { try { return fs.readFileSync(`/proc/${pid}/${name}`, 'utf8').split('\0'); } catch { return []; } };
+          return { pid, ppid: procStat(pid)?.ppid, argv: read('cmdline'), env: read('environ') };
+        });
+        const piWebJs = path.join(inst.pkg, 'bin', 'pi-web.js');
+        const launcher = procs.find((p) => p.argv.includes(piWebJs));
+        expectTrue('E1 the server pi-web-start.sh started runs bin/pi-web.js of the installed tree', Boolean(launcher));
+        const launcherSource = fs.readFileSync(piWebJs, 'utf8');
+        const spawnsNextServer = /spawn\(process\.execPath,\s*getNextNodeArgs\(path\.join\(__dirname,\s*"next-server\.js"\)/.test(launcherSource)
+          && (launcherSource.match(/spawn\(/g) || []).length === 1;
+        const nextChild = launcher && procs.find((p) => p.ppid === launcher.pid
+          && (p.argv.includes(path.join(inst.pkg, 'bin', 'next-server.js'))
+            || (/^next-server \(v\d/.test(p.argv[0] || '') && p.env.includes('PI_WEB_LAUNCHER_IPC=1'))));
+        console.log(`  E1 detail: launcher pid ${launcher?.pid}, Next child ${nextChild ? `${nextChild.pid} "${(nextChild.argv[0] || '').trim()}"` : 'none'}, bin/pi-web.js spawns only bin/next-server.js: ${spawnsNextServer}`);
+        expectTrue('E1 ...and Next runs under bin/next-server.js (the launcher that drops the header)', Boolean(nextChild) && spawnsNextServer);
+      }
     } finally {
       await stopChecks('A1', server);
     }
@@ -402,7 +448,7 @@ async function main() {
       expectStatus('A2 no header: gate closed', await get(server.port), 401);
       expectStatus("A2 the previous start's id with the header: gate closed", await get(server.port, { headers: withId(first) }), 401);
       for (const [name, id] of buildIds) expectStatus(`A2 published id (${name}) with the header: gate closed`, await get(server.port, { headers: withId(id) }), 401);
-      expectStatus('A2 the id the files hold now, with the header (positive control)', await get(server.port, { headers: withId(now.id) }), 200);
+      expectStatus(`A2 the id the files hold now, with the header (${liveName})`, await get(server.port, { headers: withId(now.id) }), liveAuth);
     } finally {
       await stopChecks('A2', server);
     }
@@ -416,7 +462,7 @@ async function main() {
       expectStatus('B1 untrusted Host, no header: refused', await get(server.port, untrusted), 403);
       for (const [name, id] of buildIds) expectStatus(`B1 untrusted Host + published id (${name}): refused`, await get(server.port, { ...untrusted, headers: withId(id) }), 403);
       expectStatus('B1 untrusted Host + random id: refused', await get(server.port, { ...untrusted, headers: withId(randomId()) }), 403);
-      expectStatus('B1 untrusted Host + the id the files hold now (positive control: the header does bypass)', await get(server.port, { ...untrusted, headers: withId(now.id) }), 200);
+      expectStatus(`B1 untrusted Host + the id the files hold now (${liveName})`, await get(server.port, { ...untrusted, headers: withId(now.id) }), liveHost);
     } finally {
       await stopChecks('B1', server);
     }
@@ -471,6 +517,47 @@ async function main() {
       }
     } else {
       console.log(`D. skipped: Pi Web's own rotation script present: ${fs.existsSync(upstreamRotate)}, kit helper present: ${inst.helperPresent}`);
+    }
+
+    // ---- E2. positive control of the drop (Pi Web >= 0.26.1): the same install, Next started directly ----
+    // Without bin/pi-web.js and bin/next-server.js nothing drops the header, so the id the files hold must open the
+    // password gate there: a 401 for it in A1/A2 is then the launcher's doing and not a test that cannot see a bypass.
+    // Not counted when Next does not come up this way (it is not how the kit starts it); counted when it does.
+    if (headerDropped) {
+      console.log('E2. Next started without the launcher, same install and password (positive control of the drop)');
+      const nextBin = path.join(inst.pkg, 'node_modules', 'next', 'dist', 'bin', 'next');
+      const port = await freePort();
+      const env = { HOME: path.join(inst.work, 'realhome'), PATH: '/usr/bin:/bin', PI_AGENT_HOME: inst.pa, PI_WEB_PASSWORD: password,
+        PI_WEB_HOSTNAME: '127.0.0.1', PI_WEB_SKIP_VERSION_CHECK: '1', PI_PASEO_SKIP_STARTUP: '1', NEXT_TELEMETRY_DISABLED: '1' };
+      const child = spawn(process.execPath, [nextBin, 'start', '-p', String(port), '-H', '127.0.0.1'], { cwd: inst.pkg, env, stdio: ['ignore', 'pipe', 'pipe'] });
+      liveChildren.add(child);
+      const state = { output: '', exited: false, exitCode: null };
+      const collect = (chunk) => { if (state.output.length < 200_000) state.output += chunk.toString(); };
+      child.stdout.on('data', collect);
+      child.stderr.on('data', collect);
+      child.once('exit', (code, signal) => { state.exited = true; state.exitCode = code ?? signal; liveChildren.delete(child); });
+      child.once('error', () => { state.exited = true; state.exitCode = 'spawn-error'; liveChildren.delete(child); });
+      if (child.pid) note('E2', [child.pid]);
+      const direct = { child, state, port, label: 'E2' };
+      const deadline = Date.now() + READY_MS;
+      let up = false;
+      while (Date.now() < deadline && !state.exited) {
+        await sleep(300);
+        if ((await get(port, { pathName: '/api/web-auth' })) > 0) { up = true; break; }
+      }
+      try {
+        if (!up) {
+          console.log(`E2 not counted: Next did not come up without the launcher (exited: ${state.exited})`);
+        } else {
+          if (child.pid) note('E2-child', descendants(child.pid));
+          const now = filesNow();
+          expectStatus('E2 no header: gate closed', await get(port), 401);
+          expectStatus('E2 the id the files hold now, with the header, and no launcher to drop it: the gate opens (200)', await get(port, { headers: withId(now.id) }), 200);
+        }
+      } finally {
+        const stopped = await stopServer(direct);
+        expectTrue('E2 the direct Next stopped and left no process', stopped.leftover === 0);
+      }
     }
 
     // ---- C. the tree itself was only read ----

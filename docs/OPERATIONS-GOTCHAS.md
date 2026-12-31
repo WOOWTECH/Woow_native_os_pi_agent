@@ -694,6 +694,13 @@ launcher answers 200 to both). The id the server really holds still answers 200,
 see a bypass, and after a restart the previous id answers 401. `release.yml` runs it on every tree
 it packages, on that tree's own platform, before anything is published.
 
+**Pi Web 0.26.1 (native 0.2.30).** Pi Web's own rotation is gone (upstream #2381): `bin/pi-web.js` starts Next
+through `bin/next-server.js`, which drops the `x-prerender-revalidate` header before Next sees it, so through the
+launcher even the id the server holds is refused (401 with a password set). `pi-web-start.sh` still rotates both files
+at every start, as the second guard. `tests/pi-web-preview-live.mjs` now expects that refusal and starts Next once
+without the launcher as the positive control (there the id in the files answers 200); `tests/piweb-same-origin-live.mjs`
+checks the published id against the real build as well.
+
 ## 24. Omnigent's Antigravity conversations stop at agy's first-run wizard
 
 **Symptom.** In Omnigent (agent `antigravity-native-ui`) a conversation starts and its runner
@@ -1805,3 +1812,26 @@ sessions, logins (`auth.json`), AI 帳號 copies (`ai-accounts/`) and settings s
 undo. Pi Web 0.10.0 does not read `pi-web-run/` or `pi-web-session-state.json` (they stay, unused). The Omnigent plugin 0.3.49-antigravity.0 and Agent Connect
 0.1.32-antigravity.0 of 0.2.24 use the same Omnigent 0.23.0 and Paseo runtime revision, so neither is replaced on the
 way back.
+
+## 31. Pi Web 0.26.1 (native 0.2.30): what changes on an installed machine
+
+**Upgrade.** `./install.sh` from the 0.2.30 checkout with the 0.2.30 Pi Web artifact replaces the Pi Web tree (0.25.0
+-> 0.26.1, Next 16.5.1, Pi SDK 1.12.0) and the two plugins (Omnigent plugin 0.3.53, Agent Connect 0.1.35, whose
+combined adapter is made on 0.26.1; the earlier 0.2.30 drafts carried the kit's own copy). Agent Connect's Paseo runtime
+moves to `0.18.1-r1-379bf00e0178` (ws 8.23.4 in the daemon's WebSocket server), so its first start after the upgrade
+installs the new runtime in the background (about 0.6-0.7 GB) before the daemon runs. Restart Pi Web once from a terminal on that machine (`pi-agent restart`); the restart ends the
+conversations that are running. `pi-web update` stays refused and Pi Web's update notice stays off (section 30).
+
+**Requests from another origin of the same site are refused** (upstream #2328): with Fetch Metadata sent, only
+`same-origin` and `none` pass. Opening Pi Web at its own address (`http://127.0.0.1:PORT`, `localhost`, or the tailnet
+name with `pi-agent remote on`) is same-origin and works, the Settings › Omnigent, Agent Connect and AI 帳號 pages
+included. A page of another port or another host name of the same site that calls Pi Web's API gets 403; the kit has
+no such page.
+
+**The terminal follows the app theme** by default (upstream #2375): with a light theme it turns light; the theme button
+at the top of the terminal brings dark back.
+
+**Way back to 0.2.29.** Reinstall from the v0.2.29 tag with its own `piweb-0.25.0-*` artifact and restart Pi Web.
+Whether Pi SDK 1.12 rewrites `data/settings.json` or `data/models-store.json` was not checked: keep a copy of both
+from before the upgrade and, only if Pi Web 0.25.0 then does not read them, put them back one at a time with Pi Web
+stopped, as in section 30.

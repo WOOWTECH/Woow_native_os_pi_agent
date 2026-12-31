@@ -228,6 +228,9 @@ try {
   for (const plugin of ['pi-paseo-plugin', 'pi-omnigent-plugin']) assert.ok(settings.packages.includes(path.join(install, 'plugins', plugin)));
   assert.equal(sha(path.join(install, 'plugins/pi-omnigent-plugin/integrations/pi-web/combined.adapter.patch')), pins.PIN_OMNIGENT_UI_SHA256);
   const combined = read(path.join(install, 'plugins/pi-omnigent-plugin/integrations/pi-web/combined.adapter-meta.json'));
+  // The plugin's combined adapter is made on the pinned Pi Web (Omnigent plugin 0.3.53 on 0.26.1), and the piweb stage
+  // applies it; the kit no longer carries a copy of its own (PIN_PIWEB_ADAPTER_PATCH of the earlier 0.2.30 drafts).
+  assert.equal(pins.PIN_PIWEB_ADAPTER_PATCH, undefined);
   assert.equal(combined.baseCommit, pins.PIN_PI_WEB_REF);
   assert.equal(combined.piWebVersion, pins.PIN_PI_WEB_VERSION);
   assert.equal(combined.patchSha256, pins.PIN_OMNIGENT_UI_SHA256);

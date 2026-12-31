@@ -85,7 +85,7 @@ jobs:
           node --test "$RUNNER_TEMP/shared-runtime/tests/distribution.test.mjs"
           bash tests/antigravity-installer.sh
           # Resolve the same immutable Pi Web + combined-adapter graph as install.sh.
-          # Pi Web 0.25.0 ships Pi SDK 1.11.0; the combined adapter keeps it and pins semver 7.8.6 (root and SDK).
+          # Pi Web 0.26.1 ships Pi SDK 1.12.0 and semver 7.8.6; the combined adapter keeps them and pins semver 7.8.6 (root and SDK).
           git init -q "$RUNNER_TEMP/pi-web-sdk"
           git -C "$RUNNER_TEMP/pi-web-sdk" fetch --depth=1 "$PIN_PI_WEB_REPO" "$PIN_PI_WEB_REF"
           git -C "$RUNNER_TEMP/pi-web-sdk" checkout --detach -q FETCH_HEAD
@@ -167,7 +167,7 @@ jobs:
   # `pi-omnigent install-dependencies --update`. Its own job: it needs the whole history (the 0.2.18 commit), about 2.5 GB of disk and
   # some minutes, and it can be run by hand on a Linux machine the same way (see docs/TESTING.md).
   # Scenario A (the clean replacement) is expected to pass. Scenario B (the download of the new Omnigent fails after uv has resolved
-  # it) is expected to pass with the plugin that lib/pins.sh pins (0.3.51-antigravity.0, with its source commit in
+  # it) is expected to pass with the plugin that lib/pins.sh pins (0.3.53-antigravity.0, with its source commit in
   # candidate-packages/manifest.json): it downloads first, installs offline and puts the old environment back when that fails. It
   # fails against a plugin that replaces with `uv tool install --force`, which removes the working environment before it downloads:
   # the plugin 0.3.44, and the first candidate of 0.3.45 (source commit beda9dd); the run labels a failure with 0.3.44 as that
@@ -219,7 +219,7 @@ jobs:
       - name: AI accounts page, contained link writes, keychain backend (stand-in security) and the native start
         timeout-minutes: 10
         run: node --test --test-timeout=120000 tests/ai-accounts.test.mjs tests/ai-accounts-disabled.test.mjs tests/ai-accounts-contain.test.mjs tests/ai-accounts-keychain.test.mjs tests/ai-accounts-native.test.mjs
-      - name: Pi Web 0.25.0 with the combined adapter and the AI accounts patch, as the piweb stage builds it
+      - name: Pi Web (lib/pins.sh, 0.26.1) with the Omnigent plugin's combined adapter and the AI accounts patch, as the piweb stage builds it
         timeout-minutes: 25
         run: |
           . lib/pins.sh
@@ -241,12 +241,21 @@ jobs:
           node --experimental-strip-types --test lib/settings-navigation.test.mjs components/SettingsPanel.test.mjs
           NEXT_TELEMETRY_DISABLED=1 npm run build
           for f in .next/server/app/ai-accounts/route.js '.next/server/app/ai-accounts/[file]/route.js' .next/server/app/api/ai-accounts/route.js; do test -f "$f"; done
+          # The preview-mode id as published in this build, before any start rotates it (tests/piweb-same-origin-live.mjs).
+          cp .next/prerender-manifest.json "$RUNNER_TEMP/published-prerender-manifest.json"
+          test -f bin/next-server.js
       - name: Settings › AI 帳號 in that build over HTTP (Host, password, token, logins, contained links, stop with Pi Web)
         timeout-minutes: 10
         run: PIWEB_TREE="$RUNNER_TEMP/pi-web" node --test --test-timeout=240000 tests/ai-accounts-piweb-live.mjs
       - name: Access from other devices and the saved port in that build (pi-web-start.sh; 307 to /login, 401/200, loopback when off, exit 75 on a busy port)
         timeout-minutes: 10
         run: PIWEB_TREE="$RUNNER_TEMP/pi-web" node --test --test-timeout=240000 tests/remote-access-live.mjs
+      - name: "Pi Web 0.26.1 guards in that build: same-origin kit pages/API via 127.0.0.1 and the ts.net Host (remote on) pass; same-site/cross-site/empty Origin refused; the published preview id refused"
+        timeout-minutes: 10
+        run: PIWEB_TREE="$RUNNER_TEMP/pi-web" PIWEB_PUBLISHED_MANIFEST="$RUNNER_TEMP/published-prerender-manifest.json" node --test --test-timeout=240000 tests/piweb-same-origin-live.mjs
+      - name: "Preview-mode door on that build through pi-web-start.sh (published id, live id, launcher process, Next without the launcher as positive control)"
+        timeout-minutes: 15
+        run: PIWEB_TREE="$RUNNER_TEMP/pi-web" PIWEB_PUBLISHED_MANIFEST="$RUNNER_TEMP/published-prerender-manifest.json" PIWEB_SERVER_LOG="$RUNNER_TEMP/preview-live-server.log" node tests/pi-web-preview-live.mjs
       - name: Settings › AI 帳號 in that build in a browser (desktop and phone widths)
         timeout-minutes: 10
         run: |
